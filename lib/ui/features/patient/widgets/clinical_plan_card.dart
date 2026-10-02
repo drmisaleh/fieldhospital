@@ -200,7 +200,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await db.updateClinicalPlan(plan.copyWith(status: to));
+      await db.setClinicalPlanStatus(plan.id, to);
       AppToast.success('Plan updated', '${plan.title} is now ${to.displayName}.');
     } catch (e) {
       AppToast.error('Plan not changed', '$e'.replaceFirst('Bad state: ', ''));

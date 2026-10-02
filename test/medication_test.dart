@@ -460,7 +460,7 @@ void main() {
         id: 'ord_adj',
         patientId: 'p_narrative',
         encounterId: 'e_narrative',
-        planId: '',
+        planId: 'seed_plan',
         medicationId: 'Metformin',
         medicationName: 'Metformin',
         dose: '500',
@@ -472,6 +472,9 @@ void main() {
         updatedAt: now,
       );
       medCtrl.orders.assignAll([existingOrder]);
+      // The database holds the order being changed, as the chart's does:
+      // the commit refuses a change to one it cannot find.
+      await db.createMedicationOrder(existingOrder);
 
       final adjustedOrder = existingOrder.copyWith(
         dose: '1000',

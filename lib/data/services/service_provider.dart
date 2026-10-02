@@ -31,6 +31,7 @@ import '../models/clinical_note_type.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
+import '../models/staged_medication_change.dart';
 import '../models/clinical_plan_template.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
@@ -1511,6 +1512,17 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> updateClinicalPlan(ClinicalPlan plan) =>
       _sp.db.updateClinicalPlan(plan);
+
+  @override
+  Future<String> commitMedicationChanges({
+    required ClinicalPlan plan,
+    required List<StagedMedicationChange> changes,
+  }) =>
+      _sp.db.commitMedicationChanges(plan: plan, changes: changes);
+
+  @override
+  Future<void> setClinicalPlanStatus(String planId, PlanStatus status) =>
+      _sp.db.setClinicalPlanStatus(planId, status);
 
   @override
   Future<void> deleteClinicalPlan(String planId) =>

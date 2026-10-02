@@ -290,7 +290,9 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
       final planId = widget.planId;
       if (planId == null) return form(null);
       final handedPlan = extra['plan'];
-      if (handedPlan is ClinicalPlan && handedPlan.id == planId) {
+      if (handedPlan is ClinicalPlan &&
+          handedPlan.id == planId &&
+          handedPlan.encounterId == encounter.id) {
         return form(handedPlan);
       }
       return FutureBuilder<ClinicalPlan?>(
@@ -302,7 +304,11 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
               body: Center(child: CircularProgressIndicator()),
             );
           }
-          final plan = snapshot.data;
+          // Only a plan of this encounter: a link naming another's would
+          // show this patient while add_to_clinical_plan wrote the orders
+          // to the plan's own encounter.
+          final found = snapshot.data;
+          final plan = found?.encounterId == encounter.id ? found : null;
           if (plan == null) {
             return Scaffold(
               appBar: AppBar(
@@ -313,7 +319,13 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
                       context.go(_returnTo(context, encounter.id)),
                 ),
               ),
-              body: const Center(child: Text('That plan no longer exists.')),
+              body: Center(
+                child: Text(
+                  found == null
+                      ? 'That plan no longer exists.'
+                      : 'That plan belongs to another encounter.',
+                ),
+              ),
             );
           }
           return form(plan);

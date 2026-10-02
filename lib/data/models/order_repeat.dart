@@ -29,8 +29,10 @@ bool isRepeatable(ClinicalAction action) =>
     action is! MedicationActionOrder && _orderedFields.containsKey(action.actionCategory);
 
 /// A new order for what [action] asked for, into [planId], ordered now by
-/// [requestedById]: written as a new order is, waiting to be done. Null when
-/// [action] is not repeatable.
+/// [requestedById]: written as a new order is, waiting to be done - or, when
+/// [action] is still held, held until the same thing, so a repeat of a
+/// post-op order does not start before theatre. Null when [action] is not
+/// repeatable.
 ClinicalAction? repeatOf(
   ClinicalAction action, {
   required String planId,
@@ -42,7 +44,7 @@ ClinicalAction? repeatOf(
   if (fields == null || action is MedicationActionOrder) return null;
   final source = action.toMap();
   final at = AppDateTimeUtils.toUtcIsoRequired(now);
-  return parseClinicalActionFromMap({
+  final copy = parseClinicalActionFromMap({
     'id': '',
     'patientId': action.patientId,
     'encounterId': action.encounterId,
@@ -57,10 +59,17 @@ ClinicalAction? repeatOf(
     for (final key in fields)
       if (source[key] != null) key: source[key],
   });
+  return action.isHeld ? heldUntil([copy], action.holdUntil ?? _untilReleased).single : copy;
 }
 
+/// What a hold waits for when the held order did not say.
+const _untilReleased = 'Until released';
+
 /// The order that replaces standing order [action] with [changes] - its
-/// fields by key ("frequency": "q4h") - ordered now by [requestedById].
+/// fields by key ("frequency": "q4h") - ordered now by [requestedById]. A
+/// held order's replacement is held until the same thing (replace_order
+/// holds it too): it used to come into force at once, and a care order's
+/// replacement then stopped the one in force.
 ClinicalAction modifiedStandingOrder(
   ClinicalAction action,
   Map<String, String?> changes, {
@@ -77,6 +86,8 @@ ClinicalAction modifiedStandingOrder(
   )!;
   return parseClinicalActionFromMap({
     ...repeated.toMap(),
+    // toMap leaves the hold out (carriedDetails): it is put back here.
+    if (repeated.isHeld) ...repeated.carriedDetails,
     for (final e in changes.entries) e.key: (e.value?.trim().isEmpty ?? true) ? null : e.value!.trim(),
   });
 }

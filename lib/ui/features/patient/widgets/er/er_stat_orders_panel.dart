@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
@@ -42,6 +44,16 @@ class ErStatOrdersPanel extends StatefulWidget {
 
 class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
   bool _isOrdering = false;
+
+  /// Placing an order needs create_clinical_plan, as place_orders does (the
+  /// actions policies): editing the encounter is not enough. The buttons
+  /// were shown to the ward, whose taps came back as a policy error. The
+  /// ward gives a verbal order from the Orders tab instead.
+  bool get _canOrder =>
+      widget.canEdit &&
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
+
   String _selectedCategory = 'All';
 
   static const List<_StatPresetItem> _presets = [
@@ -465,10 +477,10 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
                         ],
                       ),
                     ),
-                    if (widget.canEdit)
+                    if (_canOrder)
                       OutlinedButton.icon(
                         onPressed: () {
-                          ClinicalPlanFormView.open(
+                          ClinicalPlanFormView.openOrders(
                             context,
                             encounterId: widget.encounter.id,
                             encounter: widget.encounter,
@@ -512,7 +524,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
                   runSpacing: 8,
                   children: filteredPresets.map((preset) {
                     return InkWell(
-                      onTap: widget.canEdit && !_isOrdering ? () => _orderPreset(preset) : null,
+                      onTap: _canOrder && !_isOrdering ? () => _orderPreset(preset) : null,
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

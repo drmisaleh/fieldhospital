@@ -22,6 +22,7 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_plan_template.dart';
 import '../models/clinical_action_models.dart';
 import '../models/clinical_action_step.dart';
+import '../models/staged_medication_change.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_posting.dart';
@@ -898,6 +899,13 @@ abstract class DatabaseService {
   /// Throws a [StateError] carrying [kPlanNotUpdatedMessage] when no plan was
   /// changed, rather than returning as if it had.
   Future<void> updateClinicalPlan(ClinicalPlan plan);
+
+  /// Moves a plan to [status], and nothing else about it: closing a plan from
+  /// its card used to write the card's whole, possibly stale, row back. The
+  /// database refuses completing or cancelling a plan with an order still
+  /// open (plans_guard_close), with the orders it names; that is thrown as a
+  /// [StateError].
+  Future<void> setClinicalPlanStatus(String planId, PlanStatus status);
   Future<void> deleteClinicalPlan(String planId);
   Future<ClinicalPlan?> getClinicalPlan(String planId);
 
@@ -1225,6 +1233,16 @@ abstract class DatabaseService {
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
     String? planTitle,
+  });
+
+  /// Makes [plan] and applies every staged medication change to it, in the
+  /// order staged, all of them or none (commit_medication_changes). The
+  /// workspace used to make the plan empty and send each change on its own,
+  /// so a refusal part-way left an empty or half-applied plan. Returns the
+  /// plan's id.
+  Future<String> commitMedicationChanges({
+    required ClinicalPlan plan,
+    required List<StagedMedicationChange> changes,
   });
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForEncounterStream(String encounterId);
@@ -7692,6 +7710,29 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> setClinicalPlanStatus(String planId, PlanStatus status) async {
+    final idx = _clinicalPlans.indexWhere((p) => p.id == planId);
+    if (idx == -1) throw StateError(kPlanNotUpdatedMessage);
+    final current = _clinicalPlans[idx];
+    // As plans_guard_close: not closed while anything in it is open.
+    if ((status == PlanStatus.completed || status == PlanStatus.cancelled) &&
+        (current.status == PlanStatus.active || current.status == PlanStatus.draft)) {
+      final open = [
+        for (final a in _clinicalActions)
+          if (a.planId == planId && isActionOpen(a)) a.title,
+      ];
+      if (open.isNotEmpty) {
+        throw StateError(
+          '${open.length == 1 ? '1 order is' : '${open.length} orders are'} '
+          'still open: ${open.take(3).join(', ')}. Finish or cancel '
+          '${open.length == 1 ? 'it' : 'them'} first.',
+        );
+      }
+    }
+    await updateClinicalPlan(current.copyWith(status: status));
+  }
+
+  @override
   Future<void> deleteClinicalPlan(String id) async {
     await Future.delayed(const Duration(milliseconds: 200));
     _clinicalPlans.removeWhere((p) => p.id == id);
@@ -8666,6 +8707,91 @@ class MockDatabaseService implements DatabaseService {
     );
 
     return newId;
+  }
+
+  @override
+  Future<String> commitMedicationChanges({
+    required ClinicalPlan plan,
+    required List<StagedMedicationChange> changes,
+  }) async {
+    if (changes.isEmpty) {
+      throw StateError('There are no medication changes to commit.');
+    }
+    // As commit_medication_changes refuses before writing anything: a drug
+    // the allergy record forbids, an order that is gone or closed.
+    for (final c in changes) {
+      final target = c.originalOrder;
+      if (c.changeType != StagedMedicationChangeType.add &&
+          (target == null || !_medicationOrders.any((o) => o.id == target.id))) {
+        throw StateError(
+          'Medication order ${target?.id ?? ''} was not found, or you may not '
+          'change it, so the plan was not saved.',
+        );
+      }
+      if (c.newOrder case final candidate?
+          when c.changeType == StagedMedicationChangeType.add ||
+              c.changeType == StagedMedicationChangeType.adjust) {
+        _allergyGate(candidate);
+      }
+    }
+
+    final planId = await createClinicalPlanWithActions(plan: plan, actions: const []);
+    final now = DateTime.now();
+    for (final c in changes) {
+      final target = c.originalOrder;
+      switch (c.changeType) {
+        case StagedMedicationChangeType.add:
+          final order = c.newOrder!.copyWith(planId: planId);
+          final id = await createMedicationOrder(order);
+          await logMedicationOrderAction(MedicationOrderActionLog(
+            id: '',
+            medicationOrderId: id,
+            medicationName: order.medicationName,
+            actionType: MedicationOrderActionType.add,
+            performedById: c.clinicianId,
+            performedAt: now,
+            reason: order.indication ?? 'Prescription added via clinical plan',
+            planId: planId,
+          ));
+        case StagedMedicationChangeType.adjust:
+          await modifyMedicationOrderAtomic(
+            originalOrderId: target!.id,
+            newOrder: c.newOrder!.copyWith(planId: planId),
+            effectiveDate: c.effectiveDate,
+            adjustmentReason: c.reason ?? 'Regimen adjusted via clinical plan',
+            changes: c.changes,
+          );
+        case StagedMedicationChangeType.hold ||
+              StagedMedicationChangeType.resume ||
+              StagedMedicationChangeType.stop:
+          final (status, type) = switch (c.changeType) {
+            StagedMedicationChangeType.hold =>
+              (MedicationOrderStatus.onHold, MedicationOrderActionType.hold),
+            StagedMedicationChangeType.resume =>
+              (MedicationOrderStatus.active, MedicationOrderActionType.resume),
+            _ => (MedicationOrderStatus.discontinued, MedicationOrderActionType.stop),
+          };
+          await updateMedicationOrderStatus(
+            target!.id,
+            status,
+            clinicianName: c.clinicianName,
+            clinicianId: c.clinicianId,
+            reason: c.reason,
+            planId: planId,
+          );
+          await logMedicationOrderAction(MedicationOrderActionLog(
+            id: '',
+            medicationOrderId: target.id,
+            medicationName: target.medicationName,
+            actionType: type,
+            performedById: c.clinicianId,
+            performedAt: now,
+            reason: c.reason,
+            planId: planId,
+          ));
+      }
+    }
+    return planId;
   }
 
   @override

@@ -21,7 +21,9 @@ class _PlanDb extends MockDatabaseService {
   final List<ClinicalAction> orders;
   final specimenMoves = <(String, LabSpecimenStage)>[];
   final statusWrites = <(String, String)>[];
-  final planWrites = <ClinicalPlan>[];
+  /// Each plan status the card set, as (plan, status): only the status is
+  /// written, never the card's whole row.
+  final planWrites = <({String id, PlanStatus status})>[];
 
   /// When set, a status write fails the way a refused one does.
   bool refuseStatusWrites = false;
@@ -46,7 +48,11 @@ class _PlanDb extends MockDatabaseService {
 
   @override
   Future<void> updateClinicalPlan(ClinicalPlan plan) async =>
-      planWrites.add(plan);
+      throw StateError('the card writes the status alone, not the whole plan');
+
+  @override
+  Future<void> setClinicalPlanStatus(String planId, PlanStatus status) async =>
+      planWrites.add((id: planId, status: status));
 }
 
 ClinicalAction order(

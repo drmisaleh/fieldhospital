@@ -164,6 +164,7 @@ void main() {
     Future<(_OrdersDb, List<PlanFormExit>)> openOrders(
       WidgetTester tester, {
       List<ClinicalPlan> plans = const [],
+      ActionCategory section = ActionCategory.disposition,
     }) async {
       final db = _OrdersDb()..plans = plans;
       Get.put<DatabaseService>(db);
@@ -182,7 +183,7 @@ void main() {
             patientId: 'p1',
             encounterId: 'e1',
             // Disposition stages an order with nothing filled in.
-            initialCategory: ActionCategory.disposition,
+            initialCategory: section,
             outsidePlan: true,
             onExit: exits.add,
           ),
@@ -242,6 +243,44 @@ void main() {
       expect(db.added.single.$1, 'plan1');
     });
 
+    group('asks before leaving out an order filled in but not added', () {
+      final name = find.widgetWithText(TextField, 'Procedure Name (e.g. Chest Tube, Suturing)');
+
+      Future<_OrdersDb> stageOneAndFillAnother(WidgetTester tester) async {
+        final (db, _) = await openOrders(tester, section: ActionCategory.procedure);
+        await tester.enterText(name, 'Chest drain');
+        await tester.tap(find.text('Add ${ActionCategory.procedure.displayName} Action'));
+        await tester.pumpAndSettle();
+        await tester.enterText(name, 'Wound wash');
+        await tester.tap(find.text('Place orders'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('unadded-order-dialog')), findsOneWidget);
+        return db;
+      }
+
+      testWidgets('and adds it when asked', (tester) async {
+        final db = await stageOneAndFillAnother(tester);
+        await tester.tap(find.byKey(const Key('unadded-add')));
+        await settle(tester);
+        expect(db.placed.single.map((o) => o.title), ['Chest drain', 'Wound wash']);
+      });
+
+      testWidgets('or leaves it out', (tester) async {
+        final db = await stageOneAndFillAnother(tester);
+        await tester.tap(find.byKey(const Key('unadded-leave-out')));
+        await settle(tester);
+        expect(db.placed.single.map((o) => o.title), ['Chest drain']);
+      });
+
+      testWidgets('or goes back, placing nothing', (tester) async {
+        final db = await stageOneAndFillAnother(tester);
+        await tester.tap(find.text('Go back'));
+        await settle(tester);
+        expect(db.placed, isEmpty);
+        expect(find.text('Wound wash'), findsOneWidget, reason: 'what was typed is kept');
+      });
+    });
+
     testWidgets('keeps its draft apart from a new plan\'s', (tester) async {
       await openOrders(tester);
       await tester.enterText(find.byType(TextField).first, 'Home with family');
@@ -262,6 +301,14 @@ void main() {
     });
     tearDown(Get.reset);
 
+    /// Signs in as [role]: placing an order needs create_clinical_plan.
+    Future<void> signInAs(WidgetTester tester, String role) async {
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'u1', name: 'Test', email: 't@x.org', role: role);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
     Future<void> pump(WidgetTester tester, Widget panel) async {
       tester.view.physicalSize = const Size(1200, 2000);
       tester.view.devicePixelRatio = 1;
@@ -272,7 +319,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('the ward is not offered orders it may not place', (tester) async {
+      await signInAs(tester, 'nurse');
+      await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      expect(find.text('Custom Order'), findsNothing);
+      await tester.tap(find.text('Morphine 5mg IV STAT'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Place STAT Order'), findsNothing);
+      expect(db.placed, isEmpty);
+    });
+
     testWidgets('an ER STAT drug is one dose now, outside any plan', (tester) async {
+      await signInAs(tester, 'doctor');
       await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
       await tester.tap(find.text('Morphine 5mg IV STAT'));
       await tester.pumpAndSettle();
@@ -292,6 +350,7 @@ void main() {
 
     testWidgets('an ER STAT lab waits to be done, so the Pending list shows it',
         (tester) async {
+      await signInAs(tester, 'doctor');
       await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
       await tester.tap(find.text('POC Bedside Glucose STAT'));
       await tester.pumpAndSettle();
@@ -304,9 +363,7 @@ void main() {
     });
 
     testWidgets('an OPD prescription keeps its dose, frequency and course', (tester) async {
-      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
-      auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
-      await tester.pump(const Duration(milliseconds: 500));
+      await signInAs(tester, 'doctor');
       await pump(
         tester,
         OpdPrescriptionsOrdersPanel(encounter: _encounter(ServiceType.opd), patient: _patient, actions: const []),

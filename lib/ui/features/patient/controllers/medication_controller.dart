@@ -2096,19 +2096,10 @@ class MedicationController extends GetxController {
         status: PlanStatus.active,
       );
 
-      final planId = await _db.createClinicalPlanWithActions(
-        plan: newPlan,
-        actions: [],
-      );
-      _sessionPlanId = planId;
-      _sessionPlanTitle = newPlan.title;
-
-      // Execute each staged change linked to this planId
       final changesToApply = List<StagedMedicationChange>.from(stagedChanges);
 
-      // Every new regimen is checked against the allergy record before any
-      // of them is written, so a refused one cannot leave the plan half
-      // committed.
+      // Every new regimen is checked against the allergy record before
+      // anything is written.
       for (final change in changesToApply) {
         final candidate = change.newOrder;
         if (candidate != null &&
@@ -2118,154 +2109,60 @@ class MedicationController extends GetxController {
         }
       }
 
+      // A new continuous infusion waits on hold until a nurse starts it at
+      // the bedside, as prescribeMedication places it.
+      StagedMedicationChange prepared(StagedMedicationChange change) {
+        final order = change.newOrder;
+        if (change.changeType != StagedMedicationChangeType.add || order == null) return change;
+        final isCont = order.scheduleType == MedicationScheduleType.continuous ||
+            order.schedule.kind == ScheduleKind.continuous;
+        if (!isCont) return change;
+        return StagedMedicationChange(
+          id: change.id,
+          changeType: change.changeType,
+          newOrder: order.copyWith(
+            status: MedicationOrderStatus.onHold,
+            infusionState: order.infusionState ??
+                MedicationInfusionState(
+                  status: 'paused',
+                  pausedAtRate: order.schedule.infusionRate,
+                ),
+          ),
+          originalOrder: change.originalOrder,
+          reason: change.reason,
+          instructions: change.instructions,
+          changes: change.changes,
+          effectiveDate: change.effectiveDate,
+          clinicianName: change.clinicianName,
+          clinicianId: change.clinicianId,
+        );
+      }
+
+      // The plan and every change in one transaction
+      // (commit_medication_changes): it used to make the plan empty and
+      // send each change on its own, so a refusal part-way left an empty or
+      // half-applied plan.
+      final planId = await _db.commitMedicationChanges(
+        plan: newPlan,
+        changes: [for (final c in changesToApply) prepared(c)],
+      );
+      _sessionPlanId = planId;
+      _sessionPlanTitle = newPlan.title;
+
+      // Doses missed while an order was held are recorded as held. A record
+      // of what was not given, written after the commit: if it fails, the
+      // changes stand.
       for (final change in changesToApply) {
-        switch (change.changeType) {
-          case StagedMedicationChangeType.add:
-            if (change.newOrder != null) {
-              final isCont = change.newOrder!.scheduleType == MedicationScheduleType.continuous ||
-                  change.newOrder!.schedule.kind == ScheduleKind.continuous;
-              final orderWithPlan = isCont
-                  ? change.newOrder!.copyWith(
-                      planId: planId,
-                      status: MedicationOrderStatus.onHold,
-                      infusionState: change.newOrder!.infusionState ??
-                          MedicationInfusionState(
-                            status: 'paused',
-                            pausedAtRate: change.newOrder!.schedule.infusionRate,
-                          ),
-                    )
-                  : change.newOrder!.copyWith(planId: planId);
-              final id = await _db.createMedicationOrder(orderWithPlan);
-              final initialOccurrences = MedicationSchedulerService.calculateDoseOccurrences(
-                orderWithPlan.copyWith(id: id),
-              );
-              if (initialOccurrences.isNotEmpty) {
-                await _db.saveDoseOccurrences(initialOccurrences);
-              }
-              await _db.logMedicationOrderAction(
-                MedicationOrderActionLog(
-                  id: '',
-                  medicationOrderId: id,
-                  medicationName: orderWithPlan.medicationName,
-                  actionType: MedicationOrderActionType.add,
-                  performedById: change.clinicianId,
-                  performedAt: now,
-                  reason: orderWithPlan.indication ?? 'Prescription added via clinical plan',
-                  planId: planId,
-                ),
-              );
-            }
-            break;
-
-          case StagedMedicationChangeType.adjust:
-            if (change.originalOrder != null && change.newOrder != null) {
-              final orderWithPlan = change.newOrder!.copyWith(planId: planId);
-              await _db.modifyMedicationOrderAtomic(
-                originalOrderId: change.originalOrder!.id,
-                newOrder: orderWithPlan,
-                effectiveDate: change.effectiveDate,
-                adjustmentReason: change.reason ?? 'Regimen adjusted via clinical plan',
-                changes: change.changes,
-              );
-            }
-            break;
-
-          case StagedMedicationChangeType.hold:
-            if (change.originalOrder != null) {
-              await _db.updateMedicationOrderStatus(
-                change.originalOrder!.id,
-                MedicationOrderStatus.onHold,
-                clinicianName: change.clinicianName,
-                clinicianId: change.clinicianId,
-                reason: change.reason ?? 'Placed on hold via clinical plan',
-                planId: planId,
-              );
-              await _db.logMedicationOrderAction(
-                MedicationOrderActionLog(
-                  id: '',
-                  medicationOrderId: change.originalOrder!.id,
-                  medicationName: change.originalOrder!.medicationName,
-                  actionType: MedicationOrderActionType.hold,
-                  performedById: change.clinicianId,
-                  performedAt: now,
-                  reason: change.reason ?? 'Placed on hold',
-                  notes: change.instructions,
-                  planId: planId,
-                ),
-              );
-            }
-            break;
-
-          case StagedMedicationChangeType.resume:
-            if (change.originalOrder != null) {
-              final orderId = change.originalOrder!.id;
-              await _db.updateMedicationOrderStatus(
-                orderId,
-                MedicationOrderStatus.active,
-                clinicianName: change.clinicianName,
-                clinicianId: change.clinicianId,
-                reason: 'Resumed via clinical plan',
-                planId: planId,
-              );
-              // Backfill past scheduled occurrences during hold duration to HELD with automated MAR
-              await _backfillHeldOccurrencesOnResume(
-                orderId: orderId,
-                order: change.originalOrder!,
-                patientId: patientId,
-                encounterId: encounterId,
-                clinicianId: change.clinicianId,
-                resumeTime: now,
-              );
-              await _db.logMedicationOrderAction(
-                MedicationOrderActionLog(
-                  id: '',
-                  medicationOrderId: orderId,
-                  medicationName: change.originalOrder!.medicationName,
-                  actionType: MedicationOrderActionType.resume,
-                  performedById: change.clinicianId,
-                  performedAt: now,
-                  reason: 'Order resumed',
-                  notes: change.instructions,
-                  planId: planId,
-                ),
-              );
-            }
-            break;
-
-          case StagedMedicationChangeType.stop:
-            if (change.originalOrder != null) {
-              await _db.updateMedicationOrderStatus(
-                change.originalOrder!.id,
-                MedicationOrderStatus.discontinued,
-                clinicianName: change.clinicianName,
-                clinicianId: change.clinicianId,
-                reason: change.reason ?? 'Discontinued via clinical plan',
-                planId: planId,
-              );
-              // Cancel future occurrences
-              final futureOccs = occurrences.where((o) =>
-                  o.medicationOrderId == change.originalOrder!.id &&
-                  o.scheduledDateTime.isAfter(now) &&
-                  o.status == DoseOccurrenceStatus.scheduled).toList();
-              if (futureOccs.isNotEmpty) {
-                await _db.saveDoseOccurrences(
-                  futureOccs.map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled)).toList(),
-                );
-              }
-              await _db.logMedicationOrderAction(
-                MedicationOrderActionLog(
-                  id: '',
-                  medicationOrderId: change.originalOrder!.id,
-                  medicationName: change.originalOrder!.medicationName,
-                  actionType: MedicationOrderActionType.stop,
-                  performedById: change.clinicianId,
-                  performedAt: now,
-                  reason: change.reason ?? 'Discontinued',
-                  planId: planId,
-                ),
-              );
-            }
-            break;
+        if (change.changeType == StagedMedicationChangeType.resume &&
+            change.originalOrder != null) {
+          await _backfillHeldOccurrencesOnResume(
+            orderId: change.originalOrder!.id,
+            order: change.originalOrder!,
+            patientId: patientId,
+            encounterId: encounterId,
+            clinicianId: change.clinicianId,
+            resumeTime: now,
+          );
         }
       }
 

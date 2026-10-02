@@ -19,6 +19,7 @@ import '../models/clinical_note_type.dart';
 import '../models/clinical_authorship.dart';
 import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
+import '../models/staged_medication_change.dart';
 import '../models/clinical_plan_template.dart';
 import '../models/clinical_value_interpretation.dart';
 import '../models/clinical_service.dart';
@@ -4679,6 +4680,24 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> setClinicalPlanStatus(String planId, PlanStatus status) async {
+    try {
+      final rows = await _db
+          .from('plans')
+          .update({
+            'status': status.name,
+            'updated_at': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+          })
+          .eq('id', planId)
+          .select('id');
+      if (rows.isEmpty) throw StateError(kPlanNotUpdatedMessage);
+    } on PostgrestException catch (e) {
+      // plans_guard_close names what is still open.
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> deleteClinicalPlan(String planId) async {
     await _db.from('plans').delete().eq('id', planId);
   }
@@ -5560,6 +5579,91 @@ class SupabaseDatabaseService implements DatabaseService {
       },
     );
     return result as String;
+  }
+
+  @override
+  Future<String> commitMedicationChanges({
+    required ClinicalPlan plan,
+    required List<StagedMedicationChange> changes,
+  }) async {
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final now = DateTime.now();
+    final planRow = _toRow(
+      plan
+          .copyWith(
+            createdById: plan.createdById ?? user?.uid,
+            createdAt: now,
+            updatedAt: now,
+          )
+          .toMap(),
+      drop: {'id'},
+    );
+    Map<String, dynamic> orderRow(MedicationOrder o) =>
+        _toRow(o.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
+    List<Map<String, dynamic>> doses(MedicationOrder preview) =>
+        MedicationSchedulerService.calculateDoseOccurrences(preview)
+            .map((d) => _toRow(d.toMap(), drop: {'id', 'medicationOrderId'}))
+            .toList();
+
+    // In the order staged: each may depend on the one before.
+    final ops = <Map<String, dynamic>>[
+      for (final c in changes)
+        switch (c.changeType) {
+          StagedMedicationChangeType.add => {
+              'kind': 'start',
+              'order': orderRow(c.newOrder!),
+              'occurrences': doses(c.newOrder!.copyWith(id: 'preview')),
+              'medication_name': c.newOrder!.medicationName,
+              'reason': c.newOrder!.indication ?? 'Prescription added via clinical plan',
+            },
+          // As modifyMedicationOrderAtomic: its effective time, its lock,
+          // a running infusion settled.
+          StagedMedicationChangeType.adjust => {
+              'kind': 'adjust_at',
+              'target_order_id': c.originalOrder!.id,
+              'order': orderRow(c.newOrder!),
+              'occurrences': doses(c.newOrder!.copyWith(
+                id: 'preview',
+                parentOrderId: c.originalOrder!.id,
+                startAt: c.effectiveDate,
+                status: MedicationOrderStatus.active,
+              )),
+              'effective_at': AppDateTimeUtils.toUtcIsoRequired(c.effectiveDate),
+              'reason': c.reason ?? 'Regimen adjusted via clinical plan',
+              'changes': c.changes,
+              'clinician_name': c.clinicianName,
+              'medication_name': c.newOrder!.medicationName,
+            },
+          StagedMedicationChangeType.hold ||
+          StagedMedicationChangeType.resume ||
+          StagedMedicationChangeType.stop => {
+              'kind': c.changeType.name,
+              'target_order_id': c.originalOrder!.id,
+              'medication_name': c.originalOrder!.medicationName,
+              'reason': c.reason ??
+                  switch (c.changeType) {
+                    StagedMedicationChangeType.hold => 'Placed on hold via clinical plan',
+                    StagedMedicationChangeType.resume => 'Resumed via clinical plan',
+                    _ => 'Discontinued via clinical plan',
+                  },
+              'clinician_name': c.clinicianName,
+            },
+        },
+    ];
+
+    try {
+      final planId = await _db.rpc(
+        'commit_medication_changes',
+        params: {'p_plan': planRow, 'p_changes': ops},
+      );
+      return planId as String;
+    } on PostgrestException catch (e) {
+      final refusal = _allergyRefusal(e);
+      if (refusal != null) throw refusal;
+      throw StateError('${e.message} Nothing was changed.');
+    }
   }
 
   @override

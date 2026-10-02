@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -42,6 +44,15 @@ class MciEncounterOrdersDispositionTab extends StatefulWidget {
 class _MciEncounterOrdersDispositionTabState
     extends State<MciEncounterOrdersDispositionTab> {
   bool _isOrderingPreset = false;
+
+  /// Placing an order needs create_clinical_plan, as place_orders does (the
+  /// actions policies): editing the encounter is not enough. The buttons
+  /// were shown to the ward, whose taps came back as a policy error. The
+  /// ward gives a verbal order from the Orders tab instead.
+  bool get _canOrder =>
+      widget.canEdit &&
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
   bool _isUpdatingDisposition = false;
 
   /// A transfusion or fluid shortcut: the fluid form, opened on it, so the
@@ -293,8 +304,10 @@ class _MciEncounterOrdersDispositionTabState
               const SizedBox(height: 20),
 
               // ── 2. STAT MCI ORDER BUNDLES (ONE-TAP PRESETS) ──
-              _buildStatPresetsSection(theme, isDark),
-              const SizedBox(height: 20),
+              if (_canOrder) ...[
+                _buildStatPresetsSection(theme, isDark),
+                const SizedBox(height: 20),
+              ],
 
               // ── 3. ACTIVE ENCOUNTER ORDERS & WORKLIST ──
               _buildActiveOrdersSection(theme, isDark),
@@ -559,7 +572,7 @@ class _MciEncounterOrdersDispositionTabState
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),
-                onPressed: () => ClinicalPlanFormView.open(
+                onPressed: () => ClinicalPlanFormView.openOrders(
                   context,
                   encounterId: widget.encounter.id,
                   encounter: widget.encounter,

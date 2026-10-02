@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
@@ -98,7 +101,38 @@ void main() {
     expect(find.text('Record Vitals'), findsOneWidget);
   });
 
+  /// Signs in as [role]: placing an order needs create_clinical_plan.
+  Future<void> signInAs(WidgetTester tester, String role) async {
+    final auth = Get.put(AuthController(AuthRepository(Get.find<AuthService>())));
+    auth.user.value = UserProfile(uid: 'u1', name: 'Test', email: 't@x.org', role: role);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  testWidgets('the ward is not offered stat orders it may not place', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+    await signInAs(tester, 'nurse');
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MciEncounterOrdersDispositionTab(
+              patient: testPatient,
+              encounter: testEncounter,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Stat MCI Order Presets (One-Tap)'), findsNothing);
+  });
+
   testWidgets('MciEncounterOrdersDispositionTab renders Stat Presets and Rapid Disposition', (tester) async {
+    await signInAs(tester, 'doctor');
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());

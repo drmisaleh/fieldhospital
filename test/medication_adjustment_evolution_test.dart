@@ -90,6 +90,9 @@ void main() {
         updatedAt: now,
       );
       medCtrl.orders.assignAll([originalOrder]);
+      // The database holds the order being changed, as the chart's does:
+      // the commit refuses a change to one it cannot find.
+      await db.createMedicationOrder(originalOrder);
 
       // Stage an adjustment with structured reason: Renal adjustment
       final adjustedOrder = originalOrder.copyWith(

@@ -56,6 +56,26 @@ comment on column public.plans.kind is
   '''plan'' for a clinical plan; ''orders'' for the encounter''s one list of '
   'orders placed outside any plan (place_orders).';
 
+-- create_clinical_plan, merges and seeds insert through
+-- jsonb_populate_record, which leaves a key the row does not carry null
+-- rather than defaulted - and no client sends kind. A plans row is a plan
+-- unless it says otherwise.
+create or replace function public.plans_default_kind()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.kind := coalesce(new.kind, 'plan');
+  return new;
+end;
+$$;
+
+drop trigger if exists plans_default_kind on public.plans;
+create trigger plans_default_kind
+  before insert on public.plans
+  for each row execute function public.plans_default_kind();
+
 create unique index if not exists plans_one_order_list_per_encounter
   on public.plans (encounter_id)
   where kind = 'orders';

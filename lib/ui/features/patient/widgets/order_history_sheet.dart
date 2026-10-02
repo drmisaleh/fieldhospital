@@ -18,7 +18,7 @@ import 'order_row.dart';
 /// An order's history, oldest first: who ordered it, took it on, carried it
 /// out, signed its result off or stopped it - and why - and when. Tapping an
 /// order with no screen of its own to be worked on used to do nothing.
-class OrderHistorySheet extends StatelessWidget {
+class OrderHistorySheet extends StatefulWidget {
   final ClinicalAction action;
 
   const OrderHistorySheet({super.key, required this.action});
@@ -32,8 +32,23 @@ class OrderHistorySheet extends StatelessWidget {
       );
 
   @override
+  State<OrderHistorySheet> createState() => _OrderHistorySheetState();
+}
+
+class _OrderHistorySheetState extends State<OrderHistorySheet> {
+  ClinicalAction get action => widget.action;
+
+  /// Asked once, when the sheet opens. They were made in build, so every
+  /// rebuild - the keyboard, a theme change - asked the database again and
+  /// opened another live query (AGENTS.md, rule 2).
+  late final Future<List<ActionEvent>> _events =
+      Get.find<DatabaseService>().getActionEvents(action.id);
+  late final Stream<List<StandingOrderCheck>> _checks = isStandingOrder(action)
+      ? Get.find<DatabaseService>().getStandingOrderChecksForEncounterStream(action.encounterId)
+      : Stream<List<StandingOrderCheck>>.value(const []);
+
+  @override
   Widget build(BuildContext context) {
-    final db = Get.find<DatabaseService>();
     final surfaces = AppSurfaces.of(context);
     final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
     String? name(String? by) => by == null ? null : auth?.getUserName(by, fallback: by) ?? by;
@@ -46,10 +61,6 @@ class OrderHistorySheet extends StatelessWidget {
       final navigator = Navigator.of(context);
       if (await change(context, action)) navigator.pop();
     }
-
-    final checks = isStandingOrder(action)
-        ? db.getStandingOrderChecksForEncounterStream(action.encounterId)
-        : Stream<List<StandingOrderCheck>>.value(const []);
 
     return SafeArea(
       child: ConstrainedBox(
@@ -82,9 +93,9 @@ class OrderHistorySheet extends StatelessWidget {
               const SizedBox(height: 16),
               Flexible(
                 child: FutureBuilder<List<ActionEvent>>(
-                  future: db.getActionEvents(action.id),
+                  future: _events,
                   builder: (context, events) => StreamBuilder<List<StandingOrderCheck>>(
-                    stream: checks,
+                    stream: _checks,
                     builder: (context, checked) {
                       if (!events.hasData && !events.hasError) {
                         return const Center(

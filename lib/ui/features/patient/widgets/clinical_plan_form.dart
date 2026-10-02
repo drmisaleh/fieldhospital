@@ -132,7 +132,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _narrativeController = TextEditingController();
   PlanType _selectedPlanType = PlanType.initialManagement;
   bool _hasInitialManagementPlan = false;
-  StreamSubscription? _plansPatientSub;
   StreamSubscription? _plansEncounterSub;
   bool _isSaving = false;
   bool _isNarrativeCustomized = false;
@@ -840,11 +839,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     return null;
   }
 
+  /// Whether [p] is this encounter's Initial Management plan: each
+  /// encounter has its own, a readmission included.
+  bool _isThisEncountersInitialPlan(ClinicalPlan p) =>
+      p.planType == PlanType.initialManagement &&
+      (p.encounterId.isEmpty || p.encounterId == widget.encounterId);
+
   @override
   void initState() {
     super.initState();
     _hasInitialManagementPlan = widget.hasInitialManagementPlan ??
-        (widget.existingPlans?.any((p) => p.planType == PlanType.initialManagement) ?? false);
+        (widget.existingPlans?.any(_isThisEncountersInitialPlan) ?? false);
 
     // External referral is a disposition order to referToHospital; a link
     // naming the referral section opens that form.
@@ -915,7 +920,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
 
     void checkPlansList(List<ClinicalPlan> list) {
-      final hasInit = list.any((p) => p.planType == PlanType.initialManagement);
+      final hasInit = list.any(_isThisEncountersInitialPlan);
       if (hasInit && !_hasInitialManagementPlan) {
         if (mounted) {
           setState(() {
@@ -946,11 +951,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     try {
       final db = _resolveDb();
       if (db != null) {
-        if (widget.patientId.isNotEmpty) {
-          _plansPatientSub = db
-              .getPlansForPatientStream(widget.patientId)
-              .listen(checkPlansList, onError: (_) {});
-        }
+        // The encounter's plans only: an Initial Management plan from a past
+        // admission used to hide the type from a readmission's first plan.
         if (widget.encounterId.isNotEmpty) {
           _plansEncounterSub = db
               .getPlansForEncounterStream(widget.encounterId)
@@ -1035,7 +1037,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _templatesSub?.cancel();
     // Leaving by any route but Save or Discard: keep what was typed.
     _syncDraft();
-    _plansPatientSub?.cancel();
     _plansEncounterSub?.cancel();
     _dxEncounterSub?.cancel();
     _dxPatientSub?.cancel();
@@ -2890,48 +2891,124 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       return;
     }
 
-    if (_stagedActions.isEmpty) {
-      // Auto-stage active category action if user filled the form
-      if (_selectedCategory == ActionCategory.laboratory &&
-          _selectedLabTests.isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.radiology &&
-          _imagingBodySiteController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.procedure &&
-          _procNameController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.bedsideIntervention &&
-          _bedsideNameController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.consultation &&
-          _consultReasonController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.surgery &&
-          _surgeryProcedureController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.disposition) {
-        _addCurrentAction();
-      }
-    }
-
-    if (_stagedActions.isEmpty) {
-      AppToast.snackbar(
-        'Validation Error',
-        widget.outsidePlan
-            ? 'Select or add at least one order'
-            : 'Please select or add at least one clinical action to the plan',
-      );
-      return;
-    }
-
     _saveInFlight = true;
     try {
+      if (!await _stageWhatIsFilledIn()) return;
+
+      if (_stagedActions.isEmpty) {
+        AppToast.snackbar(
+          'Validation Error',
+          widget.outsidePlan
+              ? 'Select or add at least one order'
+              : 'Please select or add at least one clinical action to the plan',
+        );
+        return;
+      }
+
       await _saveStaged(authCtrl);
     } finally {
       _saveInFlight = false;
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  /// What is filled in on the section on screen but not added yet, by name;
+  /// null when nothing is, or what is there is already staged (some fields
+  /// keep their value after Add). Medication, care orders and disposition
+  /// are staged by their own buttons and are not guessed at.
+  String? _unaddedOrder() {
+    String text(TextEditingController c) => c.text.trim();
+    bool staged<T extends ClinicalAction>(bool Function(T) same) =>
+        _stagedActions.whereType<T>().any(same);
+    switch (_selectedCategory) {
+      case ActionCategory.laboratory:
+        return _selectedLabTests.isEmpty ? null : _selectedLabTests.join(', ');
+      case ActionCategory.radiology:
+        final site = text(_imagingBodySiteController);
+        if (site.isEmpty ||
+            staged<RadiologyActionOrder>((a) => a.bodySite == site && a.modality == _imagingModality)) {
+          return null;
+        }
+        return '$_imagingModality $site';
+      case ActionCategory.procedure:
+        final name = text(_procNameController);
+        return name.isEmpty || staged<ProcedureActionOrder>((a) => a.procedureName == name) ? null : name;
+      case ActionCategory.bedsideIntervention:
+        final name = text(_bedsideNameController);
+        return name.isEmpty ? null : name;
+      case ActionCategory.consultation:
+        return text(_consultReasonController).isEmpty ? null : '$_consultSpecialty consultation';
+      case ActionCategory.surgery:
+        final name = text(_surgeryProcedureController);
+        return name.isEmpty || staged<SurgeryActionOrder>((a) => a.procedureName == name) ? null : name;
+      case ActionCategory.monitoring:
+        final parameter = text(_monParamController);
+        return parameter.isEmpty || staged<MonitoringActionOrder>((a) => a.parameter == parameter)
+            ? null
+            : parameter;
+      case ActionCategory.nursingInstruction:
+        if (_careKind != null) return null;
+        final instruction = text(_nursingInstructionController);
+        return instruction.isEmpty ||
+                staged<NursingInstructionActionOrder>((a) => a.instruction == instruction)
+            ? null
+            : instruction;
+      case ActionCategory.followUp:
+        final title = text(_followUpTitleController);
+        return title.isEmpty ? null : title;
+      case ActionCategory.medication:
+      case ActionCategory.disposition:
+      case ActionCategory.referral:
+        return null;
+    }
+  }
+
+  /// Adds what is filled in on the section on screen but not added: on its
+  /// own when nothing else is staged, as before; otherwise after asking -
+  /// Save used to leave it out without a word. False when the clinician
+  /// chose to go back.
+  Future<bool> _stageWhatIsFilledIn() async {
+    if (_stagedActions.isEmpty) {
+      if (_selectedCategory == ActionCategory.disposition || _unaddedOrder() != null) {
+        _addCurrentAction();
+      }
+      return true;
+    }
+    final unadded = _unaddedOrder();
+    if (unadded == null) return true;
+    final addIt = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('unadded-order-dialog'),
+        title: Text('Add $unadded too?'),
+        content: Text(
+          '"$unadded" is filled in under ${_selectedCategory.displayName} but '
+          'was not added to the orders.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Go back'),
+          ),
+          OutlinedButton(
+            key: const Key('unadded-leave-out'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Leave it out'),
+          ),
+          FilledButton(
+            key: const Key('unadded-add'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Add it'),
+          ),
+        ],
+      ),
+    );
+    if (addIt == null || !mounted) return false;
+    if (!addIt) return true;
+    final before = _stagedActions.length;
+    _addCurrentAction();
+    // Not added - something it needs is missing, and the toast says what.
+    return _stagedActions.length > before;
   }
 
   /// A save is under way, from its first check to its last write: a second
