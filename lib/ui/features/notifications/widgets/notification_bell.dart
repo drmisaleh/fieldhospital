@@ -328,6 +328,13 @@ class _NotificationTile extends StatelessWidget {
         return LucideIcons.scissors;
       case 'triage_immediate':
         return LucideIcons.shieldAlert;
+      // sweep_follow_ups (20261109100000).
+      case 'follow_up_due':
+      case 'follow_up_overdue':
+        return LucideIcons.calendarClock;
+      // set_encounter_attending (20261108100000).
+      case 'attending_handover':
+        return LucideIcons.stethoscope;
       default:
         return LucideIcons.bell;
     }
