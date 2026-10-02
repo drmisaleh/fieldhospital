@@ -906,6 +906,20 @@ void main() {
     });
   });
 
+  testWidgets('a status filter keeps its colour and icon under the pointer', (tester) async {
+    await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [procedure('p1', 'plan1', 'Wash')]));
+    final chosen = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Pending'));
+    final other = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Ongoing'));
+    final hue = chosen.side!.color;
+    // It used to lose its fill when hovered: white text on a white card.
+    expect(chosen.color!.resolve({WidgetState.selected, WidgetState.hovered}), hue);
+    expect(chosen.color!.resolve({WidgetState.selected}), hue);
+    expect(chosen.showCheckmark, isFalse, reason: 'its own icon, not a checkmark');
+    // One not chosen tints in its own hue, and is plain otherwise.
+    expect(other.color!.resolve({WidgetState.hovered}), isNotNull);
+    expect(other.color!.resolve(<WidgetState>{}), isNull);
+  });
+
   testWidgets('each order type counts what the status filter shows', (tester) async {
     await pumpCentre(
       tester,

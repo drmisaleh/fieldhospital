@@ -583,7 +583,18 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             ],
                           ),
                           selected: _statusFilter == f,
-                          selectedColor: _statusColor(f),
+                          // The chosen filter keeps its hue under the pointer
+                          // (Material dropped it on hover, leaving white text
+                          // on white) and its own icon, not a checkmark; one
+                          // not chosen tints in its hue as it is hovered.
+                          showCheckmark: false,
+                          color: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.selected)
+                                ? _statusColor(f)
+                                : states.contains(WidgetState.hovered)
+                                    ? AppColors.tint(_statusColor(f))
+                                    : null,
+                          ),
                           side: BorderSide(
                             color: _statusFilter == f ? _statusColor(f) : surfaces.border,
                           ),
