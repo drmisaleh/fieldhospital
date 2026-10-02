@@ -97,14 +97,15 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
     super.dispose();
   }
 
-  /// Everyone who may place orders, by name.
+  /// Everyone who may give a verbal order, by name: the doctors, the
+  /// specialists who prescribe among them (cosign_verbal_order).
   List<UserProfile> get _doctors {
     if (!Get.isRegistered<AuthController>()) return const [];
     final auth = Get.find<AuthController>();
     return auth.userCache.values
         .where((u) =>
             u.isActive &&
-            (auth.rolesMap[u.role]?.hasPermission(AppPermissions.createClinicalPlan) ?? false))
+            (auth.rolesMap[u.role]?.hasPermission(AppPermissions.cosignVerbalOrder) ?? false))
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }

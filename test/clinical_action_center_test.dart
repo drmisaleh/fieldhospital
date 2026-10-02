@@ -1883,6 +1883,8 @@ void main() {
           UserProfile(uid: 'd1', name: 'Dr Haddad', email: 'h@x.org', role: 'doctor');
       Get.find<AuthController>().userCache['c1'] =
           UserProfile(uid: 'c1', name: 'Lab Tech', email: 'l@x.org', role: 'labTech');
+      Get.find<AuthController>().userCache['a1'] =
+          UserProfile(uid: 'a1', name: 'Dr Okafor', email: 'o@x.org', role: 'anesthetist');
 
       await tester.tap(find.byKey(const Key('verbal-order-button')));
       await tester.pumpAndSettle();
@@ -1891,7 +1893,9 @@ void main() {
 
       await tester.tap(find.byKey(const Key('verbal-doctor')));
       await tester.pumpAndSettle();
-      expect(find.text('Lab Tech'), findsNothing, reason: 'only those who may place orders');
+      expect(find.text('Lab Tech'), findsNothing, reason: 'only those who may give verbal orders');
+      expect(find.text('Dr Okafor'), findsWidgets,
+          reason: 'an anaesthetist gives orders from theatre and recovery');
       await tester.tap(find.text('Dr Haddad').last);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('verbal-what')), 'FBC, U&E');
@@ -1935,6 +1939,24 @@ void main() {
         findsOneWidget,
         reason: 'the ward draws it meanwhile',
       );
+    });
+
+    testWidgets('is cosigned by an anaesthetist who gave it, though they write no plans',
+        (tester) async {
+      final db = _EncounterDb(orders: [
+        order('mon1', 'plan1', ActionCategory.monitoring, fields: {
+          'parameter': 'Obs',
+          'frequency': 'q15m',
+          ...givenBy('Dr Okafor'),
+          ...seenByNursing,
+        }),
+      ]);
+      await pumpCentre(tester, role: 'anesthetist', db: db);
+      final step = find.byKey(const Key('action-step-mon1'));
+      expect(find.descendant(of: step, matching: find.text('Cosign')), findsOneWidget);
+      await tester.tap(step);
+      await tester.pumpAndSettle();
+      expect(db.cosigned, ['mon1']);
     });
 
     testWidgets('once cosigned, it says so, and asks nothing more', (tester) async {

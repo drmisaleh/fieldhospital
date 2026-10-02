@@ -302,8 +302,8 @@ bool mayTakeActionStep(
       // (release_orders).
       return can(AppPermissions.nursingCarePlans) || can(AppPermissions.createClinicalPlan);
     case ActionStepKind.cosign:
-      // Whoever may place orders attests it (cosign_order).
-      return can(AppPermissions.createClinicalPlan);
+      // Whoever may give a verbal order attests one (cosign_order).
+      return can(AppPermissions.cosignVerbalOrder);
   }
 }
 

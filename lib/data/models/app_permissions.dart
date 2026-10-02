@@ -70,6 +70,12 @@ class AppPermissions {
   /// could keep the ward's care plans without also taking telephone orders.
   static const enterVerbalOrder = 'enter_verbal_order';
 
+  /// Giving an order by voice or telephone - being named as the doctor who
+  /// gave it - and cosigning it (cosign_order). It was whoever may place
+  /// orders, which left out the specialists who prescribe without writing
+  /// plans: an anaesthetist's order from theatre could not be taken.
+  static const cosignVerbalOrder = 'cosign_verbal_order';
+
   // --- Clinical Decisions ---
   static const addDiagnosis = 'add_diagnosis';
   static const createClinicalPlan = 'create_clinical_plan';
@@ -275,6 +281,12 @@ class AppPermissions {
       label: 'Create Clinical Plan',
       category: 'Clinical Decisions',
       description: 'Formulate physician orders, management plans, and consultations',
+    ),
+    AppPermissionItem(
+      code: cosignVerbalOrder,
+      label: 'Give & Cosign Verbal Orders',
+      category: 'Clinical Decisions',
+      description: 'Give an order by voice or telephone for the ward to enter, and cosign it afterwards',
     ),
     AppPermissionItem(
       code: enterProgressNote,

@@ -165,6 +165,17 @@ void main() {
     expect(nurse.hasPermission(AppPermissions.nursingCarePlans), isTrue);
   });
 
+  test('the specialists give and cosign verbal orders, as the other doctors do', () {
+    expect(AppPermissions.all.map((p) => p.code), contains(AppPermissions.cosignVerbalOrder));
+    for (final id in ['doctor', 'surgeon', 'anesthetist']) {
+      final role = MockAuthService.mockRoles.firstWhere((r) => r.id == id);
+      expect(role.hasPermission(AppPermissions.cosignVerbalOrder), isTrue, reason: id);
+    }
+    // The ward enters them; it does not give them.
+    final nurse = MockAuthService.mockRoles.firstWhere((r) => r.id == 'nurse');
+    expect(nurse.hasPermission(AppPermissions.cosignVerbalOrder), isFalse);
+  });
+
   test('no permission is listed twice', () {
     final codes = AppPermissions.all.map((p) => p.code).toList();
     expect(codes.toSet(), hasLength(codes.length));
