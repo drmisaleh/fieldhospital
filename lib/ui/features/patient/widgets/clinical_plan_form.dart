@@ -230,7 +230,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Consult form controllers
   String _consultSpecialty = 'General Surgery';
   final _consultReasonController = TextEditingController();
-  String _consultUrgency = 'routine';
+  /// How soon the consult is wanted. Its urgency is this priority's name.
+  ActionPriority _consultPriority = ActionPriority.routine;
 
   // Surgery inline form controllers & state
   final _surgeryProcedureController = TextEditingController();
@@ -398,7 +399,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _bedsideInstructionsController.text = act.instructions ?? '';
       } else if (act is ConsultationActionOrder) {
         _consultSpecialty = act.specialty;
-        _consultUrgency = act.urgency;
+        _consultPriority = act.priority;
         _consultReasonController.text = act.reason;
       } else if (act is SurgeryActionOrder) {
         _editingSurgeryId = act.id;
@@ -660,6 +661,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'bedsidePriority': _bedsidePriority,
         'procConsent': _procConsent,
         'consultSpecialty': _consultSpecialty,
+        'consultPriority': _consultPriority,
         'surgeryRoom': _surgeryRoom,
         'surgeryUrgency': _surgeryUrgency,
         'surgeryScheduledDate': _surgeryScheduledDate,
@@ -725,6 +727,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _bedsidePriority = read('bedsidePriority', _bedsidePriority);
     _procConsent = read('procConsent', _procConsent);
     _consultSpecialty = read('consultSpecialty', _consultSpecialty);
+    _consultPriority = read('consultPriority', _consultPriority);
     _surgeryRoom = read('surgeryRoom', _surgeryRoom);
     _surgeryUrgency = read('surgeryUrgency', _surgeryUrgency);
     _surgeryScheduledDate = read('surgeryScheduledDate', _surgeryScheduledDate);
@@ -2513,12 +2516,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          priority: _consultUrgency == 'stat'
-              ? ActionPriority.stat
-              : ActionPriority.urgent,
+          // As chosen. It used to be Urgent unless STAT, so a routine
+          // consult went to the top of the orders as needing attention.
+          priority: _consultPriority,
           specialty: _consultSpecialty,
           reason: _consultReasonController.text.trim(),
-          urgency: _consultUrgency,
+          urgency: _consultPriority.name,
         );
         _consultReasonController.clear();
         break;
@@ -5112,15 +5115,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.consultation:
+        // How soon, who, and why - a priority there was none to choose,
+        // with the specialty and the question at full size.
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _priorityChoice(
+              'consult',
+              _consultPriority,
+              (p) => setState(() => _consultPriority = p),
+            ),
+            const SizedBox(height: AppSpacing.md),
             DropdownButtonFormField<String>(
+              key: const Key('consult-specialty'),
               value: _consultSpecialty,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Specialty',
-                isDense: true,
-              ),
+              decoration: const InputDecoration(labelText: 'Specialty'),
               // The wire value is what a discipline portal filters on, so
               // this dropdown is deliberately the only thing that writes one.
               // A specialty loaded from an older order that the catalogue has
@@ -5142,12 +5152,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ],
               onChanged: (v) => setState(() => _consultSpecialty = v!),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.md),
             TextField(
+              key: const Key('consult-reason'),
               controller: _consultReasonController,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 labelText: 'Reason for Consultation',
-                isDense: true,
+                hintText: 'The question for the specialist',
               ),
             ),
           ],

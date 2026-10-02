@@ -249,6 +249,39 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // A consult went in as Urgent unless it was STAT: every routine consult
+    // stood at the top of the orders as needing attention.
+    Future<ConsultationActionOrder> placeConsult(
+      WidgetTester tester, {
+      ActionPriority? priority,
+    }) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.consultation);
+      expect(find.byKey(const Key('consult-specialty')), findsOneWidget);
+      if (priority != null) {
+        await tester.tap(find.byKey(Key('consult-priority-${priority.name}')));
+        await tester.pumpAndSettle();
+      }
+      await tester.enterText(find.byKey(const Key('consult-reason')), 'Fitness for theatre');
+      await tester.tap(find.text('Add ${ActionCategory.consultation.displayName} Action'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      return db.placed.single.single as ConsultationActionOrder;
+    }
+
+    testWidgets('a routine consult goes in routine', (tester) async {
+      final consult = await placeConsult(tester);
+      expect(consult.priority, ActionPriority.routine);
+      expect(consult.urgency, 'routine');
+      expect(consult.reason, 'Fitness for theatre');
+    });
+
+    testWidgets('a consult goes in at the priority chosen', (tester) async {
+      final consult = await placeConsult(tester, priority: ActionPriority.stat);
+      expect(consult.priority, ActionPriority.stat);
+      expect(consult.urgency, 'stat');
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);
