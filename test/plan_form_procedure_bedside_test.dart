@@ -12,7 +12,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
 
-/// The plan's procedure section: a priority to choose (there was none),
+/// The plan's procedure and bedside sections: a priority to choose (there was none),
 /// the procedure from the common ones or typed, the indication, and
 /// consent on a line of its own - where the name had its examples crammed
 /// into its label and the consent squeezed beside it.
@@ -23,7 +23,10 @@ void main() {
   });
   tearDown(Get.reset);
 
-  Future<void> pumpForm(WidgetTester tester) async {
+  Future<void> pumpForm(
+    WidgetTester tester, {
+    ActionCategory category = ActionCategory.procedure,
+  }) async {
     Get.put<DatabaseService>(MockDatabaseService());
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
     auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
@@ -33,11 +36,11 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(GetMaterialApp(
       theme: AppTheme.lightTheme,
-      home: const Scaffold(
+      home: Scaffold(
         body: ClinicalPlanForm(
           patientId: 'p1',
           encounterId: 'e1',
-          initialCategory: ActionCategory.procedure,
+          initialCategory: category,
         ),
       ),
     ));
@@ -96,5 +99,45 @@ void main() {
     expect(find.textContaining('Chest tube insertion'), findsWidgets);
     expect(find.text('Actions in this Plan (1)'), findsOneWidget);
     await unmount(tester);
+  });
+
+  group('a bedside intervention, as a procedure', () {
+    Finder intervention() => find.byKey(const Key('bedside-name'));
+
+    testWidgets('has a priority to choose, and the common interventions suggested',
+        (tester) async {
+      await pumpForm(tester, category: ActionCategory.bedsideIntervention);
+      for (final p in ActionPriority.values) {
+        expect(find.byKey(Key('bedside-priority-${p.name}')), findsOneWidget);
+      }
+      await tester.tap(intervention());
+      await tester.enterText(intervention(), 'insert');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('suggestion-Insert urinary catheter')), findsOneWidget);
+      expect(find.byKey(const Key('suggestion-12-lead ECG')), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('the order staged is the intervention chosen, at its priority',
+        (tester) async {
+      await pumpForm(tester, category: ActionCategory.bedsideIntervention);
+      await tester.tap(find.byKey(const Key('bedside-priority-stat')));
+      await tester.tap(intervention());
+      await tester.enterText(intervention(), 'NG');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('suggestion-Insert NG tube')));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('bedside-instructions')), 'Free drainage');
+
+      final add = find.text('Add Bedside Intervention Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Insert NG tube'), findsWidgets);
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      await unmount(tester);
+    });
   });
 }

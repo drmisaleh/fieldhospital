@@ -224,6 +224,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Bedside form controllers
   final _bedsideNameController = TextEditingController();
   final _bedsideInstructionsController = TextEditingController();
+  final _bedsideNameFocus = FocusNode();
   ActionPriority _bedsidePriority = ActionPriority.routine;
 
   // Consult form controllers
@@ -656,6 +657,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'imagingContrast': _imagingContrast,
         'imagingPriority': _imagingPriority,
         'procPriority': _procPriority,
+        'bedsidePriority': _bedsidePriority,
         'procConsent': _procConsent,
         'consultSpecialty': _consultSpecialty,
         'surgeryRoom': _surgeryRoom,
@@ -720,6 +722,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _imagingContrast = read('imagingContrast', _imagingContrast);
     _imagingPriority = read('imagingPriority', _imagingPriority);
     _procPriority = read('procPriority', _procPriority);
+    _bedsidePriority = read('bedsidePriority', _bedsidePriority);
     _procConsent = read('procConsent', _procConsent);
     _consultSpecialty = read('consultSpecialty', _consultSpecialty);
     _surgeryRoom = read('surgeryRoom', _surgeryRoom);
@@ -1072,6 +1075,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _procNameFocus.dispose();
     _bedsideNameController.dispose();
     _bedsideInstructionsController.dispose();
+    _bedsideNameFocus.dispose();
     _consultReasonController.dispose();
     _monParamController.dispose();
     _monFreqController.dispose();
@@ -5072,22 +5076,36 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.bedsideIntervention:
+        // As a procedure: a priority (there was none to choose), the
+        // intervention from the common ones or typed - its examples used to
+        // be crammed into its label - and the instructions.
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              controller: _bedsideNameController,
-              decoration: const InputDecoration(
-                labelText:
-                    'Intervention (Foley, NGT, ECG, Oxygen, Nebulization)',
-                isDense: true,
-              ),
+            _priorityChoice(
+              'bedside',
+              _bedsidePriority,
+              (p) => setState(() => _bedsidePriority = p),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.md),
+            _suggestingField(
+              fieldKey: const Key('bedside-name'),
+              controller: _bedsideNameController,
+              focusNode: _bedsideNameFocus,
+              label: 'Intervention',
+              hint: 'Pick a common intervention or type one',
+              options: [for (final p in OrderPresets.bedside) p.text],
+            ),
+            const SizedBox(height: AppSpacing.md),
             TextField(
+              key: const Key('bedside-instructions'),
               controller: _bedsideInstructionsController,
+              minLines: 1,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 labelText: 'Specific Instructions',
-                isDense: true,
+                hintText: 'e.g. 16 Fr, measure output hourly',
               ),
             ),
           ],
