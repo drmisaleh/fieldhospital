@@ -49,6 +49,7 @@ import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/order_duplicates.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/app_buttons.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -4893,28 +4894,27 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           children: [
             if (widget.isErEncounter)
               Container(
-                margin: const EdgeInsets.only(bottom: 12),
+                key: const Key('med-er-stat-only'),
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xFFEF4444).withValues(alpha: 0.4),
-                  ),
+                  color: AppColors.tint(context.colors.danger),
+                  borderRadius: AppRadius.buttonAll,
+                  border: Border.all(color: AppColors.tintBorder(context.colors.danger)),
                 ),
-                child: const Row(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(LucideIcons.siren, color: Color(0xFFDC2626), size: 16),
-                    SizedBox(width: 8),
+                    Icon(LucideIcons.siren, color: context.colors.dangerStrong, size: AppDimensions.iconSm),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'ER Encounter Restriction: Only STAT (Immediate) medication orders are permitted in Emergency care.',
-                        style: TextStyle(
-                          color: Color(0xFF991B1B),
-                          fontSize: 11,
+                        'ER: STAT (immediate) medication orders only.',
+                        style: context.text.bodySmall.copyWith(
+                          color: context.colors.dangerStrong,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -4923,159 +4923,75 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 ),
               ),
 
-            // Revamped Prominent Order Action Starting Points Bar
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0F172A)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0),
+            // What is on the chart already, then what may be done: start a
+            // medicine - what is done most - or change one. These were five
+            // fixed-width tiles in small print inside a card of their own,
+            // every one offered whether or not there was anything to change.
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xxs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Medication orders', style: context.text.cardTitle),
+                Text(
+                  activeCount + heldCount == 0
+                      ? 'none active or held'
+                      : '$activeCount active · $heldCount held',
+                  key: const Key('med-counts'),
+                  style: context.text.caption,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('med-action-add'),
+                onPressed: _openStartMedicationAction,
+                style: AppButtonStyles.filledIn(ActionCategory.medication.color),
+                icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
+                label: const Text('Add medication'),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF059669,
-                          ).withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          LucideIcons.pill,
-                          color: Color(0xFF059669),
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Medication Order Actions',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                            Text(
-                              'Select an action starting point to configure or modify a prescription',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark
-                                    ? const Color(0xFF94A3B8)
-                                    : const Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (activeCount > 0 || heldCount > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFECFDF5),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFA7F3D0)),
-                          ),
-                          child: Text(
-                            '$activeCount Active • $heldCount Held',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF065F46),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 5 Order Action Cards Grid
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _buildPlanOrderActionCard(
-                        title: 'ADD',
-                        subtitle: 'Prescribe new regimen',
-                        icon: LucideIcons.plusCircle,
-                        color: const Color(0xFF059669),
-                        bgColor: isDark
-                            ? const Color(0xFF064E3B).withValues(alpha: 0.3)
-                            : const Color(0xFFECFDF5),
-                        borderColor: const Color(0xFFA7F3D0),
-                        onTap: _openStartMedicationAction,
-                      ),
-                      _buildPlanOrderActionCard(
-                        title: 'ADJUST',
-                        subtitle: 'Modify dose / route / freq',
-                        icon: LucideIcons.sliders,
-                        color: Colors.amber.shade900,
-                        bgColor: isDark
-                            ? const Color(0xFF78350F).withValues(alpha: 0.3)
-                            : const Color(0xFFFFFBEB),
-                        borderColor: const Color(0xFFFDE68A),
-                        onTap: _openAdjustMedicationAction,
-                      ),
-                      _buildPlanOrderActionCard(
-                        title: 'HOLD',
-                        subtitle: 'Pause administration',
-                        icon: LucideIcons.pauseCircle,
-                        color: const Color(0xFFD97706),
-                        bgColor: isDark
-                            ? const Color(0xFF7C2D12).withValues(alpha: 0.3)
-                            : const Color(0xFFFFF7ED),
-                        borderColor: const Color(0xFFFED7AA),
-                        onTap: _openHoldMedicationAction,
-                      ),
-                      _buildPlanOrderActionCard(
-                        title: 'RESUME',
-                        subtitle: 'Re-activate held order',
-                        icon: LucideIcons.playCircle,
-                        color: const Color(0xFF2563EB),
-                        bgColor: isDark
-                            ? const Color(0xFF1E3A8A).withValues(alpha: 0.3)
-                            : const Color(0xFFEFF6FF),
-                        borderColor: const Color(0xFFBFDBFE),
-                        onTap: _openResumeMedicationAction,
-                      ),
-                      _buildPlanOrderActionCard(
-                        title: 'STOP',
-                        subtitle: 'Discontinue active order',
-                        icon: LucideIcons.octagonAlert,
-                        color: const Color(0xFFDC2626),
-                        bgColor: isDark
-                            ? const Color(0xFF7F1D1D).withValues(alpha: 0.3)
-                            : const Color(0xFFFEF2F2),
-                        borderColor: const Color(0xFFFCA5A5),
-                        onTap: _openStopMedicationAction,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                _medicationChange(
+                  key: 'adjust',
+                  label: 'Adjust',
+                  hint: 'Modify dose / route / frequency of an active medication',
+                  icon: LucideIcons.sliders,
+                  count: activeCount,
+                  onPressed: _openAdjustMedicationAction,
+                ),
+                _medicationChange(
+                  key: 'hold',
+                  label: 'Hold',
+                  hint: 'Pause an active medication',
+                  icon: LucideIcons.pauseCircle,
+                  count: activeCount,
+                  onPressed: _openHoldMedicationAction,
+                ),
+                _medicationChange(
+                  key: 'resume',
+                  label: 'Resume',
+                  hint: 'Re-activate a held medication',
+                  icon: LucideIcons.playCircle,
+                  count: heldCount,
+                  onPressed: _openResumeMedicationAction,
+                ),
+                _medicationChange(
+                  key: 'stop',
+                  label: 'Stop',
+                  hint: 'Discontinue an active or held medication',
+                  icon: LucideIcons.octagonAlert,
+                  count: activeCount + heldCount,
+                  onPressed: _openStopMedicationAction,
+                  destructive: true,
+                ),
+              ],
             ),
           ],
         );
@@ -7318,73 +7234,27 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
-  Widget _buildPlanOrderActionCard({
-    required String title,
-    required String subtitle,
+  /// A change to a medicine already on the chart, saying how many it may
+  /// apply to - and offered only when there is one: Hold with nothing
+  /// active opened a dialog with nothing in it.
+  Widget _medicationChange({
+    required String key,
+    required String label,
+    required String hint,
     required IconData icon,
-    required Color color,
-    required Color bgColor,
-    required Color borderColor,
-    required VoidCallback onTap,
+    required int count,
+    required VoidCallback onPressed,
+    bool destructive = false,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          width: 142,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: borderColor, width: 1.5),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: color, size: 16),
-                  ),
-                  Icon(
-                    LucideIcons.arrowUpRight,
-                    color: color.withValues(alpha: 0.6),
-                    size: 14,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: color,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: color.withValues(alpha: 0.8),
-                  height: 1.2,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
+    final hue = destructive ? context.colors.dangerStrong : null;
+    return Tooltip(
+      message: count == 0 ? '$hint - there is none' : hint,
+      child: OutlinedButton.icon(
+        key: Key('med-action-$key'),
+        onPressed: count == 0 ? null : onPressed,
+        style: hue == null ? null : OutlinedButton.styleFrom(foregroundColor: hue),
+        icon: Icon(icon, size: AppDimensions.iconSm),
+        label: Text(count == 0 ? label : '$label ($count)'),
       ),
     );
   }

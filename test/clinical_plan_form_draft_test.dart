@@ -462,7 +462,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap 'ADD' card to stage a new medication
-      final addCard = find.text('ADD');
+      final addCard = find.byKey(const Key('med-action-add'));
       await tester.ensureVisible(addCard);
       await tester.tap(addCard);
       await tester.pumpAndSettle();

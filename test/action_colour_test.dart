@@ -17,7 +17,7 @@ void main() {
     'patient/widgets/clinical_action_center_widget.dart': 3, // ongoing: filter, sections
     'patient/views/patient_timeline_view.dart': 1, // medication "resume"
     'patient/widgets/administer_medication_dialog.dart': 1, // dose tile
-    'patient/widgets/clinical_plan_form.dart': 2, // "resume", elective
+    'patient/widgets/clinical_plan_form.dart': 1, // elective
     'patient/widgets/er/er_fast_disposition_bar.dart': 2, // admit to ward
     'patient/widgets/er/er_stat_orders_panel.dart': 2, // fluid presets
     'patient/widgets/fluid_order_panel.dart': 1, // warning: info
