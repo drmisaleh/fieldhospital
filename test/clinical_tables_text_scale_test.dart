@@ -37,6 +37,7 @@ void main() {
     LabResultFlag flag = LabResultFlag.normal,
     required DateTime at,
     required String actionId,
+    bool isExternal = false,
   }) =>
       LabResult(
         id: id,
@@ -53,9 +54,13 @@ void main() {
         flag: flag,
         reportedAt: at,
         createdAt: at,
+        isExternal: isExternal,
+        externalFacility: isExternal ? 'District Hospital' : null,
+        externalCollectedAt: isExternal ? at : null,
       );
 
-  // Six draws, each its own order; the latest potassium was corrected.
+  // Six draws, each its own order; the latest potassium was corrected. One
+  // more came from an outside lab, whose column is badged in the header.
   final results = [
     result('k0-first', 'k', 'Potassium', 5.2,
         actionId: 'act0', at: now.subtract(const Duration(minutes: 30))),
@@ -70,6 +75,10 @@ void main() {
           actionId: 'act$i',
           at: now.subtract(Duration(hours: 6 * i))),
     ],
+    result('na-ext', 'na', 'Sodium', 140,
+        actionId: 'act-ext',
+        isExternal: true,
+        at: now.subtract(const Duration(hours: 40))),
   ];
 
   Future<void> pumpFlowsheet(

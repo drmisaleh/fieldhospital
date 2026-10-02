@@ -464,9 +464,10 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     final dims = _FlowsheetDimensions.of(context);
     return Column(
       children: [
-        // Frozen Header Row
+        // Frozen Header Row. It grows to its tallest column: an outside lab's
+        // column carries a badge above its date and time.
         Container(
-          height: dims.headerHeight,
+          constraints: BoxConstraints(minHeight: dims.headerHeight),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
             border: Border(
@@ -476,93 +477,97 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
               ),
             ),
           ),
-          child: Row(
-            children: [
-              // Frozen Top-Left Header: Test Name / Ref Range
-              Container(
-                width: dims.rowHeaderWidth,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                alignment: Alignment.centerLeft,
-                decoration: BoxDecoration(
-                  border: Border(
-                    right: BorderSide(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Frozen Top-Left Header: Test Name / Ref Range
+                Container(
+                  width: dims.rowHeaderWidth,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      right: BorderSide(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                      ),
                     ),
                   ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.testTubes, size: 14),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Component (Analyte)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                      ),
-                    ),
-                    Text(
-                      'Ref Range',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: surfaces.mutedText,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Scrollable Top Header: Timestamps
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: _headerHScrollCtrl,
-                  scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: matrix.columns.map((col) {
-                      return Container(
-                        width: dims.colWidth,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          border: Border(
-                            right: BorderSide(
-                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    children: [
+                      const Icon(LucideIcons.testTubes, size: 14),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Component (Analyte)',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
+                      Text(
+                        'Ref Range',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: surfaces.mutedText,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Scrollable Top Header: Timestamps
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: _headerHScrollCtrl,
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: matrix.columns.map((col) {
+                        return Container(
+                          width: dims.colWidth,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(
+                                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                              ),
                             ),
                           ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (col.isExternal)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: AppBadge(
-                                  label: 'EXT',
-                                  color: context.colors.accent,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (col.isExternal)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: AppBadge(
+                                    label: 'EXT',
+                                    color: context.colors.accent,
+                                  ),
+                                ),
+                              Text(
+                                col.formattedDate,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                            Text(
-                              col.formattedDate,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                              Text(
+                                col.formattedTime,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: surfaces.mutedText,
+                                ),
                               ),
-                            ),
-                            Text(
-                              col.formattedTime,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: surfaces.mutedText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
 
