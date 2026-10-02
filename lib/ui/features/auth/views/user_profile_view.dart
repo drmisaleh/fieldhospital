@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/services/storage_service.dart';
 import '../../../widgets/attachment_section.dart';
@@ -527,44 +528,57 @@ class _UserProfileViewState extends State<UserProfileView> {
                         _buildSectionHeader(
                           context,
                           title: 'Appearance Preferences',
-                          subtitle: 'Configure light or dark theme mode',
+                          subtitle: 'Theme mode and text size',
                           icon: LucideIcons.palette,
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: AppSpacing.md),
                         Card(
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(
-                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                            ),
-                          ),
                           child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            padding: const EdgeInsets.all(AppSpacing.lgPlus),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Theme Mode', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                    SizedBox(height: 2),
-                                    Text('Select preferred workspace appearance', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                                  ],
+                                _PreferenceRow(
+                                  title: 'Theme Mode',
+                                  subtitle: 'Select preferred workspace appearance',
+                                  control: DropdownButton<String>(
+                                    value: user.themeMode ?? 'system',
+                                    underline: const SizedBox(),
+                                    items: const [
+                                      DropdownMenuItem(value: 'system', child: Text('System Default')),
+                                      DropdownMenuItem(value: 'light', child: Text('Light Mode')),
+                                      DropdownMenuItem(value: 'dark', child: Text('Dark Mode')),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        authCtrl.updateThemePreference(val);
+                                      }
+                                    },
+                                  ),
                                 ),
-                                DropdownButton<String>(
-                                  value: user.themeMode ?? 'system',
-                                  underline: const SizedBox(),
-                                  items: const [
-                                    DropdownMenuItem(value: 'system', child: Text('System Default')),
-                                    DropdownMenuItem(value: 'light', child: Text('Light Mode')),
-                                    DropdownMenuItem(value: 'dark', child: Text('Dark Mode')),
-                                  ],
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      authCtrl.updateThemePreference(val);
-                                    }
-                                  },
+                                const Divider(height: AppSpacing.xl),
+                                _PreferenceRow(
+                                  key: const Key('profile-text-size'),
+                                  title: 'Text Size',
+                                  subtitle: 'Makes all text larger, on any device you sign in to',
+                                  control: DropdownButton<double>(
+                                    value: AppTextScale.normalize(user.textScale),
+                                    underline: const SizedBox(),
+                                    items: [
+                                      for (final option in AppTextScale.options)
+                                        DropdownMenuItem(
+                                          value: option,
+                                          child: Text(option == AppTextScale.normal
+                                              ? '${AppTextScale.label(option)} (default)'
+                                              : AppTextScale.label(option)),
+                                        ),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        authCtrl.updateTextScalePreference(val);
+                                      }
+                                    },
+                                  ),
                                 ),
                               ],
                             ),
@@ -644,6 +658,47 @@ class _UserProfileViewState extends State<UserProfileView> {
           Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
         ],
       ),
+    );
+  }
+}
+
+/// A preference: its name and what it does, and the control that sets it.
+/// The control drops below the text when the two no longer fit side by side,
+/// as happens at large text sizes on a narrow screen.
+class _PreferenceRow extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final Widget control;
+
+  const _PreferenceRow({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.control,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.lg,
+      runSpacing: AppSpacing.xs,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, style: context.text.cardTitle.copyWith(fontSize: 15)),
+              const SizedBox(height: AppSpacing.xxs),
+              Text(subtitle, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
+            ],
+          ),
+        ),
+        control,
+      ],
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../app/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -200,8 +201,13 @@ class WorkspaceShell extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final dashCtrl = Get.find<DashboardController>();
 
+    // Wider with larger text, so the section labels stay readable rather
+    // than ellipsised: +100 at 200%. The collapsed rail shows icons only.
+    final textGrowth = (AppDimensions.textFactor(context) - 1) * 100;
     return Container(
-      width: isCollapsed ? 80 : (isDrawer ? 285 : 265),
+      width: isCollapsed
+          ? AppDimensions.sidebarCollapsedWidth
+          : (isDrawer ? AppDimensions.drawerWidth : AppDimensions.sidebarWidth) + textGrowth,
       height: double.infinity,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : const Color(0xFF1E293B),
@@ -228,63 +234,69 @@ class WorkspaceShell extends StatelessWidget {
                     : MainAxisAlignment.spaceBetween,
                 children: [
                   if (!isCollapsed)
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF14B8A6).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0xFF14B8A6).withValues(alpha: 0.3),
-                              width: 1,
-                            ),
-                          ),
-                          child: const Icon(
-                            LucideIcons.heartPulse,
-                            color: Color(0xFF14B8A6),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text(
-                              'ICRC Hospital',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.2,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF14B8A6).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF14B8A6).withValues(alpha: 0.3),
+                                width: 1,
                               ),
                             ),
-                            Row(
+                            child: const Icon(
+                              LucideIcons.heartPulse,
+                              color: Color(0xFF14B8A6),
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF10B981),
-                                    shape: BoxShape.circle,
+                                const Text(
+                                  'ICRC Hospital',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.2,
                                   ),
                                 ),
-                                const SizedBox(width: 5),
-                                const Text(
-                                  'FIELD UNIT • ACTIVE',
-                                  style: TextStyle(
-                                    color: Colors.white38,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.8,
-                                  ),
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF10B981),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    const Flexible(
+                                      child: Text(
+                                        'FIELD UNIT • ACTIVE',
+                                        style: TextStyle(
+                                          color: Colors.white38,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   if (!isDrawer)
                     Container(

@@ -11,6 +11,10 @@ class UserProfile {
   final String role; // Dynamic role identifier (references roles.id)
   final String? roleDisplayName;
   final String? themeMode; // 'light', 'dark', 'system'
+
+  /// The text size this person picked, as a multiplier on the platform's:
+  /// 1.0 is 100%. One of `AppTextScale.options`.
+  final double textScale;
   final String? photoUrl;
   final bool isActive;
   final DateTime? createdAt;
@@ -24,6 +28,7 @@ class UserProfile {
     required this.role,
     this.roleDisplayName,
     this.themeMode,
+    this.textScale = 1.0,
     this.photoUrl,
     this.isActive = true,
     this.createdAt,
@@ -43,6 +48,7 @@ class UserProfile {
     String? role,
     String? roleDisplayName,
     String? themeMode,
+    double? textScale,
     String? photoUrl,
     bool? isActive,
     DateTime? createdAt,
@@ -56,6 +62,7 @@ class UserProfile {
       role: role ?? this.role,
       roleDisplayName: roleDisplayName ?? this.roleDisplayName,
       themeMode: themeMode ?? this.themeMode,
+      textScale: textScale ?? this.textScale,
       photoUrl: photoUrl ?? this.photoUrl,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
@@ -72,6 +79,7 @@ class UserProfile {
       'role': role,
       'roleDisplayName': roleDisplayName,
       'themeMode': themeMode,
+      'textScale': textScale,
       'photoUrl': photoUrl,
       'isActive': isActive,
       'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
@@ -96,6 +104,10 @@ class UserProfile {
     final roleVal = map['role']?.toString() ?? 'nurse';
     final roleDisplayNameVal = map['roleDisplayName']?.toString() ?? map['role_name']?.toString();
     final themeVal = map['themeMode']?.toString() ?? map['theme_mode']?.toString();
+    final rawScale = map['textScale'] ?? map['text_scale'];
+    final textScaleVal = rawScale is num
+        ? rawScale.toDouble()
+        : double.tryParse(rawScale?.toString() ?? '') ?? 1.0;
     final photoVal = map['photoUrl']?.toString() ?? map['photo_url']?.toString();
     final isActiveVal = map['isActive'] == true || map['is_active'] == true || (map['isActive'] == null && map['is_active'] == null);
     final createdAtVal = AppDateTimeUtils.parseToLocal(map['createdAt'] ?? map['created_at']);
@@ -122,6 +134,7 @@ class UserProfile {
       role: roleVal,
       roleDisplayName: roleDisplayNameVal,
       themeMode: themeVal,
+      textScale: textScaleVal,
       photoUrl: photoVal,
       isActive: isActiveVal,
       createdAt: createdAtVal,

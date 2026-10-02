@@ -329,7 +329,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   Widget _buildSplitButton(BuildContext context) {
     return Container(
       key: const Key('new-plan-split-button'),
-      height: 42,
+      constraints: const BoxConstraints(minHeight: 42),
       decoration: BoxDecoration(
         color: AppTheme.action,
         borderRadius: BorderRadius.circular(10),
@@ -575,7 +575,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       ConstrainedBox(
                         constraints: const BoxConstraints(minWidth: 140, maxWidth: 220),
                         child: Container(
-                          height: 38,
+                          // 38px at 100%; taller, not clipped, as the text grows.
+                          constraints: const BoxConstraints(minHeight: 38),
                           decoration: BoxDecoration(
                             color: surfaces.inset,
                             borderRadius: BorderRadius.circular(10),
@@ -591,6 +592,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             style: const TextStyle(fontSize: 13),
                             decoration: InputDecoration(
                               isDense: true,
+                              prefixIconConstraints: _fieldIconBox(context, 36),
+                              suffixIconConstraints: _fieldIconBox(context, 36),
                               hintText: 'Search orders, plans...',
                               hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
                               prefixIcon:
@@ -720,7 +723,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           ),
       ],
       child: Container(
-        height: 38,
+        constraints: const BoxConstraints(minHeight: 38),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: chosen == null ? null : chosen.color.withValues(alpha: 0.1),
@@ -1380,3 +1383,15 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 }
+
+/// The box a compact field's prefix or suffix icon sits in: the usual
+/// density-adjusted width, and exactly [height] tall, so the icon does not
+/// force a 40/48px row. The field then keeps its designed height at 100% text
+/// and only grows when the text does.
+BoxConstraints _fieldIconBox(BuildContext context, double height) =>
+    BoxConstraints(
+      minWidth: kMinInteractiveDimension +
+          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
+      minHeight: height,
+      maxHeight: height,
+    );

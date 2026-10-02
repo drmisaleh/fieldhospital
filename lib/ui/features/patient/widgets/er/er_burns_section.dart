@@ -271,7 +271,6 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
                           const Text('Weight: ', style: TextStyle(fontSize: 12)),
                           SizedBox(
                             width: 60,
-                            height: 28,
                             child: TextFormField(
                               initialValue: _patientWeightKg.toStringAsFixed(0),
                               keyboardType: TextInputType.number,
@@ -279,6 +278,8 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
                               decoration: const InputDecoration(
                                 suffixText: 'kg',
                                 isDense: true,
+                                // 28px at 100%; taller as the text grows.
+                                constraints: BoxConstraints(minHeight: 28),
                                 contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                                 border: OutlineInputBorder(),
                               ),

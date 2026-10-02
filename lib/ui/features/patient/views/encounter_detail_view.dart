@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../app/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -498,9 +499,14 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     context.go(AppLinks.patient(patient.id, parentEncounterId: encId));
   }
 
+  /// The tab bar under the app bar: 38 at 100% text, growing with the 13pt
+  /// labels so they are not clipped at large text sizes.
+  static double _tabBarHeight(BuildContext context) =>
+      AppDimensions.forText(context, 38, fontSize: 13);
+
   Widget _buildCompactTab(IconData icon, String text) {
     return Tab(
-      height: 38,
+      height: _tabBarHeight(context),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [Icon(icon, size: 15), const SizedBox(width: 6), Text(text)],
@@ -667,7 +673,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ? const Color(0xFF0F172A)
                           : const Color(0xFFF8FAFC),
                       appBar: AppBar(
-                        toolbarHeight: 62,
+                        // Three rows of 8.5-14.5pt text: 62 at 100%, plus
+                        // what those rows gain at the user's text size.
+                        toolbarHeight: AppDimensions.forText(context, 62, fontSize: 11, lines: 3),
                         titleSpacing: 0,
                         leading: IconButton(
                           icon: const Icon(LucideIcons.arrowLeft),
@@ -893,7 +901,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             ),
                         ],
                         bottom: PreferredSize(
-                          preferredSize: const Size.fromHeight(38),
+                          preferredSize: Size.fromHeight(_tabBarHeight(context)),
                           child: Container(
                             decoration: BoxDecoration(
                               color: isDark

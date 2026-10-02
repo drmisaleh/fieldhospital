@@ -95,8 +95,11 @@ class ICRCFieldHospitalApp extends StatelessWidget {
       backButtonDispatcher: appBackButtonDispatcher,
       // Above every route and dialog: tracks activity for the idle lock and
       // draws the lock itself. See docs/shared-device-auth-design.md §6.5.
-      builder: (context, child) =>
-          SharedDeviceHost(child: ToastHost(child: child ?? const SizedBox.shrink())),
+      // The user's text size applies above everything else here, so the lock,
+      // toasts, dialogs and every route scale together (AppTextScaling).
+      builder: (context, child) => AppTextScaling(
+        child: SharedDeviceHost(child: ToastHost(child: child ?? const SizedBox.shrink())),
+      ),
     );
   }
 }

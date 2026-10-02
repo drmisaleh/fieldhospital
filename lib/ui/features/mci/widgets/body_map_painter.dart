@@ -36,11 +36,19 @@ class BodyMapPainter extends CustomPainter {
 
   final String _injurySignature;
 
+  /// The user's text size, for the badge counts and the L/R markers. The
+  /// figure itself never scales with it. Pass `MediaQuery.textScalerOf`.
+  final TextScaler textScaler;
+
   BodyMapPainter({
     required this.isPosterior,
     required this.injuriesByZone,
     this.selectedZone,
+    this.textScaler = TextScaler.noScaling,
   }) : _injurySignature = _signatureOf(injuriesByZone);
+
+  /// How much the user's text size grows the glyphs: 1.0 at 100%.
+  double get _textFactor => textScaler.scale(16) / 16;
 
   static String _signatureOf(Map<String, List<AnatomicalInjury>> byZone) {
     final parts = byZone.entries
@@ -187,7 +195,8 @@ class BodyMapPainter extends CustomPainter {
   }
 
   void _paintBadge(Canvas canvas, Offset centre, int count) {
-    const radius = 13.0;
+    // The badge grows with its count's text size; the figure does not.
+    final radius = 13.0 * _textFactor;
     canvas.drawCircle(
         centre, radius, Paint()..color = Colors.red.shade900);
     canvas.drawCircle(
@@ -204,11 +213,13 @@ class BodyMapPainter extends CustomPainter {
   /// orientation can't be read the wrong way round.
   void _paintLateralityMarkers(Canvas canvas, Size logical) {
     final colour = Colors.blueGrey.shade500;
-    const inset = 10.0;
+    // Inset from the corners in step with the glyphs' text size.
+    final f = _textFactor;
+    final inset = 10.0 * f;
     _paintGlyph(canvas, isPosterior ? 'L' : 'R',
-        const Offset(inset, inset + 6), colour, 18);
+        Offset(inset, inset + 6 * f), colour, 18);
     _paintGlyph(canvas, isPosterior ? 'R' : 'L',
-        Offset(logical.width - inset, inset + 6), colour, 18);
+        Offset(logical.width - inset, inset + 6 * f), colour, 18);
   }
 
   void _paintGlyph(
@@ -220,6 +231,7 @@ class BodyMapPainter extends CustomPainter {
             color: color, fontSize: fontSize, fontWeight: FontWeight.w900),
       ),
       textDirection: TextDirection.ltr,
+      textScaler: textScaler,
     )..layout();
     tp.paint(canvas,
         Offset(centre.dx - tp.width / 2, centre.dy - tp.height / 2));
@@ -229,5 +241,6 @@ class BodyMapPainter extends CustomPainter {
   bool shouldRepaint(BodyMapPainter oldDelegate) =>
       oldDelegate.isPosterior != isPosterior ||
       oldDelegate.selectedZone != selectedZone ||
-      oldDelegate._injurySignature != _injurySignature;
+      oldDelegate._injurySignature != _injurySignature ||
+      oldDelegate.textScaler != textScaler;
 }

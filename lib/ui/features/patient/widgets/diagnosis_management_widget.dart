@@ -173,18 +173,18 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: 38,
-                  child: TextField(
-                    onChanged: (val) => controller.searchQuery.value = val,
-                    decoration: InputDecoration(
-                      hintText: 'Filter diagnoses by name, ICD-10, symptom...',
-                      prefixIcon: const Icon(LucideIcons.search, size: 16),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                child: TextField(
+                  onChanged: (val) => controller.searchQuery.value = val,
+                  decoration: InputDecoration(
+                    hintText: 'Filter diagnoses by name, ICD-10, symptom...',
+                    prefixIcon: const Icon(LucideIcons.search, size: 16),
+                    isDense: true,
+                    // 38px at 100%; taller, not clipped, as the text grows.
+                    constraints: const BoxConstraints(minHeight: 38),
+                    prefixIconConstraints: _fieldIconBox(context, 38),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                 ),
@@ -715,3 +715,15 @@ class _DiagnosisCardState extends State<_DiagnosisCard> {
     );
   }
 }
+
+/// The box a compact field's prefix or suffix icon sits in: the usual
+/// density-adjusted width, and exactly [height] tall, so the icon does not
+/// force a 40/48px row. The field then keeps its designed height at 100% text
+/// and only grows when the text does.
+BoxConstraints _fieldIconBox(BuildContext context, double height) =>
+    BoxConstraints(
+      minWidth: kMinInteractiveDimension +
+          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
+      minHeight: height,
+      maxHeight: height,
+    );

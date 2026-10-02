@@ -932,12 +932,16 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                     final isNarrowToolbar = toolbarConstraints.maxWidth < 750;
                     final searchWidget = SizedBox(
                       width: isNarrowToolbar ? 140 : 180,
-                      height: 32,
                       child: TextField(
                         controller: _searchController,
                         onChanged: _setSearch,
                         style: const TextStyle(fontSize: 12),
                         decoration: InputDecoration(
+                          // 32px at 100%; taller, not clipped, as the text grows.
+                          isDense: true,
+                          constraints: const BoxConstraints(minHeight: 32),
+                          prefixIconConstraints: _fieldIconBox(context, 32),
+                          suffixIconConstraints: _fieldIconBox(context, 32),
                           hintText: 'Search notes...',
                           prefixIcon: const Icon(LucideIcons.search, size: 14),
                           suffixIcon: query.isNotEmpty
@@ -3206,3 +3210,15 @@ class NoteNavigationControl extends StatelessWidget {
     );
   }
 }
+
+/// The box a compact field's prefix or suffix icon sits in: the usual
+/// density-adjusted width, and exactly [height] tall, so the icon does not
+/// force a 40/48px row. The field then keeps its designed height at 100% text
+/// and only grows when the text does.
+BoxConstraints _fieldIconBox(BuildContext context, double height) =>
+    BoxConstraints(
+      minWidth: kMinInteractiveDimension +
+          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
+      minHeight: height,
+      maxHeight: height,
+    );

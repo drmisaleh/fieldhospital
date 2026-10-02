@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../app/theme/app_text_scale.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/staff_credentials.dart';
@@ -80,6 +81,7 @@ class AuthController extends GetxController {
       if (current.themeMode != null) {
         _applyTheme(current.themeMode);
       }
+      _applyTextScale(current.textScale);
     }
     loadRolesCache();
     loadUsersCache();
@@ -87,6 +89,7 @@ class AuthController extends GetxController {
     _authRepo.onAuthStateChanged.listen((updatedUser) {
       user.value = updatedUser;
       if (updatedUser == null) {
+        _textScale?.reset();
         // Permissions belong to the session that just ended.
         roles.clear();
         rolesMap.clear();
@@ -99,6 +102,9 @@ class AuthController extends GetxController {
       if (updatedUser.themeMode != null && !_sharedDeviceSession) {
         _applyTheme(updatedUser.themeMode);
       }
+      // Unlike the theme, text size follows the person on a shared tablet
+      // too: it is about their eyes, not the room.
+      _applyTextScale(updatedUser.textScale);
       // A restored session (deep link, page refresh) reaches this listener
       // without going through login(), so the matrix has to be (re)fetched here
       // too — otherwise every can() call denies until something else triggers it.
@@ -559,6 +565,7 @@ class AuthController extends GetxController {
       final profile = await _authRepo.adoptSession(session);
       user.value = profile;
       userCache[profile.uid] = profile;
+      _applyTextScale(profile.textScale);
       if (!rolesLoaded.value) await loadRolesCache();
       return profile;
     } finally {
@@ -573,6 +580,7 @@ class AuthController extends GetxController {
       user.value = null;
       _sharedDeviceSession = false;
       Get.changeThemeMode(ThemeMode.system);
+      _textScale?.reset();
     } catch (e) {
       _showSnackbar(
         'Error',
@@ -616,6 +624,36 @@ class AuthController extends GetxController {
     if (val == 'light') mode = ThemeMode.light;
     if (val == 'dark') mode = ThemeMode.dark;
     Get.changeThemeMode(mode);
+  }
+
+  AppTextScaleController? get _textScale =>
+      Get.isRegistered<AppTextScaleController>() ? Get.find<AppTextScaleController>() : null;
+
+  void _applyTextScale(double value) => _textScale?.apply(value);
+
+  /// Saves the signed-in user's text size and applies it at once. Applied
+  /// first, so the screen answers the choice even if the save fails; the
+  /// next sign-in then reads whatever was last saved.
+  Future<void> updateTextScalePreference(double scale) async {
+    final current = user.value;
+    if (current == null) return;
+    final value = AppTextScale.normalize(scale);
+    _applyTextScale(value);
+    try {
+      await Supabase.instance.client
+          .from('profiles')
+          .update({'text_scale': value})
+          .eq('id', current.uid);
+      final updated = current.copyWith(textScale: value);
+      user.value = updated;
+      userCache[updated.uid] = updated;
+    } catch (e) {
+      _showSnackbar(
+        'Error',
+        'Failed to save text size: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
   }
 
   Future<void> updateThemePreference(String themeValue) async {

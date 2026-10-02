@@ -13,6 +13,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../widgets/ward_stock_card.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
@@ -363,10 +364,14 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
             // Search Box
             SizedBox(
               width: isWide ? 300 : double.infinity,
-              height: 42,
               child: TextField(
                 controller: _searchCtrl,
                 decoration: InputDecoration(
+                  // 42px at 100%; taller, not clipped, as the text grows.
+                  isDense: true,
+                  constraints: const BoxConstraints(minHeight: 42),
+                  prefixIconConstraints: _fieldIconBox(context, 42),
+                  suffixIconConstraints: _fieldIconBox(context, 42),
                   hintText: 'Search inpatient or ICRC ID...',
                   prefixIcon: const Icon(LucideIcons.search, size: 18),
                   suffixIcon: _searchQuery.isNotEmpty
@@ -634,7 +639,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               physics: const NeverScrollableScrollPhysics(),
               crossAxisSpacing: 16,
               mainAxisSpacing: 16,
-              childAspectRatio: isWide ? 2.0 : 1.6,
+              // A ratio fixes the height from the width; the text grows.
+              childAspectRatio:
+                  (isWide ? 2.0 : 1.6) / AppDimensions.textFactor(context),
               children: [
                 _buildKpiCard(
                   title: 'Total Inpatients',
@@ -710,7 +717,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 crossAxisCount: columns,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
-                mainAxisExtent: 250,
+                mainAxisExtent: AppDimensions.scaled(context, 250),
               ),
               itemCount: wards.length,
               itemBuilder: (context, index) {
@@ -1328,9 +1335,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 340,
-            mainAxisExtent: 220,
+            mainAxisExtent: AppDimensions.scaled(context, 220),
             crossAxisSpacing: 14,
             mainAxisSpacing: 14,
           ),
@@ -3107,3 +3114,15 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     );
   }
 }
+
+/// The box a compact field's prefix or suffix icon sits in: the usual
+/// density-adjusted width, and exactly [height] tall, so the icon does not
+/// force a 40/48px row. The field then keeps its designed height at 100% text
+/// and only grows when the text does.
+BoxConstraints _fieldIconBox(BuildContext context, double height) =>
+    BoxConstraints(
+      minWidth: kMinInteractiveDimension +
+          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
+      minHeight: height,
+      maxHeight: height,
+    );

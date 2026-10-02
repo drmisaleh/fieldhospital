@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
@@ -1168,7 +1169,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisCount: columns,
-            childAspectRatio: 2.6,
+            // A ratio fixes the height from the width; the text grows.
+            childAspectRatio: 2.6 / AppDimensions.textFactor(context),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
             children: tiles,

@@ -28,19 +28,23 @@ class PartographChart extends StatelessWidget {
     final last = obs.isEmpty ? origin : obs.last.observedAt;
     final hours = math.max(12, (last.difference(origin).inMinutes / 60).ceil() + 2);
 
+    final textScaler = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
-      final width = math.max(constraints.maxWidth, _PartographPainter.left + hours * 44.0 + 12);
+      final painter = _PartographPainter(
+        observations: obs,
+        origin: origin,
+        hours: hours,
+        isDark: isDark,
+        alertStart: Partograph.alertStart(obs),
+        textScaler: textScaler,
+      );
+      // An hour column is wide enough for its clock time at the text size.
+      final width = math.max(constraints.maxWidth, painter.left + hours * 44.0 * painter.f + 12);
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: CustomPaint(
-          size: Size(width, _PartographPainter.height),
-          painter: _PartographPainter(
-            observations: obs,
-            origin: origin,
-            hours: hours,
-            isDark: isDark,
-            alertStart: Partograph.alertStart(obs),
-          ),
+          size: Size(width, painter.height),
+          painter: painter,
         ),
       );
     });
@@ -53,6 +57,7 @@ class _PartographPainter extends CustomPainter {
   final int hours;
   final bool isDark;
   final AlertLineStart? alertStart;
+  final TextScaler textScaler;
 
   _PartographPainter({
     required this.observations,
@@ -60,23 +65,29 @@ class _PartographPainter extends CustomPainter {
     required this.hours,
     required this.isDark,
     required this.alertStart,
+    required this.textScaler,
   });
 
-  static const left = 64.0;
+  /// How much the user's text size grows the chart's 10pt labels: 1.0 at
+  /// 100%. The label gutter, the text rows and the axis grow by it; the
+  /// plotted panels keep their height.
+  late final double f = textScaler.scale(10) / 10;
+
+  late final double left = 64.0 * f;
   static const _top = 8.0;
   static const _fhrHeight = 150.0;
-  static const _rowHeight = 22.0;
+  late final double _rowHeight = 22.0 * f;
   static const _cervixHeight = 260.0;
-  static const _contractionRow = 16.0;
+  late final double _contractionRow = 16.0 * f;
   static const _gap = 12.0;
 
   static const _fhrTop = _top;
   static const _liquorTop = _fhrTop + _fhrHeight + _gap;
-  static const _mouldingTop = _liquorTop + _rowHeight;
-  static const _cervixTop = _mouldingTop + _rowHeight + _gap;
-  static const _contractionTop = _cervixTop + _cervixHeight + _gap;
-  static const _axisTop = _contractionTop + _contractionRow * 5 + 4;
-  static const height = _axisTop + 34;
+  late final double _mouldingTop = _liquorTop + _rowHeight;
+  late final double _cervixTop = _mouldingTop + _rowHeight + _gap;
+  late final double _contractionTop = _cervixTop + _cervixHeight + _gap;
+  late final double _axisTop = _contractionTop + _contractionRow * 5 + 4;
+  late final double height = _axisTop + 34 * f;
 
   static const _fhrMin = 80.0;
   static const _fhrMax = 200.0;
@@ -99,6 +110,7 @@ class _PartographPainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(text: s, style: TextStyle(fontSize: size, color: color ?? _muted, fontWeight: weight)),
       textDirection: TextDirection.ltr,
+      textScaler: textScaler,
     )..layout();
     final dx = switch (align) {
       TextAlign.center => at.dx - tp.width / 2,
@@ -121,12 +133,12 @@ class _PartographPainter extends CustomPainter {
     for (var h = 0; h <= hours; h++) {
       final x = left + h * _hourWidth;
       canvas.drawLine(Offset(x, _fhrTop), Offset(x, _axisTop), gridPaint);
-      _text(canvas, '$h', Offset(x, _axisTop + 8), align: TextAlign.center);
-      _text(canvas, DateFormat('HH:mm').format(origin.add(Duration(hours: h))), Offset(x, _axisTop + 22),
+      _text(canvas, '$h', Offset(x, _axisTop + 8 * f), align: TextAlign.center);
+      _text(canvas, DateFormat('HH:mm').format(origin.add(Duration(hours: h))), Offset(x, _axisTop + 22 * f),
           size: 9, align: TextAlign.center);
     }
-    _text(canvas, 'Hours', Offset(left - 8, _axisTop + 8), align: TextAlign.right);
-    _text(canvas, 'Time', Offset(left - 8, _axisTop + 22), align: TextAlign.right);
+    _text(canvas, 'Hours', Offset(left - 8, _axisTop + 8 * f), align: TextAlign.right);
+    _text(canvas, 'Time', Offset(left - 8, _axisTop + 22 * f), align: TextAlign.right);
 
     _paintFetalHeart(canvas, gridPaint, right);
     _paintLiquorAndMoulding(canvas, gridPaint, right);
@@ -144,7 +156,7 @@ class _PartographPainter extends CustomPainter {
       canvas.drawLine(Offset(left, y), Offset(right, y), gridPaint);
       _text(canvas, '$bpm', Offset(left - 6, y), align: TextAlign.right);
     }
-    _text(canvas, 'Fetal heart', Offset(4, _fhrTop + 6), size: 10, color: _ink, weight: FontWeight.bold);
+    _text(canvas, 'Fetal heart', Offset(4, _fhrTop + 6 * f), size: 10, color: _ink, weight: FontWeight.bold);
 
     final points = [
       for (final o in observations)
@@ -203,8 +215,8 @@ class _PartographPainter extends CustomPainter {
           cm == 4 ? (Paint()..color = _muted..strokeWidth = 1.2) : gridPaint);
       _text(canvas, '$cm', Offset(left - 6, y), align: TextAlign.right);
     }
-    _text(canvas, 'Cervix X', Offset(4, _cervixTop + 6), color: _ink, weight: FontWeight.bold);
-    _text(canvas, 'Descent O', Offset(4, _cervixTop + 20), color: _ink, weight: FontWeight.bold);
+    _text(canvas, 'Cervix X', Offset(4, _cervixTop + 6 * f), color: _ink, weight: FontWeight.bold);
+    _text(canvas, 'Descent O', Offset(4, _cervixTop + 20 * f), color: _ink, weight: FontWeight.bold);
     _text(canvas, 'Latent', Offset(4, _cervixY(2)), size: 9);
     _text(canvas, 'Active', Offset(4, _cervixY(7)), size: 9);
 
@@ -221,8 +233,8 @@ class _PartographPainter extends CustomPainter {
       final actionStart = start.at.add(Duration(seconds: (Partograph.actionLagHours * Duration.secondsPerHour).round()));
       final actionEnd = Partograph.actionTimeFor(start, Partograph.fullDilatationCm);
       canvas.drawLine(Offset(_x(actionStart), _cervixY(start.cervixCm)), Offset(_x(actionEnd), _cervixY(10)), action);
-      _text(canvas, 'Alert', Offset(_x(alertEnd) + 4, _cervixY(10) + 8), size: 9, color: alert.color);
-      _text(canvas, 'Action', Offset(_x(actionEnd) + 4, _cervixY(10) + 8), size: 9, color: action.color);
+      _text(canvas, 'Alert', Offset(_x(alertEnd) + 4, _cervixY(10) + 8 * f), size: 9, color: alert.color);
+      _text(canvas, 'Action', Offset(_x(actionEnd) + 4, _cervixY(10) + 8 * f), size: 9, color: action.color);
     }
 
     // Descent, as fifths palpable, on the same 0–5 rows: O joined by a line.
@@ -267,8 +279,8 @@ class _PartographPainter extends CustomPainter {
     for (var n = 1; n <= 5; n++) {
       _text(canvas, '$n', Offset(left - 6, _contractionTop + (5 - n + 0.5) * _contractionRow), align: TextAlign.right);
     }
-    _text(canvas, 'Contractions', Offset(4, _contractionTop + 10), color: _ink, weight: FontWeight.bold);
-    _text(canvas, 'per 10 min', Offset(4, _contractionTop + 24), size: 9);
+    _text(canvas, 'Contractions', Offset(4, _contractionTop + 10 * f), color: _ink, weight: FontWeight.bold);
+    _text(canvas, 'per 10 min', Offset(4, _contractionTop + 24 * f), size: 9);
 
     const base = Color(0xFF8B5CF6);
     for (final o in observations) {
@@ -291,5 +303,9 @@ class _PartographPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PartographPainter old) =>
-      old.observations != observations || old.hours != hours || old.isDark != isDark || old.origin != origin;
+      old.observations != observations ||
+      old.hours != hours ||
+      old.isDark != isDark ||
+      old.origin != origin ||
+      old.textScaler != textScaler;
 }

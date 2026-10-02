@@ -173,8 +173,9 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
             const Divider(height: 1),
             const SizedBox(height: 16),
 
-            // Printable Paper Container
-            Expanded(
+            // Printable Paper Container, at the size it prints whatever the
+            // user's text size.
+            MediaQuery.withNoTextScaling(child: Expanded(
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -409,7 +410,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
+            )),
           ],
         ),
       ),
@@ -643,8 +644,9 @@ class PrintableReferralLetterDialog extends StatelessWidget {
             const Divider(height: 1),
             const SizedBox(height: 16),
 
-            // Paper Sheet
-            Expanded(
+            // Paper Sheet, at the size it prints whatever the user's text
+            // size.
+            MediaQuery.withNoTextScaling(child: Expanded(
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -835,7 +837,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
+            )),
           ],
         ),
       ),

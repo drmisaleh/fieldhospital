@@ -386,8 +386,10 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             ),
           );
 
+          // Dense dropdowns in a 42px minimum: 42px at 100%, taller as the
+          // text grows.
           final clinicOnlyDropdown = Container(
-            height: 42,
+            constraints: const BoxConstraints(minHeight: 42),
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
@@ -398,6 +400,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String?>(
+                isDense: true,
                 value: _selectedClinicId,
                 isExpanded: true,
                 hint: const Row(
@@ -454,7 +457,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   children: [
                     Expanded(
                       child: Container(
-                        height: 42,
+                        constraints: const BoxConstraints(minHeight: 42),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
                           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
@@ -465,6 +468,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                         ),
                         child: DropdownButtonHideUnderline(
                           child: DropdownButton<String?>(
+                            isDense: true,
                             value: _lineFilter == null ||
                                     _lineFilter == 'general' ||
                                     activeLines.any((l) => l.id == _lineFilter)

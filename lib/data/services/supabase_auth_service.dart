@@ -53,6 +53,7 @@ class SupabaseAuthService implements AuthService {
       'email': row['email'],
       'role': row['role'],
       'themeMode': row['theme_mode'],
+      'textScale': row['text_scale'],
       'photoUrl': row['photo_url'],
       'isActive': row['is_active'],
       'createdAt': row['created_at'],

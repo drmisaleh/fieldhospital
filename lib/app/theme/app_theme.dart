@@ -1,189 +1,247 @@
 import 'package:flutter/material.dart';
 
+import 'app_colors.dart';
+import 'app_radii.dart';
+import 'app_typography.dart';
+
+export 'app_breakpoints.dart';
+export 'app_colors.dart';
+export 'app_dimensions.dart';
+export 'app_radii.dart';
+export 'app_shadows.dart';
+export 'app_spacing.dart';
+export 'app_text_scale.dart';
+export 'app_typography.dart';
+
+/// The app's two themes, built from the design tokens (`AppColors`,
+/// `AppTypography`, `AppRadius`, ...). See docs/design_system.md.
+///
+/// Material widgets left to themselves - a bare `Divider`, an `AlertDialog`,
+/// a `TabBar`, an `OutlinedButton` - come out in the app's language from
+/// here, so a screen only styles what is particular to it.
 class AppTheme {
-  // Brand colors
-  static const Color primaryLight = Color(0xFF1E293B); // Deep slate
-  static const Color primaryDark = Color(0xFF0F172A);  // Darker slate
-  
-  static const Color accentTeal = Color(0xFF0D9488);   // Soft teal
-  static const Color accentTealLight = Color(0xFF14B8A6);
-  
-  static const Color bgLight = Color(0xFFF8FAFC);      // Light gray background
-  static const Color bgDark = Color(0xFF020617);       // Near black
-  
+  // The first names of the brand colours. Kept for the code that uses them;
+  // new code reads `context.colors` or `AppPalette`.
+  static const Color primaryLight = AppPalette.slate800;
+  static const Color primaryDark = AppPalette.slate900;
+  static const Color accentTeal = AppPalette.teal600;
+  static const Color accentTealLight = AppPalette.teal500;
+  static const Color bgLight = AppPalette.slate50;
+  static const Color bgDark = AppPalette.slate950;
   static const Color cardLight = Colors.white;
-  static const Color cardDark = Color(0xFF1E293B);
+  static const Color cardDark = AppPalette.slate800;
 
-  /// The app's accent for what can be pressed or is picked: filled buttons,
-  /// a selected chip or date, a focused border, the icon beside a heading.
-  /// The same in light and dark.
+  /// The accent as a constant, for code that has no `BuildContext` or needs
+  /// a `const`: teal, the colour `colors.accent` is in light mode.
   ///
-  /// A blue that means something - an order under way, a requisition
-  /// approved, a triage level, a line on a chart - is one of a set of hues
-  /// and keeps its own literal, so that changing the accent does not change
-  /// what those colours say.
-  static const Color action = Color(0xFF2563EB);
+  /// This was blue (2563EB) while the app had two accents; the teal that most
+  /// screens, the sidebar and the focused borders already used is now the
+  /// one. A blue that means something - an order under way, a triage level,
+  /// a line on a chart - keeps its own literal (test/action_colour_test.dart),
+  /// so it did not move. Prefer `context.colors.accent`, which is the lighter
+  /// teal in dark mode.
+  static const Color action = AppPalette.teal600;
 
-  /// The accent a shade lighter, where a screen was drawn with it: some
-  /// forms, cards and filters, and the pharmacy's filter chips in dark mode,
-  /// where it reads better on a dark card than [action] does. As with
-  /// [action], the same blue meaning scheduled, admitted, male or low keeps
-  /// its own literal.
-  static const Color actionBright = Color(0xFF3B82F6);
+  /// The accent a shade lighter, where a screen was drawn with it (filter
+  /// chips on a dark card): `colors.accent` in dark mode.
+  static const Color actionBright = AppPalette.teal500;
 
-  static ThemeData get lightTheme {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      primaryColor: primaryLight,
-      colorScheme: const ColorScheme.light(
-        primary: primaryLight,
-        secondary: accentTeal,
-        tertiary: accentTealLight,
-        surface: cardLight,
-        error: Color(0xFFEF4444),
-      ),
-      scaffoldBackgroundColor: bgLight,
-      extensions: const [AppSurfaces.light],
-      cardTheme: CardThemeData(
-        color: cardLight,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
-        ),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: bgLight,
-        elevation: 0,
-        centerTitle: false,
-        iconTheme: IconThemeData(color: primaryLight),
-        titleTextStyle: TextStyle(
-          color: primaryLight,
-          fontSize: 20,
-          fontWeight: FontWeight.bold,
-          fontFamily: 'system-ui',
-        ),
-      ),
-      textTheme: const TextTheme(
-        headlineLarge: TextStyle(color: primaryLight, fontWeight: FontWeight.bold, fontSize: 32),
-        headlineMedium: TextStyle(color: primaryLight, fontWeight: FontWeight.bold, fontSize: 24),
-        titleLarge: TextStyle(color: primaryLight, fontWeight: FontWeight.w600, fontSize: 18),
-        bodyLarge: TextStyle(color: Color(0xFF334155), fontSize: 16),
-        bodyMedium: TextStyle(color: Color(0xFF475569), fontSize: 14),
-        labelLarge: TextStyle(color: accentTeal, fontWeight: FontWeight.bold),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFFF1F5F9),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: accentTeal, width: 2),
-        ),
-        labelStyle: const TextStyle(color: Color(0xFF64748B)),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: primaryLight,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-      ),
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: NoTransitionsBuilder(),
-          TargetPlatform.iOS: NoTransitionsBuilder(),
-          TargetPlatform.macOS: NoTransitionsBuilder(),
-          TargetPlatform.windows: NoTransitionsBuilder(),
-          TargetPlatform.linux: NoTransitionsBuilder(),
-          TargetPlatform.fuchsia: NoTransitionsBuilder(),
-        },
-      ),
+  static ThemeData get lightTheme => _build(AppColors.light, Brightness.light);
+  static ThemeData get darkTheme => _build(AppColors.dark, Brightness.dark);
+
+  static ThemeData _build(AppColors c, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final text = AppTextTheme(c);
+    final scheme =
+        (isDark ? const ColorScheme.dark() : const ColorScheme.light())
+            .copyWith(
+              primary: c.accent,
+              onPrimary: c.onAccent,
+              secondary: c.accent,
+              onSecondary: c.onAccent,
+              tertiary: AppPalette.teal500,
+              surface: c.card,
+              onSurface: c.textPrimary,
+              onSurfaceVariant: c.textSecondary,
+              outline: c.borderStrong,
+              outlineVariant: c.border,
+              error: isDark ? AppPalette.red400 : AppPalette.red500,
+              onError: Colors.white,
+              surfaceTint: Colors.transparent,
+              shadow: Colors.black,
+            );
+    const buttonShape = RoundedRectangleBorder(
+      borderRadius: AppRadius.buttonAll,
     );
-  }
 
-  static ThemeData get darkTheme {
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
-      primaryColor: primaryDark,
-      colorScheme: const ColorScheme.dark(
-        primary: accentTeal,
-        secondary: accentTealLight,
-        surface: cardDark,
-        error: Color(0xFFF87171),
-      ),
-      scaffoldBackgroundColor: bgDark,
-      extensions: const [AppSurfaces.dark],
-      cardTheme: CardThemeData(
-        color: cardDark,
+      brightness: brightness,
+      primaryColor: isDark ? AppPalette.slate900 : AppPalette.slate800,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: c.background,
+      canvasColor: c.card,
+      dividerColor: c.border,
+      hoverColor: c.hover,
+      extensions: [c],
+      textTheme: text.material,
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.background,
+        foregroundColor: c.textPrimary,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFF334155)),
-        ),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: bgDark,
-        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         centerTitle: false,
-        iconTheme: IconThemeData(color: Colors.white),
+        iconTheme: IconThemeData(
+          color: isDark ? Colors.white : AppPalette.slate800,
+        ),
         titleTextStyle: TextStyle(
-          color: Colors.white,
+          color: isDark ? Colors.white : AppPalette.slate800,
           fontSize: 20,
           fontWeight: FontWeight.bold,
           fontFamily: 'system-ui',
         ),
       ),
-      textTheme: const TextTheme(
-        headlineLarge: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 32),
-        headlineMedium: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 24),
-        titleLarge: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18),
-        bodyLarge: TextStyle(color: Color(0xFFE2E8F0), fontSize: 16),
-        bodyMedium: TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
-        labelLarge: TextStyle(color: accentTealLight, fontWeight: FontWeight.bold),
+      cardTheme: CardThemeData(
+        color: c.card,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.cardAll,
+          side: BorderSide(color: c.border),
+        ),
       ),
+      dividerTheme: DividerThemeData(color: c.border, space: 1, thickness: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFF0F172A),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+        fillColor: c.fill,
+        border: const OutlineInputBorder(
+          borderRadius: AppRadius.inputAll,
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF334155)),
+          borderRadius: AppRadius.inputAll,
+          borderSide: BorderSide(color: c.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: accentTealLight, width: 2),
+          borderRadius: AppRadius.inputAll,
+          borderSide: BorderSide(color: c.accent, width: 2),
         ),
-        labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
+        errorBorder: OutlineInputBorder(
+          borderRadius: AppRadius.inputAll,
+          borderSide: BorderSide(color: scheme.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: AppRadius.inputAll,
+          borderSide: BorderSide(color: scheme.error, width: 2),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: AppRadius.inputAll,
+          borderSide: BorderSide(color: c.border.withValues(alpha: 0.5)),
+        ),
+        labelStyle: TextStyle(color: c.textMuted),
+        hintStyle: TextStyle(color: c.textFaint),
+        helperStyle: AppTypography.helper.copyWith(color: c.textMuted),
+        errorStyle: AppTypography.helper.copyWith(color: scheme.error),
+        // Multi-line helper and error text wraps instead of being cut, which
+        // matters at large text sizes.
+        helperMaxLines: 3,
+        errorMaxLines: 3,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: accentTeal,
-          foregroundColor: Colors.white,
+          backgroundColor: c.accent,
+          foregroundColor: c.onAccent,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          shape: const RoundedRectangleBorder(borderRadius: AppRadius.inputAll),
           textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: buttonShape),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: buttonShape,
+          side: BorderSide(color: c.borderStrong),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(shape: buttonShape),
+      ),
+      chipTheme: ChipThemeData(
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.buttonAll),
+        side: BorderSide(color: c.borderStrong),
+        selectedColor: c.selected,
+        checkmarkColor: c.accent,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.card,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.dialogAll),
+        titleTextStyle: text.dialogTitle,
+        contentTextStyle: AppTypography.body.copyWith(color: c.textDefault),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.card,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.dialog),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: c.card,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.buttonAll,
+          side: BorderSide(color: c.border),
+        ),
+        textStyle: AppTypography.body.copyWith(color: c.textBody),
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(c.card),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: AppRadius.buttonAll,
+              side: BorderSide(color: c.border),
+            ),
+          ),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: c.accent,
+        unselectedLabelColor: c.textMuted,
+        indicatorColor: c.accent,
+        dividerColor: c.border,
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: isDark ? AppPalette.slate700 : AppPalette.slate800,
+          borderRadius: AppRadius.badgeAll,
+        ),
+        textStyle: AppTypography.bodySmall.copyWith(color: Colors.white),
+      ),
+      dataTableTheme: DataTableThemeData(
+        // Rows grow with their text instead of clipping at 48.
+        dataRowMinHeight: 48,
+        dataRowMaxHeight: double.infinity,
+        headingTextStyle: AppTypography.label.copyWith(color: c.textSecondary),
+        dataTextStyle: AppTypography.tableCell.copyWith(color: c.textBody),
+        dividerThickness: 1,
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: c.accent,
+        selectionColor: c.accent.withValues(alpha: 0.25),
+        selectionHandleColor: c.accent,
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: c.accent,
+        foregroundColor: c.onAccent,
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
@@ -214,115 +272,8 @@ class NoTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// The neutral colours of the chart's screens, in light and dark: cards and
-/// their borders, the insets inside them, and text that sits back. The
-/// Orders & Plan screens carried these as literals, a pair per use
-/// (`isDark ? Color(0xFF1E293B) : Colors.white`); these are the same values,
-/// named once.
-///
-/// Colours that mean something - an order's category, its priority, where it
-/// stands, a result's flag - are not surfaces, and stay with what they mean.
-@immutable
-class AppSurfaces extends ThemeExtension<AppSurfaces> {
-  /// A card's background.
-  final Color card;
-
-  /// A card's border, and the track behind a progress bar.
-  final Color border;
-
-  /// A line between rows inside a card.
-  final Color divider;
-
-  /// A box set into a card, such as a plan's narrative.
-  final Color inset;
-
-  /// Text in an [inset].
-  final Color insetText;
-
-  /// Text that sits back: who and when, empty states.
-  final Color mutedText;
-
-  /// Text between the two: a count, an order's "Ordered ... by".
-  final Color secondaryText;
-
-  /// A large icon in an empty state.
-  final Color faintIcon;
-
-  const AppSurfaces({
-    required this.card,
-    required this.border,
-    required this.divider,
-    required this.inset,
-    required this.insetText,
-    required this.mutedText,
-    required this.secondaryText,
-    required this.faintIcon,
-  });
-
-  static const light = AppSurfaces(
-    card: AppTheme.cardLight,
-    border: Color(0xFFE2E8F0),
-    divider: Color(0xFFF1F5F9),
-    inset: AppTheme.bgLight,
-    insetText: Color(0xFF334155),
-    mutedText: Color(0xFF757575),
-    secondaryText: Color(0xFF616161),
-    faintIcon: Color(0xFFBDBDBD),
-  );
-
-  static const dark = AppSurfaces(
-    card: AppTheme.cardDark,
-    border: Color(0xFF334155),
-    divider: Color(0xFF334155),
-    inset: AppTheme.primaryDark,
-    insetText: Color(0xFFE0E0E0),
-    mutedText: Color(0xFFBDBDBD),
-    secondaryText: Color(0xFFE0E0E0),
-    faintIcon: Color(0xFF757575),
-  );
-
-  /// The surfaces of [context]'s theme; the light or dark set by its
-  /// brightness when the theme does not carry them (a bare MaterialApp).
-  static AppSurfaces of(BuildContext context) {
-    final theme = Theme.of(context);
-    return theme.extension<AppSurfaces>() ??
-        (theme.brightness == Brightness.dark ? dark : light);
-  }
-
-  @override
-  AppSurfaces copyWith({
-    Color? card,
-    Color? border,
-    Color? divider,
-    Color? inset,
-    Color? insetText,
-    Color? mutedText,
-    Color? secondaryText,
-    Color? faintIcon,
-  }) =>
-      AppSurfaces(
-        card: card ?? this.card,
-        border: border ?? this.border,
-        divider: divider ?? this.divider,
-        inset: inset ?? this.inset,
-        insetText: insetText ?? this.insetText,
-        mutedText: mutedText ?? this.mutedText,
-        secondaryText: secondaryText ?? this.secondaryText,
-        faintIcon: faintIcon ?? this.faintIcon,
-      );
-
-  @override
-  AppSurfaces lerp(AppSurfaces? other, double t) {
-    if (other == null) return this;
-    return AppSurfaces(
-      card: Color.lerp(card, other.card, t)!,
-      border: Color.lerp(border, other.border, t)!,
-      divider: Color.lerp(divider, other.divider, t)!,
-      inset: Color.lerp(inset, other.inset, t)!,
-      insetText: Color.lerp(insetText, other.insetText, t)!,
-      mutedText: Color.lerp(mutedText, other.mutedText, t)!,
-      secondaryText: Color.lerp(secondaryText, other.secondaryText, t)!,
-      faintIcon: Color.lerp(faintIcon, other.faintIcon, t)!,
-    );
-  }
+/// `context.colors.border`, `context.text.sectionTitle`.
+extension AppThemeContext on BuildContext {
+  AppColors get colors => AppColors.of(this);
+  AppTextTheme get text => AppTextTheme(AppColors.of(this));
 }

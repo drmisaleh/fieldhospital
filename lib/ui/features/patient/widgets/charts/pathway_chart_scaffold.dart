@@ -128,6 +128,7 @@ class PathwaySeriesChart extends StatelessWidget {
               gridColor:
                   isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
               labelColor: isDark ? Colors.grey[400]! : Colors.grey[600]!,
+              textScaler: MediaQuery.textScalerOf(context),
             ),
           ),
         ),
@@ -145,6 +146,7 @@ class _SeriesPainter extends CustomPainter {
   final Color bandColor;
   final Color gridColor;
   final Color labelColor;
+  final TextScaler textScaler;
 
   _SeriesPainter({
     required this.points,
@@ -155,12 +157,14 @@ class _SeriesPainter extends CustomPainter {
     required this.bandColor,
     required this.gridColor,
     required this.labelColor,
+    required this.textScaler,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
-    const left = 36.0;
+    // The y-label gutter grows with the labels' text size.
+    final left = 36.0 * textScaler.scale(9) / 9;
     final plotWidth = size.width - left - 8;
     final plotHeight = size.height - 18;
     if (plotWidth <= 0 || plotHeight <= 0) return;
@@ -194,6 +198,7 @@ class _SeriesPainter extends CustomPainter {
           style: TextStyle(fontSize: 9, color: labelColor),
         ),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
       )..layout();
       tp.paint(canvas, Offset(2, y(value) - tp.height / 2));
     }
@@ -220,5 +225,8 @@ class _SeriesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SeriesPainter old) =>
-      old.points != points || old.minY != minY || old.maxY != maxY;
+      old.points != points ||
+      old.minY != minY ||
+      old.maxY != maxY ||
+      old.textScaler != textScaler;
 }

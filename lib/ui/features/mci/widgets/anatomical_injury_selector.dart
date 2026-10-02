@@ -152,6 +152,7 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
             child: CustomPaint(
               size: Size(width, height),
               painter: BodyMapPainter(
+                textScaler: MediaQuery.textScalerOf(context),
                 isPosterior: isPosterior,
                 injuriesByZone: _byZone(isPosterior),
                 selectedZone: _selectedZone?.isPosterior == isPosterior

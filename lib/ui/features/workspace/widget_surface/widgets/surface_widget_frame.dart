@@ -165,7 +165,8 @@ class SurfaceWidgetFrame extends StatelessWidget {
                   child: SurfaceResizeHandle(
                     key: ValueKey('surface_height_${placement.placementKey}'),
                     axis: Axis.vertical,
-                    unit: kSurfaceRowUnit,
+                    // A row is taller at a larger text size (surface_grid).
+                    unit: AppDimensions.scaled(context, kSurfaceRowUnit),
                     span: placement.rowSpan,
                     minSpan: meta.minRowSpan,
                     maxSpan: meta.maxRowSpan,

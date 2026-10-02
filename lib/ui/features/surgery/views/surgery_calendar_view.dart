@@ -411,7 +411,8 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
               Expanded(
                 flex: 3,
                 child: Container(
-                  height: 42,
+                  // 42px at 100%; taller, not clipped, as the text grows.
+                  constraints: const BoxConstraints(minHeight: 42),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E293B) : Colors.white,
                     borderRadius: BorderRadius.circular(12),
@@ -425,7 +426,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                     controller: _searchController,
                     onChanged: (val) => _surgeryCtrl.setSearchQuery(val),
                     style: const TextStyle(fontSize: 13),
+                    textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
+                      isDense: true,
+                      prefixIconConstraints: _fieldIconBox(context, 40),
+                      suffixIconConstraints: _fieldIconBox(context, 40),
                       hintText: 'Search by patient, procedure, surgeon...',
                       hintStyle: TextStyle(
                         fontSize: 13,
@@ -526,7 +531,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
       final selectedRoomId = _surgeryCtrl.filterRoom.value;
 
       return Container(
-        height: 42,
+        constraints: const BoxConstraints(minHeight: 42),
         padding: const EdgeInsets.symmetric(horizontal: 14.0),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -537,6 +542,8 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(
+            // Dense, so the box is 42px at 100% and grows with the text.
+            isDense: true,
             value: selectedRoomId.isEmpty ? null : selectedRoomId,
             hint: const Row(
               children: [
@@ -2758,9 +2765,9 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 480,
-                mainAxisExtent: 260,
+                mainAxisExtent: AppDimensions.scaled(context, 260),
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
               ),
@@ -6090,3 +6097,15 @@ String _getRoomDisplayName(String? room) {
   );
   return ot != null ? ot.name : room;
 }
+
+/// The box a compact field's prefix or suffix icon sits in: the usual
+/// density-adjusted width, and exactly [height] tall, so the icon does not
+/// force a 40/48px row. The field then keeps its designed height at 100% text
+/// and only grows when the text does.
+BoxConstraints _fieldIconBox(BuildContext context, double height) =>
+    BoxConstraints(
+      minWidth: kMinInteractiveDimension +
+          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
+      minHeight: height,
+      maxHeight: height,
+    );

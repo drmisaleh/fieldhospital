@@ -1,14 +1,21 @@
 /// Width thresholds shared by layouts that reflow.
 ///
-/// Introduced with the customisable widget surfaces
-/// (docs/customisable-widget-surfaces-design.md §3.6), which needs one agreed
-/// answer to "how many columns fit" rather than another magic number.
+/// [phone] and [tablet] were introduced with the customisable widget surfaces
+/// (docs/customisable-widget-surfaces-design.md §3.6) for "how many columns
+/// fit". The rest are the thresholds the screens already used most, named:
+/// 640 (14 layouts), 768 (the shell), 900 and 960. New layouts pick one of
+/// these rather than a number of their own.
 ///
-/// 700 and 1000 were picked because both already appear among the breakpoints
-/// scattered through `lib/`, so this adds no new value to the set. The rest of
-/// those numbers have not been migrated here yet; that is a separate job, and
-/// this file is deliberately not presented as if it already governs them.
-abstract class AppBreakpoints {
+/// Measure the width you were given (`LayoutBuilder`), not the screen: a
+/// portal sits inside the shell, beside a 265px sidebar.
+abstract final class AppBreakpoints {
+  /// Below this a page header stacks its actions under the title, toolbars
+  /// wrap, and page padding drops from 24 to 16.
+  static const double compact = 640.0;
+
+  /// Below this (screen width) the workspace sidebar becomes a drawer.
+  static const double navigation = 768.0;
+
   /// Below this, one card per row is all that fits comfortably.
   ///
   /// 850 rather than a rounder number because it is where the encounter
@@ -17,6 +24,13 @@ abstract class AppBreakpoints {
   /// same threshold is what lets that tab move onto this grid without a single
   /// window width rendering differently than it did.
   static const double phone = 850.0;
+
+  /// Below this a form keeps one column; at or above it, two.
+  static const double twoColumn = 900.0;
+
+  /// Below this an encounter's two panes stack; at or above it they sit
+  /// side by side (7 : 5).
+  static const double split = 960.0;
 
   /// Below this, a two-up layout works but a three-up one does not.
   ///
@@ -34,4 +48,6 @@ abstract class AppBreakpoints {
     if (width < tablet) return 8;
     return 12;
   }
+
+  static bool isCompact(double width) => width < compact;
 }

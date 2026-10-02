@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../design_system/app_badge.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -878,17 +879,7 @@ class _Pill extends StatelessWidget {
   const _Pill({super.key, required this.label, required this.color});
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-        ),
-      );
+  Widget build(BuildContext context) => AppBadge(label: label, color: color);
 }
 
 /// An order's status in words, coloured by where it stands: amber waiting,
@@ -901,19 +892,9 @@ class ActionStatusBadge extends StatelessWidget {
   const ActionStatusBadge({super.key, required this.action});
 
   @override
-  Widget build(BuildContext context) {
-    final color = actionStanding(action).color;
-    return Container(
-      key: Key('status-badge-${action.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        statusLabel(action),
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AppBadge(
+        key: Key('status-badge-${action.id}'),
+        label: statusLabel(action),
+        color: actionStanding(action).color,
+      );
 }

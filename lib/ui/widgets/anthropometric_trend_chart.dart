@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../app/theme/app_dimensions.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../data/models/anthropometric_measurement.dart';
 
@@ -197,10 +198,17 @@ class _AnthropometricTrendChartState extends State<AnthropometricTrendChart> {
         const SizedBox(height: 16),
 
         // Custom Canvas Chart
+        // The axis-label gutters (padding) and the height grow with the
+        // user's text size; unchanged at 100%.
         Container(
-          height: 180,
+          height: AppDimensions.forText(context, 180, fontSize: 10, lines: 2),
           width: double.infinity,
-          padding: const EdgeInsets.only(top: 10, bottom: 24, left: 36, right: 20),
+          padding: EdgeInsets.only(
+            top: 10,
+            bottom: AppDimensions.scaled(context, 24),
+            left: AppDimensions.scaled(context, 36),
+            right: 20,
+          ),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF0F172A) : Colors.grey.shade50,
             borderRadius: BorderRadius.circular(14),
@@ -244,6 +252,7 @@ class _AnthropometricTrendChartState extends State<AnthropometricTrendChart> {
                         lineColor: _selectedMetric.color,
                         isDark: isDark,
                         hoveredIndex: hoveredIdx,
+                        textScaler: MediaQuery.textScalerOf(context),
                       ),
                     );
                   },
@@ -277,6 +286,7 @@ class _TrendChartPainter extends CustomPainter {
   final Color lineColor;
   final bool isDark;
   final int? hoveredIndex;
+  final TextScaler textScaler;
 
   _TrendChartPainter({
     required this.points,
@@ -286,6 +296,7 @@ class _TrendChartPainter extends CustomPainter {
     required this.lineColor,
     required this.isDark,
     this.hoveredIndex,
+    required this.textScaler,
   });
 
   @override
@@ -302,7 +313,9 @@ class _TrendChartPainter extends CustomPainter {
       color: isDark ? Colors.white54 : Colors.grey[600],
     );
 
-    final textPainter = TextPainter(textDirection: ui.TextDirection.ltr);
+    final textPainter = TextPainter(textDirection: ui.TextDirection.ltr, textScaler: textScaler);
+    // The left gutter is AppDimensions.scaled(36); the labels sit in it.
+    final f = textScaler.scale(14) / 14;
 
     // Draw 3 horizontal grid lines & Y-axis labels
     const gridLines = 3;
@@ -313,7 +326,7 @@ class _TrendChartPainter extends CustomPainter {
       final val = minY + (rangeY * (i / gridLines));
       textPainter.text = TextSpan(text: val.toStringAsFixed(1), style: textStyle);
       textPainter.layout();
-      textPainter.paint(canvas, Offset(-32, y - textPainter.height / 2));
+      textPainter.paint(canvas, Offset(-32 * f, y - textPainter.height / 2));
     }
 
     // Calculate canvas coordinates for points
@@ -431,6 +444,7 @@ class _TrendChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _TrendChartPainter oldDelegate) {
     return oldDelegate.points != points ||
         oldDelegate.hoveredIndex != hoveredIndex ||
-        oldDelegate.lineColor != lineColor;
+        oldDelegate.lineColor != lineColor ||
+        oldDelegate.textScaler != textScaler;
   }
 }

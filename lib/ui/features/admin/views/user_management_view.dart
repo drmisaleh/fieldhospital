@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/utils/app_datetime_utils.dart';
+import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
@@ -1271,11 +1272,12 @@ class UserManagementView extends StatelessWidget {
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
               crossAxisSpacing: 16,
               mainAxisSpacing: 16,
-              childAspectRatio: 1.6,
+              // A ratio fixes the height from the width; the text grows.
+              childAspectRatio: 1.6 / AppDimensions.textFactor(context),
             ),
             itemCount: roles.length,
             itemBuilder: (ctx, index) {

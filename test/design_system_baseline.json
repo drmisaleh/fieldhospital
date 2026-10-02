@@ -1,0 +1,1082 @@
+{
+  "lib/ui/features/admin/controllers/user_management_controller.dart": {
+    "colours": 5
+  },
+  "lib/ui/features/admin/views/user_management_view.dart": {
+    "colours": 87,
+    "fontSizes": 37,
+    "radii": 26
+  },
+  "lib/ui/features/admin/widgets/badge_print_dialog.dart": {
+    "colours": 9,
+    "fontSizes": 8,
+    "radii": 2
+  },
+  "lib/ui/features/auth/controllers/auth_controller.dart": {
+    "colours": 1
+  },
+  "lib/ui/features/auth/views/login_view.dart": {
+    "colours": 86,
+    "fontSizes": 26,
+    "radii": 19
+  },
+  "lib/ui/features/auth/views/user_profile_view.dart": {
+    "colours": 33,
+    "fontSizes": 14,
+    "radii": 10
+  },
+  "lib/ui/features/auth/widgets/badge_sign_in_card.dart": {
+    "colours": 7,
+    "fontSizes": 3,
+    "radii": 1
+  },
+  "lib/ui/features/auth/widgets/change_pin_dialog.dart": {
+    "fontSizes": 2
+  },
+  "lib/ui/features/auth/widgets/degraded_access_banner.dart": {
+    "colours": 2,
+    "fontSizes": 2
+  },
+  "lib/ui/features/auth/widgets/shared_device_settings_card.dart": {
+    "colours": 6,
+    "fontSizes": 1,
+    "radii": 2
+  },
+  "lib/ui/features/auth/widgets/switch_user_panel.dart": {
+    "colours": 10,
+    "fontSizes": 15,
+    "radii": 5
+  },
+  "lib/ui/features/bloodbank/views/blood_bank_portal_view.dart": {
+    "colours": 43,
+    "fontSizes": 11,
+    "radii": 5
+  },
+  "lib/ui/features/bloodbank/widgets/blood_bank_dialogs.dart": {
+    "colours": 17,
+    "fontSizes": 18,
+    "radii": 4
+  },
+  "lib/ui/features/bloodbank/widgets/blood_group_dialog.dart": {
+    "colours": 5,
+    "fontSizes": 6,
+    "radii": 1
+  },
+  "lib/ui/features/bloodbank/widgets/blood_patient_picker.dart": {
+    "colours": 3,
+    "fontSizes": 6,
+    "radii": 3
+  },
+  "lib/ui/features/bloodbank/widgets/donor_panel.dart": {
+    "colours": 15,
+    "fontSizes": 12,
+    "radii": 3
+  },
+  "lib/ui/features/common/command_palette/controllers/command_palette_controller.dart": {
+    "colours": 9
+  },
+  "lib/ui/features/common/command_palette/widgets/command_palette_dialog.dart": {
+    "colours": 50,
+    "fontSizes": 14,
+    "radii": 6
+  },
+  "lib/ui/features/common/command_palette/widgets/command_palette_trigger_button.dart": {
+    "colours": 19,
+    "fontSizes": 3,
+    "radii": 6
+  },
+  "lib/ui/features/common/views/not_found_view.dart": {
+    "colours": 6,
+    "radii": 1
+  },
+  "lib/ui/features/common/widgets/app_toast.dart": {
+    "colours": 13,
+    "fontSizes": 4,
+    "radii": 5
+  },
+  "lib/ui/features/common/widgets/scan_field.dart": {
+    "colours": 4,
+    "fontSizes": 3
+  },
+  "lib/ui/features/dashboard/views/dashboard_view.dart": {
+    "colours": 104,
+    "fontSizes": 40,
+    "radii": 21
+  },
+  "lib/ui/features/dashboard/views/er_portal_view.dart": {
+    "colours": 34,
+    "fontSizes": 7,
+    "radii": 10
+  },
+  "lib/ui/features/dashboard/views/inpatient_portal_view.dart": {
+    "colours": 160,
+    "fontSizes": 69,
+    "radii": 50
+  },
+  "lib/ui/features/dashboard/views/lab_portal_view.dart": {
+    "fontSizes": 3,
+    "radii": 2
+  },
+  "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
+    "colours": 18,
+    "fontSizes": 9,
+    "radii": 6
+  },
+  "lib/ui/features/dashboard/views/opd_portal_view.dart": {
+    "colours": 75,
+    "fontSizes": 26,
+    "radii": 27
+  },
+  "lib/ui/features/dashboard/views/pathways_portal_view.dart": {
+    "colours": 60,
+    "fontSizes": 28,
+    "radii": 8
+  },
+  "lib/ui/features/dashboard/views/physio_portal_view.dart": {
+    "colours": 14,
+    "fontSizes": 7,
+    "radii": 5
+  },
+  "lib/ui/features/dashboard/views/radiology_portal_view.dart": {
+    "colours": 35,
+    "fontSizes": 11,
+    "radii": 14
+  },
+  "lib/ui/features/dashboard/views/results_inbox_view.dart": {
+    "fontSizes": 4,
+    "radii": 4
+  },
+  "lib/ui/features/dashboard/widgets/allergen_catalog_panel.dart": {
+    "colours": 12,
+    "fontSizes": 10,
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/care_unit_config_panels.dart": {
+    "colours": 59,
+    "fontSizes": 32,
+    "radii": 16
+  },
+  "lib/ui/features/dashboard/widgets/care_unit_pickers.dart": {
+    "colours": 9,
+    "fontSizes": 7
+  },
+  "lib/ui/features/dashboard/widgets/casualty_row.dart": {
+    "colours": 12,
+    "fontSizes": 6,
+    "radii": 2
+  },
+  "lib/ui/features/dashboard/widgets/clinical_plan_templates_panel.dart": {
+    "colours": 28,
+    "fontSizes": 17,
+    "radii": 13
+  },
+  "lib/ui/features/dashboard/widgets/dashboard_home_widgets.dart": {
+    "colours": 6
+  },
+  "lib/ui/features/dashboard/widgets/dashboard_metric_cards.dart": {
+    "colours": 8,
+    "fontSizes": 7,
+    "radii": 3
+  },
+  "lib/ui/features/dashboard/widgets/drug_formulary_panel.dart": {
+    "colours": 16,
+    "fontSizes": 14,
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/er_visit_card.dart": {
+    "colours": 49,
+    "fontSizes": 18,
+    "radii": 12
+  },
+  "lib/ui/features/dashboard/widgets/fluid_formulary_panel.dart": {
+    "colours": 13,
+    "fontSizes": 9,
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/lab_batch_entry.dart": {
+    "colours": 14,
+    "fontSizes": 8,
+    "radii": 2
+  },
+  "lib/ui/features/dashboard/widgets/lab_bench_sheet_dialog.dart": {
+    "colours": 8,
+    "fontSizes": 6,
+    "radii": 2
+  },
+  "lib/ui/features/dashboard/widgets/lab_catalog_panel.dart": {
+    "colours": 44,
+    "fontSizes": 34,
+    "radii": 12
+  },
+  "lib/ui/features/dashboard/widgets/lab_completed_list.dart": {
+    "fontSizes": 2,
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/lab_critical_callback_dialog.dart": {
+    "colours": 12,
+    "fontSizes": 10,
+    "radii": 4
+  },
+  "lib/ui/features/dashboard/widgets/lab_quick_result_dialog.dart": {
+    "colours": 15,
+    "fontSizes": 11,
+    "radii": 6
+  },
+  "lib/ui/features/dashboard/widgets/lab_reject_specimen_dialog.dart": {
+    "colours": 11,
+    "fontSizes": 8,
+    "radii": 4
+  },
+  "lib/ui/features/dashboard/widgets/lab_request_card.dart": {
+    "colours": 1,
+    "fontSizes": 24,
+    "radii": 7
+  },
+  "lib/ui/features/dashboard/widgets/lab_requests_toolbar.dart": {
+    "fontSizes": 4
+  },
+  "lib/ui/features/dashboard/widgets/master_data_audit_dialog.dart": {
+    "colours": 12,
+    "fontSizes": 8,
+    "radii": 4
+  },
+  "lib/ui/features/dashboard/widgets/note_type_catalog_panel.dart": {
+    "colours": 18,
+    "fontSizes": 13,
+    "radii": 2
+  },
+  "lib/ui/features/dashboard/widgets/order_signals_chips.dart": {
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/schedule_visit_dialog.dart": {
+    "colours": 116,
+    "fontSizes": 41,
+    "radii": 29
+  },
+  "lib/ui/features/dashboard/widgets/shared_dictionary_panel.dart": {
+    "colours": 8,
+    "fontSizes": 5,
+    "radii": 1
+  },
+  "lib/ui/features/dashboard/widgets/smart_phrases_panel.dart": {
+    "colours": 31,
+    "fontSizes": 20,
+    "radii": 18
+  },
+  "lib/ui/features/dashboard/widgets/template_editor_dialog.dart": {
+    "colours": 21,
+    "fontSizes": 11,
+    "radii": 7
+  },
+  "lib/ui/features/dashboard/widgets/ward_stock_card.dart": {
+    "colours": 18,
+    "fontSizes": 7,
+    "radii": 4
+  },
+  "lib/ui/features/lab/views/lab_form_view.dart": {
+    "colours": 91,
+    "fontSizes": 56,
+    "radii": 23
+  },
+  "lib/ui/features/mci/views/mci_portal_view.dart": {
+    "colours": 100,
+    "fontSizes": 20,
+    "radii": 26
+  },
+  "lib/ui/features/mci/widgets/add_mci_event_dialog.dart": {
+    "colours": 5,
+    "fontSizes": 2,
+    "radii": 2
+  },
+  "lib/ui/features/mci/widgets/anatomical_injury_selector.dart": {
+    "colours": 1,
+    "fontSizes": 9,
+    "radii": 3
+  },
+  "lib/ui/features/mci/widgets/declare_mci_dialog.dart": {
+    "colours": 33,
+    "fontSizes": 14,
+    "radii": 9
+  },
+  "lib/ui/features/mci/widgets/detailed_injury_map.dart": {
+    "fontSizes": 6,
+    "radii": 3
+  },
+  "lib/ui/features/mci/widgets/injury_marks_painter.dart": {
+    "fontSizes": 1
+  },
+  "lib/ui/features/mci/widgets/link_er_patient_dialog.dart": {
+    "colours": 23,
+    "fontSizes": 9,
+    "radii": 7
+  },
+  "lib/ui/features/mci/widgets/mci_banner.dart": {
+    "colours": 7,
+    "fontSizes": 7,
+    "radii": 1
+  },
+  "lib/ui/features/mci/widgets/mci_command_dashboard.dart": {
+    "colours": 24,
+    "fontSizes": 10,
+    "radii": 5
+  },
+  "lib/ui/features/mci/widgets/mci_encounter_orders_disposition_tab.dart": {
+    "colours": 43,
+    "fontSizes": 10,
+    "radii": 12
+  },
+  "lib/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart": {
+    "colours": 46,
+    "fontSizes": 11,
+    "radii": 14
+  },
+  "lib/ui/features/mci/widgets/mci_intake_panel.dart": {
+    "colours": 11,
+    "fontSizes": 17,
+    "radii": 8
+  },
+  "lib/ui/features/mci/widgets/mci_theme.dart": {
+    "colours": 8,
+    "fontSizes": 1,
+    "radii": 1
+  },
+  "lib/ui/features/mci/widgets/merge_mci_patient_dialog.dart": {
+    "colours": 31,
+    "fontSizes": 34,
+    "radii": 18
+  },
+  "lib/ui/features/mci/widgets/previous_mci_card.dart": {
+    "colours": 61,
+    "fontSizes": 21,
+    "radii": 15
+  },
+  "lib/ui/features/notifications/widgets/notification_bell.dart": {
+    "colours": 1,
+    "radii": 1
+  },
+  "lib/ui/features/patient/controllers/medication_controller.dart": {
+    "colours": 19
+  },
+  "lib/ui/features/patient/views/anthropometrics_form_view.dart": {
+    "colours": 70,
+    "fontSizes": 29,
+    "radii": 17
+  },
+  "lib/ui/features/patient/views/clinical_plan_form_view.dart": {
+    "colours": 3
+  },
+  "lib/ui/features/patient/views/encounter_detail_view.dart": {
+    "colours": 15,
+    "fontSizes": 3,
+    "radii": 1
+  },
+  "lib/ui/features/patient/views/encounter_form_view.dart": {
+    "colours": 108,
+    "fontSizes": 30,
+    "radii": 38
+  },
+  "lib/ui/features/patient/views/er_encounter_view.dart": {
+    "colours": 33,
+    "fontSizes": 19,
+    "radii": 9
+  },
+  "lib/ui/features/patient/views/opd_encounter_view.dart": {
+    "colours": 12,
+    "fontSizes": 8,
+    "radii": 2
+  },
+  "lib/ui/features/patient/views/patient_detail_view.dart": {
+    "colours": 140,
+    "fontSizes": 71,
+    "radii": 33
+  },
+  "lib/ui/features/patient/views/patient_list_view.dart": {
+    "colours": 20,
+    "fontSizes": 2,
+    "radii": 3
+  },
+  "lib/ui/features/patient/views/patient_timeline_view.dart": {
+    "colours": 116,
+    "fontSizes": 45,
+    "radii": 29
+  },
+  "lib/ui/features/patient/views/vitals_form_view.dart": {
+    "colours": 103,
+    "fontSizes": 52,
+    "radii": 18
+  },
+  "lib/ui/features/patient/widgets/administer_medication_dialog.dart": {
+    "colours": 85,
+    "fontSizes": 39,
+    "radii": 22
+  },
+  "lib/ui/features/patient/widgets/allergies/allergy_entry_dialog.dart": {
+    "colours": 4,
+    "fontSizes": 4,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/allergies/patient_allergy_panel.dart": {
+    "colours": 35,
+    "fontSizes": 14,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/allergy_override_dialog.dart": {
+    "colours": 9,
+    "fontSizes": 9,
+    "radii": 3
+  },
+  "lib/ui/features/patient/widgets/burns_tab.dart": {
+    "colours": 2,
+    "fontSizes": 2
+  },
+  "lib/ui/features/patient/widgets/care_order_fields.dart": {
+    "colours": 1
+  },
+  "lib/ui/features/patient/widgets/charts/anthropometric_chart_widget.dart": {
+    "colours": 32,
+    "fontSizes": 15,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/charts/blood_glucose_chart_widget.dart": {
+    "colours": 45,
+    "fontSizes": 14,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/charts/bowel_function_chart_widget.dart": {
+    "colours": 4,
+    "fontSizes": 2
+  },
+  "lib/ui/features/patient/widgets/charts/charts_tab_widget.dart": {
+    "colours": 6,
+    "fontSizes": 1,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/charts/fetal_heart_rate_chart_widget.dart": {
+    "colours": 5,
+    "fontSizes": 1
+  },
+  "lib/ui/features/patient/widgets/charts/fluid_balance_report_dialog.dart": {
+    "colours": 27,
+    "fontSizes": 19,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/charts/fluid_balance_widget.dart": {
+    "colours": 64,
+    "fontSizes": 22,
+    "radii": 13
+  },
+  "lib/ui/features/patient/widgets/charts/lab_flowsheet_widget.dart": {
+    "colours": 68,
+    "fontSizes": 25,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/charts/pathway_chart_scaffold.dart": {
+    "colours": 11,
+    "fontSizes": 5,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/charts/quick_look_widget.dart": {
+    "colours": 33,
+    "fontSizes": 11,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/charts/stump_measurement_chart_widget.dart": {
+    "colours": 4,
+    "fontSizes": 1
+  },
+  "lib/ui/features/patient/widgets/charts/vitals_chart_widget.dart": {
+    "colours": 31,
+    "fontSizes": 7,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/clinical_action_center_widget.dart": {
+    "colours": 11,
+    "fontSizes": 24,
+    "radii": 17
+  },
+  "lib/ui/features/patient/widgets/clinical_entry_history_dialog.dart": {
+    "colours": 52,
+    "fontSizes": 36,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/clinical_markdown_pdf.dart": {
+    "fontSizes": 3
+  },
+  "lib/ui/features/patient/widgets/clinical_note_composer.dart": {
+    "colours": 87,
+    "fontSizes": 12,
+    "radii": 23
+  },
+  "lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart": {
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/clinical_plan_card.dart": {
+    "fontSizes": 8,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
+    "colours": 281,
+    "fontSizes": 109,
+    "radii": 76
+  },
+  "lib/ui/features/patient/widgets/diagnosis_form_dialog.dart": {
+    "colours": 2,
+    "fontSizes": 16,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/diagnosis_management_widget.dart": {
+    "colours": 14,
+    "fontSizes": 16,
+    "radii": 14
+  },
+  "lib/ui/features/patient/widgets/discharge_encounter_dialog.dart": {
+    "fontSizes": 16,
+    "radii": 16
+  },
+  "lib/ui/features/patient/widgets/embedded_clinical_note_composer.dart": {
+    "colours": 2,
+    "fontSizes": 2
+  },
+  "lib/ui/features/patient/widgets/encounter/care_status_strip.dart": {
+    "colours": 4,
+    "fontSizes": 1,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/encounter/disposition/encounter_discharge_card.dart": {
+    "colours": 24,
+    "fontSizes": 5,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/encounter/disposition/encounter_disposition_tab.dart": {
+    "colours": 89,
+    "fontSizes": 26,
+    "radii": 19
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_add_diagnosis_dialog.dart": {
+    "colours": 8,
+    "fontSizes": 2,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_arrival_info_dialog.dart": {
+    "colours": 46,
+    "fontSizes": 8,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_compact_metrics_section.dart": {
+    "colours": 55,
+    "fontSizes": 17,
+    "radii": 14
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_detail_shared.dart": {
+    "colours": 8,
+    "fontSizes": 2
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_hero_header.dart": {
+    "colours": 39,
+    "fontSizes": 21,
+    "radii": 12
+  },
+  "lib/ui/features/patient/widgets/encounter/encounter_vitals_section.dart": {
+    "colours": 42,
+    "fontSizes": 10,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/encounter/notes/draft_note_type_picker.dart": {
+    "colours": 26,
+    "fontSizes": 7,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart": {
+    "colours": 31,
+    "fontSizes": 4,
+    "radii": 3
+  },
+  "lib/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart": {
+    "colours": 213,
+    "fontSizes": 41,
+    "radii": 38
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_arrival_info_card.dart": {
+    "colours": 16,
+    "fontSizes": 4,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_clinical_status_section.dart": {
+    "colours": 21,
+    "fontSizes": 8,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_discharge_summary_card.dart": {
+    "colours": 1
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_pending_actions_card.dart": {
+    "colours": 11,
+    "fontSizes": 7,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_recent_activity_card.dart": {
+    "colours": 8,
+    "fontSizes": 6,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_specialty_lenses_section.dart": {
+    "colours": 8,
+    "fontSizes": 5,
+    "radii": 3
+  },
+  "lib/ui/features/patient/widgets/encounter/overview/encounter_visit_metadata_card.dart": {
+    "colours": 9,
+    "fontSizes": 2,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart": {
+    "colours": 81,
+    "fontSizes": 54,
+    "radii": 28
+  },
+  "lib/ui/features/patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart": {
+    "colours": 64,
+    "fontSizes": 33,
+    "radii": 18
+  },
+  "lib/ui/features/patient/widgets/encounter/timeline/encounter_surgical_card.dart": {
+    "colours": 42,
+    "fontSizes": 12,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/encounter/timeline/encounter_timeline_tab.dart": {
+    "colours": 58,
+    "fontSizes": 10,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/er/er_burns_section.dart": {
+    "colours": 26,
+    "fontSizes": 18,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/er/er_fast_disposition_bar.dart": {
+    "colours": 17,
+    "fontSizes": 11,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/er/er_maternity_section.dart": {
+    "colours": 33,
+    "fontSizes": 15,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/er/er_mhpss_section.dart": {
+    "colours": 6,
+    "fontSizes": 7,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/er/er_stat_orders_panel.dart": {
+    "colours": 38,
+    "fontSizes": 15,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/er/er_trauma_section.dart": {
+    "colours": 21,
+    "fontSizes": 8,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/exam_normal_by_default_widget.dart": {
+    "colours": 57,
+    "fontSizes": 18,
+    "radii": 14
+  },
+  "lib/ui/features/patient/widgets/fluid_mar_section.dart": {
+    "colours": 53,
+    "fontSizes": 34,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/fluid_order_panel.dart": {
+    "colours": 5,
+    "fontSizes": 10,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/generate_document_dialog.dart": {
+    "colours": 20,
+    "fontSizes": 3,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/infusion_action_dialog.dart": {
+    "colours": 29,
+    "fontSizes": 9,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/lab_trend_sheet.dart": {
+    "fontSizes": 7
+  },
+  "lib/ui/features/patient/widgets/link_order_to_diagnosis_dialog.dart": {
+    "fontSizes": 2,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/maternity/antenatal_card.dart": {
+    "colours": 1,
+    "fontSizes": 3
+  },
+  "lib/ui/features/patient/widgets/maternity/delivery_card.dart": {
+    "colours": 8,
+    "fontSizes": 11,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/maternity/maternity_tab.dart": {
+    "colours": 14,
+    "fontSizes": 13,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/maternity/maternity_views.dart": {
+    "colours": 13,
+    "fontSizes": 8,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/maternity/partograph_chart.dart": {
+    "colours": 11
+  },
+  "lib/ui/features/patient/widgets/medication_action_dialogs.dart": {
+    "colours": 24,
+    "fontSizes": 21,
+    "radii": 10
+  },
+  "lib/ui/features/patient/widgets/medication_action_trail_widget.dart": {
+    "colours": 39,
+    "fontSizes": 8,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/medication_chart_widget.dart": {
+    "colours": 291,
+    "fontSizes": 102,
+    "radii": 41
+  },
+  "lib/ui/features/patient/widgets/medication_plan_history_badge.dart": {
+    "colours": 46,
+    "fontSizes": 7,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/medication_supply_badge.dart": {
+    "colours": 3,
+    "fontSizes": 1,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/medication_verification_badge.dart": {
+    "colours": 3,
+    "fontSizes": 1,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/medication_version_badge.dart": {
+    "colours": 62,
+    "fontSizes": 16,
+    "radii": 15
+  },
+  "lib/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart": {
+    "colours": 21,
+    "fontSizes": 13,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart": {
+    "colours": 37,
+    "fontSizes": 11,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/opd/opd_soap_note_section.dart": {
+    "colours": 5,
+    "fontSizes": 5,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart": {
+    "colours": 30,
+    "fontSizes": 30,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart": {
+    "colours": 22,
+    "fontSizes": 8,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/order_history_sheet.dart": {
+    "fontSizes": 6
+  },
+  "lib/ui/features/patient/widgets/order_row.dart": {
+    "colours": 2,
+    "fontSizes": 14,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/pathways/mhpss_pathway_tab.dart": {
+    "colours": 21,
+    "fontSizes": 23,
+    "radii": 3
+  },
+  "lib/ui/features/patient/widgets/pathways/pathway_lens.dart": {
+    "colours": 13,
+    "fontSizes": 8,
+    "radii": 3
+  },
+  "lib/ui/features/patient/widgets/pathways/physio_pathway_tab.dart": {
+    "colours": 12,
+    "fontSizes": 7,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/pathways/stoma_pathway_tab.dart": {
+    "colours": 3,
+    "fontSizes": 4
+  },
+  "lib/ui/features/patient/widgets/pathways/stump_pathway_tab.dart": {
+    "colours": 3,
+    "fontSizes": 4
+  },
+  "lib/ui/features/patient/widgets/pediatrics_tab.dart": {
+    "colours": 34,
+    "fontSizes": 16,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/prescription_list_widget.dart": {
+    "colours": 12,
+    "fontSizes": 9,
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/printable_disposition_dialog.dart": {
+    "colours": 61,
+    "fontSizes": 31,
+    "radii": 15
+  },
+  "lib/ui/features/patient/widgets/quick_adjust_medication_dialog.dart": {
+    "colours": 12,
+    "fontSizes": 7,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/quick_titrate_medication_dialog.dart": {
+    "colours": 16,
+    "fontSizes": 8,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/ros_normal_by_default_widget.dart": {
+    "colours": 76,
+    "fontSizes": 21,
+    "radii": 16
+  },
+  "lib/ui/features/patient/widgets/smart_tools/clinical_copy_forward_dialog.dart": {
+    "colours": 45,
+    "fontSizes": 13,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/smart_tools/clinical_markdown_spans.dart": {
+    "colours": 3
+  },
+  "lib/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart": {
+    "colours": 33,
+    "fontSizes": 6,
+    "radii": 12
+  },
+  "lib/ui/features/patient/widgets/smart_tools/clinical_note_help_dialog.dart": {
+    "colours": 33,
+    "fontSizes": 13,
+    "radii": 11
+  },
+  "lib/ui/features/patient/widgets/smart_tools/fishbone_widget.dart": {
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_list_picker_sheet.dart": {
+    "fontSizes": 1,
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_list_progress_hud.dart": {
+    "colours": 7,
+    "fontSizes": 1,
+    "radii": 4
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_phrase_autocomplete_overlay.dart": {
+    "colours": 41,
+    "fontSizes": 15,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_phrase_library.dart": {
+    "colours": 1,
+    "fontSizes": 4,
+    "radii": 5
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_phrase_management_dialog.dart": {
+    "radii": 2
+  },
+  "lib/ui/features/patient/widgets/smart_tools/smart_tools_action_bar.dart": {
+    "colours": 7,
+    "fontSizes": 6,
+    "radii": 6
+  },
+  "lib/ui/features/patient/widgets/staged_medication_plan_dialog.dart": {
+    "colours": 33,
+    "fontSizes": 13,
+    "radii": 12
+  },
+  "lib/ui/features/patient/widgets/standing_frequency_hint.dart": {
+    "fontSizes": 1
+  },
+  "lib/ui/features/patient/widgets/structured_note_body.dart": {
+    "colours": 60,
+    "fontSizes": 21,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/trauma_tab.dart": {
+    "colours": 26,
+    "fontSizes": 12,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/triage_audit_timeline.dart": {
+    "colours": 36,
+    "fontSizes": 13,
+    "radii": 9
+  },
+  "lib/ui/features/patient/widgets/unified_medication_form_dialog.dart": {
+    "colours": 42,
+    "fontSizes": 26,
+    "radii": 15
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_discharges_view.dart": {
+    "colours": 16,
+    "fontSizes": 7,
+    "radii": 5
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_portal_view.dart": {
+    "colours": 122,
+    "fontSizes": 22,
+    "radii": 23
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_prescriptions_view.dart": {
+    "colours": 14,
+    "fontSizes": 5,
+    "radii": 4
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_reports_view.dart": {
+    "colours": 4,
+    "fontSizes": 7
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_requisitions_view.dart": {
+    "colours": 22,
+    "fontSizes": 8,
+    "radii": 5
+  },
+  "lib/ui/features/pharmacy/views/pharmacy_stock_view.dart": {
+    "colours": 27,
+    "fontSizes": 11,
+    "radii": 6
+  },
+  "lib/ui/features/radiology/views/radiology_form_view.dart": {
+    "colours": 11,
+    "fontSizes": 8,
+    "radii": 5
+  },
+  "lib/ui/features/roster/views/roster_config_view.dart": {
+    "colours": 23,
+    "fontSizes": 16,
+    "radii": 4
+  },
+  "lib/ui/features/roster/views/roster_view.dart": {
+    "colours": 50,
+    "fontSizes": 31,
+    "radii": 16
+  },
+  "lib/ui/features/roster/widgets/roster_dialogs.dart": {
+    "colours": 20,
+    "fontSizes": 27,
+    "radii": 4
+  },
+  "lib/ui/features/roster/widgets/shift_editor.dart": {
+    "colours": 27,
+    "fontSizes": 23,
+    "radii": 7
+  },
+  "lib/ui/features/surgery/controllers/surgery_controller.dart": {
+    "colours": 2
+  },
+  "lib/ui/features/surgery/views/surgery_calendar_view.dart": {
+    "colours": 327,
+    "fontSizes": 142,
+    "radii": 105
+  },
+  "lib/ui/features/surgery/views/surgical_dossier_view.dart": {
+    "colours": 166,
+    "fontSizes": 77,
+    "radii": 32
+  },
+  "lib/ui/features/surgery/widgets/surgical_dossier_dashboard_tab.dart": {
+    "colours": 119,
+    "fontSizes": 56,
+    "radii": 22
+  },
+  "lib/ui/features/surgery/widgets/surgical_dossier_module_editors.dart": {
+    "colours": 61,
+    "fontSizes": 44,
+    "radii": 30
+  },
+  "lib/ui/features/workspace/models/workspace_tab.dart": {
+    "colours": 8
+  },
+  "lib/ui/features/workspace/views/workspace_shell.dart": {
+    "colours": 19,
+    "fontSizes": 6,
+    "radii": 11
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_edit_bar.dart": {
+    "colours": 2,
+    "fontSizes": 5,
+    "radii": 1
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_gallery_dialog.dart": {
+    "colours": 5,
+    "fontSizes": 5,
+    "radii": 1
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_grid.dart": {
+    "fontSizes": 1,
+    "radii": 2
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_layout_notice.dart": {
+    "colours": 1,
+    "fontSizes": 3,
+    "radii": 2
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_resize_handle.dart": {
+    "colours": 1,
+    "fontSizes": 1,
+    "radii": 2
+  },
+  "lib/ui/features/workspace/widget_surface/widgets/surface_widget_frame.dart": {
+    "colours": 7,
+    "fontSizes": 3,
+    "radii": 4
+  },
+  "lib/ui/features/workspace/widgets/tab_strip.dart": {
+    "colours": 10,
+    "fontSizes": 2,
+    "radii": 1
+  },
+  "lib/ui/widgets/allergy_banner_chip.dart": {
+    "colours": 4,
+    "fontSizes": 2,
+    "radii": 1
+  },
+  "lib/ui/widgets/anthropometric_trend_chart.dart": {
+    "colours": 15,
+    "fontSizes": 5,
+    "radii": 4
+  },
+  "lib/ui/widgets/attachment_section.dart": {
+    "colours": 23,
+    "fontSizes": 11,
+    "radii": 14
+  },
+  "lib/ui/widgets/edit_anthropometrics_dialog.dart": {
+    "colours": 41,
+    "fontSizes": 22,
+    "radii": 10
+  },
+  "lib/ui/widgets/edit_triage_dialog.dart": {
+    "colours": 13,
+    "fontSizes": 13,
+    "radii": 6
+  },
+  "lib/ui/widgets/vitals_trend_chart.dart": {
+    "colours": 20,
+    "fontSizes": 4,
+    "radii": 4
+  }
+}

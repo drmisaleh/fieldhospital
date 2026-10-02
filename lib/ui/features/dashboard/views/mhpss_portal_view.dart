@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_module.dart';
@@ -223,7 +224,8 @@ class _MhpssPortalTabState extends State<MhpssPortalTab> {
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: constraints.maxWidth < 700 ? 2 : 4,
-        childAspectRatio: 2.6,
+        // A ratio fixes the height from the width; the text grows.
+        childAspectRatio: 2.6 / AppDimensions.textFactor(context),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
         children: [

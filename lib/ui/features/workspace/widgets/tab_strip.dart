@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../app/theme/app_theme.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -24,20 +25,21 @@ class TabStrip extends StatelessWidget {
 
   const TabStrip({super.key, this.showMenuButton = false, this.showCommandPalette = true});
 
-  static const double height = 40;
+  /// 40 at 100% text, plus what the 12pt tab titles gain at the user's
+  /// text size.
+  static double heightOf(BuildContext context) =>
+      AppDimensions.forText(context, AppDimensions.tabStripMinHeight, fontSize: 12);
 
   @override
   Widget build(BuildContext context) {
     final tabsCtrl = Get.find<TabsController>();
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final height = heightOf(context);
+    final colors = context.colors;
 
     return Obx(() {
       final activeId = tabsCtrl.activeId.value;
-      final borderColor =
-          isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
-      final stripBg =
-          isDark ? const Color(0xFF090E17) : const Color(0xFFF1F5F9);
+      final borderColor = colors.tabStripBorder;
+      final stripBg = colors.tabStrip;
 
       return Container(
         height: height,
@@ -260,7 +262,7 @@ class _DraggableTab extends StatelessWidget {
       onWillAcceptWithDetails: (details) => details.data != tab.id,
       onAcceptWithDetails: (details) => onDropped(details.data),
       builder: (context, candidate, rejected) => SizedBox(
-        height: TabStrip.height,
+        height: TabStrip.heightOf(context),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -281,7 +283,7 @@ class _DraggableTab extends StatelessWidget {
               feedback: Material(
                 color: Colors.transparent,
                 child: SizedBox(
-                  height: TabStrip.height,
+                  height: TabStrip.heightOf(context),
                   child: Opacity(opacity: 0.9, child: tabBox),
                 ),
               ),
@@ -327,11 +329,10 @@ class _TabBoxState extends State<_TabBox> {
     final isDark = theme.brightness == Brightness.dark;
     final accent = widget.tab.accent;
 
-    final borderColor =
-        isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
-    final activeBg = isDark ? const Color(0xFF0F172A) : Colors.white;
-    final inactiveBg =
-        isDark ? const Color(0xFF090E17) : const Color(0xFFF1F5F9);
+    final colors = context.colors;
+    final borderColor = colors.tabStripBorder;
+    final activeBg = isDark ? colors.inset : colors.card;
+    final inactiveBg = colors.tabStrip;
     final hoverBg = isDark ? const Color(0xFF162032) : const Color(0xFFE2E8F0);
 
     final bg = widget.isActive
@@ -358,8 +359,11 @@ class _TabBoxState extends State<_TabBox> {
             onLongPress: widget.onTogglePin,
             onSecondaryTap: widget.onTogglePin,
             child: Container(
-              height: TabStrip.height,
-              constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
+              height: TabStrip.heightOf(context),
+              constraints: BoxConstraints(
+                minWidth: AppDimensions.scaled(context, 120),
+                maxWidth: AppDimensions.scaled(context, 220),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 border: Border(
@@ -414,10 +418,8 @@ class _TabBoxState extends State<_TabBox> {
                         fontWeight:
                             widget.isActive ? FontWeight.w600 : FontWeight.w500,
                         color: widget.isActive
-                            ? (isDark ? Colors.white : const Color(0xFF0F172A))
-                            : (isDark
-                                ? const Color(0xFF94A3B8)
-                                : const Color(0xFF64748B)),
+                            ? context.colors.textPrimary
+                            : context.colors.textMuted,
                       ),
                     ),
                   ),

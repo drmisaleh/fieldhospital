@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
+
 /// Item definition for [AppTabBar].
 class AppTabItem<T> {
   final T value;
@@ -15,13 +17,19 @@ class AppTabItem<T> {
   });
 }
 
-/// A modern, styled TabBar replacement for SegmentedButton.
-/// Uses Flutter's [TabBar] under the hood wrapped in a [DefaultTabController].
+/// The app's segmented control: a pill track with the selected tab raised
+/// on it. Uses Flutter's [TabBar] under the hood wrapped in a
+/// [DefaultTabController].
+///
+/// Survives large text: [height] is the height at 100% and grows with the
+/// label, and the tabs scroll instead of cutting their labels short once the
+/// labels no longer fit the width side by side.
 class AppTabBar<T> extends StatelessWidget {
   final List<AppTabItem<T>> items;
   final T selectedValue;
   final ValueChanged<T>? onSelected;
   final bool isScrollable;
+  /// The height at 100% text; grows with the user's text size.
   final double height;
   final Key? tabKey;
   final EdgeInsetsGeometry padding;
@@ -33,7 +41,7 @@ class AppTabBar<T> extends StatelessWidget {
     required this.selectedValue,
     this.onSelected,
     this.isScrollable = false,
-    this.height = 42,
+    this.height = AppDimensions.tabBarMinHeight,
     this.tabKey,
     this.padding = const EdgeInsets.all(3),
     this.enabled = true,
@@ -41,8 +49,9 @@ class AppTabBar<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scaler = MediaQuery.textScalerOf(context);
 
     final selectedIndex = items.indexWhere((it) => it.value == selectedValue);
     final initialIndex = selectedIndex >= 0 ? selectedIndex : 0;
@@ -53,15 +62,18 @@ class AppTabBar<T> extends StatelessWidget {
       initialIndex: initialIndex,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final effectiveScrollable = isScrollable || !constraints.hasBoundedWidth;
+          // At an enlarged text size, scroll rather than cut labels short.
+          // At 100% the bar keeps the layout it always had.
+          final effectiveScrollable = isScrollable ||
+              !constraints.hasBoundedWidth ||
+              (AppDimensions.textFactor(context) > 1 &&
+                  !_labelsFit(constraints.maxWidth, scaler));
           return Container(
-            height: height,
+            height: AppDimensions.forText(context, height, fontSize: _labelSize),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-              ),
+              color: isDark ? colors.card : colors.fill,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: colors.border),
             ),
             padding: padding,
             child: TabBar(
@@ -71,13 +83,13 @@ class AppTabBar<T> extends StatelessWidget {
               labelPadding: effectiveScrollable ? const EdgeInsets.symmetric(horizontal: 12) : null,
               indicatorSize: TabBarIndicatorSize.tab,
               dividerColor: Colors.transparent,
-              labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
-              unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-              labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+              labelColor: colors.textPrimary,
+              unselectedLabelColor: colors.textMuted,
+              labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: _labelSize),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: _labelSize),
               indicator: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                borderRadius: BorderRadius.circular(8),
+                color: isDark ? colors.inset : colors.card,
+                borderRadius: BorderRadius.circular(AppRadius.md),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06),
@@ -134,5 +146,29 @@ class AppTabBar<T> extends StatelessWidget {
     }
 
     return tabBar;
+  }
+
+  static const double _labelSize = 13;
+
+  /// Whether every label fits, unclipped, in an equal share of [width].
+  bool _labelsFit(double width, TextScaler scaler) {
+    if (items.isEmpty) return true;
+    final share = (width - padding.horizontal) / items.length;
+    for (final it in items) {
+      if (it.customTab != null) continue;
+      final painter = TextPainter(
+        text: TextSpan(
+          text: it.label,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: _labelSize),
+        ),
+        textScaler: scaler,
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final needed = painter.width + (it.icon != null ? 15 + 6 : 0) + 2 * 16;
+      painter.dispose();
+      if (needed > share) return false;
+    }
+    return true;
   }
 }

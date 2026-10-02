@@ -81,6 +81,12 @@ class StaffBadgeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The card is printed from this widget (captured to an image), so it
+    // renders at its printed size whatever the user's text size.
+    return MediaQuery.withNoTextScaling(child: _card());
+  }
+
+  Widget _card() {
     const ink = Color(0xFF0F172A);
     return SizedBox.fromSize(
       size: logicalSize,

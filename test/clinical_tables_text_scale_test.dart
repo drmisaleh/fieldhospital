@@ -1,0 +1,127 @@
+// The lab flowsheet at the user's largest text size: the frozen analyte
+// column, the timestamp header and the scrolled result grid grow together,
+// so nothing overflows and each result stays on its analyte's row.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/charts/lab_flowsheet_widget.dart';
+
+class _FakeDatabase extends Fake implements DatabaseService {
+  _FakeDatabase(this.results);
+
+  final List<LabResult> results;
+
+  @override
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) =>
+      Stream.value(results);
+}
+
+// The flowsheet holds the controller but does not use it to draw.
+class _FakePatientController extends Fake implements PatientController {}
+
+void main() {
+  final now = DateTime(2026, 9, 30, 14);
+
+  LabResult result(
+    String id,
+    String code,
+    String name,
+    double value, {
+    LabResultFlag flag = LabResultFlag.normal,
+    required DateTime at,
+  }) =>
+      LabResult(
+        id: id,
+        actionId: 'act1',
+        patientId: 'p1',
+        encounterId: 'enc1',
+        componentCode: code,
+        componentName: name,
+        numericValue: value,
+        textValue: '',
+        unit: 'mmol/L',
+        refRangeLow: 3.5,
+        refRangeHigh: 145,
+        flag: flag,
+        reportedAt: at,
+        createdAt: at,
+      );
+
+  final results = [
+    for (var i = 0; i < 6; i++) ...[
+      result('na$i', 'na', 'Sodium', 138.0 + i,
+          at: now.subtract(Duration(hours: 6 * i))),
+      // High rather than critical: the test font draws every glyph a full
+      // em wide, and "6.8 [CH] !!" outgrows a 115px column at any text size
+      // in it (in the real font it fits).
+      result('k$i', 'k', 'Potassium', 5.8,
+          flag: LabResultFlag.high,
+          at: now.subtract(Duration(hours: 6 * i))),
+    ],
+  ];
+
+  Future<void> pumpFlowsheet(WidgetTester tester, double scale) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: LabFlowsheetWidget(
+                patient: Patient(
+                  id: 'p1',
+                  name: 'Amira Test',
+                  dateOfBirth: DateTime(1990, 1, 1),
+                  nationalId: 'N1',
+                  gender: Gender.female,
+                  phoneNumbers: const [],
+                  createdAt: DateTime(2026, 1, 1),
+                  updatedAt: DateTime(2026, 1, 1),
+                ),
+                encounter: ClinicalService(
+                  id: 'enc1',
+                  patientId: 'p1',
+                  type: ServiceType.admission,
+                  timestamp: now.subtract(const Duration(days: 3)),
+                ),
+                canEdit: false,
+                patientCtrl: _FakePatientController(),
+                database: _FakeDatabase(results),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('the lab flowsheet lays out at ${(scale * 100).round()}% text',
+        (tester) async {
+      await pumpFlowsheet(tester, scale);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Sodium (Na+)'), findsOneWidget);
+      expect(find.text('Potassium (K+)'), findsOneWidget);
+
+      // A result sits on its analyte's row: the frozen column and the grid
+      // grew by the same amount.
+      final sodiumRow = tester.getCenter(find.text('Sodium (Na+)')).dy;
+      final sodiumValue = tester.getCenter(find.text('143')).dy;
+      expect((sodiumValue - sodiumRow).abs(), lessThan(12 * scale));
+    });
+  }
+}

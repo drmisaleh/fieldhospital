@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../../../app/theme/app_theme.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -54,7 +55,8 @@ class CommandPaletteTriggerButton extends StatelessWidget {
                   ? Colors.white.withAlpha(18)
                   : Colors.black.withAlpha(10),
               child: Container(
-                height: 28,
+                // A minimum: the shortcut label grows with the text size.
+                constraints: const BoxConstraints(minHeight: 28),
                 padding: EdgeInsets.symmetric(
                   horizontal: showIconOnly ? 7 : 8,
                   vertical: 3,
@@ -128,8 +130,8 @@ class CommandPaletteTriggerButton extends StatelessWidget {
             onTap: () => showCommandPalette(context),
             borderRadius: BorderRadius.circular(8),
             child: Container(
-              width: width ?? 240,
-              height: 34,
+              width: width ?? AppDimensions.scaled(context, 240),
+              constraints: const BoxConstraints(minHeight: 34),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: isDark

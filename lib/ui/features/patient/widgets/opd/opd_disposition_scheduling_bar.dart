@@ -522,25 +522,24 @@ class _OpdDispositionSchedulingBarState
             Row(
               children: [
                 Expanded(
-                  child: SizedBox(
-                    height: 38,
-                    child: TextField(
-                      controller: _followUpNotesCtrl,
-                      style: const TextStyle(fontSize: 12),
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        hintText:
-                            'Discharge/Follow-up instructions (e.g. return if fever > 38.5, keep dressing dry)...',
-                        hintStyle: TextStyle(
-                            fontSize: 12, color: theme.hintColor),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(
-                              color: theme.colorScheme.outlineVariant),
-                        ),
-                        isDense: true,
+                  child: TextField(
+                    controller: _followUpNotesCtrl,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: InputDecoration(
+                      // 38px at 100%; taller, not clipped, as the text grows.
+                      constraints: const BoxConstraints(minHeight: 38),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      hintText:
+                          'Discharge/Follow-up instructions (e.g. return if fever > 38.5, keep dressing dry)...',
+                      hintStyle: TextStyle(
+                          fontSize: 12, color: theme.hintColor),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(
+                            color: theme.colorScheme.outlineVariant),
                       ),
+                      isDense: true,
                     ),
                   ),
                 ),

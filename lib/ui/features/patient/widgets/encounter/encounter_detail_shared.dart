@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../../design_system/app_detail_row.dart';
+import '../../../../design_system/app_section_header.dart';
+
 import '../../../../../data/models/clinical_service.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../../surgery/controllers/surgery_controller.dart';
@@ -13,39 +16,16 @@ import '../../../surgery/controllers/surgery_controller.dart';
 /// of its own.
 
 
-// --- HELPER: SECTION HEADER WITH BADGE ICON ---
+/// An [AppSectionHeader] in the encounter chart's style: the title in the
+/// section's hue.
 Widget buildEncounterSectionHeader(
   BuildContext context, {
   required String title,
   required IconData icon,
   required Color color,
   Widget? trailing,
-}) {
-  return Row(
-    children: [
-      Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(icon, size: 18, color: color),
-      ),
-      const SizedBox(width: 10),
-      Text(
-        title,
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
-      ),
-      if (trailing != null) ...[const Spacer(), trailing],
-    ],
-  );
-}
-
-
+}) =>
+    AppSectionHeader(title: title, icon: icon, color: color, trailing: trailing);
 
 void showEncounterPermissionDenied() {
   AppToast.snackbar(
@@ -57,46 +37,14 @@ void showEncounterPermissionDenied() {
   );
 }
 
+/// A label and its value: an [AppDetailRow].
 Widget buildEncounterDetailRow(
   BuildContext context,
   IconData icon,
   String label,
   String value,
-) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Icon(
-        icon,
-        size: 16,
-        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        flex: 2,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w500,
-            fontSize: 13,
-            color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-          ),
-        ),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        flex: 3,
-        child: Text(
-          value,
-          textAlign: TextAlign.end,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-        ),
-      ),
-    ],
-  );
-}
+) =>
+    AppDetailRow(icon: icon, label: label, value: value);
 
 Widget buildEncounterTextSection(BuildContext context, String header, String text) {
   final isDark = Theme.of(context).brightness == Brightness.dark;

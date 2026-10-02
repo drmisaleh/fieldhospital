@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:get/get.dart';
 import '../../data/models/app_permissions.dart';
+import '../theme/app_text_scale.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/badge_auth_client.dart';
 import '../../data/services/device_settings.dart';
@@ -71,6 +72,9 @@ class InitialBinding extends Bindings {
       ),
       permanent: true,
     );
+    // Before AuthController, which applies the signed-in user's text size
+    // to it from onInit.
+    Get.put<AppTextScaleController>(AppTextScaleController(), permanent: true);
     final auth = Get.put<AuthController>(
       AuthController(Get.find<AuthRepository>()),
       permanent: true,

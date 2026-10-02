@@ -11,6 +11,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart' show AppDimensions;
 
 class PatientListView extends StatefulWidget {
   const PatientListView({super.key});
@@ -202,13 +203,12 @@ class _PatientListViewState extends State<PatientListView> {
                         bottom: 16,
                         top: 0,
                       ),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 450,
-                            mainAxisExtent: 140,
-                            crossAxisSpacing: 16,
-                            mainAxisSpacing: 16,
-                          ),
+                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 450,
+                        mainAxisExtent: AppDimensions.scaled(context, 140),
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                      ),
                       itemCount: patientCtrl.filteredPatients.length,
                       itemBuilder: (context, index) {
                         final patient = patientCtrl.filteredPatients[index];

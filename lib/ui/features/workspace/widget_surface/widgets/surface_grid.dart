@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../../../../../app/theme/app_breakpoints.dart';
 import '../../../../../data/models/surface_layout.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../controllers/surface_layout_controller.dart';
@@ -266,7 +265,10 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
   }) {
     final w = widget.registry.byId(placement.widgetId)!;
     final body = w.build(context, widget.args);
-    final height = placement.rowSpan * kSurfaceRowUnit;
+    // The row unit grows with the user's text size, so a body clamped to its
+    // rowSpan still fits its text.
+    final height =
+        placement.rowSpan * AppDimensions.scaled(context, kSurfaceRowUnit);
 
     // Exactly rowSpan tall when the widget asks for it, and at least that tall
     // otherwise.

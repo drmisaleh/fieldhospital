@@ -23,12 +23,17 @@ class InjuryMarksPainter extends CustomPainter {
 
   final String _signature;
 
+  /// The user's text size, for the marks' numbers; a mark grows to hold its
+  /// number. Pass `MediaQuery.textScalerOf`.
+  final TextScaler textScaler;
+
   InjuryMarksPainter({
     required this.isPosterior,
     required this.injuries,
     this.draftStroke = const [],
     this.pendingPoint,
     this.highlighted,
+    this.textScaler = TextScaler.noScaling,
   }) : _signature = injuries.map((i) => i.label).join('|');
 
   @override
@@ -120,7 +125,7 @@ class InjuryMarksPainter extends CustomPainter {
   }
 
   void _paintMark(Canvas canvas, Offset centre, String label, bool highlight) {
-    const radius = 11.0;
+    final radius = 11.0 * textScaler.scale(13) / 13;
     canvas.drawCircle(
       centre,
       radius + (highlight ? 3 : 0),
@@ -152,6 +157,7 @@ class InjuryMarksPainter extends CustomPainter {
             color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900),
       ),
       textDirection: TextDirection.ltr,
+      textScaler: textScaler,
     )..layout();
     tp.paint(canvas,
         Offset(centre.dx - tp.width / 2, centre.dy - tp.height / 2));
@@ -163,5 +169,6 @@ class InjuryMarksPainter extends CustomPainter {
       old._signature != _signature ||
       old.draftStroke.length != draftStroke.length ||
       old.pendingPoint != pendingPoint ||
-      old.highlighted != highlighted;
+      old.highlighted != highlighted ||
+      old.textScaler != textScaler;
 }

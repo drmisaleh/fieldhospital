@@ -87,11 +87,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   }
 
   void _scrollToCurrentHour() {
+    if (!mounted) return;
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     if (!isToday) return;
 
     final currentHour = DateTime.now().hour;
-    final double targetOffset = ((currentHour * 56.0) - 112.0);
+    final hourWidth = _MarGridDimensions.of(context).hourWidth;
+    final double targetOffset = ((currentHour * hourWidth) - 2 * hourWidth);
 
     if (_matrixScrollController.hasClients) {
       final offset = targetOffset.clamp(
@@ -1258,7 +1260,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final hours = List.generate(24, (i) => i);
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     final currentHour = DateTime.now().hour;
-    final rowHeight = widget.isPhysician ? 88.0 : 76.0;
+    final dims = _MarGridDimensions.of(context);
+    final rowHeight = widget.isPhysician
+        ? dims.physicianRowHeight
+        : dims.nurseRowHeight;
 
     return Container(
       decoration: BoxDecoration(
@@ -1273,13 +1278,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           children: [
             // Left Pinned Regimen Info Column
             SizedBox(
-              width: 240,
+              width: dims.regimenWidth,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Left Header Cell
                   Container(
-                    height: 40,
+                    height: dims.headerHeight,
                     color: const Color(0xFFF8FAFC),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.centerLeft,
@@ -1472,7 +1477,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             // Divider line separating pinned column and grid
             Container(
               width: 1,
-              height: 40.0 + (rowHeight * orders.length),
+              height: dims.headerHeight + (rowHeight * orders.length),
               color: Colors.grey.shade300,
             ),
 
@@ -1486,7 +1491,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   children: [
                     // Matrix Header Hours Row
                     Container(
-                      height: 40,
+                      height: dims.headerHeight,
                       color: const Color(0xFFF8FAFC),
                       child: Row(
                         children: hours.map((h) {
@@ -1497,7 +1502,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
                           if (isCurrentHour) {
                             return Container(
-                              width: 56,
+                              width: dims.hourWidth,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: const Color(0xFF059669),
@@ -1542,7 +1547,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           }
 
                           return Container(
-                            width: 56,
+                            width: dims.hourWidth,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isShiftStart
@@ -1593,7 +1598,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 .firstWhereOrNull((st) => st.hour == h);
 
                             return Container(
-                              width: 56,
+                              width: dims.hourWidth,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2,
                                 vertical: 8,
@@ -1941,6 +1946,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final hours = List.generate(24, (i) => i);
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     final currentHour = DateTime.now().hour;
+    final dims = _MarGridDimensions.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1961,13 +1967,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 color: Color(0xFF92400E),
               ),
             ),
-            const Spacer(),
-            Text(
-              'Click any hour cell to record a PRN administration',
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.amber.shade900,
-                fontStyle: FontStyle.italic,
+            const SizedBox(width: 12),
+            // Takes the rest of the row and wraps rather than overflowing
+            // at a large text size.
+            Expanded(
+              child: Text(
+                'Click any hour cell to record a PRN administration',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.amber.shade900,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ),
           ],
@@ -1986,13 +1997,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               children: [
                 // Left Pinned PRN Regimen Info Column
                 SizedBox(
-                  width: 240,
+                  width: dims.regimenWidth,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Header
                       Container(
-                        height: 40,
+                        height: dims.headerHeight,
                         color: const Color(0xFFFFFBEB),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         alignment: Alignment.centerLeft,
@@ -2010,7 +2021,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       // PRN Rows
                       ...prnOrders.map((order) {
                         return Container(
-                          height: 88,
+                          height: dims.prnRowHeight,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
@@ -2168,7 +2179,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 // Divider line separating pinned column and grid
                 Container(
                   width: 1,
-                  height: 40.0 + (88.0 * prnOrders.length),
+                  height: dims.headerHeight +
+                      (dims.prnRowHeight * prnOrders.length),
                   color: Colors.amber.shade300,
                 ),
 
@@ -2182,7 +2194,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       children: [
                         // Matrix Header Hours Row
                         Container(
-                          height: 40,
+                          height: dims.headerHeight,
                           color: const Color(0xFFFFFBEB),
                           child: Row(
                             children: hours.map((h) {
@@ -2193,7 +2205,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
                               if (isCurrentHour) {
                                 return Container(
-                                  width: 56,
+                                  width: dims.hourWidth,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFD97706),
@@ -2240,7 +2252,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               }
 
                               return Container(
-                                width: 56,
+                                width: dims.hourWidth,
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: isShiftStart
@@ -2274,7 +2286,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         // Order Rows
                         ...prnOrders.map((order) {
                           return Container(
-                            height: 88,
+                            height: dims.prnRowHeight,
                             decoration: BoxDecoration(
                               border: Border(
                                 bottom: BorderSide(
@@ -2318,7 +2330,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
                                 if (mar != null) {
                                   return Container(
-                                    width: 56,
+                                    width: dims.hourWidth,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 2,
                                       vertical: 8,
@@ -2357,7 +2369,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 );
 
                                 return Container(
-                                  width: 56,
+                                  width: dims.hourWidth,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 3,
                                     vertical: 10,
@@ -4576,18 +4588,21 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               ),
               const SizedBox(height: 12),
               _buildDetailRow(
+                ctx,
                 'Scheduled Time',
                 DateFormat('yyyy-MM-dd HH:mm').format(slot.scheduledTime),
               ),
-              _buildDetailRow('Status', slot.displayStatus.displayName),
+              _buildDetailRow(ctx, 'Status', slot.displayStatus.displayName),
               _buildDetailRow(
+                ctx,
                 'Ordered Dose',
                 '${slot.order.dose} ${slot.order.unit} ${slot.order.route}',
               ),
-              _buildDetailRow('Occurrence ID', slot.occurrence.id),
+              _buildDetailRow(ctx, 'Occurrence ID', slot.occurrence.id),
               if (slot.administrationRecord != null) ...[
                 const Divider(),
                 _buildDetailRow(
+                  ctx,
                   'Actual Admin Time',
                   slot.administrationRecord!.administeredTime != null
                       ? DateFormat(
@@ -4596,10 +4611,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       : 'N/A',
                 ),
                 _buildDetailRow(
+                  ctx,
                   'Administered Dose',
                   '${slot.administrationRecord!.doseGiven ?? slot.order.dose} ${slot.administrationRecord!.administeredDoseUnit ?? slot.order.unit}',
                 ),
                 _buildDetailRow(
+                  ctx,
                   'Administered By',
                   Get.find<AuthController>().getUserName(
                     slot.administrationRecord!.administeredById,
@@ -4608,6 +4625,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 if (slot.administrationRecord!.witnessId != null)
                   _buildDetailRow(
+                    ctx,
                     'Witness',
                     Get.find<AuthController>().getUserName(
                       slot.administrationRecord!.witnessId,
@@ -4616,12 +4634,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 if (slot.administrationRecord!.reasonNotGiven != null &&
                     slot.administrationRecord!.reasonNotGiven!.isNotEmpty)
                   _buildDetailRow(
+                    ctx,
                     'Reason Not Given',
                     slot.administrationRecord!.reasonNotGiven!,
                   ),
                 if (slot.administrationRecord!.notes != null &&
                     slot.administrationRecord!.notes!.isNotEmpty)
-                  _buildDetailRow('Notes', slot.administrationRecord!.notes!),
+                  _buildDetailRow(ctx, 'Notes', slot.administrationRecord!.notes!),
               ],
             ],
           ),
@@ -4649,31 +4668,87 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              '$label:',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-                color: Colors.grey,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
+  Widget _buildDetailRow(BuildContext context, String label, String value) {
+    final labelText = Text(
+      '$label:',
+      style: const TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 12,
+        color: Colors.grey,
       ),
     );
+    final valueText = Text(
+      value,
+      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+    );
+
+    // The label column grows with the text. It sits beside the value while
+    // it takes at most half of what the dialog has; past that the label goes
+    // above the value. A LayoutBuilder is not an option here: AlertDialog
+    // sizes its content by intrinsic width. The dialog's content is about
+    // the screen less its insets (2 x 40) and padding (2 x 24).
+    final labelWidth = AppDimensions.scaled(context, 140);
+    final available = MediaQuery.sizeOf(context).width - 128;
+    final sideBySide =
+        AppDimensions.textFactor(context) <= 1.0 || labelWidth * 2 <= available;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: sideBySide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: labelWidth, child: labelText),
+                Expanded(child: valueText),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [labelText, const SizedBox(height: 2), valueText],
+            ),
+    );
   }
+}
+
+/// The sizes the medication administration grid's pinned regimen column,
+/// header row and scrolled hour grid must agree on, grown with the user's
+/// text size so the text inside them fits. Computed once per build and
+/// shared, so the pinned column and the grid stay lined up.
+class _MarGridDimensions {
+  const _MarGridDimensions({
+    required this.regimenWidth,
+    required this.headerHeight,
+    required this.hourWidth,
+    required this.nurseRowHeight,
+    required this.physicianRowHeight,
+    required this.prnRowHeight,
+  });
+
+  factory _MarGridDimensions.of(BuildContext context) {
+    double s(double logical) => AppDimensions.scaled(context, logical);
+    return _MarGridDimensions(
+      regimenWidth: s(240),
+      headerHeight: s(40),
+      hourWidth: s(56),
+      nurseRowHeight: s(76),
+      physicianRowHeight: s(88),
+      prnRowHeight: s(88),
+    );
+  }
+
+  /// The pinned regimen column.
+  final double regimenWidth;
+
+  /// The header row over both the pinned column and the hour grid.
+  final double headerHeight;
+
+  /// One hour of the 24-hour grid.
+  final double hourWidth;
+
+  /// A scheduled regimen's row, without and with the physician's actions.
+  final double nurseRowHeight;
+  final double physicianRowHeight;
+
+  /// A PRN regimen's row.
+  final double prnRowHeight;
 }

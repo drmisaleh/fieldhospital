@@ -226,10 +226,12 @@ class _DetailedInjuryMapState extends State<DetailedInjuryMap> {
         child: CustomPaint(
           size: Size(width, height),
           painter: BodyMapPainter(
+                    textScaler: MediaQuery.textScalerOf(context),
             isPosterior: _isPosterior,
             injuriesByZone: _zoneShading(),
           ),
           foregroundPainter: InjuryMarksPainter(
+                    textScaler: MediaQuery.textScalerOf(context),
             isPosterior: _isPosterior,
             injuries: _injuries,
             draftStroke: _stroke,

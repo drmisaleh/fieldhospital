@@ -3026,7 +3026,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         offset: const Offset(0, 46),
         onSelected: (cat) => _selectCategory(cat),
         child: Container(
-          height: 40,
+          constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: _selectedCategory.color.withValues(alpha: 0.12),
@@ -3364,7 +3364,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             // Scrollable action category chips
             Expanded(
               child: SizedBox(
-                height: 40,
+                // A horizontal list needs a height; the chips' label is 14pt.
+                height: AppDimensions.forText(context, 40, fontSize: 14),
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   // External referral is a disposition order to

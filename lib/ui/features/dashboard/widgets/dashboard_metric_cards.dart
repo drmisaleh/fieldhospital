@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/app_stat_card.dart';
 
 /// The metric cards on the dashboard home.
 ///
@@ -9,6 +10,7 @@ import '../../../../app/theme/app_theme.dart';
 /// docs/customisable-widget-surfaces-design.md. Nothing about how they draw has
 /// changed; only where they live.
 
+/// A dashboard metric: an [AppStatCard].
 Widget buildDashboardDailyStatCard(
   BuildContext context, {
   required String title,
@@ -16,73 +18,8 @@ Widget buildDashboardDailyStatCard(
   required IconData icon,
   required Color color,
   required String subtitle,
-}) {
-  final theme = Theme.of(context);
-  final isDark = theme.brightness == Brightness.dark;
-
-  return Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-      ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Flexible with an ellipsis: these tiles used to be a fixed quarter
-            // of the row, and can now be narrowed to a sixth deliberately. The
-            // heading is the part of a tile that may safely be cut — the number
-            // below it is not.
-            Flexible(
-              child: Text(
-                title,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-          ],
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-}
+}) =>
+    AppStatCard(title: title, value: value, icon: icon, color: color, subtitle: subtitle);
 
 Widget buildDashboardInpatientMovementsCard(
   BuildContext context, {

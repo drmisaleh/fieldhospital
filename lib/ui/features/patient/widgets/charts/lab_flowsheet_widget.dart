@@ -389,22 +389,18 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
   // Matrix Table Layout
   // ---------------------------------------------------------------------------
 
-  static const double _colWidth = 115.0;
-  static const double _rowHeaderWidth = 260.0;
-  static const double _rowHeight = 44.0;
-  static const double _panelHeaderHeight = 36.0;
-
   Widget _buildMatrixTable(
     BuildContext context,
     bool isDark,
     AppSurfaces surfaces,
     LabFlowsheetMatrix matrix,
   ) {
+    final dims = _FlowsheetDimensions.of(context);
     return Column(
       children: [
         // Frozen Header Row
         Container(
-          height: 48,
+          height: dims.headerHeight,
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
             border: Border(
@@ -418,7 +414,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
             children: [
               // Frozen Top-Left Header: Test Name / Ref Range
               Container(
-                width: _rowHeaderWidth,
+                width: dims.rowHeaderWidth,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 alignment: Alignment.centerLeft,
                 decoration: BoxDecoration(
@@ -458,7 +454,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                   child: Row(
                     children: matrix.columns.map((col) {
                       return Container(
-                        width: _colWidth,
+                        width: dims.colWidth,
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
@@ -505,7 +501,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
               children: [
                 // Frozen Left Rows (Analyte names & ref ranges)
                 Container(
-                  width: _rowHeaderWidth,
+                  width: dims.rowHeaderWidth,
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E293B) : Colors.white,
                     border: Border(
@@ -518,9 +514,9 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                     children: matrix.panels.expand((panel) {
                       final isCollapsed = _collapsedPanels.contains(panel.category);
                       return [
-                        _buildPanelSectionHeaderLeft(context, isDark, surfaces, panel, isCollapsed),
+                        _buildPanelSectionHeaderLeft(context, isDark, surfaces, dims, panel, isCollapsed),
                         if (!isCollapsed)
-                          ...panel.rows.map((row) => _buildRowHeaderLeft(context, isDark, surfaces, row)),
+                          ...panel.rows.map((row) => _buildRowHeaderLeft(context, isDark, surfaces, dims, row)),
                       ];
                     }).toList(),
                   ),
@@ -532,14 +528,14 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                     controller: _bodyHScrollCtrl,
                     scrollDirection: Axis.horizontal,
                     child: SizedBox(
-                      width: matrix.columns.length * _colWidth,
+                      width: matrix.columns.length * dims.colWidth,
                       child: Column(
                         children: matrix.panels.expand((panel) {
                           final isCollapsed = _collapsedPanels.contains(panel.category);
                           return [
-                            _buildPanelSectionHeaderRight(context, isDark, panel, isCollapsed, matrix.columns.length),
+                            _buildPanelSectionHeaderRight(context, isDark, dims, panel, isCollapsed, matrix.columns.length),
                             if (!isCollapsed)
-                              ...panel.rows.map((row) => _buildRowCells(context, isDark, surfaces, row, matrix.columns)),
+                              ...panel.rows.map((row) => _buildRowCells(context, isDark, surfaces, dims, row, matrix.columns)),
                           ];
                         }).toList(),
                       ),
@@ -562,6 +558,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     BuildContext context,
     bool isDark,
     AppSurfaces surfaces,
+    _FlowsheetDimensions dims,
     LabFlowsheetPanel panel,
     bool isCollapsed,
   ) {
@@ -576,7 +573,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
         });
       },
       child: Container(
-        height: _panelHeaderHeight,
+        height: dims.panelHeaderHeight,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
@@ -631,6 +628,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
   Widget _buildPanelSectionHeaderRight(
     BuildContext context,
     bool isDark,
+    _FlowsheetDimensions dims,
     LabFlowsheetPanel panel,
     bool isCollapsed,
     int columnCount,
@@ -646,8 +644,8 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
         });
       },
       child: Container(
-        height: _panelHeaderHeight,
-        width: columnCount * _colWidth,
+        height: dims.panelHeaderHeight,
+        width: columnCount * dims.colWidth,
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
           border: Border(
@@ -668,12 +666,13 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     BuildContext context,
     bool isDark,
     AppSurfaces surfaces,
+    _FlowsheetDimensions dims,
     LabFlowsheetRow row,
   ) {
     final isSelected = _selectedComponents.contains(row.componentCode);
 
     return Container(
-      height: _rowHeight,
+      height: dims.rowHeight,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -758,11 +757,12 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     BuildContext context,
     bool isDark,
     AppSurfaces surfaces,
+    _FlowsheetDimensions dims,
     LabFlowsheetRow row,
     List<LabFlowsheetColumn> columns,
   ) {
     return Container(
-      height: _rowHeight,
+      height: dims.rowHeight,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border(
@@ -774,7 +774,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
       child: Row(
         children: columns.map((col) {
           final cell = row.cells[col] ?? const LabFlowsheetCell();
-          return _buildCell(context, isDark, surfaces, row, cell);
+          return _buildCell(context, isDark, surfaces, dims, row, cell);
         }).toList(),
       ),
     );
@@ -784,12 +784,13 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     BuildContext context,
     bool isDark,
     AppSurfaces surfaces,
+    _FlowsheetDimensions dims,
     LabFlowsheetRow row,
     LabFlowsheetCell cell,
   ) {
     if (!cell.hasValue) {
       return Container(
-        width: _colWidth,
+        width: dims.colWidth,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           border: Border(
@@ -840,7 +841,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     return InkWell(
       onTap: () => _showCellDetailModal(row, res),
       child: Container(
-        width: _colWidth,
+        width: dims.colWidth,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           border: Border(
@@ -890,7 +891,6 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
   // ---------------------------------------------------------------------------
 
   void _showCellDetailModal(LabFlowsheetRow row, LabResult res) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surfaces = AppSurfaces.of(context);
 
     showModalBottomSheet(
@@ -1282,4 +1282,44 @@ class _MultiTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MultiTrendPainter oldDelegate) => true;
+}
+
+/// The sizes the flowsheet's frozen analyte column, its timestamp header and
+/// the scrolled result grid must agree on, grown with the user's text size so
+/// the text inside them fits. Computed once per build and passed down, so the
+/// frozen column and the grid stay lined up.
+class _FlowsheetDimensions {
+  const _FlowsheetDimensions({
+    required this.colWidth,
+    required this.rowHeaderWidth,
+    required this.rowHeight,
+    required this.panelHeaderHeight,
+    required this.headerHeight,
+  });
+
+  factory _FlowsheetDimensions.of(BuildContext context) {
+    double s(double logical) => AppDimensions.scaled(context, logical);
+    return _FlowsheetDimensions(
+      colWidth: s(115),
+      rowHeaderWidth: s(260),
+      rowHeight: s(44),
+      panelHeaderHeight: s(36),
+      headerHeight: s(48),
+    );
+  }
+
+  /// One result column (one collection time).
+  final double colWidth;
+
+  /// The frozen analyte name and reference range column.
+  final double rowHeaderWidth;
+
+  /// One analyte's row, in the frozen column and in the grid.
+  final double rowHeight;
+
+  /// A panel's collapsible section header.
+  final double panelHeaderHeight;
+
+  /// The frozen header row of timestamps.
+  final double headerHeight;
 }

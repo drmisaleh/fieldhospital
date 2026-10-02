@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../app/routes/app_links.dart';
+import '../../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/anthropometric_measurement.dart';
@@ -276,7 +277,9 @@ class _EncounterCompactVitalsSectionState
                 }
 
                 final itemWidth = (width - (cols - 1) * 8) / cols;
-                final childAspectRatio = (itemWidth / 52).clamp(1.2, 4.0);
+                // Rows are 52px at 100%; they grow with the text.
+                final childAspectRatio = (itemWidth / 52).clamp(1.2, 4.0) /
+                    AppDimensions.textFactor(context);
 
                 return GridView.count(
                   shrinkWrap: true,
@@ -693,7 +696,9 @@ class _EncounterCompactAnthropometricsSectionState
                   }
 
                   final itemWidth = (width - (cols - 1) * 8) / cols;
-                  final childAspectRatio = (itemWidth / 52).clamp(1.2, 4.0);
+                  // Rows are 52px at 100%; they grow with the text.
+                final childAspectRatio = (itemWidth / 52).clamp(1.2, 4.0) /
+                    AppDimensions.textFactor(context);
 
                   return GridView.count(
                     shrinkWrap: true,
@@ -933,7 +938,8 @@ Widget buildEncounterOverviewMetricsGrid(
         padding: const EdgeInsets.only(top: 0),
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: count,
-        childAspectRatio: isWide ? 2.2 : 2.0,
+        childAspectRatio:
+            (isWide ? 2.2 : 2.0) / AppDimensions.textFactor(context),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
         children: [

@@ -2,12 +2,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The app's accent - buttons, selections, focused borders - is
-/// AppTheme.action, or AppTheme.actionBright where a screen uses the lighter
-/// shade. The same blues as literals are hues of a set that means something
-/// (a status, a category, a preset, a chart line) and must not move when the
-/// accent does; these are the files that keep one, and how many. Anything
-/// else is the accent written out again.
+/// These blues used to be the accent. The accent is now teal
+/// (`context.colors.accent`, or `AppTheme.action` where there is no context;
+/// see docs/design_system.md), and the literals 2563EB and 3B82F6 that remain
+/// are hues of a set that means something (a status, a category, a preset, a
+/// chart line) and must not move when the accent does. These are the files
+/// that keep one, and how many. Anything else is the old accent written out
+/// again: use the accent token instead.
 void main() {
   const action = {
     'admin/views/user_management_view.dart': 1, // audit "update"

@@ -242,13 +242,14 @@ class _ErMaternitySectionState extends State<ErMaternitySection> {
                           children: [
                             SizedBox(
                               width: 50,
-                              height: 28,
                               child: TextFormField(
                                 initialValue: _gestationalWeeks.toString(),
                                 keyboardType: TextInputType.number,
                                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                                 decoration: const InputDecoration(
                                   isDense: true,
+                                  // 28px at 100%; taller as the text grows.
+                                  constraints: BoxConstraints(minHeight: 28),
                                   contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                                   border: OutlineInputBorder(),
                                 ),
@@ -314,7 +315,6 @@ class _ErMaternitySectionState extends State<ErMaternitySection> {
                           children: [
                             SizedBox(
                               width: 70,
-                              height: 28,
                               child: TextFormField(
                                 keyboardType: TextInputType.number,
                                 style: TextStyle(
@@ -325,6 +325,7 @@ class _ErMaternitySectionState extends State<ErMaternitySection> {
                                 decoration: const InputDecoration(
                                   hintText: '140',
                                   isDense: true,
+                                  constraints: BoxConstraints(minHeight: 28),
                                   contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   border: OutlineInputBorder(),
                                 ),

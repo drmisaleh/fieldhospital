@@ -1613,7 +1613,9 @@ class _UnifiedMedicationFormDialogState
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
-                          height: 36,
+                          // A horizontal list needs a height; the chips'
+                          // label is 12pt.
+                          height: AppDimensions.forText(context, 36, fontSize: 12),
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: _medicationCatalog.length,

@@ -23,6 +23,8 @@ class FishboneWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = fishbone.kind.layout;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final f = _FishbonePainter.factorOf(textScaler);
     return Semantics(
       label: fishbone.describe(),
       child: ExcludeSemantics(
@@ -36,7 +38,7 @@ class FishboneWidget extends StatelessWidget {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: CustomPaint(
-              size: Size(layout.width, layout.height),
+              size: Size(layout.width * f, layout.height * f),
               painter: _FishbonePainter(
                 fishbone: fishbone,
                 layout: layout,
@@ -52,6 +54,7 @@ class FishboneWidget extends StatelessWidget {
                 line: theme.colorScheme.outline,
                 abnormal: LabResultFlag.abnormal.color,
                 critical: theme.colorScheme.error,
+                textScaler: textScaler,
               ),
             ),
           ),
@@ -69,6 +72,7 @@ class _FishbonePainter extends CustomPainter {
   final Color line;
   final Color abnormal;
   final Color critical;
+  final TextScaler textScaler;
 
   _FishbonePainter({
     required this.fishbone,
@@ -78,20 +82,26 @@ class _FishbonePainter extends CustomPainter {
     required this.line,
     required this.abnormal,
     required this.critical,
+    required this.textScaler,
   });
+
+  /// How much the user's text size grows the values: 1.0 at 100%. The
+  /// layout's geometry is spaced by it so the bigger values keep their room.
+  static double factorOf(TextScaler textScaler) => textScaler.scale(14) / 14;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final f = factorOf(textScaler);
     final paint = Paint()
       ..color = line
       ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round;
     for (final s in layout.segments) {
-      canvas.drawLine(Offset(s.x1, s.y1), Offset(s.x2, s.y2), paint);
+      canvas.drawLine(Offset(s.x1 * f, s.y1 * f), Offset(s.x2 * f, s.y2 * f), paint);
     }
 
     for (final slot in layout.slots) {
-      _text(canvas, slot.key, label, Offset(slot.x, slot.labelY));
+      _text(canvas, slot.key, label, Offset(slot.x * f, slot.labelY * f));
       final v = fishbone[slot.key];
       final style = switch (v?.flag) {
         null || FishboneFlag.normal => value,
@@ -101,7 +111,7 @@ class _FishbonePainter extends CustomPainter {
           fontWeight: FontWeight.w800,
         ),
       };
-      _text(canvas, v?.encoded ?? '-', style, Offset(slot.x, slot.y));
+      _text(canvas, v?.encoded ?? '-', style, Offset(slot.x * f, slot.y * f));
     }
   }
 
@@ -112,6 +122,7 @@ class _FishbonePainter extends CustomPainter {
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
+      textScaler: textScaler,
     )..layout();
     painter.paint(
       canvas,
@@ -124,5 +135,6 @@ class _FishbonePainter extends CustomPainter {
       old.fishbone != fishbone ||
       old.value != value ||
       old.label != label ||
-      old.line != line;
+      old.line != line ||
+      old.textScaler != textScaler;
 }

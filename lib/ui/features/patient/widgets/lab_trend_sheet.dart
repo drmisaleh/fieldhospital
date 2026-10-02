@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -56,6 +58,13 @@ class LabTrendSheet extends StatelessWidget {
             ]..sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
             final unit = values.map((r) => r.unit?.trim()).whereType<String>().firstOrNull;
             final numeric = [for (final r in values) if (r.numericValue != null) r];
+            // The date column grows with the user's text size, up to 40% of
+            // the sheet; past that the date wraps onto a second line.
+            final sheetWidth = math.min(MediaQuery.sizeOf(context).width, 640.0) - 40;
+            final dateWidth = math.max(
+              110.0,
+              math.min(AppDimensions.scaled(context, 110), sheetWidth * 0.4),
+            );
             return Padding(
               key: Key('lab-trend-$componentCode'),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -77,7 +86,7 @@ class LabTrendSheet extends StatelessWidget {
                   else ...[
                     if (numeric.length >= 2)
                       SizedBox(
-                        height: 160,
+                        height: AppDimensions.forText(context, 160, fontSize: 11, lines: 2),
                         width: double.infinity,
                         child: CustomPaint(
                           key: const Key('lab-trend-chart'),
@@ -90,6 +99,7 @@ class LabTrendSheet extends StatelessWidget {
                             grid: surfaces.border,
                             text: surfaces.mutedText,
                             surface: surfaces.card,
+                            textScaler: MediaQuery.textScalerOf(context),
                           ),
                         ),
                       ),
@@ -104,7 +114,7 @@ class LabTrendSheet extends StatelessWidget {
                               child: Row(
                                 children: [
                                   SizedBox(
-                                    width: 110,
+                                    width: dateWidth,
                                     child: Text(
                                       DateFormat('d MMM HH:mm').format(r.reportedAt),
                                       style: TextStyle(fontSize: 13, color: surfaces.mutedText),
@@ -162,6 +172,7 @@ class _TrendPainter extends CustomPainter {
   final Color grid;
   final Color text;
   final Color surface;
+  final TextScaler textScaler;
 
   _TrendPainter({
     required this.values,
@@ -172,11 +183,15 @@ class _TrendPainter extends CustomPainter {
     required this.grid,
     required this.text,
     required this.surface,
+    required this.textScaler,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    const left = 40.0, right = 8.0, top = 8.0, bottom = 20.0;
+    // The axis-label gutters grow with the labels' text size.
+    final f = textScaler.scale(11) / 11;
+    final left = 40.0 * f, bottom = 20.0 * f;
+    const right = 8.0, top = 8.0;
     final plot = Rect.fromLTRB(left, top, size.width - right, size.height - bottom);
     final nums = [for (final v in values) v.numericValue!];
     var minY = [...nums, ?low].reduce((a, b) => a < b ? a : b);
@@ -210,13 +225,14 @@ class _TrendPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(text: s, style: TextStyle(fontSize: 11, color: text)),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
       )..layout();
       tp.paint(canvas, right ? at - Offset(tp.width, 0) : at);
     }
 
     String fmt(double v) => v.abs() >= 100 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
-    label(fmt(maxY - pad), Offset(0, y(maxY - pad) - 6));
-    label(fmt(minY + pad), Offset(0, y(minY + pad) - 6));
+    label(fmt(maxY - pad), Offset(0, y(maxY - pad) - 6 * f));
+    label(fmt(minY + pad), Offset(0, y(minY + pad) - 6 * f));
     final dates = DateFormat('d MMM');
     label(dates.format(values.first.reportedAt), Offset(plot.left, plot.bottom + 4));
     label(dates.format(values.last.reportedAt), Offset(plot.right, plot.bottom + 4), right: true);
@@ -242,5 +258,6 @@ class _TrendPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TrendPainter old) => old.values != values || old.line != line;
+  bool shouldRepaint(_TrendPainter old) =>
+      old.values != values || old.line != line || old.textScaler != textScaler;
 }
