@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/lab_models.dart';
@@ -54,12 +56,17 @@ class LabTrendSheet extends StatelessWidget {
             final code = componentCode.toLowerCase();
             // One point per order, at its latest value: an order saved
             // three times is one draw, not three.
+            final all = snap.data ?? const <LabResult>[];
             final values = [
-              for (final r in LabResult.latestPerOrder(snap.data ?? const []))
+              for (final r in LabResult.latestPerOrder(all))
                 if (r.componentCode.toLowerCase() == code) r,
             ]..sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
             final unit = values.map((r) => r.unit?.trim()).whereType<String>().firstOrNull;
             final numeric = [for (final r in values) if (r.numericValue != null) r];
+            // What each value replaced on its order, when it was amended.
+            final replaced = {
+              for (final r in values) r.id: LabResult.replacedBy(r, all),
+            };
             // The date column grows with the user's text size, up to 40% of
             // the sheet; past that the date wraps onto a second line.
             final sheetWidth = math.min(MediaQuery.sizeOf(context).width, 640.0) - 40;
@@ -101,6 +108,10 @@ class LabTrendSheet extends StatelessWidget {
                             grid: surfaces.border,
                             text: surfaces.mutedText,
                             surface: surfaces.card,
+                            amended: {
+                              for (final r in numeric)
+                                if (replaced[r.id]!.isNotEmpty) r.id,
+                            },
                             textScaler: MediaQuery.textScalerOf(context),
                           ),
                         ),
@@ -123,13 +134,35 @@ class LabTrendSheet extends StatelessWidget {
                                     ),
                                   ),
                                   Expanded(
-                                    child: Text(
-                                      r.isPreliminary ? '${r.textValue} (preliminary)' : r.textValue,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: r.flag.isAbnormal ? FontWeight.bold : FontWeight.w500,
-                                      ),
-                                    ),
+                                    child: Builder(builder: (context) {
+                                      final was = replaced[r.id]!;
+                                      final notes = [
+                                        if (r.isPreliminary) 'preliminary',
+                                        if (was.isNotEmpty) 'amended, was ${was.first.textValue.trim()}',
+                                      ];
+                                      return Text.rich(
+                                        TextSpan(children: [
+                                          TextSpan(text: r.textValue),
+                                          if (was.isNotEmpty)
+                                            WidgetSpan(
+                                              alignment: PlaceholderAlignment.middle,
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(left: 4),
+                                                child: Icon(
+                                                  LucideIcons.pencilLine,
+                                                  key: Key('lab-trend-amended-${r.id}'),
+                                                  size: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          if (notes.isNotEmpty) TextSpan(text: ' (${notes.join('; ')})'),
+                                        ]),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: r.flag.isAbnormal ? FontWeight.bold : FontWeight.w500,
+                                        ),
+                                      );
+                                    }),
                                   ),
                                   if (r.flag.isAbnormal)
                                     Text(
@@ -163,8 +196,9 @@ class LabTrendSheet extends StatelessWidget {
 
 /// The values as a 2px line with 8px markers, each ringed in the surface; an
 /// abnormal one filled in its flag's colour (its flag is also in words in
-/// the table below). The reference range, when known, is a recessive band.
-/// One series, so no legend: the sheet's title names it.
+/// the table below). An amended value is ringed in the line's colour (what
+/// it replaced is in the table). The reference range, when known, is a
+/// recessive band. One series, so no legend: the sheet's title names it.
 class _TrendPainter extends CustomPainter {
   final List<LabResult> values;
   final double? low;
@@ -175,6 +209,7 @@ class _TrendPainter extends CustomPainter {
   final Color text;
   final Color surface;
   final TextScaler textScaler;
+  final Set<String> amended;
 
   _TrendPainter({
     required this.values,
@@ -186,6 +221,7 @@ class _TrendPainter extends CustomPainter {
     required this.text,
     required this.surface,
     required this.textScaler,
+    this.amended = const {},
   });
 
   @override
@@ -256,10 +292,23 @@ class _TrendPainter extends CustomPainter {
       final p = Offset(x(v.reportedAt), y(v.numericValue!));
       canvas.drawCircle(p, 6, Paint()..color = surface);
       canvas.drawCircle(p, 4, Paint()..color = v.flag.isAbnormal ? v.flag.color : line);
+      if (amended.contains(v.id)) {
+        canvas.drawCircle(
+          p,
+          8,
+          Paint()
+            ..color = line
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
     }
   }
 
   @override
   bool shouldRepaint(_TrendPainter old) =>
-      old.values != values || old.line != line || old.textScaler != textScaler;
+      old.values != values ||
+      old.line != line ||
+      old.textScaler != textScaler ||
+      !setEquals(old.amended, amended);
 }

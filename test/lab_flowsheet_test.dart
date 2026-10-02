@@ -137,6 +137,13 @@ void main() {
       );
     });
 
+    test('a result on no order is never amended', () {
+      final first = createResult(id: 'u1', code: 'k', name: 'Potassium', numVal: 4.5,
+          reportedAt: now.subtract(const Duration(hours: 1)), actionId: '');
+      final second = createResult(id: 'u2', code: 'k', name: 'Potassium', numVal: 5.8, actionId: '');
+      expect(LabResult.replacedBy(second, [first, second]), isEmpty);
+    });
+
     test('abnormalOnly filters out rows with only normal values', () {
       final results = [
         createResult(id: 'r1', code: 'na', name: 'Sodium', numVal: 140, flag: LabResultFlag.normal),

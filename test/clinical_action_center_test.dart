@@ -1835,6 +1835,10 @@ void main() {
     expect(find.text('↑ High'), findsOneWidget);
     expect(find.text('4.2'), findsOneWidget);
     expect(find.text('6.1'), findsNothing, reason: 'superseded by the correction');
+    // The correction is marked, and says what it replaced; the others not.
+    expect(find.byKey(const Key('lab-trend-amended-k3')), findsOneWidget);
+    expect(find.textContaining('(amended, was 6.1)', findRichText: true), findsOneWidget);
+    expect(find.byKey(const Key('lab-trend-amended-k2')), findsNothing);
     expect(find.byKey(const Key('order-history-lab1')), findsNothing,
         reason: 'the value opens its trend, not the order');
   });

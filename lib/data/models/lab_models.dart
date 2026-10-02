@@ -790,6 +790,37 @@ class LabResult {
     return [...unordered, ...latest.values];
   }
 
+  /// The values [shown] replaced on its order, newest first, from
+  /// [results]: one entry per value, so saving the same value again is no
+  /// amendment, nor is a component first entered on a later save. Empty
+  /// for a value never changed, and for a result that belongs to no order.
+  static List<LabResult> replacedBy(LabResult shown, Iterable<LabResult> results) {
+    if (shown.actionId.isEmpty) return const [];
+    final code = shown.componentCode.toLowerCase();
+    final saves = [
+      for (final r in results)
+        if (r.actionId == shown.actionId && r.componentCode.toLowerCase() == code) r,
+    ]..sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
+    final out = <LabResult>[];
+    for (final r in saves) {
+      if (identical(r, shown)) break;
+      if (out.isEmpty || !out.last.sameValueAs(r)) out.add(r);
+    }
+    while (out.isNotEmpty && out.last.sameValueAs(shown)) {
+      out.removeLast();
+    }
+    return out.reversed.toList();
+  }
+
+  /// Whether [other] holds the same value: the number when both have one,
+  /// else the text.
+  bool sameValueAs(LabResult other) {
+    if (numericValue != null && other.numericValue != null) {
+      return numericValue == other.numericValue;
+    }
+    return textValue.trim() == other.textValue.trim();
+  }
+
   factory LabResult.fromMap(Map<String, dynamic> map) {
     return LabResult(
       id: map['id']?.toString() ?? '',

@@ -185,27 +185,16 @@ class LabFlowsheetMatrix {
       }
     }
     final current = LabResult.latestPerOrder(allResults);
-    // Every save of each order's component, oldest first, for what a value
-    // replaced.
+    // Every save of each order's component, for what a value replaced.
     final saves = <String, List<LabResult>>{};
     for (final r in allResults) {
       if (r.actionId.isEmpty) continue;
       saves.putIfAbsent('${r.actionId}|${r.componentCode.toLowerCase()}', () => []).add(r);
     }
-    for (final list in saves.values) {
-      list.sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
-    }
-    List<LabResult> earlierThan(LabResult shown) {
-      final out = <LabResult>[];
-      for (final r in saves['${shown.actionId}|${shown.componentCode.toLowerCase()}'] ?? const <LabResult>[]) {
-        if (identical(r, shown)) break;
-        if (out.isEmpty || !_sameValue(out.last, r)) out.add(r);
-      }
-      while (out.isNotEmpty && _sameValue(out.last, shown)) {
-        out.removeLast();
-      }
-      return out.reversed.toList();
-    }
+    List<LabResult> earlierThan(LabResult shown) => LabResult.replacedBy(
+          shown,
+          saves['${shown.actionId}|${shown.componentCode.toLowerCase()}'] ?? const [],
+        );
     DateTime columnTime(LabResult r) => firstReported[r.actionId] ?? r.reportedAt;
 
     // 1. Time range filtering
@@ -371,13 +360,4 @@ class LabFlowsheetMatrix {
 
 extension on String {
   String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
-}
-
-/// Whether two saves hold the same value: the number when both have one,
-/// else the text.
-bool _sameValue(LabResult a, LabResult b) {
-  if (a.numericValue != null && b.numericValue != null) {
-    return a.numericValue == b.numericValue;
-  }
-  return a.textValue.trim() == b.textValue.trim();
 }
