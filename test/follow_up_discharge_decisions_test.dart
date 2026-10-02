@@ -6,8 +6,13 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/follow_up_decisions.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
 
@@ -71,7 +76,14 @@ class _SignOffDb extends MockDatabaseService {
     placed.addAll(actions);
     for (final a in actions) {
       if (a is DispositionActionOrder) {
-        addClinicalActionForTest(_disposition('disp-new', encounterId: encounterId));
+        // As placed, under the id the server gives it.
+        addClinicalActionForTest(parseClinicalActionFromMap({
+          ...a.toMap(),
+          'id': 'disp-new',
+          'planId': 'list1',
+          'createdAt': _now.toUtc().toIso8601String(),
+          'updatedAt': _now.toUtc().toIso8601String(),
+        }));
       }
     }
     return 'list1';
@@ -271,5 +283,56 @@ void main() {
     expect(db.executedOrderId, 'disp-new');
     expect(db.executed!.followUpDecisions!.single.toMap(), {'actionId': 'f1', 'decision': 'keep'});
     expect(db.updatedEncounter, isFalse, reason: 'guard_encounter_transitions refuses that');
+  });
+
+  testWidgets('OPD escalation orders the disposition, then carries it out in the discharge dialog',
+      (tester) async {
+    final db = _SignOffDb();
+    Get.put<DatabaseService>(db);
+    final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+    auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    Get.put(PatientController(PatientRepository(db)));
+    tester.view.physicalSize = const Size(1400, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final patient = Patient(
+      id: 'p1',
+      name: 'Amina Yusuf',
+      dateOfBirth: DateTime(1990),
+      nationalId: 'N1',
+      gender: Gender.female,
+      phoneNumbers: const [],
+      createdAt: _now,
+      updatedAt: _now,
+    );
+    final encounter = ClinicalService(id: 'opd1', patientId: 'p1', type: ServiceType.opd, timestamp: _now);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Scaffold(
+        bottomNavigationBar: OpdDispositionSchedulingBar(encounter: encounter, patient: patient),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escalate'));
+    await tester.pumpAndSettle();
+    // Admission is the default destination.
+    expect(find.byKey(const Key('opd-escalate-inpatientAdmission')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('opd-escalate-reason')), 'Needs neurosurgery');
+    await tester.tap(find.byKey(const Key('opd-escalate-confirm')));
+    await tester.pumpAndSettle();
+
+    final order = db.placed.single as DispositionActionOrder;
+    expect(order.disposition, EncounterDisposition.inpatientAdmission);
+    expect(order.isImmediate, isTrue);
+    expect(order.transferReason, 'Needs neurosurgery');
+    expect(db.updatedEncounter, isFalse, reason: 'guard_encounter_transitions refuses that');
+    // Where the ward and bed, the checklist and the follow-ups are asked.
+    final dialog = tester.widget<DischargeEncounterDialog>(find.byType(DischargeEncounterDialog));
+    expect(dialog.pendingDispositionOrder.id, 'disp-new');
+    expect(db.executedOrderId, isNull, reason: 'carried out from the dialog, not behind it');
   });
 }

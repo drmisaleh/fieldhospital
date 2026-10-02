@@ -973,13 +973,18 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
           ),
           const SizedBox(height: 10),
           ..._checklist.keys.map((item) {
-            return CheckboxListTile(
-              title: Text(item, style: const TextStyle(fontSize: 12)),
-              value: _checklist[item],
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (val) => setState(() => _checklist[item] = val ?? false),
+            // Its own Material: the box around the checklist is painted, and
+            // would hide the tile's ink.
+            return Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                title: Text(item, style: const TextStyle(fontSize: 12)),
+                value: _checklist[item],
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                onChanged: (val) => setState(() => _checklist[item] = val ?? false),
+              ),
             );
           }),
           if (completedCount < _checklist.length) ...[

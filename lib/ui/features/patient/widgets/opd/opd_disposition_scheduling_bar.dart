@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../follow_up_decisions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import '../discharge_encounter_dialog.dart';
 
 /// Preset outpatient follow-up intervals
 enum OpdFollowUpInterval {
@@ -70,8 +71,9 @@ class _OpdDispositionSchedulingBarState
 
   void _recomputeFollowUpDate() {
     if (_selectedInterval.days != null) {
-      _customFollowUpDate =
-          DateTime.now().add(Duration(days: _selectedInterval.days!));
+      _customFollowUpDate = DateTime.now().add(
+        Duration(days: _selectedInterval.days!),
+      );
     } else {
       _customFollowUpDate = null;
     }
@@ -93,204 +95,118 @@ class _OpdDispositionSchedulingBarState
     }
   }
 
+  /// Places [order] among the encounter's orders outside a plan
+  /// (place_orders) and returns it as placed, to be carried out.
+  Future<DispositionActionOrder> _placeDisposition(
+    DatabaseService db,
+    DispositionActionOrder order,
+  ) async {
+    await db.placeOrders(
+      patientId: widget.patient.id,
+      encounterId: widget.encounter.id,
+      actions: [order],
+    );
+    final placed =
+        ((await db.getActionsForEncounterStream(widget.encounter.id).first)
+                .whereType<DispositionActionOrder>()
+                .where((o) => o.isOpen)
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+            .firstOrNull;
+    if (placed == null) {
+      throw StateError(
+        'The disposition order was not found after it was placed.',
+      );
+    }
+    return placed;
+  }
+
+  /// Escalates the visit beyond the clinic - admission, theatre, another
+  /// hospital - as every encounter is ended: the clinician orders the
+  /// disposition here, and it is carried out in the discharge dialog, which
+  /// asks for the ward and bed, or the receiving facility, the bedside
+  /// checklist and what becomes of the visit's open follow-ups. It used to
+  /// write the disposition straight onto the encounter, which
+  /// guard_encounter_transitions refuses.
   Future<void> _handleEscalate() async {
     final authCtrl = Get.find<AuthController>();
     final currentUid = authCtrl.user.value?.uid ?? 'unknown';
 
-    EncounterDisposition selectedEscalation =
-        EncounterDisposition.inpatientAdmission;
-    final escalationReasonCtrl = TextEditingController();
-
-    final confirmed = await showDialog<bool>(
+    final picked = await showDialog<(EncounterDisposition, String)>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(LucideIcons.triangleAlert,
-                      color: Color(0xFFD97706), size: 24),
-                  SizedBox(width: 8),
-                  Text('Escalate OPD Consultation',
-                      style: TextStyle(fontSize: 18)),
-                ],
-              ),
-              content: SizedBox(
-                width: 480,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Patient requires immediate escalation beyond routine outpatient care. Choose destination:',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 16),
-                    ...[
-                      (
-                        EncounterDisposition.inpatientAdmission,
-                        'Inpatient Ward Admission',
-                        'Admit to hospital bed for continuous management',
-                        LucideIcons.hotel,
-                      ),
-                      (
-                        EncounterDisposition.internalTransfer,
-                        'Internal Transfer / OR',
-                        'Direct emergency transfer to Operating Theatre / Resus',
-                        LucideIcons.arrowRightLeft,
-                      ),
-                      (
-                        EncounterDisposition.referToHospital,
-                        'External Hospital Referral',
-                        'Tertiary transfer to specialized center',
-                        LucideIcons.landmark,
-                      ),
-                    ].map((dest) {
-                      final isSelected = selectedEscalation == dest.$1;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => setDialogState(() => selectedEscalation = dest.$1),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFFD97706).withValues(alpha: 0.1)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? const Color(0xFFD97706)
-                                    : Theme.of(ctx).colorScheme.outlineVariant,
-                                width: isSelected ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(dest.$4,
-                                    size: 18,
-                                    color: isSelected
-                                        ? const Color(0xFFD97706)
-                                        : Colors.grey),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        dest.$2,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13,
-                                          color: isSelected
-                                              ? const Color(0xFFD97706)
-                                              : null,
-                                        ),
-                                      ),
-                                      Text(
-                                        dest.$3,
-                                        style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (isSelected)
-                                  const Icon(LucideIcons.check, size: 16, color: Color(0xFFD97706)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: escalationReasonCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Reason for Escalation / Transfer Notes',
-                        border: OutlineInputBorder(),
-                        hintText:
-                            'e.g. Sepsis from infected wound, acute obstruction...',
-                      ),
-                      maxLines: 2,
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton.icon(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFDC2626),
-                  ),
-                  icon: const Icon(LucideIcons.arrowUpRight, size: 16),
-                  label: const Text('Confirm Escalation'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => const _EscalateDialog(),
     );
+    if (picked == null || !mounted) return;
+    final (selectedEscalation, reason) = picked;
 
-    if (confirmed == true && mounted) {
-      setState(() => _isSubmitting = true);
-      try {
-        final db = Get.find<DatabaseService>();
-        final reason = escalationReasonCtrl.text.trim();
-        final updatedEncounter = widget.encounter.copyWith(
+    setState(() => _isSubmitting = true);
+    DispositionActionOrder? order;
+    try {
+      final db = Get.find<DatabaseService>();
+      final user = authCtrl.user.value;
+      final at = DateTime.now();
+
+      // 1. The order: where the patient goes, and why.
+      order = await _placeDisposition(
+        db,
+        DispositionActionOrder(
+          id: '',
+          patientId: widget.patient.id,
+          encounterId: widget.encounter.id,
+          planId: '',
+          requestedById: currentUid,
+          requestedBy: user?.name ?? 'Clinician',
+          createdAt: at,
+          updatedAt: at,
+          priority: ActionPriority.urgent,
           disposition: selectedEscalation,
-          dischargeDateTime: DateTime.now(),
-          dischargedById: currentUid,
-        );
+          isImmediate:
+              selectedEscalation == EncounterDisposition.inpatientAdmission
+              ? true
+              : null,
+          transferReason: reason.isEmpty ? null : reason,
+        ),
+      );
 
-        await db.updateEncounter(updatedEncounter);
-
-        if (reason.isNotEmpty) {
-          final entry = ClinicalEntry(
+      if (reason.isNotEmpty) {
+        await db.addClinicalEntry(
+          ClinicalEntry(
             id: '',
             patientId: widget.patient.id,
             encounterId: widget.encounter.id,
             type: ClinicalEntryType.genericNote,
             authorId: currentUid,
-            authorName: authCtrl.user.value?.name ?? 'Clinician',
-            authorRole: authCtrl.user.value?.roleDisplayName ?? 'Clinician',
-            createdAt: DateTime.now(),
+            authorName: user?.name ?? 'Clinician',
+            authorRole: user?.roleDisplayName ?? 'Clinician',
+            createdAt: at,
             genericNote: GenericNoteData(
-              title: 'OPD Consultation Escalated: ${selectedEscalation.displayName}',
+              title:
+                  'OPD Consultation Escalated: ${selectedEscalation.displayName}',
               content: 'Escalation Reason: $reason',
               category: 'OPD Escalation',
             ),
-          );
-          await db.addClinicalEntry(entry);
-        }
-
-        AppToast.snackbar(
-          'Encounter Escalated',
-          'Escalated to ${selectedEscalation.displayName}',
-          backgroundColor: const Color(0xFFD97706),
-          colorText: Colors.white,
+          ),
         );
-        widget.onConsultationCompleted?.call();
-        if (mounted) Navigator.of(context).maybePop();
-      } catch (e) {
-        AppToast.snackbar(
-          'Escalation Error',
-          'Failed to escalate encounter: $e',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-      } finally {
-        if (mounted) setState(() => _isSubmitting = false);
       }
+    } catch (e) {
+      // The server's words: a missing permission, an allergy refusal.
+      AppToast.error('Escalation Error', '$e'.replaceFirst('Bad state: ', ''));
+      return;
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
     }
+    if (!mounted) return;
+
+    // 2. Carried out where every disposition is: ward and bed, or the
+    // receiving hospital, the checklist, and the visit's open follow-ups.
+    // Closed without carrying it out, the order waits on the Disposition tab.
+    await DischargeEncounterDialog.show(
+      context,
+      encounter: widget.encounter,
+      patientId: widget.patient.id,
+      pendingDispositionOrder: order,
+      onDischargeComplete: widget.onConsultationCompleted,
+    );
   }
 
   /// Signs the visit off the way every encounter ends: a disposition order
@@ -306,135 +222,69 @@ class _OpdDispositionSchedulingBarState
 
     List<FollowUpActionOrder> openFollowUps;
     try {
-      openFollowUps = (await db.getOpenFollowUpsForPatientStream(widget.patient.id).first)
-          .where((f) => f.encounterId == encounterId)
-          .toList();
+      openFollowUps =
+          (await db.getOpenFollowUpsForPatientStream(widget.patient.id).first)
+              .where((f) => f.encounterId == encounterId)
+              .toList();
     } catch (_) {
       // The server still refuses an undecided discharge, and says why.
       openFollowUps = const [];
     }
     if (!mounted) return;
 
-    final decisions = FollowUpDecisionsController();
-    final formKey = GlobalKey<FormState>();
-    final goesHome = _selectedInterval == OpdFollowUpInterval.discharge ||
+    final goesHome =
+        _selectedInterval == OpdFollowUpInterval.discharge ||
         _selectedInterval == OpdFollowUpInterval.prn;
 
-    final confirmed = await showDialog<bool>(
+    final decisionList = await showDialog<List<FollowUpDecision>>(
       context: context,
-      builder: (ctx) {
-        final colors = ctx.colors;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(LucideIcons.circleCheck, color: colors.success, size: AppDimensions.iconXl),
-              const SizedBox(width: AppSpacing.sm),
-              const Flexible(child: Text('Sign-Off Outpatient Visit')),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppDimensions.dialogMedium),
-            child: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Complete consultation for ${widget.patient.name}?',
-                      style: ctx.text.cardTitle,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      switch (_selectedInterval) {
-                        OpdFollowUpInterval.discharge =>
-                          'Disposition: Completed & Discharged from Outpatient Clinic.',
-                        OpdFollowUpInterval.prn => 'Disposition: Outpatient Care as needed (PRN).',
-                        _ => _customFollowUpDate == null
-                            ? 'Disposition: OPD follow-up.'
-                            : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(_customFollowUpDate!)} (${_selectedInterval.label})',
-                      },
-                      style: ctx.text.bodySmall.copyWith(
-                        color: _selectedInterval == OpdFollowUpInterval.discharge
-                            ? colors.success
-                            : colors.accent,
-                      ),
-                    ),
-                    if (openFollowUps.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.lg),
-                      FollowUpDecisionsSection(
-                        followUps: openFollowUps,
-                        controller: decisions,
-                        mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Open'),
-            ),
-            FilledButton.icon(
-              key: const Key('opd-sign-off-confirm'),
-              onPressed: () {
-                if (formKey.currentState?.validate() ?? true) Navigator.pop(ctx, true);
-              },
-              icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
-              label: const Text('Sign Off & Complete'),
-            ),
-          ],
-        );
-      },
+      builder: (_) => _SignOffDialog(
+        patientName: widget.patient.name,
+        summary: switch (_selectedInterval) {
+          OpdFollowUpInterval.discharge =>
+            'Disposition: Completed & Discharged from Outpatient Clinic.',
+          OpdFollowUpInterval.prn =>
+            'Disposition: Outpatient Care as needed (PRN).',
+          _ =>
+            _customFollowUpDate == null
+                ? 'Disposition: OPD follow-up.'
+                : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(_customFollowUpDate!)} (${_selectedInterval.label})',
+        },
+        discharged: _selectedInterval == OpdFollowUpInterval.discharge,
+        openFollowUps: openFollowUps,
+        mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
+      ),
     );
-
-    if (confirmed != true || !mounted) {
-      decisions.dispose();
-      return;
-    }
+    if (decisionList == null || !mounted) return;
     setState(() => _isSubmitting = true);
     try {
-      final disp = goesHome ? EncounterDisposition.dischargeHome : EncounterDisposition.scheduleOpd;
+      final disp = goesHome
+          ? EncounterDisposition.dischargeHome
+          : EncounterDisposition.scheduleOpd;
       final notes = _followUpNotesCtrl.text.trim();
       final at = DateTime.now();
       final user = authCtrl.user.value;
 
       // 1. The order: what the clinician decided, as every discharge has.
-      await db.placeOrders(
-        patientId: widget.patient.id,
-        encounterId: encounterId,
-        actions: [
-          DispositionActionOrder(
-            id: '',
-            patientId: widget.patient.id,
-            encounterId: encounterId,
-            planId: '',
-            requestedById: currentUid,
-            requestedBy: user?.name ?? 'Clinician',
-            createdAt: at,
-            updatedAt: at,
-            disposition: disp,
-            scheduledDate: goesHome ? null : _customFollowUpDate,
-            followUpDate: goesHome ? null : _customFollowUpDate,
-            targetClinicId: widget.encounter.clinicId,
-            targetClinicName: widget.encounter.clinicName,
-            instructions: notes.isEmpty ? null : notes,
-          ),
-        ],
+      final order = await _placeDisposition(
+        db,
+        DispositionActionOrder(
+          id: '',
+          patientId: widget.patient.id,
+          encounterId: encounterId,
+          planId: '',
+          requestedById: currentUid,
+          requestedBy: user?.name ?? 'Clinician',
+          createdAt: at,
+          updatedAt: at,
+          disposition: disp,
+          scheduledDate: goesHome ? null : _customFollowUpDate,
+          followUpDate: goesHome ? null : _customFollowUpDate,
+          targetClinicId: widget.encounter.clinicId,
+          targetClinicName: widget.encounter.clinicName,
+          instructions: notes.isEmpty ? null : notes,
+        ),
       );
-      final order = ((await db.getActionsForEncounterStream(encounterId).first)
-              .whereType<DispositionActionOrder>()
-              .where((o) => o.isOpen)
-              .toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
-          .firstOrNull;
-      if (order == null) {
-        throw StateError('The disposition order was not found after it was placed.');
-      }
 
       // 2. Carried out at once, with what becomes of each open follow-up.
       await db.executeEncounterDischarge(
@@ -449,7 +299,7 @@ class _OpdDispositionSchedulingBarState
         opdReason: notes.isEmpty ? null : notes,
         execution: DispositionExecution(
           instructions: notes.isEmpty ? null : notes,
-          followUpDecisions: decisions.decisionsFor(openFollowUps),
+          followUpDecisions: decisionList,
         ),
         executedById: currentUid,
       );
@@ -477,14 +327,16 @@ class _OpdDispositionSchedulingBarState
       );
       await db.addClinicalEntry(entry);
 
-      AppToast.success('Consultation Complete', 'Consultation signed off successfully');
+      AppToast.success(
+        'Consultation Complete',
+        'Consultation signed off successfully',
+      );
       widget.onConsultationCompleted?.call();
       if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
       // The server's words: an undecided follow-up, a missing permission.
       AppToast.error('Sign-Off Error', '$e'.replaceFirst('Bad state: ', ''));
     } finally {
-      decisions.dispose();
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
@@ -525,27 +377,40 @@ class _OpdDispositionSchedulingBarState
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(LucideIcons.calendarClock,
-                        size: 16, color: theme.colorScheme.primary),
+                    Icon(
+                      LucideIcons.calendarClock,
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
                     const SizedBox(width: 6),
                     const Text(
                       'Follow-up:',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
                 ...OpdFollowUpInterval.values.map((interval) {
                   final isSelected = _selectedInterval == interval;
                   return ChoiceChip(
-                    label: Text(interval.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              isSelected ? FontWeight.bold : FontWeight.normal,
-                        )),
+                    label: Text(
+                      interval.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
                     selected: isSelected,
-                    color: AppChip.fill(context, selected: theme.colorScheme.primary.withValues(alpha: 0.15)),
+                    color: AppChip.fill(
+                      context,
+                      selected: theme.colorScheme.primary.withValues(
+                        alpha: 0.15,
+                      ),
+                    ),
                     onSelected: (selected) {
                       if (selected) {
                         setState(() {
@@ -562,10 +427,13 @@ class _OpdDispositionSchedulingBarState
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         border: Border.all(
-                            color: theme.colorScheme.outlineVariant),
+                          color: theme.colorScheme.outlineVariant,
+                        ),
                         borderRadius: BorderRadius.circular(8),
                         color: theme.colorScheme.surfaceContainerHighest
                             .withValues(alpha: 0.3),
@@ -573,18 +441,27 @@ class _OpdDispositionSchedulingBarState
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons.calendar,
-                              size: 14, color: theme.colorScheme.primary),
+                          Icon(
+                            LucideIcons.calendar,
+                            size: 14,
+                            color: theme.colorScheme.primary,
+                          ),
                           const SizedBox(width: 6),
                           Text(
-                            DateFormat('EEE, MMM d, yyyy')
-                                .format(_customFollowUpDate!),
+                            DateFormat(
+                              'EEE, MMM d, yyyy',
+                            ).format(_customFollowUpDate!),
                             style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w600),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(LucideIcons.pencil,
-                              size: 12, color: Colors.grey),
+                          const Icon(
+                            LucideIcons.pencil,
+                            size: 12,
+                            color: Colors.grey,
+                          ),
                         ],
                       ),
                     ),
@@ -604,15 +481,20 @@ class _OpdDispositionSchedulingBarState
                       // 38px at 100%; taller, not clipped, as the text grows.
                       constraints: const BoxConstraints(minHeight: 38),
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       hintText:
                           'Discharge/Follow-up instructions (e.g. return if fever > 38.5, keep dressing dry)...',
                       hintStyle: TextStyle(
-                          fontSize: 12, color: theme.hintColor),
+                        fontSize: 12,
+                        color: theme.hintColor,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide(
-                            color: theme.colorScheme.outlineVariant),
+                          color: theme.colorScheme.outlineVariant,
+                        ),
                       ),
                       isDense: true,
                     ),
@@ -625,13 +507,18 @@ class _OpdDispositionSchedulingBarState
                     foregroundColor: const Color(0xFFD97706),
                     side: const BorderSide(color: Color(0xFFD97706)),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   icon: const Icon(LucideIcons.triangleAlert, size: 16),
-                  label: const Text('Escalate',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text(
+                    'Escalate',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
@@ -639,26 +526,292 @@ class _OpdDispositionSchedulingBarState
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF10B981),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   icon: _isSubmitting
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : const Icon(LucideIcons.circleCheck, size: 16),
-                  label: const Text('Complete & Sign Off',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text(
+                    'Complete & Sign Off',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Where an OPD visit escalates to, and why. Pops the destination and the
+/// reason, or null when the clinician backs out.
+class _EscalateDialog extends StatefulWidget {
+  const _EscalateDialog();
+
+  @override
+  State<_EscalateDialog> createState() => _EscalateDialogState();
+}
+
+class _EscalateDialogState extends State<_EscalateDialog> {
+  EncounterDisposition _selected = EncounterDisposition.inpatientAdmission;
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final hue = colors.warningStrong;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            LucideIcons.triangleAlert,
+            color: hue,
+            size: AppDimensions.iconXl,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          const Flexible(child: Text('Escalate OPD Consultation')),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppDimensions.dialogMedium),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Patient requires immediate escalation beyond routine outpatient care. Choose destination:',
+                style: context.text.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              ...[
+                (
+                  EncounterDisposition.inpatientAdmission,
+                  'Inpatient Ward Admission',
+                  'Admit to hospital bed for continuous management',
+                  LucideIcons.hotel,
+                ),
+                (
+                  EncounterDisposition.internalTransfer,
+                  'Internal Transfer / OR',
+                  'Direct emergency transfer to Operating Theatre / Resus',
+                  LucideIcons.arrowRightLeft,
+                ),
+                (
+                  EncounterDisposition.referToHospital,
+                  'External Hospital Referral',
+                  'Tertiary transfer to specialized center',
+                  LucideIcons.landmark,
+                ),
+              ].map((dest) {
+                final isSelected = _selected == dest.$1;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: InkWell(
+                    key: Key('opd-escalate-${dest.$1.name}'),
+                    borderRadius: AppRadius.buttonAll,
+                    onTap: () => setState(() => _selected = dest.$1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.smPlus,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected ? AppColors.tint(hue) : null,
+                        borderRadius: AppRadius.buttonAll,
+                        border: Border.all(
+                          color: isSelected ? hue : colors.border,
+                          width: isSelected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            dest.$4,
+                            size: AppDimensions.iconMd,
+                            color: isSelected ? hue : colors.textMuted,
+                          ),
+                          const SizedBox(width: AppSpacing.smPlus),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  dest.$2,
+                                  style: context.text.cardTitle.copyWith(
+                                    color: isSelected ? hue : null,
+                                  ),
+                                ),
+                                Text(dest.$3, style: context.text.caption),
+                              ],
+                            ),
+                          ),
+                          if (isSelected)
+                            Icon(
+                              LucideIcons.check,
+                              size: AppDimensions.iconSm,
+                              color: hue,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('opd-escalate-reason'),
+                controller: _reason,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for Escalation / Transfer Notes',
+                  hintText:
+                      'e.g. Sepsis from infected wound, acute obstruction...',
+                ),
+                maxLines: 2,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          key: const Key('opd-escalate-confirm'),
+          onPressed: () =>
+              Navigator.pop(context, (_selected, _reason.text.trim())),
+          style: AppButtonStyles.destructive(context),
+          icon: const Icon(
+            LucideIcons.arrowUpRight,
+            size: AppDimensions.iconSm,
+          ),
+          label: const Text('Order Escalation'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Confirms an OPD sign-off, with a decision for each of the visit's open
+/// follow-ups. Pops the decisions, or null when the visit is kept open.
+class _SignOffDialog extends StatefulWidget {
+  final String patientName;
+  final String summary;
+  final bool discharged;
+  final List<FollowUpActionOrder> openFollowUps;
+  final bool mayCancel;
+
+  const _SignOffDialog({
+    required this.patientName,
+    required this.summary,
+    required this.discharged,
+    required this.openFollowUps,
+    required this.mayCancel,
+  });
+
+  @override
+  State<_SignOffDialog> createState() => _SignOffDialogState();
+}
+
+class _SignOffDialogState extends State<_SignOffDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _decisions = FollowUpDecisionsController();
+
+  @override
+  void dispose() {
+    _decisions.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            LucideIcons.circleCheck,
+            color: colors.success,
+            size: AppDimensions.iconXl,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          const Flexible(child: Text('Sign-Off Outpatient Visit')),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppDimensions.dialogMedium),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Complete consultation for ${widget.patientName}?',
+                  style: context.text.cardTitle,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  widget.summary,
+                  style: context.text.bodySmall.copyWith(
+                    color: widget.discharged ? colors.success : colors.accent,
+                  ),
+                ),
+                if (widget.openFollowUps.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  FollowUpDecisionsSection(
+                    followUps: widget.openFollowUps,
+                    controller: _decisions,
+                    mayCancel: widget.mayCancel,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Keep Open'),
+        ),
+        FilledButton.icon(
+          key: const Key('opd-sign-off-confirm'),
+          onPressed: () {
+            if (_formKey.currentState?.validate() ?? true) {
+              Navigator.pop(
+                context,
+                _decisions.decisionsFor(widget.openFollowUps),
+              );
+            }
+          },
+          icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
+          label: const Text('Sign Off & Complete'),
+        ),
+      ],
     );
   }
 }
