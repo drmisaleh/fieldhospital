@@ -77,6 +77,19 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   bool _compact = Get.isRegistered<DeviceSettings>() &&
       Get.find<DeviceSettings>().ordersCompact.value;
 
+  /// A Full or Compact tab: its icon, named in a tooltip and to a screen
+  /// reader.
+  static AppTabItem<bool> _densityTab(bool compact, String label, IconData icon) =>
+      AppTabItem(
+        value: compact,
+        label: label,
+        customTab: Tooltip(
+          key: Key(compact ? 'order-density-compact' : 'order-density-full'),
+          message: label,
+          child: Icon(icon, size: AppDimensions.iconSm),
+        ),
+      );
+
   void _setCompact(bool compact) {
     setState(() => _compact = compact);
     if (Get.isRegistered<DeviceSettings>()) {
@@ -605,23 +618,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         ),
                       ),
                       // How much of each order to show: every detail, or one
-                      // dense row each, for scanning a long list.
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 220),
+                      // dense row each, for scanning a long list. Icons, each
+                      // named in its tooltip.
+                      SizedBox(
+                        width: 104,
                         child: AppTabBar<bool>(
                           tabKey: const Key('order-density-toggle'),
                           selectedValue: _compact,
-                          items: const [
-                            AppTabItem(
-                              value: false,
-                              label: 'Full',
-                              icon: LucideIcons.rows2,
-                            ),
-                            AppTabItem(
-                              value: true,
-                              label: 'Compact',
-                              icon: LucideIcons.rows4,
-                            ),
+                          items: [
+                            _densityTab(false, 'Full list', LucideIcons.rows2),
+                            _densityTab(true, 'Compact list', LucideIcons.rows4),
                           ],
                           onSelected: _setCompact,
                         ),

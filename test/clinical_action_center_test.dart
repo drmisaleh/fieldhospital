@@ -396,6 +396,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Full or Compact: icons, found by their tooltips.
+  Future<void> chooseDensity(WidgetTester tester, String tooltip) async {
+    await tester.tap(find.byTooltip(tooltip));
+    await tester.pumpAndSettle();
+  }
+
   Finder row(String id) => find.byKey(Key('order-row-$id'));
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
 
@@ -893,7 +899,7 @@ void main() {
       await chooseFilter(tester, 'All');
       expect(find.text('Needs Attention'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await chooseView(tester, 'Compact');
+      await chooseDensity(tester, 'Compact list');
       expect(tester.takeException(), isNull);
       await chooseView(tester, 'By plan');
       expect(tester.takeException(), isNull);
@@ -1845,7 +1851,10 @@ void main() {
       final fullHeight = tester.getSize(row('proc1')).height;
       expect(find.byKey(const Key('order-compact-meta-proc1')), findsNothing);
 
-      await chooseView(tester, 'Compact');
+      // Icons only: the words are the tooltips'.
+      expect(find.text('Compact'), findsNothing);
+      expect(find.byKey(const Key('order-density-full')), findsOneWidget);
+      await chooseDensity(tester, 'Compact list');
 
       expect(tester.getSize(row('proc1')).height, lessThan(fullHeight));
       // What it is, how urgent, where it stands - as the full row has them.
@@ -1860,7 +1869,7 @@ void main() {
       // And the step on it.
       expect(find.byKey(const Key('action-step-lab1')), findsOneWidget);
 
-      await chooseView(tester, 'Full');
+      await chooseDensity(tester, 'Full list');
       expect(find.byKey(const Key('order-compact-meta-proc1')), findsNothing);
       expect(tester.getSize(row('proc1')).height, fullHeight);
     });
@@ -1868,7 +1877,7 @@ void main() {
     testWidgets('is remembered on this device', (tester) async {
       final settings = await device({});
       await pumpCentre(tester, role: 'doctor', db: chart());
-      await chooseView(tester, 'Compact');
+      await chooseDensity(tester, 'Compact list');
       expect(settings.ordersCompact.value, isTrue);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('orders_tab.compact_list'), isTrue);
