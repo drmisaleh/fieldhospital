@@ -11,6 +11,7 @@ import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/device_settings.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -71,6 +72,17 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   bool _batchMode = false;
   final Set<String> _selectedActionIds = {};
   bool _isExecutingBatch = false;
+
+  /// Compact rows or full ones, as this device last had them.
+  bool _compact = Get.isRegistered<DeviceSettings>() &&
+      Get.find<DeviceSettings>().ordersCompact.value;
+
+  void _setCompact(bool compact) {
+    setState(() => _compact = compact);
+    if (Get.isRegistered<DeviceSettings>()) {
+      Get.find<DeviceSettings>().setOrdersCompact(compact);
+    }
+  }
 
   /// Obs fall due while nobody touches the screen, so the list is worked out
   /// again every minute.
@@ -585,6 +597,28 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                               _selectedActionIds.clear();
                             });
                           },
+                        ),
+                      ),
+                      // How much of each order to show: every detail, or one
+                      // dense row each, for scanning a long list.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: AppTabBar<bool>(
+                          tabKey: const Key('order-density-toggle'),
+                          selectedValue: _compact,
+                          items: const [
+                            AppTabItem(
+                              value: false,
+                              label: 'Full',
+                              icon: LucideIcons.rows2,
+                            ),
+                            AppTabItem(
+                              value: true,
+                              label: 'Compact',
+                              icon: LucideIcons.rows4,
+                            ),
+                          ],
+                          onSelected: _setCompact,
                         ),
                       ),
                       if (_selectedViewMode == 'actions') _categoryFilter(surfaces, counts),
@@ -1108,6 +1142,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             encounter: widget.encounter,
             labResults: widget.labResults,
             schedule: _schedule,
+            compactOrders: _compact,
           ),
       ],
     );
@@ -1225,6 +1260,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                 encounter: widget.encounter,
                 labResults: widget.labResults,
                 schedule: _schedule,
+                compact: _compact,
                 isSelectable: _batchMode,
                 isSelected: _selectedActionIds.contains(act.id),
                 onSelected: (val) {

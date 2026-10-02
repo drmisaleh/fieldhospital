@@ -59,6 +59,12 @@ class OrderRow extends StatelessWidget {
   /// Callback when the selection state changes.
   final ValueChanged<bool?>? onSelected;
 
+  /// One dense row for scanning a long list: the order and every flag on it,
+  /// one line of who, when and when due, and its result - without the
+  /// sign-off trail or a medication's changes, which the full row and the
+  /// order itself still show.
+  final bool compact;
+
   const OrderRow({
     super.key,
     required this.action,
@@ -71,6 +77,7 @@ class OrderRow extends StatelessWidget {
     this.isSelectable = false,
     this.isSelected = false,
     this.onSelected,
+    this.compact = false,
   });
 
   static AuthController? get _auth =>
@@ -344,8 +351,9 @@ class OrderRow extends StatelessWidget {
   }
 
   /// When a scheduled standing order was last done and is due again:
-  /// "Overdue by 45m · last done 09:30 by Amal". Null for any other order.
-  (String, DueState)? _dueLine() {
+  /// "Overdue by 45m · last done 09:30 by Amal", and the first part alone
+  /// for the compact row. Null for any other order.
+  ({String line, String when, DueState state})? _dueLine() {
     final due = schedule.dueOf(action);
     if (due == null) return null;
     final at = schedule.now;
@@ -366,7 +374,11 @@ class OrderRow extends StatelessWidget {
         : due.lastDoneBy == 'vitals'
             ? 'last vitals ${clock(last)}'
             : 'last done ${clock(last)}${due.lastDoneBy == null ? '' : ' by ${due.lastDoneBy}'}';
-    return ('$when · every ${describeInterval(due.interval)} · $done', state);
+    return (
+      line: '$when · every ${describeInterval(due.interval)} · $done',
+      when: when,
+      state: state,
+    );
   }
 
   /// "45m", "2h", "2h 10m", "3d".
@@ -419,6 +431,121 @@ class OrderRow extends StatelessWidget {
     return null;
   }
 
+  /// The compact row's text. The category is its icon; the title runs on
+  /// into the order's instructions, with every flag beside it; then one line
+  /// of what kind, who ordered it and when, and when it is next due; then
+  /// its result. Nothing clinical is cut short: a long line wraps.
+  Widget _compactDetails(
+    BuildContext context, {
+    required List<Widget> flags,
+    required Widget? labValueWrap,
+    required String? result,
+    required Color resultColor,
+    required ({String line, String when, DueState state})? due,
+  }) {
+    final colors = context.colors;
+    final text = context.text;
+    final category = action.actionCategory;
+    final closed = actionStanding(action).isClosed;
+    final description = action.description?.trim();
+    final verbal = action.verbal;
+    final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
+        action.requestedBy;
+    final meta = [
+      category.displayName,
+      '${_ago(action.createdAt)} by $by',
+      if (verbal != null)
+        '${verbal.mode == 'telephone' ? 'Telephone' : 'Verbal'}'
+            '${verbal.isCosigned ? ', cosigned' : ''}',
+      if (action.isHeld && action.holdUntil != null) 'Held until ${action.holdUntil}',
+      if (closed && action.discontinueReason != null) 'Stopped: ${action.discontinueReason}',
+    ].join(' · ');
+    final dueNow = due != null && due.state != DueState.upcoming;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text.rich(
+              key: Key('order-compact-title-${action.id}'),
+              TextSpan(
+                children: [
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.xsPlus),
+                      child: Icon(
+                        category.icon,
+                        size: AppDimensions.iconXs,
+                        color: category.color,
+                        semanticLabel: category.displayName,
+                      ),
+                    ),
+                  ),
+                  TextSpan(
+                    text: action.title,
+                    style: text.cardTitle.copyWith(
+                      decoration: closed ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  if (description != null && description.isNotEmpty)
+                    TextSpan(
+                      text: ' · $description',
+                      style: text.bodySmall.copyWith(color: colors.textMuted),
+                    ),
+                ],
+              ),
+            ),
+            ...flags,
+            // A verbal order nobody has cosigned is a doctor's to do.
+            if (verbal != null && !verbal.isCosigned)
+              _Pill(label: 'Awaiting cosign', color: ActionStanding.pending.color),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        Text.rich(
+          key: Key('order-compact-meta-${action.id}'),
+          TextSpan(
+            style: text.caption,
+            children: [
+              TextSpan(text: meta),
+              if (due != null)
+                TextSpan(
+                  text: ' · ${due.when}',
+                  style: dueNow
+                      ? TextStyle(color: due.state.color, fontWeight: FontWeight.bold)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        if (labValueWrap != null)
+          Padding(
+            key: Key('order-result-${action.id}'),
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: labValueWrap,
+          ),
+        if (result != null)
+          Padding(
+            key: Key('order-result-${action.id}'),
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(LucideIcons.fileCheck, size: AppDimensions.iconXs, color: resultColor),
+                const SizedBox(width: AppSpacing.xsPlus),
+                Expanded(child: Text(result, style: text.bodySmall)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final surfaces = AppSurfaces.of(context);
@@ -446,6 +573,76 @@ class OrderRow extends StatelessWidget {
     final order = action;
     final outside = order is LabActionOrder && order.isExternal ? order : null;
 
+    // What the order is flagged with, after its category: the same pills on
+    // the full row and the compact one.
+    final flags = <Widget>[
+      // Only what is not routine is flagged: most orders are.
+      if (action.priority != ActionPriority.routine)
+        _Pill(label: action.priority.displayName, color: action.priority.color),
+      ActionStatusBadge(action: action),
+      if (outside != null)
+        _Pill(
+          label: (outside.externalFacility?.trim().isNotEmpty ?? false)
+              ? 'Outside: ${outside.externalFacility!.trim()}'
+              : 'Outside lab',
+          color: category.color,
+        ),
+      if (critical)
+        _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
+      // Nursing has not seen it yet - which the doctor needs to know
+      // as much as the nurse.
+      if (awaitsAcknowledgement(action))
+        _Pill(
+          key: Key('new-order-${action.id}'),
+          label: 'New order',
+          color: newOrderColor,
+        ),
+      if (dueLine?.state case final state? when state != DueState.upcoming)
+        _Pill(
+          label: state == DueState.overdue ? 'Overdue' : 'Due',
+          color: state.color,
+        ),
+    ];
+
+    // Each value opens its trend: this patient's results of it over time.
+    final labValueWrap = Wrap(
+      spacing: 14,
+      runSpacing: 4,
+      children: [
+        for (final value in labValues)
+          InkWell(
+            key: Key('lab-trend-open-${action.id}-${value.componentCode}'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => LabTrendSheet.show(
+              context,
+              patientId: action.patientId,
+              componentCode: value.componentCode,
+              componentName: value.componentName,
+            ),
+            child: _LabValue(
+              key: Key('lab-value-${action.id}-${value.componentCode}'),
+              result: value,
+            ),
+          ),
+      ],
+    );
+
+    if (compact) {
+      return _frame(
+        context,
+        step: step,
+        onOpen: onOpen,
+        details: _compactDetails(
+          context,
+          flags: flags,
+          labValueWrap: labValues.isEmpty ? null : labValueWrap,
+          result: result,
+          resultColor: resultColor,
+          due: dueLine,
+        ),
+      );
+    }
+
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -467,32 +664,7 @@ class OrderRow extends StatelessWidget {
                 ),
               ],
             ),
-            // Only what is not routine is flagged: most orders are.
-            if (action.priority != ActionPriority.routine)
-              _Pill(label: action.priority.displayName, color: action.priority.color),
-            ActionStatusBadge(action: action),
-            if (outside != null)
-              _Pill(
-                label: (outside.externalFacility?.trim().isNotEmpty ?? false)
-                    ? 'Outside: ${outside.externalFacility!.trim()}'
-                    : 'Outside lab',
-                color: category.color,
-              ),
-            if (critical)
-              _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
-            // Nursing has not seen it yet - which the doctor needs to know
-            // as much as the nurse.
-            if (awaitsAcknowledgement(action))
-              _Pill(
-                key: Key('new-order-${action.id}'),
-                label: 'New order',
-                color: newOrderColor,
-              ),
-            if (dueLine?.$2 case final state? when state != DueState.upcoming)
-              _Pill(
-                label: state == DueState.overdue ? 'Overdue' : 'Due',
-                color: state.color,
-              ),
+            ...flags,
           ],
         ),
         const SizedBox(height: 4),
@@ -551,12 +723,12 @@ class OrderRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
-              dueLine.$1,
+              dueLine.line,
               key: Key('order-due-${action.id}'),
               style: TextStyle(
                 fontSize: 12,
-                color: dueLine.$2 == DueState.upcoming ? muted : dueLine.$2.color,
-                fontWeight: dueLine.$2 == DueState.upcoming ? null : FontWeight.bold,
+                color: dueLine.state == DueState.upcoming ? muted : dueLine.state.color,
+                fontWeight: dueLine.state == DueState.upcoming ? null : FontWeight.bold,
               ),
             ),
           ),
@@ -574,29 +746,7 @@ class OrderRow extends StatelessWidget {
               color: resultColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                // Each value opens its trend: this patient's results of it
-                // over time.
-                for (final value in labValues)
-                  InkWell(
-                    key: Key('lab-trend-open-${action.id}-${value.componentCode}'),
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => LabTrendSheet.show(
-                      context,
-                      patientId: action.patientId,
-                      componentCode: value.componentCode,
-                      componentName: value.componentName,
-                    ),
-                    child: _LabValue(
-                      key: Key('lab-value-${action.id}-${value.componentCode}'),
-                      result: value,
-                    ),
-                  ),
-              ],
-            ),
+            child: labValueWrap,
           ),
         if (result != null)
           Container(
@@ -639,6 +789,32 @@ class OrderRow extends StatelessWidget {
       ],
     );
 
+    return _frame(context, step: step, onOpen: onOpen, details: details);
+  }
+
+  /// The row around its text: the batch checkbox, the tap that opens the
+  /// order, and the step and chevron at its end.
+  Widget _frame(
+    BuildContext context, {
+    required Widget details,
+    required ActionStep? step,
+    required VoidCallback? onOpen,
+  }) {
+    final muted = AppSurfaces.of(context).secondaryText;
+    final stepButton = step == null || isSelectable
+        ? null
+        : OutlinedButton(
+            key: Key('action-step-${action.id}'),
+            onPressed: () => _takeStep(context, step),
+            style: OutlinedButton.styleFrom(
+              // A 48dp target: pressed on a ward, often gloved.
+              minimumSize: const Size(64, 40),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          );
     return Container(
       decoration: BoxDecoration(
         color: isSelected ? AppTheme.action.withValues(alpha: 0.08) : null,
@@ -647,47 +823,55 @@ class OrderRow extends StatelessWidget {
         key: Key('order-row-${action.id}'),
         onTap: isSelectable ? () => onSelected?.call(!isSelected) : onOpen,
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (isSelectable)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8, top: 4),
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: Checkbox(
-                      key: Key('order-select-${action.id}'),
-                      value: isSelected,
-                      onChanged: onSelected,
-                      activeColor: AppTheme.action,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xsPlus)
+              : const EdgeInsets.all(12),
+          // On a phone at a large text size the step goes under the order,
+          // where it used to push the row off the screen.
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final stacked = stepButton != null &&
+                  constraints.maxWidth / AppDimensions.textFactor(context) < 320;
+              return Row(
+                // A compact row is short: its step and chevron sit level with it.
+                crossAxisAlignment:
+                    compact && !stacked ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                children: [
+                  if (isSelectable)
+                    Padding(
+                      padding: EdgeInsets.only(right: 8, top: compact ? 0 : 4),
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          key: Key('order-select-${action.id}'),
+                          value: isSelected,
+                          onChanged: onSelected,
+                          activeColor: AppTheme.action,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                        ),
+                      ),
                     ),
+                  Expanded(
+                    child: stacked
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [details, const SizedBox(height: AppSpacing.xs), stepButton],
+                          )
+                        : details,
                   ),
-                ),
-              Expanded(child: details),
-              if (step != null && !isSelectable) ...[
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  key: Key('action-step-${action.id}'),
-                  onPressed: () => _takeStep(context, step),
-                  style: OutlinedButton.styleFrom(
-                    // A 48dp target: pressed on a ward, often gloved.
-                    minimumSize: const Size(64, 40),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                ),
-              ],
-              if (onOpen != null && !isSelectable)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, top: 12),
-                  child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
-                ),
-            ],
+                  if (stepButton != null && !stacked) ...[
+                    const SizedBox(width: 8),
+                    stepButton,
+                  ],
+                  if (onOpen != null && !isSelectable)
+                    Padding(
+                      padding: EdgeInsets.only(left: 4, top: compact ? 0 : 12),
+                      child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),

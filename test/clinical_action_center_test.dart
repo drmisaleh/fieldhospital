@@ -17,10 +17,12 @@ import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/device_settings.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/verbal_order_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stands in for the chart and its database. It holds the encounter's plans
 /// and orders as the chart's streams do - [pushPlans] is a new plan arriving
@@ -307,6 +309,8 @@ void main() {
     required _EncounterDb db,
     bool settle = true,
     double width = 1400,
+    double height = 2400,
+    double textScale = 1,
     ThemeData? theme,
   }) async {
     Get.put<DatabaseService>(db);
@@ -322,7 +326,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
 
-    tester.view.physicalSize = Size(width, 2400);
+    tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -370,7 +374,14 @@ void main() {
         ),
       ],
     );
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router, theme: theme));
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      theme: theme,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+    ));
     // A spinner never settles.
     settle ? await tester.pumpAndSettle() : await tester.pump();
   }
@@ -1763,6 +1774,112 @@ void main() {
       expect(find.byKey(const Key('order-history-mon1')), findsOneWidget);
       expect(find.byKey(const Key('order-repeat')), findsNothing);
       expect(find.byKey(const Key('order-modify')), findsNothing);
+    });
+  });
+
+  group('a compact list', () {
+    LabResult potassium() => LabResult(
+          id: 'k1',
+          actionId: 'lab1',
+          patientId: 'p1',
+          encounterId: 'e1',
+          componentCode: 'k',
+          componentName: 'Potassium',
+          unit: 'mmol/L',
+          textValue: '6.8',
+          flag: LabResultFlag.criticalHigh,
+          reportedAt: DateTime.utc(2026, 9, 29, 10),
+          createdAt: DateTime.utc(2026, 9, 29, 10),
+        );
+
+    _EncounterDb chart() => _EncounterDb(
+          plans: [plan('plan1', 'Admission plan')],
+          orders: [
+            resultedLab('lab1'),
+            procedure('proc1', 'plan1', 'Chest drain', priority: ActionPriority.stat),
+          ],
+          labResults: [potassium()],
+        );
+
+    Future<DeviceSettings> device(Map<String, Object> saved) async {
+      SharedPreferences.setMockInitialValues(saved);
+      return Get.put(DeviceSettings()).load();
+    }
+
+    String meta(WidgetTester tester, String id) => tester
+        .widget<Text>(find.byKey(Key('order-compact-meta-$id')))
+        .textSpan!
+        .toPlainText();
+
+    testWidgets('keeps every flag and the result, on a shorter row', (tester) async {
+      await device({});
+      await pumpCentre(tester, role: 'doctor', db: chart());
+      await chooseFilter(tester, 'All');
+      final fullHeight = tester.getSize(row('proc1')).height;
+      expect(find.byKey(const Key('order-compact-meta-proc1')), findsNothing);
+
+      await chooseView(tester, 'Compact');
+
+      expect(tester.getSize(row('proc1')).height, lessThan(fullHeight));
+      // What it is, how urgent, where it stands - as the full row has them.
+      expect(find.byKey(const Key('order-compact-title-proc1')), findsOneWidget);
+      expect(find.descendant(of: row('proc1'), matching: find.text('STAT')), findsOneWidget);
+      expect(find.byKey(const Key('status-badge-proc1')), findsOneWidget);
+      expect(meta(tester, 'proc1'), startsWith('Procedure · 1h ago by '));
+      // The result, flagged in words, and still opening its trend.
+      expect(find.text('Critical result'), findsOneWidget);
+      expect(find.byKey(const Key('lab-value-lab1-k')), findsOneWidget);
+      expect(find.byKey(const Key('lab-trend-open-lab1-k')), findsOneWidget);
+      // And the step on it.
+      expect(find.byKey(const Key('action-step-lab1')), findsOneWidget);
+
+      await chooseView(tester, 'Full');
+      expect(find.byKey(const Key('order-compact-meta-proc1')), findsNothing);
+      expect(tester.getSize(row('proc1')).height, fullHeight);
+    });
+
+    testWidgets('is remembered on this device', (tester) async {
+      final settings = await device({});
+      await pumpCentre(tester, role: 'doctor', db: chart());
+      await chooseView(tester, 'Compact');
+      expect(settings.ordersCompact.value, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('orders_tab.compact_list'), isTrue);
+    });
+
+    testWidgets('opens compact when this device last had it so, in the plans too',
+        (tester) async {
+      await device({'orders_tab.compact_list': true});
+      await pumpCentre(tester, role: 'doctor', db: chart());
+      await chooseFilter(tester, 'All');
+      expect(find.byKey(const Key('order-compact-meta-proc1')), findsOneWidget);
+
+      await chooseView(tester, 'By plan');
+      expect(find.byKey(const Key('order-compact-meta-proc1')), findsOneWidget);
+    });
+
+    testWidgets('fits a small tablet at twice the text size, its step under it',
+        (tester) async {
+      await device({'orders_tab.compact_list': true});
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: chart(),
+        width: 600,
+        height: 6000,
+        textScale: 2,
+      );
+      await chooseFilter(tester, 'All');
+      // An overflow fails the test of itself.
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('order-compact-meta-lab1')), findsOneWidget);
+      // Too narrow for the step beside the text at this size: it goes under.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('action-step-lab1'))).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(const Key('order-compact-meta-lab1'))).dy),
+      );
+      await chooseView(tester, 'By plan');
+      expect(tester.takeException(), isNull);
     });
   });
 

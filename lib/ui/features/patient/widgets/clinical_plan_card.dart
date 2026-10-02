@@ -46,6 +46,10 @@ class ClinicalPlanCard extends StatefulWidget {
   /// its row says since when.
   final StandingSchedule schedule;
 
+  /// Lists the plan's orders as compact rows, as the action centre's toggle
+  /// chose.
+  final bool compactOrders;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
@@ -57,6 +61,7 @@ class ClinicalPlanCard extends StatefulWidget {
     this.initiallyExpanded = true,
     this.filter = ActionFilter.all,
     this.schedule = StandingSchedule.none,
+    this.compactOrders = false,
   });
 
   @override
@@ -505,7 +510,9 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                           encounter: widget.encounter,
                           labResults: widget.labResults,
                           schedule: widget.schedule,
-                          showMedicationTrail: true,
+                          // A medication's changes are the full row's.
+                          showMedicationTrail: !widget.compactOrders,
+                          compact: widget.compactOrders,
                         );
                       },
                     ),

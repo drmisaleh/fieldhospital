@@ -26,6 +26,7 @@ class DeviceSettings extends GetxService {
   static const _kSidebarCollapsed = 'dashboard.sidebar_collapsed';
   static const _kSpellCheck = 'composer.spellcheck';
   static const _kWordCompletion = 'composer.word_completion';
+  static const _kOrdersCompact = 'orders_tab.compact_list';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -90,6 +91,11 @@ class DeviceSettings extends GetxService {
   /// being typed. On by default, for the same reason.
   final RxBool wordCompletion = true.obs;
 
+  /// Whether the Orders & Plan tab lists its orders as compact rows. Off by
+  /// default; a device setting, as the sidebar's is: it is about how much
+  /// this screen holds.
+  final RxBool ordersCompact = false.obs;
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -126,6 +132,7 @@ class DeviceSettings extends GetxService {
       sidebarCollapsed.value = prefs.getBool(_kSidebarCollapsed);
       spellCheck.value = prefs.getBool(_kSpellCheck) ?? true;
       wordCompletion.value = prefs.getBool(_kWordCompletion) ?? true;
+      ordersCompact.value = prefs.getBool(_kOrdersCompact) ?? false;
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -204,6 +211,11 @@ class DeviceSettings extends GetxService {
   Future<void> setWordCompletion(bool value) async {
     wordCompletion.value = value;
     await _prefs?.setBool(_kWordCompletion, value);
+  }
+
+  Future<void> setOrdersCompact(bool value) async {
+    ordersCompact.value = value;
+    await _prefs?.setBool(_kOrdersCompact, value);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite
