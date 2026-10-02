@@ -99,6 +99,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.nursingCarePlans);
 
+  /// Whoever carries out nursing care enters a verbal or telephone order,
+  /// as enter_verbal_order requires.
+  bool get _canEnterVerbalOrder => _canAcknowledge;
+
   bool _acknowledging = false;
 
   Future<void> _acknowledgeAll(List<ClinicalAction> orders) async {
@@ -338,94 +342,61 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   }
 
   /// A button with a menu of order sections beside it: the press opens its
-  /// form on the laboratory section, the menu on another. [primary] is
-  /// filled - the screen's main action - the other outlined.
+  /// form on the laboratory section, the menu on another. Two of the theme's
+  /// filled buttons, joined, so it stands as high as the buttons beside it -
+  /// it was drawn by hand, and stood apart from them.
   Widget _splitButton(
     BuildContext context, {
-    required bool primary,
     required String keyPrefix,
     required String mainKey,
     required String label,
-    required IconData icon,
     required String tooltip,
     required void Function(ActionCategory section) onOpen,
   }) {
-    final colors = context.colors;
-    final foreground = primary ? colors.onAccent : colors.accent;
-    const leftEdge = BorderRadius.horizontal(left: Radius.circular(AppRadius.button));
-    const rightEdge = BorderRadius.horizontal(right: Radius.circular(AppRadius.button));
-    return Container(
+    const corner = Radius.circular(AppRadius.button);
+    return Row(
       key: Key('$keyPrefix-split-button'),
-      constraints: const BoxConstraints(minHeight: AppDimensions.buttonMinHeight),
-      decoration: BoxDecoration(
-        color: primary ? colors.accent : colors.card,
-        borderRadius: AppRadius.buttonAll,
-        border: Border.all(color: primary ? colors.accent : colors.border),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              key: Key(mainKey),
-              onTap: () => onOpen(ActionCategory.laboratory),
-              borderRadius: leftEdge,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.mdPlus,
-                  vertical: AppSpacing.smPlus,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: AppDimensions.iconSm, color: foreground),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(label, style: context.text.button.copyWith(color: foreground)),
-                  ],
-                ),
-              ),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FilledButton.icon(
+          key: Key(mainKey),
+          onPressed: () => onOpen(ActionCategory.laboratory),
+          style: FilledButton.styleFrom(
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.horizontal(left: corner),
             ),
-            VerticalDivider(
-              width: 1,
-              thickness: 1,
-              indent: AppSpacing.sm,
-              endIndent: AppSpacing.sm,
-              color: primary ? colors.onAccent.withValues(alpha: 0.35) : colors.border,
-            ),
-            PopupMenuButton<ActionCategory>(
-              key: Key('$keyPrefix-menu'),
-              tooltip: tooltip,
-              onSelected: onOpen,
-              itemBuilder: (_) => [
-                PopupMenuItem<ActionCategory>(
-                  enabled: false,
-                  child: Text('Start with', style: context.text.label),
-                ),
-                for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
-                  PopupMenuItem<ActionCategory>(
-                    key: Key('$keyPrefix-${section.name}'),
-                    value: section,
-                    child: Row(
-                      children: [
-                        Icon(section.icon, size: AppDimensions.iconSm, color: section.color),
-                        const SizedBox(width: AppSpacing.smPlus),
-                        Flexible(child: Text(section.displayName)),
-                      ],
-                    ),
-                  ),
-              ],
-              child: InkWell(
-                borderRadius: rightEdge,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus),
-                  child: Icon(LucideIcons.chevronDown, size: AppDimensions.iconMd, color: foreground),
-                ),
-              ),
-            ),
-          ],
+          ),
+          icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+          label: Text(label),
         ),
-      ),
+        const SizedBox(width: 1),
+        MenuAnchor(
+          menuChildren: [
+            for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
+              MenuItemButton(
+                key: Key('$keyPrefix-${section.name}'),
+                leadingIcon: Icon(section.icon, size: AppDimensions.iconSm, color: section.color),
+                onPressed: () => onOpen(section),
+                child: Text(section.displayName),
+              ),
+          ],
+          builder: (context, menu, _) => Tooltip(
+            message: tooltip,
+            child: FilledButton(
+              key: Key('$keyPrefix-menu'),
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, AppDimensions.buttonMinHeight),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.horizontal(right: corner),
+                ),
+              ),
+              child: const Icon(LucideIcons.chevronDown, size: AppDimensions.iconMd),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -491,29 +462,25 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           if (_canCreatePlan)
                             _splitButton(
                               context,
-                              primary: true,
                               keyPrefix: 'quick-order',
                               mainKey: 'quick-order-main-button',
                               label: 'Order',
-                              icon: LucideIcons.plus,
                               tooltip: 'Order from a specific category',
                               onOpen: (section) => _openOrderForm(context, section: section),
                             ),
+                          // A plan is chosen as a whole, in its form, which has
+                          // its own section tabs: no menu of sections here.
                           if (_canCreatePlan)
-                            _splitButton(
-                              context,
-                              primary: false,
-                              keyPrefix: 'new-plan',
-                              mainKey: 'new-plan-main-button',
-                              label: 'New plan',
-                              icon: LucideIcons.clipboardList,
-                              tooltip: 'Start plan with specific category',
-                              onOpen: (section) =>
-                                  _openCreatePlanDialog(context, initialCategory: section),
+                            OutlinedButton.icon(
+                              key: const Key('new-plan-button'),
+                              onPressed: () => _openCreatePlanDialog(context),
+                              icon: const Icon(LucideIcons.clipboardList, size: AppDimensions.iconSm),
+                              label: const Text('New plan'),
                             ),
                           // The ward writes down what a doctor orders by voice
-                          // or telephone, for that doctor to cosign.
-                          if (_canAcknowledge)
+                          // or telephone, for that doctor to cosign. The
+                          // theme's outlined button, as New plan beside it.
+                          if (_canEnterVerbalOrder)
                             OutlinedButton.icon(
                               key: const Key('verbal-order-button'),
                               onPressed: () => enterVerbalOrderDialog(
@@ -522,9 +489,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                                 patientId:
                                     widget.patient?.id ?? widget.encounter?.patientId ?? '',
                               ),
-                              icon: const Icon(LucideIcons.phoneCall, size: 16),
+                              icon: const Icon(LucideIcons.phoneCall, size: AppDimensions.iconSm),
                               label: const Text('Verbal order'),
-                              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
                             ),
                         ],
                       ),

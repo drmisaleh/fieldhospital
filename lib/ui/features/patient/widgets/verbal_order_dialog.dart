@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../design_system/design_system.dart';
 
 import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -8,7 +11,6 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
 import 'standing_frequency_hint.dart';
 import 'care_order_fields.dart';
 
@@ -179,143 +181,154 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
     final ready = _doctor != null &&
         _readBack &&
         (care != null ? care.missing.isEmpty : _what.text.trim().isNotEmpty);
-    return AlertDialog(
-      title: const Text('Verbal or telephone order'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SegmentedButton<String>(
-                key: const Key('verbal-mode'),
-                segments: const [
-                  ButtonSegment(value: 'verbal', label: Text('Verbal')),
-                  ButtonSegment(value: 'telephone', label: Text('Telephone')),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<UserProfile>(
-                key: const Key('verbal-doctor'),
-                initialValue: _doctor,
-                decoration: const InputDecoration(
-                  labelText: 'Given by',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final d in doctors) DropdownMenuItem(value: d, child: Text(d.name)),
-                ],
-                onChanged: (d) => setState(() => _doctor = d),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<ActionCategory>(
-                key: const Key('verbal-category'),
-                initialValue: _category,
-                decoration: const InputDecoration(
-                  labelText: 'Order type',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final c in verbalOrderCategories)
-                    DropdownMenuItem(value: c, child: Text(c.displayName)),
-                ],
-                onChanged: (c) => setState(() => _category = c ?? _category),
-              ),
-              if (_category == ActionCategory.radiology) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _modality,
-                  decoration: const InputDecoration(
-                    labelText: 'Modality',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final m in const ['X-ray', 'Ultrasound', 'CT'])
-                      DropdownMenuItem(value: m, child: Text(m)),
-                  ],
-                  onChanged: (m) => setState(() => _modality = m ?? _modality),
-                ),
-              ],
-              if (_category == ActionCategory.nursingInstruction) ...[
-                const SizedBox(height: 12),
-                CareKindChips(
-                  kind: _careKind,
-                  onChanged: (k) => setState(() {
-                    _careKind = k;
-                    _careSpec = k == null ? null : CareSpec(k);
-                  }),
-                ),
-              ],
-              const SizedBox(height: 12),
-              if (care != null)
-                CareOrderFields(
-                  key: ValueKey(care.kind),
-                  spec: care,
-                  onChanged: (spec) => setState(() => _careSpec = spec),
-                )
-              else
-                TextField(
-                  key: const Key('verbal-what'),
-                  controller: _what,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: _whatLabel,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              if (_standing) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('verbal-frequency'),
-                  controller: _frequency,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Frequency (e.g. q15m, q1h)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                StandingFrequencyHint(controller: _frequency),
-              ],
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final p in const [
-                    ActionPriority.routine,
-                    ActionPriority.urgent,
-                    ActionPriority.emergency,
-                  ])
-                    ChoiceChip(
-                      label: Text(p.displayName),
-                      selected: _priority == p,
-                      onSelected: (_) => setState(() => _priority = p),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              CheckboxListTile(
-                key: const Key('verbal-read-back'),
-                value: _readBack,
-                onChanged: (v) => setState(() => _readBack = v ?? false),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text('Read back to the doctor, and confirmed'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    const gap = SizedBox(height: AppSpacing.md);
+    // The app's form dialog, its fields the theme's: it was a bare
+    // AlertDialog 480 wide - past a phone's edge - with outlined fields
+    // unlike every other form.
+    return AppDialog(
+      title: 'Verbal or telephone order',
+      subtitle: 'Entered for the doctor who gave it, who is asked to cosign it.',
+      icon: LucideIcons.phoneCall,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
+        FilledButton.icon(
           key: const Key('confirm-verbal-order'),
           onPressed: !ready ? null : () => Navigator.of(context).pop((_order(), _mode, _doctor!)),
-          child: const Text('Enter order'),
+          icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
+          label: const Text('Enter order'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<String>(
+            key: const Key('verbal-mode'),
+            segments: const [
+              ButtonSegment(
+                value: 'verbal',
+                icon: Icon(LucideIcons.messageSquare, size: AppDimensions.iconSm),
+                label: Text('Verbal'),
+              ),
+              ButtonSegment(
+                value: 'telephone',
+                icon: Icon(LucideIcons.phone, size: AppDimensions.iconSm),
+                label: Text('Telephone'),
+              ),
+            ],
+            selected: {_mode},
+            onSelectionChanged: (s) => setState(() => _mode = s.first),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          DropdownButtonFormField<UserProfile>(
+            key: const Key('verbal-doctor'),
+            initialValue: _doctor,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Given by'),
+            items: [
+              for (final d in doctors)
+                DropdownMenuItem(value: d, child: Text(d.name, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (d) => setState(() => _doctor = d),
+          ),
+          gap,
+          DropdownButtonFormField<ActionCategory>(
+            key: const Key('verbal-category'),
+            initialValue: _category,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Order type'),
+            items: [
+              for (final c in verbalOrderCategories)
+                DropdownMenuItem(value: c, child: Text(c.displayName)),
+            ],
+            onChanged: (c) => setState(() => _category = c ?? _category),
+          ),
+          if (_category == ActionCategory.radiology) ...[
+            gap,
+            DropdownButtonFormField<String>(
+              initialValue: _modality,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Modality'),
+              items: [
+                for (final m in const ['X-ray', 'Ultrasound', 'CT'])
+                  DropdownMenuItem(value: m, child: Text(m)),
+              ],
+              onChanged: (m) => setState(() => _modality = m ?? _modality),
+            ),
+          ],
+          if (_category == ActionCategory.nursingInstruction) ...[
+            gap,
+            CareKindChips(
+              kind: _careKind,
+              onChanged: (k) => setState(() {
+                _careKind = k;
+                _careSpec = k == null ? null : CareSpec(k);
+              }),
+            ),
+          ],
+          gap,
+          if (care != null)
+            CareOrderFields(
+              key: ValueKey(care.kind),
+              spec: care,
+              onChanged: (spec) => setState(() => _careSpec = spec),
+            )
+          else
+            TextField(
+              key: const Key('verbal-what'),
+              controller: _what,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: _whatLabel),
+            ),
+          if (_standing) ...[
+            gap,
+            TextField(
+              key: const Key('verbal-frequency'),
+              controller: _frequency,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Frequency (e.g. q15m, q1h)'),
+            ),
+            StandingFrequencyHint(controller: _frequency),
+          ],
+          gap,
+          Text('Priority', style: context.text.label),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final p in const [
+                ActionPriority.routine,
+                ActionPriority.urgent,
+                ActionPriority.emergency,
+              ])
+                ChoiceChip(
+                  label: Text(p.displayName),
+                  selected: _priority == p,
+                  onSelected: (_) => setState(() => _priority = p),
+                ),
+            ],
+          ),
+          gap,
+          // What makes it a verbal order rather than a rumour: set apart, so
+          // it is not ticked in passing.
+          Material(
+            color: context.colors.inset,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.insetAll,
+              side: BorderSide(color: context.colors.border),
+            ),
+            child: CheckboxListTile(
+              key: const Key('verbal-read-back'),
+              value: _readBack,
+              onChanged: (v) => setState(() => _readBack = v ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text('Read back to the doctor, and confirmed', style: context.text.body),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

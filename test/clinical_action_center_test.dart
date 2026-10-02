@@ -18,6 +18,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/verbal_order_dialog.dart';
 
 /// Stands in for the chart and its database. It holds the encounter's plans
 /// and orders as the chart's streams do - [pushPlans] is a new plan arriving
@@ -441,18 +442,14 @@ void main() {
     });
   });
 
-  testWidgets('New plan asks what to start with, and opens the form there', (tester) async {
+  testWidgets('New plan opens the plan form, with no menu of sections', (tester) async {
     await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
-    expect(find.text('Schedule Surgery'), findsNothing);
+    expect(find.byKey(const Key('new-plan-menu')), findsNothing,
+        reason: 'the form has its own section tabs');
 
-    await tester.tap(find.byKey(const Key('new-plan-menu')));
+    await tester.tap(find.byKey(const Key('new-plan-button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('new-plan-referral')), findsNothing,
-        reason: 'external referral is a disposition order now');
-    await tester.tap(find.byKey(const Key('new-plan-surgery')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('plan form surgery'), findsOneWidget);
+    expect(find.text('plan form laboratory'), findsOneWidget);
   });
 
   group('it opens as a worklist', () {
@@ -1071,7 +1068,7 @@ void main() {
       expect(find.byKey(const Key('quick-order-split-button')), findsOneWidget);
       expect(
         tester.getTopLeft(find.byKey(const Key('quick-order-split-button'))).dx,
-        lessThan(tester.getTopLeft(find.byKey(const Key('new-plan-split-button'))).dx),
+        lessThan(tester.getTopLeft(find.byKey(const Key('new-plan-button'))).dx),
         reason: 'Order comes first; a plan is for a round\'s worth',
       );
 
@@ -1159,17 +1156,14 @@ void main() {
     });
   });
 
-  testWidgets('New plan split button opens default form on main tap and menu on caret tap', (tester) async {
-    await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
-
-    expect(find.byKey(const Key('new-plan-split-button')), findsOneWidget);
-    expect(find.byKey(const Key('new-plan-main-button')), findsOneWidget);
-    expect(find.byKey(const Key('new-plan-menu')), findsOneWidget);
-
-    // Tap the main button directly
-    await tester.tap(find.byKey(const Key('new-plan-main-button')));
-    await tester.pumpAndSettle();
-    expect(find.text('plan form laboratory'), findsOneWidget);
+  testWidgets('Order, New plan and Verbal order stand level, as one row of buttons', (tester) async {
+    // An administrator may place orders and enter verbal ones: all three show.
+    await pumpCentre(tester, role: 'admin', db: _EncounterDb());
+    final heights = [
+      for (final key in ['quick-order-split-button', 'new-plan-button', 'verbal-order-button'])
+        tester.getSize(find.byKey(Key(key))).height,
+    ];
+    expect(heights.toSet(), hasLength(1), reason: 'heights were $heights');
   });
 
   testWidgets('searching orders filters the worklist in real-time', (tester) async {
@@ -1823,6 +1817,39 @@ void main() {
           if (cosigned) 'cosignedAt': DateTime.now().toUtc().toIso8601String(),
           if (cosigned) 'cosignedBy': doctor,
         };
+
+    testWidgets('fits a phone at twice the text size', (tester) async {
+      Get.put<DatabaseService>(_EncounterDb());
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'n1', name: 'Nurse Amal', email: 'n@x.org', role: 'nurse');
+      await tester.pump(const Duration(milliseconds: 500));
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => enterVerbalOrderDialog(context, encounterId: 'e1', patientId: 'p1'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      // An overflow fails the test of itself; the dialog used to be 480 wide.
+      expect(find.text('Verbal or telephone order'), findsOneWidget);
+      expect(tester.getSize(find.byType(Dialog)).width, lessThanOrEqualTo(360));
+      await tester.scrollUntilVisible(find.byKey(const Key('verbal-read-back')), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.byKey(const Key('confirm-verbal-order')), findsOneWidget);
+    });
 
     testWidgets('is entered by the ward, read back, in the name of the doctor who gave it',
         (tester) async {

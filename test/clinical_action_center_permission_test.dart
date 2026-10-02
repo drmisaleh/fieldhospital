@@ -56,7 +56,7 @@ void main() {
     await signInAs(tester, 'nurse');
     await pumpCentre(tester);
 
-    expect(find.byKey(const Key('new-plan-menu')), findsNothing);
+    expect(find.byKey(const Key('new-plan-button')), findsNothing);
     expect(find.byKey(const Key('quick-order-menu')), findsNothing);
     expect(find.byKey(const Key('empty-order-button')), findsNothing);
   });
@@ -66,7 +66,7 @@ void main() {
     await pumpCentre(tester);
 
     // The header's one way in renders whether or not there are plans yet.
-    expect(find.byKey(const Key('new-plan-menu')), findsOneWidget);
+    expect(find.byKey(const Key('new-plan-button')), findsOneWidget);
     expect(find.byKey(const Key('quick-order-menu')), findsOneWidget);
     expect(find.byKey(const Key('empty-order-button')), findsOneWidget);
     expect(find.text('Schedule Surgery'), findsNothing, reason: 'one of its choices now');
