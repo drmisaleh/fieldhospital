@@ -35,13 +35,40 @@ class ClinicalPlanFormView extends StatefulWidget {
   /// An existing plan to add orders to, from `?plan=`; none for a new plan.
   final String? planId;
 
+  /// Orders placed outside any plan (`/encounters/:id/order`): the form
+  /// without a plan's type, title or narrative.
+  final bool outsidePlan;
+
   const ClinicalPlanFormView({
     super.key,
     required this.encounterId,
     this.section = ActionCategory.laboratory,
     this.type,
     this.planId,
+    this.outsidePlan = false,
   });
+
+  /// Open the form for orders placed outside any plan. As [open], with
+  /// `returnTo` and the objects in hand riding along.
+  static void openOrders(
+    BuildContext context, {
+    required String encounterId,
+    ClinicalService? encounter,
+    Patient? patient,
+    ActionCategory section = ActionCategory.laboratory,
+  }) {
+    final here = GoRouter.of(
+      context,
+    ).routerDelegate.currentConfiguration.uri.toString();
+    context.go(
+      AppLinks.encounterOrder(encounterId, section: section),
+      extra: {
+        'encounter': encounter,
+        'patient': patient,
+        'returnTo': here,
+      },
+    );
+  }
 
   /// Open the form for an encounter.
   ///
@@ -103,7 +130,8 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
     if (candidate is String &&
         candidate.startsWith('/') &&
         !candidate.startsWith('//') &&
-        !Uri.parse(candidate).path.endsWith('/plan')) {
+        !Uri.parse(candidate).path.endsWith('/plan') &&
+        !Uri.parse(candidate).path.endsWith('/order')) {
       return candidate;
     }
     return AppLinks.encounter(encounterId, tab: EncounterTab.orders);
@@ -160,12 +188,14 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
     Router.neglect(
       context,
       () => context.go(
-        AppLinks.encounterPlan(
-          widget.encounterId,
-          section: section,
-          type: widget.type,
-          plan: widget.planId,
-        ),
+        widget.outsidePlan
+            ? AppLinks.encounterOrder(widget.encounterId, section: section)
+            : AppLinks.encounterPlan(
+                widget.encounterId,
+                section: section,
+                type: widget.type,
+                plan: widget.planId,
+              ),
         extra: state.extra,
       ),
     );
@@ -174,10 +204,16 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   void _exit(BuildContext context, PlanFormExit exit, String encounterId) {
     if (exit == PlanFormExit.saved) {
       AppToast.snackbar(
-        widget.planId == null ? 'Plan Created' : 'Orders Added',
-        widget.planId == null
-            ? 'Clinical Management Plan and actions successfully saved'
-            : 'The orders were added to the plan',
+        widget.outsidePlan
+            ? 'Orders placed'
+            : widget.planId == null
+                ? 'Plan Created'
+                : 'Orders Added',
+        widget.outsidePlan
+            ? 'The orders were placed'
+            : widget.planId == null
+                ? 'Clinical Management Plan and actions successfully saved'
+                : 'The orders were added to the plan',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: const Color(0xFF10B981),
         colorText: Colors.white,
@@ -211,7 +247,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
       if (encounter == null) {
         return Scaffold(
           appBar: AppBar(
-            title: const Text('New Clinical Plan'),
+            title: Text(widget.outsidePlan ? 'New orders' : 'New Clinical Plan'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
               onPressed: () => context.go(AppLinks.dashboard),
@@ -243,6 +279,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             initialCategory: widget.section,
             initialPlanType: widget.type,
             addingTo: addingTo,
+            outsidePlan: widget.outsidePlan,
             onSectionChanged: (section) =>
                 _showSection(context, section),
             onExit: (exit) => _exit(context, exit, encounter.id),

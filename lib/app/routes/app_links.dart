@@ -141,6 +141,14 @@ abstract class AppLinks {
     query: {'section': section?.name, 'type': type?.name, 'plan': plan},
   );
 
+  /// The order form for orders placed outside any plan, on [section].
+  static String encounterOrder(String? encounterId, {ActionCategory? section}) =>
+      _encounter(
+        encounterId,
+        suffix: '/order',
+        query: {'section': section?.name},
+      );
+
   /// Vitals entry for an encounter.
   static String encounterVitals(String? encounterId) =>
       _encounter(encounterId, suffix: '/vital');

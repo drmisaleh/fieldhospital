@@ -275,6 +275,8 @@ class PatientTimelineView extends StatelessWidget {
 
                 // 2. Clinical Plans
                 for (final plan in plans) {
+                  // Orders placed outside a plan show as themselves below.
+                  if (plan.isOrderList) continue;
                   events.add(TimelineEvent(
                     id: 'plan_${plan.id}',
                     eventTime: plan.createdAt,

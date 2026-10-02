@@ -15,9 +15,10 @@ import '../../views/clinical_plan_form_view.dart';
 
 /// The order-entry dialogs the chart opens.
 ///
-/// Every request - lab, imaging, medication, surgery - is the same clinical
-/// plan form opened on a different section, so the four entry points below
-/// are one function with the category already chosen.
+/// A request - lab, imaging, medication - is one order, placed outside any
+/// plan: the order form, opened on its section. It used to be the whole plan
+/// form, type, title and narrative, for one test. A plan is still started
+/// from [showEncounterClinicalPlanDialog].
 
 
 // --- DIALOGS ---
@@ -36,17 +37,26 @@ void showEncounterClinicalPlanDialog(
   );
 }
 
+void _showEncounterOrderForm(
+  BuildContext context,
+  ClinicalService encounter,
+  ActionCategory section,
+) {
+  ClinicalPlanFormView.openOrders(
+    context,
+    encounterId: encounter.id,
+    encounter: encounter,
+    patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
+    section: section,
+  );
+}
+
 void showEncounterRequestLabDialog(
   BuildContext context,
   PatientController patientCtrl,
   ClinicalService encounter,
 ) {
-  showEncounterClinicalPlanDialog(
-    context,
-    patientCtrl,
-    encounter,
-    initialCategory: ActionCategory.laboratory,
-  );
+  _showEncounterOrderForm(context, encounter, ActionCategory.laboratory);
 }
 
 void showEncounterRequestRadiologyDialog(
@@ -54,12 +64,7 @@ void showEncounterRequestRadiologyDialog(
   PatientController patientCtrl,
   ClinicalService encounter,
 ) {
-  showEncounterClinicalPlanDialog(
-    context,
-    patientCtrl,
-    encounter,
-    initialCategory: ActionCategory.radiology,
-  );
+  _showEncounterOrderForm(context, encounter, ActionCategory.radiology);
 }
 
 void showEncounterPrescribeMedicationDialog(
@@ -67,12 +72,7 @@ void showEncounterPrescribeMedicationDialog(
   PatientController patientCtrl,
   ClinicalService encounter,
 ) {
-  showEncounterClinicalPlanDialog(
-    context,
-    patientCtrl,
-    encounter,
-    initialCategory: ActionCategory.medication,
-  );
+  _showEncounterOrderForm(context, encounter, ActionCategory.medication);
 }
 
 void showEncounterPostponeSurgeryDialog(

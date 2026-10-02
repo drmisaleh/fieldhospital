@@ -16,40 +16,46 @@ import 'standing_frequency_hint.dart';
 
 bool _isOpen(ClinicalPlan p) => p.status == PlanStatus.active || p.status == PlanStatus.draft;
 
-/// Orders [action] again, into its own plan while that is open, or another
-/// open plan of the encounter's the clinician chooses.
+/// Orders [action] again: into its own plan while that is open, another
+/// open plan of the encounter's, or outside any plan - which is always there,
+/// so a closed plan is no longer a dead end.
 Future<bool> repeatOrder(BuildContext context, ClinicalAction action) async {
   final db = Get.find<DatabaseService>();
   final plans = (await db.getPlansForEncounterStream(action.encounterId).first)
-      .where(_isOpen)
+      .where((p) => _isOpen(p) && !p.isOrderList)
       .toList();
   if (!context.mounted) return false;
-  if (plans.isEmpty) {
-    AppToast.warning(
-      'No open plan',
-      'Every plan on this encounter is closed. Reopen one, or start a new plan, to repeat this order.',
-    );
-    return false;
-  }
-  final plan = await showDialog<ClinicalPlan>(
+  final choice = await showDialog<_RepeatInto>(
     context: context,
     builder: (_) => _RepeatDialog(action: action, plans: plans),
   );
-  if (plan == null) return false;
+  if (choice == null) return false;
+  final plan = choice.plan;
 
   final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
   final copy = repeatOf(
     action,
-    planId: plan.id,
+    planId: plan?.id ?? '',
     now: DateTime.now(),
     requestedById: user?.uid,
     requestedBy: user?.name,
   );
   if (copy == null) return false;
   try {
-    await db.addToClinicalPlan(plan: plan, actions: [copy]);
-    AppToast.success('Order repeated', '${copy.title} added to ${plan.title}.',
-        duration: const Duration(seconds: 2));
+    if (plan == null) {
+      await db.placeOrders(
+        patientId: action.patientId,
+        encounterId: action.encounterId,
+        actions: [copy],
+      );
+    } else {
+      await db.addToClinicalPlan(plan: plan, actions: [copy]);
+    }
+    AppToast.success(
+      'Order repeated',
+      '${copy.title} added to ${plan?.title ?? ClinicalPlan.orderListTitle}.',
+      duration: const Duration(seconds: 2),
+    );
     return true;
   } catch (e) {
     AppToast.error('Order not repeated', '$e'.replaceFirst('Bad state: ', ''));
@@ -57,8 +63,16 @@ Future<bool> repeatOrder(BuildContext context, ClinicalAction action) async {
   }
 }
 
+/// Where a repeated order goes: an open plan, or (null) outside any plan.
+class _RepeatInto {
+  final ClinicalPlan? plan;
+  const _RepeatInto(this.plan);
+}
+
 class _RepeatDialog extends StatefulWidget {
   final ClinicalAction action;
+
+  /// The encounter's open plans, not counting the orders outside a plan.
   final List<ClinicalPlan> plans;
 
   const _RepeatDialog({required this.action, required this.plans});
@@ -68,13 +82,22 @@ class _RepeatDialog extends StatefulWidget {
 }
 
 class _RepeatDialogState extends State<_RepeatDialog> {
-  late ClinicalPlan _plan = widget.plans.firstWhere(
-    (p) => p.id == widget.action.planId,
-    orElse: () => widget.plans.first,
-  );
+  /// Its own plan while that is open, else outside any plan.
+  late ClinicalPlan? _plan =
+      widget.plans.where((p) => p.id == widget.action.planId).firstOrNull;
 
   @override
   Widget build(BuildContext context) {
+    Widget option(ClinicalPlan? p) => ListTile(
+          key: Key('repeat-into-${p?.id ?? 'outside'}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            p?.id == _plan?.id ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+          ),
+          title: Text(p?.title ?? ClinicalPlan.orderListTitle),
+          onTap: () => setState(() => _plan = p),
+        );
     return AlertDialog(
       title: Text('Repeat ${widget.action.title}?'),
       content: SizedBox(
@@ -84,23 +107,14 @@ class _RepeatDialogState extends State<_RepeatDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('A new order, as this one was written, waiting to be done.'),
-            if (widget.plans.length > 1) ...[
+            if (widget.plans.isNotEmpty) ...[
               const SizedBox(height: 12),
               const Text('Add it to', style: TextStyle(fontWeight: FontWeight.w600)),
-              for (final p in widget.plans)
-                ListTile(
-                  key: Key('repeat-into-${p.id}'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    p.id == _plan.id ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                  ),
-                  title: Text(p.title),
-                  onTap: () => setState(() => _plan = p),
-                ),
+              for (final p in widget.plans) option(p),
+              option(null),
             ] else ...[
               const SizedBox(height: 8),
-              Text('Into ${_plan.title}.'),
+              const Text('Outside any plan: no plan on this encounter is open.'),
             ],
           ],
         ),
@@ -109,7 +123,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
           key: const Key('confirm-repeat'),
-          onPressed: () => Navigator.of(context).pop(_plan),
+          onPressed: () => Navigator.of(context).pop(_RepeatInto(_plan)),
           child: const Text('Repeat'),
         ),
       ],

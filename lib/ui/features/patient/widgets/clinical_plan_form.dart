@@ -101,6 +101,10 @@ class ClinicalPlanForm extends StatefulWidget {
   /// type, title and narrative are not asked for again; only its orders.
   final ClinicalPlan? addingTo;
 
+  /// Orders placed outside any plan (place_orders), unless the clinician
+  /// chooses an open plan to put them in. No plan type, title or narrative.
+  final bool outsidePlan;
+
   const ClinicalPlanForm({
     super.key,
     required this.patientId,
@@ -114,6 +118,7 @@ class ClinicalPlanForm extends StatefulWidget {
     this.hasInitialManagementPlan,
     this.existingPlans,
     this.addingTo,
+    this.outsidePlan = false,
     this.onSectionChanged,
     this.onExit,
   });
@@ -133,6 +138,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   bool _isNarrativeCustomized = false;
 
   final List<ClinicalAction> _stagedActions = [];
+
+  /// Only orders: added to a plan, or placed outside any. The plan's type,
+  /// title and narrative are not asked for.
+  bool get _ordersOnly => widget.addingTo != null || widget.outsidePlan;
+
+  /// The encounter's open plans, which orders placed from the order form may
+  /// go into instead of the list of orders outside a plan.
+  List<ClinicalPlan> _openPlans = const [];
+
+  /// The open plan the clinician chose for these orders; null puts them
+  /// outside any plan.
+  String? _placeIntoPlanId;
   StreamSubscription? _templatesSub;
   List<ClinicalPlanTemplate> _dynamicTemplates = [];
 
@@ -553,9 +570,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   late final FormDraft _draft = PatientScope.sessionFor(
     widget.patientId,
   ).drafts.form(
-        widget.addingTo == null
-            ? 'plan:${widget.encounterId}'
-            : 'plan:${widget.encounterId}:add:${widget.addingTo!.id}',
+        widget.outsidePlan
+            ? 'plan:${widget.encounterId}:orders'
+            : widget.addingTo == null
+                ? 'plan:${widget.encounterId}'
+                : 'plan:${widget.encounterId}:add:${widget.addingTo!.id}',
       );
 
   /// The form as it stood before the clinician touched it. Only a difference
@@ -935,7 +954,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         if (widget.encounterId.isNotEmpty) {
           _plansEncounterSub = db
               .getPlansForEncounterStream(widget.encounterId)
-              .listen(checkPlansList, onError: (_) {});
+              .listen((list) {
+                checkPlansList(list);
+                if (widget.outsidePlan && mounted) {
+                  setState(() {
+                    _openPlans = [
+                      for (final p in list)
+                        if (!p.isOrderList &&
+                            (p.status == PlanStatus.active ||
+                                p.status == PlanStatus.draft))
+                          p,
+                    ];
+                    // A chosen plan that has since closed is chosen no more.
+                    if (!_openPlans.any((p) => p.id == _placeIntoPlanId)) {
+                      _placeIntoPlanId = null;
+                    }
+                  });
+                }
+              }, onError: (_) {});
         }
         if (widget.encounterId.isNotEmpty) {
           _dxEncounterSub = db
@@ -2826,6 +2862,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   Future<void> _savePlan() async {
+    // Held from the first await: two quick taps used to save the plan twice,
+    // both passing the duplicate check before either was written. Not
+    // [_isSaving], which shows the spinner - that waits for the writing.
+    if (_saveInFlight || _isSaving || _finished) return;
     // The database already refuses a plan from anyone without this permission
     // (RLS on `plans`) - but only after the whole form is filled, and with a
     // raw policy error. Refuse up front instead, and before the auto-staging
@@ -2840,8 +2880,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       } else {
         AppToast.snackbar(
           'Not permitted',
-          'Your role cannot create clinical plans, so this plan was not '
-              'saved. What you entered is kept.',
+          widget.outsidePlan
+              ? 'Your role cannot place orders, so nothing was placed. What '
+                  'you entered is kept.'
+              : 'Your role cannot create clinical plans, so this plan was not '
+                  'saved. What you entered is kept.',
         );
       }
       return;
@@ -2875,10 +2918,28 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     if (_stagedActions.isEmpty) {
       AppToast.snackbar(
         'Validation Error',
-        'Please select or add at least one clinical action to the plan',
+        widget.outsidePlan
+            ? 'Select or add at least one order'
+            : 'Please select or add at least one clinical action to the plan',
       );
       return;
     }
+
+    _saveInFlight = true;
+    try {
+      await _saveStaged(authCtrl);
+    } finally {
+      _saveInFlight = false;
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  /// A save is under way, from its first check to its last write: a second
+  /// press of Save is ignored meanwhile.
+  bool _saveInFlight = false;
+
+  /// The checks that ask before anything is written, then the save itself.
+  Future<void> _saveStaged(AuthController authCtrl) async {
 
     // The database refuses a second open disposition order on an encounter
     // (actions_one_open_disposition); say so before anything is written.
@@ -2916,12 +2977,37 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       }
     }
 
-    setState(() => _isSaving = true);
-
+    if (mounted) setState(() => _isSaving = true);
     try {
       final db = Get.find<DatabaseService>();
       final user = authCtrl.user.value;
       final now = DateTime.now();
+
+      if (widget.outsidePlan) {
+        // Outside any plan, unless an open plan was chosen for them.
+        if (!mounted) return;
+        final into = _openPlans.where((p) => p.id == _placeIntoPlanId).firstOrNull;
+        final saved = into != null
+            ? await submitClinicalPlanWithAllergyGate(
+                context,
+                db: db,
+                plan: into,
+                actions: _ordersToSave,
+                intoExistingPlan: true,
+              )
+            : await placeOrdersWithAllergyGate(
+                context,
+                db: db,
+                patientId: widget.patientId,
+                encounterId: widget.encounterId,
+                actions: _ordersToSave,
+              );
+        if (saved == null) return;
+        _finished = true;
+        _draft.discard();
+        if (mounted) widget.onExit?.call(PlanFormExit.saved);
+        return;
+      }
 
       if (widget.addingTo case final existing?) {
         // Into the plan as it stands: its type, title and narrative are its
@@ -2974,14 +3060,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     } catch (e) {
       AppToast.snackbar(
         'Error',
-        widget.addingTo == null
-            ? 'Failed to save clinical plan: $e'
-            : 'Nothing was added to the plan: ${'$e'.replaceFirst('Bad state: ', '')}',
+        widget.outsidePlan
+            ? 'No orders were placed: ${'$e'.replaceFirst('Bad state: ', '')}'
+            : widget.addingTo == null
+                ? 'Failed to save clinical plan: $e'
+                : 'Nothing was added to the plan: ${'$e'.replaceFirst('Bad state: ', '')}',
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -3572,6 +3658,51 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
+  /// The order form's hue: the accent for orders, the plan type's for a plan.
+  Color get _formHue =>
+      widget.outsidePlan ? context.colors.accent : _selectedPlanType.color;
+
+  /// Where orders placed from the order form go: outside any plan, or into
+  /// one of the encounter's open plans. Shown only when there is a plan to
+  /// choose.
+  Widget _buildPlaceIntoChoice() {
+    final colors = context.colors;
+    final text = context.text;
+    Widget option(String? planId, String label) => ChoiceChip(
+          key: Key('place-into-${planId ?? 'outside'}'),
+          label: Text(label),
+          selected: _placeIntoPlanId == planId,
+          onSelected: _isSaving
+              ? null
+              : (_) => setState(() => _placeIntoPlanId = planId),
+        );
+    return Container(
+      key: const Key('place-into-choice'),
+      width: double.infinity,
+      padding: AppInsets.cardDense,
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: AppRadius.cardAll,
+        border: Border.all(color: colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Place into', style: text.label),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              option(null, ClinicalPlan.orderListTitle),
+              for (final p in _openPlans) option(p.id, p.title),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStagedActionsList(bool isDark) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -3593,7 +3724,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   const Icon(LucideIcons.listChecks, size: 16),
                   const SizedBox(width: 8),
                   Text(
-                    'Actions in this Plan (${_stagedActions.length})',
+                    widget.outsidePlan
+                        ? 'Orders (${_stagedActions.length})'
+                        : 'Actions in this Plan (${_stagedActions.length})',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -3974,12 +4107,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: _selectedPlanType.color.withValues(alpha: 0.15),
+                  color: _formHue.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  _selectedPlanType.icon,
-                  color: _selectedPlanType.color,
+                  widget.outsidePlan ? LucideIcons.clipboardPlus : _selectedPlanType.icon,
+                  color: _formHue,
                   size: 22,
                 ),
               ),
@@ -3992,9 +4125,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       children: [
                         Flexible(
                           child: Text(
-                            widget.addingTo == null
-                                ? 'New Clinical Management Plan'
-                                : 'Add orders to ${widget.addingTo!.title}',
+                            widget.outsidePlan
+                                ? 'New orders'
+                                : widget.addingTo == null
+                                    ? 'New Clinical Management Plan'
+                                    : 'Add orders to ${widget.addingTo!.displayTitle}',
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
@@ -4101,7 +4236,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (widget.addingTo == null) ...[
+                      if (!_ordersOnly) ...[
                         metadataCard,
                         const SizedBox(height: 20),
                       ],
@@ -4127,8 +4262,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (widget.outsidePlan && _openPlans.isNotEmpty) ...[
+                                  _buildPlaceIntoChoice(),
+                                  const SizedBox(height: AppSpacing.md),
+                                ],
                                 stagedList,
-                                if (widget.addingTo == null) ...[
+                                if (!_ordersOnly) ...[
                                   const SizedBox(height: 16),
                                   narrativeCard,
                                 ],
@@ -4148,7 +4287,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (widget.addingTo == null) ...[
+                    if (!_ordersOnly) ...[
                       metadataCard,
                       const SizedBox(height: 16),
                     ],
@@ -4156,8 +4295,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     const SizedBox(height: 14),
                     categoryForm,
                     const SizedBox(height: 20),
+                    if (widget.outsidePlan && _openPlans.isNotEmpty) ...[
+                      _buildPlaceIntoChoice(),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
                     stagedList,
-                    if (widget.addingTo == null) ...[
+                    if (!_ordersOnly) ...[
                       const SizedBox(height: 16),
                       narrativeCard,
                     ],
@@ -4293,12 +4436,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       )
                     : const Icon(LucideIcons.check, size: 18),
                 label: Text(
-                  widget.addingTo == null
-                      ? (_isSaving ? 'Dispatching Plan...' : 'Save & Dispatch Plan')
-                      : (_isSaving ? 'Adding...' : 'Add to plan'),
+                  widget.outsidePlan
+                      ? (_isSaving ? 'Placing...' : 'Place orders')
+                      : widget.addingTo == null
+                          ? (_isSaving ? 'Dispatching Plan...' : 'Save & Dispatch Plan')
+                          : (_isSaving ? 'Adding...' : 'Add to plan'),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _selectedPlanType.color,
+                  backgroundColor: _formHue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,

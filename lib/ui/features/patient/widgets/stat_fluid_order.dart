@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
-import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/patient.dart';
@@ -12,7 +11,9 @@ import 'allergy_plan_gate.dart';
 import 'unified_medication_form_dialog.dart';
 
 /// Opens the fluid form on [draft] and places what the prescriber confirms
-/// as a STAT plan of its own, [planTitle]. A massive transfusion pack comes
+/// as STAT orders outside any plan - among the encounter's orders outside a
+/// plan, where each used to make a plan of its own. A massive transfusion
+/// pack comes
 /// back as one order per component. True when anything was placed.
 ///
 /// The ER and MCI shortcuts go through here rather than writing an order
@@ -24,7 +25,6 @@ Future<bool> placeStatFluidOrder(
   required Patient patient,
   required ClinicalService encounter,
   required FluidOrderDraft draft,
-  required String planTitle,
   bool isErEncounter = true,
 }) async {
   final orders = <MedicationOrder>[];
@@ -44,23 +44,11 @@ Future<bool> placeStatFluidOrder(
 
   final auth = Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
   final userId = auth?.currentUser?.uid;
-  final now = DateTime.now();
-  final plan = ClinicalPlan(
-    id: '',
-    patientId: patient.id,
-    encounterId: encounter.id,
-    title: planTitle,
-    planType: PlanType.initialManagement,
-    summary: orders.map((o) => o.instructions ?? o.medicationName).join(' '),
-    createdById: userId,
-    createdAt: now,
-    updatedAt: now,
-    status: PlanStatus.active,
-  );
-  final saved = await submitClinicalPlanWithAllergyGate(
+  final saved = await placeOrdersWithAllergyGate(
     context,
     db: Get.find<DatabaseService>(),
-    plan: plan,
+    patientId: patient.id,
+    encounterId: encounter.id,
     actions: [
       for (final order in orders)
         MedicationActionOrder.fromMedicationOrder(

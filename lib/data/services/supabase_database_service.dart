@@ -4691,53 +4691,51 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<ClinicalPlan> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> orderListForEncounter({
     required String patientId,
     required String encounterId,
-    String? clinicianName,
   }) async {
-    // `status = 'active'` promoted to a real server-side filter (was a
-    // client-side .where() over an encounterId-only Firestore query) —
-    // same outcome, matches the precedent set in getChronicProblemsForPatientStream.
-    final rows = await _db
-        .from('plans')
-        .select()
-        .eq('encounter_id', encounterId)
-        .eq('status', 'active');
+    // The server makes it, so a prescriber who may not write plans can
+    // still start it, and two at once share one.
+    try {
+      final id = await _db.rpc(
+        'order_list_for_encounter',
+        params: {'p_encounter_id': encounterId},
+      );
+      final row = await _db.from('plans').select().eq('id', id as String).single();
+      return ClinicalPlan.fromMap(_toModelMap(row), docId: row['id'] as String);
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
 
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) async {
+    // place_orders: the encounter's list of orders outside a plan, then the
+    // same rows add_to_clinical_plan takes, in one transaction.
     final user = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser
         : null;
-    final currentUserId = user?.uid;
-
-    final activePlans = rows
-        .map(
-          (r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String),
-        )
-        .toList();
-
-    final userPlan = activePlans.firstWhereOrNull(
-      (p) => currentUserId != null && p.createdById == currentUserId,
-    );
-    if (userPlan != null) return userPlan;
-    if (activePlans.isNotEmpty) return activePlans.first;
-
-    final now = DateTime.now();
-    final newPlan = ClinicalPlan(
-      id: '',
-      patientId: patientId,
-      encounterId: encounterId,
-      title: 'Medication & Clinical Management Plan',
-      planType: PlanType.initialManagement,
-      summary: 'Auto-generated clinical action plan for encounter management',
-      createdById: user?.uid,
-      createdAt: now,
-      updatedAt: now,
-      status: PlanStatus.active,
-    );
-    final row = _toRow(newPlan.toMap(), drop: {'id'});
-    final inserted = await _db.from('plans').insert(row).select('id').single();
-    return newPlan.copyWith(id: inserted['id'] as String);
+    final (actionRows, medicationOps) = _planItemRows(actions, user);
+    try {
+      final listId = await _db.rpc(
+        'place_orders',
+        params: {
+          'p_encounter_id': encounterId,
+          'p_actions': actionRows,
+          'p_medication_ops': medicationOps,
+        },
+      );
+      return listId as String;
+    } on PostgrestException catch (e) {
+      final refusal = _allergyRefusal(e);
+      if (refusal != null) throw refusal;
+      throw StateError('${e.message} No orders were placed.');
+    }
   }
 
   @override
@@ -5337,7 +5335,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<String> createMedicationOrder(MedicationOrder order) async {
     var planId = order.planId;
     if (planId.isEmpty) {
-      final plan = await ensureActivePlanForEncounter(
+      final plan = await orderListForEncounter(
         patientId: order.patientId,
         encounterId: order.encounterId,
       );

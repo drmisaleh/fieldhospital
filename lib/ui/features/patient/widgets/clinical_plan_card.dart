@@ -95,18 +95,30 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   bool get _isOpen =>
       widget.plan.status == PlanStatus.active || widget.plan.status == PlanStatus.draft;
 
-  /// The plan form, adding to this plan rather than starting another.
-  void _addOrders() => ClinicalPlanFormView.open(
-        context,
-        encounterId: widget.plan.encounterId,
-        encounter: widget.encounter,
-        patient: widget.patient,
-        addingTo: widget.plan,
-      );
+  /// The plan form, adding to this plan rather than starting another; for
+  /// the orders placed outside a plan, the order form.
+  void _addOrders() => widget.plan.isOrderList
+      ? ClinicalPlanFormView.openOrders(
+          context,
+          encounterId: widget.plan.encounterId,
+          encounter: widget.encounter,
+          patient: widget.patient,
+        )
+      : ClinicalPlanFormView.open(
+          context,
+          encounterId: widget.plan.encounterId,
+          encounter: widget.encounter,
+          patient: widget.patient,
+          addingTo: widget.plan,
+        );
 
   /// Where this plan may go from its current status. Plans are written by
   /// whoever may create them (plans_update), so that is who may move them.
-  List<PlanStatus> get _planMoves => switch (widget.plan.status) {
+  /// The orders placed outside a plan are never completed or cancelled:
+  /// each is finished on its own (plans_guard_order_list).
+  List<PlanStatus> get _planMoves => widget.plan.isOrderList
+      ? const []
+      : switch (widget.plan.status) {
         PlanStatus.active ||
         PlanStatus.draft => const [PlanStatus.completed, PlanStatus.cancelled],
         PlanStatus.completed || PlanStatus.cancelled => const [PlanStatus.active],
@@ -201,6 +213,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     final surfaces = AppSurfaces.of(context);
     final plan = widget.plan;
     final progress = planProgress(plan.id, widget.encounterActions);
+    final hue = plan.isOrderList ? context.colors.accent : plan.planType.color;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -208,7 +221,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         color: surfaces.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: plan.planType.color.withValues(alpha: 0.3),
+          color: hue.withValues(alpha: 0.3),
           width: 1.5,
         ),
         boxShadow: [
@@ -233,10 +246,14 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: plan.planType.color.withValues(alpha: 0.15),
+                      color: hue.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(plan.planType.icon, color: plan.planType.color, size: 24),
+                    child: Icon(
+                      plan.isOrderList ? LucideIcons.clipboardPlus : plan.planType.icon,
+                      color: hue,
+                      size: 24,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -244,6 +261,9 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Wraps: in a Row these ran off a phone-width screen.
+                        // The orders placed outside a plan have no type or
+                        // status of their own to show.
+                        if (!plan.isOrderList) ...[
                         Wrap(
                           spacing: 8,
                           runSpacing: 4,
@@ -281,11 +301,20 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                           ],
                         ),
                         const SizedBox(height: 6),
+                        ],
                         Text(
-                          plan.title,
+                          plan.displayTitle,
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                         const SizedBox(height: 4),
+                        // Who made the list of orders outside a plan, and
+                        // when, says nothing: each order carries its own.
+                        if (plan.isOrderList)
+                          Text(
+                            'Each placed on its own, not as part of a plan',
+                            style: context.text.caption,
+                          )
+                        else
                         Wrap(
                           spacing: 12,
                           runSpacing: 2,
@@ -403,7 +432,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
           ),
 
           // Narrative Plan Summary Box
-          if (plan.summary != null && plan.summary!.isNotEmpty)
+          if (!plan.isOrderList && plan.summary != null && plan.summary!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Container(
@@ -450,7 +479,8 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                     child: Text(
                       widget.filter == ActionFilter.all
                           ? 'No associated actions found for this plan.'
-                          : 'No ${widget.filter.label.toLowerCase()} orders in this plan.',
+                          : 'No ${widget.filter.label.toLowerCase()} orders '
+                              '${plan.isOrderList ? 'here' : 'in this plan'}.',
                       style: TextStyle(color: surfaces.mutedText, fontSize: 12),
                     ),
                   );

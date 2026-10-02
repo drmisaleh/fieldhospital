@@ -212,6 +212,9 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   // 10. Clinical Plans
   final activePlans = plans ?? const <ClinicalPlan>[];
   for (final plan in activePlans) {
+    // Orders placed outside a plan are on the timeline as themselves; the
+    // list that holds them is not a plan that was made.
+    if (plan.isOrderList) continue;
     events.add(
       EncounterEventItem(
         id: 'plan_${plan.id}',

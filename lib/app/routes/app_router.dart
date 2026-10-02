@@ -723,6 +723,27 @@ class AppRouter {
           },
         ),
         GoRoute(
+          // Orders placed outside any plan: the plan form without the plan.
+          // Ahead of `:tab` for the same reason as `/plan`, and gated the same.
+          path: '/encounters/:encounterId/order',
+          pageBuilder: (context, state) {
+            final encounterId = state.pathParameters['encounterId'];
+            return NoTransitionPage<void>(
+              key: ValueKey('encounter_order_$encounterId'),
+              child: _guard(
+                AppPermissions.createClinicalPlan,
+                ClinicalPlanFormView(
+                  encounterId: encounterId,
+                  outsidePlan: true,
+                  section: ActionCategory.values
+                          .asNameMap()[_named(state, 'section')] ??
+                      ActionCategory.laboratory,
+                ),
+              ),
+            );
+          },
+        ),
+        GoRoute(
           // The selected chart tab. Declared after `/vital` and
           // `/anthropometric` on purpose: go_router takes the first route that
           // matches, and `:tab` would otherwise claim those as tab names.

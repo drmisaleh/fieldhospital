@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -21,6 +20,15 @@ class OpdOrderPreset {
   final Color color;
   final IconData icon;
 
+  /// A drug's name, dose, route, frequency and course, as the order takes
+  /// them. A drug without a dose here - an as-needed one, whose interval and
+  /// daily limit a preset cannot carry - opens the order form instead.
+  final String? drug;
+  final String? dose;
+  final String? route;
+  final String? frequency;
+  final String? duration;
+
   const OpdOrderPreset({
     required this.title,
     required this.subtitle,
@@ -28,6 +36,11 @@ class OpdOrderPreset {
     required this.group,
     required this.color,
     required this.icon,
+    this.drug,
+    this.dose,
+    this.route,
+    this.frequency,
+    this.duration,
   });
 }
 
@@ -64,6 +77,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Antibiotics',
       color: Color(0xFF0D9488),
       icon: LucideIcons.pill,
+      drug: 'Amoxicillin',
+      dose: '500 mg',
+      route: 'PO',
+      frequency: 'TID',
+      duration: '5 days',
     ),
     OpdOrderPreset(
       title: 'Ciprofloxacin 500mg',
@@ -72,6 +90,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Antibiotics',
       color: Color(0xFF0D9488),
       icon: LucideIcons.pill,
+      drug: 'Ciprofloxacin',
+      dose: '500 mg',
+      route: 'PO',
+      frequency: 'BID',
+      duration: '5 days',
     ),
     OpdOrderPreset(
       title: 'Doxycycline 100mg',
@@ -80,6 +103,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Antibiotics',
       color: Color(0xFF0D9488),
       icon: LucideIcons.pill,
+      drug: 'Doxycycline',
+      dose: '100 mg',
+      route: 'PO',
+      frequency: 'BID',
+      duration: '7 days',
     ),
 
     // Analgesics
@@ -98,6 +126,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Analgesics',
       color: Color(0xFF2563EB),
       icon: LucideIcons.tablets,
+      drug: 'Ibuprofen',
+      dose: '400 mg',
+      route: 'PO',
+      frequency: 'TID',
+      duration: '5 days',
     ),
 
     // GI & Rehydration
@@ -108,6 +141,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'GI',
       color: Color(0xFFEA580C),
       icon: LucideIcons.shield,
+      drug: 'Omeprazole',
+      dose: '20 mg',
+      route: 'PO',
+      frequency: 'QD',
+      duration: '14 days',
     ),
     OpdOrderPreset(
       title: 'Oral Rehydration Salts (ORS)',
@@ -116,6 +154,10 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'GI',
       color: Color(0xFFEA580C),
       icon: LucideIcons.droplets,
+      drug: 'Oral rehydration salts',
+      dose: '1 sachet',
+      route: 'PO',
+      frequency: 'PRN',
     ),
 
     // Supplements & ANC
@@ -126,6 +168,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Supplements',
       color: Color(0xFFEC4899),
       icon: LucideIcons.heartHandshake,
+      drug: 'Ferrous sulfate + folic acid',
+      dose: '1 tablet',
+      route: 'PO',
+      frequency: 'QD',
+      duration: '30 days',
     ),
     OpdOrderPreset(
       title: 'Multivitamins Tablet',
@@ -134,6 +181,11 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       group: 'Supplements',
       color: Color(0xFFEC4899),
       icon: LucideIcons.sun,
+      drug: 'Multivitamins',
+      dose: '1 tablet',
+      route: 'PO',
+      frequency: 'QD',
+      duration: '30 days',
     ),
 
     // Outpatient Labs
@@ -183,6 +235,19 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
 
   Future<void> _orderPreset(OpdOrderPreset preset) async {
     if (!Get.isRegistered<DatabaseService>()) return;
+    // One tap, one order: a second tap while the first is saving is not
+    // another prescription.
+    if (_isPlacingOrder) return;
+    if (preset.category == ActionCategory.medication && preset.dose == null) {
+      ClinicalPlanFormView.openOrders(
+        context,
+        encounterId: widget.encounter.id,
+        encounter: widget.encounter,
+        patient: widget.patient,
+        section: ActionCategory.medication,
+      );
+      return;
+    }
     setState(() => _isPlacingOrder = true);
 
     try {
@@ -192,19 +257,6 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
 
       final currentUserId = auth.user.value?.uid ?? 'clinic_doctor';
       final currentUserName = auth.user.value?.name ?? 'Clinic Doctor';
-
-      final plan = ClinicalPlan(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        title: 'OPD Plan: ${preset.title}',
-        planType: PlanType.initialManagement,
-        summary: 'Outpatient Prescriptions & Diagnostics',
-        createdById: currentUserId,
-        createdAt: now,
-        updatedAt: now,
-        status: PlanStatus.active,
-      );
 
       final ClinicalAction action;
       if (preset.category == ActionCategory.medication) {
@@ -219,10 +271,14 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
           updatedAt: now,
           priority: ActionPriority.routine,
           orderType: 'start',
-          medication: preset.title,
-          dose: preset.subtitle,
-          frequency: 'PO Daily',
-          route: 'Oral',
+          // The preset's own dose, frequency and course: the subtitle used
+          // to be taken for the dose ("PO" of "TDS x 5 days"), once a day,
+          // until discontinued.
+          medication: preset.drug ?? preset.title,
+          dose: preset.dose!,
+          frequency: preset.frequency ?? 'QD',
+          duration: preset.duration,
+          route: preset.route ?? 'PO',
           indication: preset.subtitle,
           therapyCategory: TherapyCategory.medication,
           status: 'active',
@@ -240,7 +296,6 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
           priority: ActionPriority.routine,
           tests: [preset.title],
           clinicalNotes: preset.subtitle,
-          status: 'active',
         );
       } else {
         action = RadiologyActionOrder(
@@ -256,16 +311,17 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
           modality: 'Radiology',
           bodySite: preset.title,
           clinicalIndication: preset.subtitle,
-          status: 'active',
         );
       }
 
-      // Checks every new drug against the allergy record first; null when
-      // the clinician chose not to go ahead, and nothing was saved.
-      final saved = await submitClinicalPlanWithAllergyGate(
+      // Among the encounter's orders outside a plan, not a plan of its own
+      // per tap. Checks every new drug against the allergy record first;
+      // null when the clinician chose not to go ahead, and nothing was saved.
+      final saved = await placeOrdersWithAllergyGate(
         context,
         db: db,
-        plan: plan,
+        patientId: widget.patient.id,
+        encounterId: widget.encounter.id,
         actions: [action],
       );
       if (saved == null) return;

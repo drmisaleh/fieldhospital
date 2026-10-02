@@ -151,6 +151,15 @@ class ClinicalPlan {
   final DateTime updatedAt;
   final PlanStatus status;
 
+  /// The encounter's list of orders placed outside any plan (plans.kind
+  /// 'orders', made by place_orders), rather than a clinical plan. It has
+  /// no type, narrative or author of its own, and is never completed or
+  /// cancelled: each of its orders is finished on its own.
+  final bool isOrderList;
+
+  /// What the app calls the list of orders placed outside any plan.
+  static const orderListTitle = 'Orders outside a plan';
+
   ClinicalPlan({
     required this.id,
     required this.patientId,
@@ -162,7 +171,12 @@ class ClinicalPlan {
     required this.createdAt,
     required this.updatedAt,
     this.status = PlanStatus.active,
+    this.isOrderList = false,
   });
+
+  /// The name to show: a plan's own title, or what the list of orders
+  /// placed outside a plan is called.
+  String get displayTitle => isOrderList ? orderListTitle : title;
 
   ClinicalPlan copyWith({
     String? id,
@@ -187,9 +201,12 @@ class ClinicalPlan {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       status: status ?? this.status,
+      isOrderList: isOrderList,
     );
   }
 
+  /// Never carries the kind: only place_orders makes a list of orders, and a
+  /// row's kind never changes (plans_guard_order_list).
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -217,6 +234,7 @@ class ClinicalPlan {
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
       updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       status: PlanStatus.fromString(map['status']),
+      isOrderList: map['kind'] == 'orders',
     );
   }
 }

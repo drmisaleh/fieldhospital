@@ -8,8 +8,8 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 
-/// Every create button in the action centre opens the plan form, and the
-/// form's route is gated on createClinicalPlan. Showing those buttons to a
+/// Every create button in the action centre opens the plan or order form,
+/// and both routes are gated on createClinicalPlan. Showing those buttons to a
 /// role without it would only lead to the not-authorized screen, so they are
 /// hidden instead.
 void main() {
@@ -57,7 +57,8 @@ void main() {
     await pumpCentre(tester);
 
     expect(find.byKey(const Key('new-plan-menu')), findsNothing);
-    expect(find.text('Create Initial Plan'), findsNothing);
+    expect(find.byKey(const Key('quick-order-menu')), findsNothing);
+    expect(find.byKey(const Key('empty-order-button')), findsNothing);
   });
 
   testWidgets('a role with it sees the buttons', (tester) async {
@@ -66,6 +67,8 @@ void main() {
 
     // The header's one way in renders whether or not there are plans yet.
     expect(find.byKey(const Key('new-plan-menu')), findsOneWidget);
+    expect(find.byKey(const Key('quick-order-menu')), findsOneWidget);
+    expect(find.byKey(const Key('empty-order-button')), findsOneWidget);
     expect(find.text('Schedule Surgery'), findsNothing, reason: 'one of its choices now');
   });
 }

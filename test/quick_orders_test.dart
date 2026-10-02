@@ -1,0 +1,328 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+
+/// One order no longer needs a plan: it is placed outside any, among the
+/// encounter's orders outside a plan (place_orders, 20261103100000). The ER,
+/// MCI and OPD shortcuts each used to make a plan of their own per tap, and
+/// wrote their drugs as "STAT mg", once a day, until discontinued.
+final _now = DateTime(2026, 10, 2, 8);
+
+ClinicalAction _procedure(String name) => ProcedureActionOrder(
+      id: '',
+      patientId: 'p1',
+      encounterId: 'e1',
+      planId: '',
+      createdAt: _now,
+      updatedAt: _now,
+      procedureName: name,
+    );
+
+ClinicalPlan _plan(String id, String title) => ClinicalPlan(
+      id: id,
+      patientId: 'p1',
+      encounterId: 'e1',
+      title: title,
+      planType: PlanType.wardRoundPlan,
+      createdAt: _now,
+      updatedAt: _now,
+    );
+
+/// Records where the form and the shortcuts put their orders.
+class _OrdersDb extends MockDatabaseService {
+  final placed = <List<ClinicalAction>>[];
+  final added = <(String, List<ClinicalAction>)>[];
+  final created = <ClinicalPlan>[];
+  List<ClinicalPlan> plans = const [];
+
+  @override
+  Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) =>
+      Stream.value(plans);
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) =>
+      Stream.value(const []);
+
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) async {
+    // As the network does: long enough for a second press to land.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    placed.add(actions);
+    return 'list';
+  }
+
+  @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    added.add((plan.id, actions));
+    return plan.id;
+  }
+
+  @override
+  Future<String> createClinicalPlanWithActions({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    created.add(plan);
+    return 'new-plan';
+  }
+}
+
+final _patient = Patient(
+  id: 'p1',
+  name: 'Test Patient',
+  dateOfBirth: DateTime(1990, 1, 1),
+  nationalId: 'p1',
+  gender: Gender.male,
+  phoneNumbers: const [],
+  createdAt: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+ClinicalService _encounter(ServiceType type) => ClinicalService(
+      id: 'e1',
+      patientId: 'p1',
+      type: type,
+      timestamp: DateTime(2026, 10, 2),
+    );
+
+void main() {
+  group('a plans row says whether it is the list of orders outside a plan', () {
+    test('read from its kind, and never written back', () {
+      final map = _plan('l1', 'Orders outside a plan').toMap();
+      expect(map.containsKey('kind'), isFalse,
+          reason: 'only place_orders makes a list, and a kind never changes');
+      expect(ClinicalPlan.fromMap({...map, 'kind': 'orders'}).isOrderList, isTrue);
+      expect(ClinicalPlan.fromMap({...map, 'kind': 'plan'}).isOrderList, isFalse);
+      expect(ClinicalPlan.fromMap(map).isOrderList, isFalse, reason: 'a build before the column');
+    });
+  });
+
+  group('the mock places orders as place_orders does', () {
+    test('into one list per encounter, made when first needed', () async {
+      final db = MockDatabaseService();
+      final first = await db.placeOrders(patientId: 'p1', encounterId: 'e1', actions: [_procedure('Wound wash')]);
+      final second = await db.placeOrders(patientId: 'p1', encounterId: 'e1', actions: [_procedure('Chest drain')]);
+      expect(second, first);
+
+      final plans = await db.getPlansForEncounterStream('e1').first;
+      expect(plans.single.isOrderList, isTrue);
+      expect(plans.single.title, ClinicalPlan.orderListTitle);
+      final orders = await db.getActionsForEncounterStream('e1').first;
+      expect(orders.map((o) => o.planId).toSet(), {first});
+      expect((await db.orderListForEncounter(patientId: 'p1', encounterId: 'e1')).id, first);
+      expect((await db.orderListForEncounter(patientId: 'p2', encounterId: 'e2')).id, isNot(first));
+    });
+
+    test('a drug prescribed with no plan goes on the list, not into an open plan', () async {
+      final db = MockDatabaseService();
+      await db.createClinicalPlanWithActions(plan: _plan('', 'ER STAT: Portable Chest X-Ray'), actions: const []);
+      final list = await db.orderListForEncounter(patientId: 'p1', encounterId: 'e1');
+      expect(list.isOrderList, isTrue);
+      expect(list.title, isNot('ER STAT: Portable Chest X-Ray'));
+    });
+
+    test('the list is never completed, cancelled or renamed', () async {
+      final db = MockDatabaseService();
+      final list = await db.orderListForEncounter(patientId: 'p1', encounterId: 'e1');
+      await expectLater(db.updateClinicalPlan(list.copyWith(status: PlanStatus.completed)),
+          throwsA(isA<StateError>()));
+      await expectLater(db.updateClinicalPlan(list.copyWith(title: 'Mine')), throwsA(isA<StateError>()));
+    });
+  });
+
+  group('the order form', () {
+    setUp(() {
+      Get.put<PatientRepository>(PatientRepository(MockDatabaseService()));
+      Get.put(PatientSessionRegistry());
+    });
+    tearDown(Get.reset);
+
+    Future<(_OrdersDb, List<PlanFormExit>)> openOrders(
+      WidgetTester tester, {
+      List<ClinicalPlan> plans = const [],
+    }) async {
+      final db = _OrdersDb()..plans = plans;
+      Get.put<DatabaseService>(db);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final exits = <PlanFormExit>[];
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: ClinicalPlanForm(
+            patientId: 'p1',
+            encounterId: 'e1',
+            // Disposition stages an order with nothing filled in.
+            initialCategory: ActionCategory.disposition,
+            outsidePlan: true,
+            onExit: exits.add,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (db, exits);
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
+      await openOrders(tester);
+      expect(find.text('New orders'), findsOneWidget);
+      expect(find.text('Place orders'), findsOneWidget);
+      expect(find.text('Save & Dispatch Plan'), findsNothing);
+      expect(find.text('Plan Type'), findsNothing);
+      expect(find.text('Plan Title'), findsNothing);
+      expect(find.text('Narrative Plan Summary'), findsNothing);
+      expect(find.byKey(const Key('place-into-choice')), findsNothing,
+          reason: 'no open plan to choose');
+      await settle(tester);
+    });
+
+    testWidgets('places them outside any plan, once however often Save is pressed',
+        (tester) async {
+      final (db, exits) = await openOrders(tester);
+      await tester.tap(find.text('Place orders'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Placing...'), warnIfMissed: false);
+      await settle(tester);
+      // And once it is placed, Save does nothing more.
+      await tester.tap(find.text('Place orders'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(db.created, isEmpty);
+      expect(db.added, isEmpty);
+      expect(db.placed, hasLength(1));
+      expect(db.placed.single.single, isA<DispositionActionOrder>());
+      expect(exits, [PlanFormExit.saved]);
+    });
+
+    testWidgets('or into an open plan the clinician chooses', (tester) async {
+      final (db, _) = await openOrders(tester, plans: [_plan('plan1', 'Ward round')]);
+      expect(find.byKey(const Key('place-into-choice')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('place-into-plan1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+
+      expect(db.placed, isEmpty);
+      expect(db.added.single.$1, 'plan1');
+    });
+
+    testWidgets('keeps its draft apart from a new plan\'s', (tester) async {
+      await openOrders(tester);
+      await tester.enterText(find.byType(TextField).first, 'Home with family');
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+
+      final drafts = PatientScope.sessionFor('p1').drafts;
+      expect(drafts.form('plan:e1:orders').value<Map<String, Object?>>('state'), isNotNull);
+      expect(drafts.form('plan:e1').value<Map<String, Object?>>('state'), isNull);
+    });
+  });
+
+  group('the bedside shortcuts', () {
+    late _OrdersDb db;
+    setUp(() {
+      db = _OrdersDb();
+      Get.put<DatabaseService>(db);
+    });
+    tearDown(Get.reset);
+
+    Future<void> pump(WidgetTester tester, Widget panel) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: panel)),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an ER STAT drug is one dose now, outside any plan', (tester) async {
+      await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Morphine 5mg IV STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place STAT Order'));
+      await tester.pumpAndSettle();
+
+      expect(db.created, isEmpty, reason: 'no plan per tap');
+      final drug = db.placed.single.single as MedicationActionOrder;
+      expect(drug.medication, 'Morphine');
+      expect(drug.frequency, 'STAT');
+      final order = drug.toMedicationOrder();
+      expect(order.dose, '5');
+      expect(order.unit, 'mg');
+      expect(order.schedule.kind, ScheduleKind.oneTime);
+      expect(order.course.kind, CourseKind.singleDose);
+    });
+
+    testWidgets('an ER STAT lab waits to be done, so the Pending list shows it',
+        (tester) async {
+      await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('POC Bedside Glucose STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place STAT Order'));
+      await tester.pumpAndSettle();
+
+      final lab = db.placed.single.single;
+      expect(lab.status, isNot('active'));
+      expect(ActionFilter.pending.admits(lab), isTrue);
+    });
+
+    testWidgets('an OPD prescription keeps its dose, frequency and course', (tester) async {
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+      await tester.pump(const Duration(milliseconds: 500));
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(encounter: _encounter(ServiceType.opd), patient: _patient, actions: const []),
+      );
+      await tester.tap(find.text('Amoxicillin 500mg'));
+      await tester.pumpAndSettle();
+
+      expect(db.created, isEmpty);
+      final order = (db.placed.single.single as MedicationActionOrder).toMedicationOrder();
+      expect(order.medicationName, 'Amoxicillin');
+      expect(order.dose, '500');
+      expect(order.unit, 'mg');
+      expect(order.route, 'PO');
+      expect(order.schedule.timesPerDay, 3);
+      expect(order.course.kind, CourseKind.duration);
+      expect(order.course.durationDays, 5);
+    });
+  });
+}

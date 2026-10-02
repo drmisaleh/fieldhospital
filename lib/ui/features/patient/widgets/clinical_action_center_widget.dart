@@ -296,8 +296,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
-  /// Every create button here opens the plan form, which is gated on this
-  /// permission - so the buttons are hidden without it.
+  /// Every create button here opens the plan or order form, which is gated
+  /// on this permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
@@ -326,81 +326,105 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ActionFilter.all => LucideIcons.layers,
       };
 
-  Widget _buildSplitButton(BuildContext context) {
+  /// The order form for orders placed outside any plan, on [section].
+  void _openOrderForm(BuildContext context, {ActionCategory section = ActionCategory.laboratory}) {
+    ClinicalPlanFormView.openOrders(
+      context,
+      encounterId: widget.encounterId,
+      encounter: widget.encounter,
+      patient: widget.patient,
+      section: section,
+    );
+  }
+
+  /// A button with a menu of order sections beside it: the press opens its
+  /// form on the laboratory section, the menu on another. [primary] is
+  /// filled - the screen's main action - the other outlined.
+  Widget _splitButton(
+    BuildContext context, {
+    required bool primary,
+    required String keyPrefix,
+    required String mainKey,
+    required String label,
+    required IconData icon,
+    required String tooltip,
+    required void Function(ActionCategory section) onOpen,
+  }) {
+    final colors = context.colors;
+    final foreground = primary ? colors.onAccent : colors.accent;
+    const leftEdge = BorderRadius.horizontal(left: Radius.circular(AppRadius.button));
+    const rightEdge = BorderRadius.horizontal(right: Radius.circular(AppRadius.button));
     return Container(
-      key: const Key('new-plan-split-button'),
-      constraints: const BoxConstraints(minHeight: 42),
+      key: Key('$keyPrefix-split-button'),
+      constraints: const BoxConstraints(minHeight: AppDimensions.buttonMinHeight),
       decoration: BoxDecoration(
-        color: AppTheme.action,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.action.withValues(alpha: 0.25),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: primary ? colors.accent : colors.card,
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: primary ? colors.accent : colors.border),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            key: const Key('new-plan-main-button'),
-            onTap: () => _openCreatePlanDialog(context),
-            borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.plus, size: 17, color: Colors.white),
-                  SizedBox(width: 8),
-                  Text(
-                    'New plan',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
+      child: IntrinsicHeight(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              key: Key(mainKey),
+              onTap: () => onOpen(ActionCategory.laboratory),
+              borderRadius: leftEdge,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.mdPlus,
+                  vertical: AppSpacing.smPlus,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: AppDimensions.iconSm, color: foreground),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(label, style: context.text.button.copyWith(color: foreground)),
+                  ],
+                ),
+              ),
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              indent: AppSpacing.sm,
+              endIndent: AppSpacing.sm,
+              color: primary ? colors.onAccent.withValues(alpha: 0.35) : colors.border,
+            ),
+            PopupMenuButton<ActionCategory>(
+              key: Key('$keyPrefix-menu'),
+              tooltip: tooltip,
+              onSelected: onOpen,
+              itemBuilder: (_) => [
+                PopupMenuItem<ActionCategory>(
+                  enabled: false,
+                  child: Text('Start with', style: context.text.label),
+                ),
+                for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
+                  PopupMenuItem<ActionCategory>(
+                    key: Key('$keyPrefix-${section.name}'),
+                    value: section,
+                    child: Row(
+                      children: [
+                        Icon(section.icon, size: AppDimensions.iconSm, color: section.color),
+                        const SizedBox(width: AppSpacing.smPlus),
+                        Flexible(child: Text(section.displayName)),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          Container(
-            width: 1,
-            height: 22,
-            color: Colors.white.withValues(alpha: 0.35),
-          ),
-          PopupMenuButton<ActionCategory>(
-            key: const Key('new-plan-menu'),
-            tooltip: 'Start plan with specific category',
-            onSelected: (section) => _openCreatePlanDialog(context, initialCategory: section),
-            itemBuilder: (_) => [
-              const PopupMenuItem<ActionCategory>(
-                enabled: false,
-                height: 32,
-                child: Text('Start with', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
-              for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
-                PopupMenuItem<ActionCategory>(
-                  key: Key('new-plan-${section.name}'),
-                  value: section,
-                  child: Row(
-                    children: [
-                      Icon(section.icon, size: 16, color: section.color),
-                      const SizedBox(width: 10),
-                      Flexible(child: Text(section.displayName)),
-                    ],
-                  ),
+              ],
+              child: InkWell(
+                borderRadius: rightEdge,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus),
+                  child: Icon(LucideIcons.chevronDown, size: AppDimensions.iconMd, color: foreground),
                 ),
-            ],
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              child: Icon(LucideIcons.chevronDown, size: 18, color: Colors.white),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -462,7 +486,31 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_canCreatePlan) _buildSplitButton(context),
+                          // One order, or a few, outside any plan: what is
+                          // placed most. A plan is for a round's worth.
+                          if (_canCreatePlan)
+                            _splitButton(
+                              context,
+                              primary: true,
+                              keyPrefix: 'quick-order',
+                              mainKey: 'quick-order-main-button',
+                              label: 'Order',
+                              icon: LucideIcons.plus,
+                              tooltip: 'Order from a specific category',
+                              onOpen: (section) => _openOrderForm(context, section: section),
+                            ),
+                          if (_canCreatePlan)
+                            _splitButton(
+                              context,
+                              primary: false,
+                              keyPrefix: 'new-plan',
+                              mainKey: 'new-plan-main-button',
+                              label: 'New plan',
+                              icon: LucideIcons.clipboardList,
+                              tooltip: 'Start plan with specific category',
+                              onOpen: (section) =>
+                                  _openCreatePlanDialog(context, initialCategory: section),
+                            ),
                           // The ward writes down what a doctor orders by voice
                           // or telephone, for that doctor to cosign.
                           if (_canAcknowledge)
@@ -992,29 +1040,35 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         children: [
           Icon(LucideIcons.clipboardList, size: 48, color: surfaces.faintIcon),
           const SizedBox(height: 12),
-          const Text(
-            'No Clinical Management Plans Yet',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          const SizedBox(height: 6),
+          Text('No orders yet', style: context.text.cardTitle, textAlign: TextAlign.center),
+          const SizedBox(height: AppSpacing.xsPlus),
           Text(
-            'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
+            'Place an order on its own, or start a plan to group a round\'s '
+            'laboratory, imaging, medication and care orders.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: surfaces.mutedText, fontSize: 13),
+            style: context.text.bodySmall,
           ),
-          if (_canCreatePlan) const SizedBox(height: 16),
-          if (_canCreatePlan)
-          ElevatedButton.icon(
-            onPressed: () => _openCreatePlanDialog(context),
-            icon: const Icon(LucideIcons.plus, size: 16),
-            label: const Text('Create Initial Plan'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.action,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 48),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          if (_canCreatePlan) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                FilledButton.icon(
+                  key: const Key('empty-order-button'),
+                  onPressed: () => _openOrderForm(context),
+                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                  label: const Text('Order'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openCreatePlanDialog(context),
+                  icon: const Icon(LucideIcons.clipboardList, size: AppDimensions.iconSm),
+                  label: const Text('Start a plan'),
+                ),
+              ],
             ),
-          ),
+          ],
         ],
       ),
     );

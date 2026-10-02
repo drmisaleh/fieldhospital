@@ -78,6 +78,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     _StatPresetItem(
       title: 'Morphine 5mg IV STAT',
       category: ActionCategory.medication,
+      drug: 'Morphine',
+      dose: '5 mg',
+      route: 'IV',
       group: 'Analgesia',
       instruction: 'Morphine 5 mg IV slow push over 2 minutes',
       icon: LucideIcons.pill,
@@ -86,6 +89,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     _StatPresetItem(
       title: 'Paracetamol 1000mg IV STAT',
       category: ActionCategory.medication,
+      drug: 'Paracetamol',
+      dose: '1000 mg',
+      route: 'IV',
       group: 'Analgesia',
       instruction: 'Paracetamol 1000 mg IV infusion over 15 minutes',
       icon: LucideIcons.pill,
@@ -104,6 +110,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     _StatPresetItem(
       title: 'Ceftriaxone 2g IV STAT',
       category: ActionCategory.medication,
+      drug: 'Ceftriaxone',
+      dose: '2 g',
+      route: 'IV',
       group: 'Antibiotics',
       instruction: 'Ceftriaxone 2 g IV in 100mL NS over 30 minutes',
       icon: LucideIcons.shieldCheck,
@@ -112,6 +121,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     _StatPresetItem(
       title: 'Metronidazole 500mg IV STAT',
       category: ActionCategory.medication,
+      drug: 'Metronidazole',
+      dose: '500 mg',
+      route: 'IV',
       group: 'Antibiotics',
       instruction: 'Metronidazole 500 mg IV infusion over 30 minutes',
       icon: LucideIcons.shieldCheck,
@@ -120,6 +132,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     _StatPresetItem(
       title: 'Tetanus Toxoid 0.5mL IM',
       category: ActionCategory.medication,
+      drug: 'Tetanus toxoid',
+      dose: '0.5 mL',
+      route: 'IM',
       group: 'Antibiotics',
       instruction: 'Tetanus Toxoid 0.5 mL Intramuscular deltoid',
       icon: LucideIcons.syringe,
@@ -183,6 +198,17 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     if (_isOrdering) return;
     final fluid = preset.fluid;
     if (fluid != null) return _orderFluid(preset, fluid);
+    // A dose by weight is worked out on the prescribing form, not guessed.
+    if (preset.category == ActionCategory.medication && preset.dose == null) {
+      ClinicalPlanFormView.openOrders(
+        context,
+        encounterId: widget.encounter.id,
+        encounter: widget.encounter,
+        patient: widget.patient,
+        section: ActionCategory.medication,
+      );
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,
@@ -223,19 +249,6 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       final currentUserId = authService?.currentUser?.uid;
       final now = DateTime.now();
 
-      final plan = ClinicalPlan(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        title: 'ER STAT: ${preset.title}',
-        planType: PlanType.initialManagement,
-        summary: preset.instruction,
-        createdById: currentUserId,
-        createdAt: now,
-        updatedAt: now,
-        status: PlanStatus.active,
-      );
-
       final ClinicalAction action;
       if (preset.category == ActionCategory.laboratory) {
         action = LabActionOrder(
@@ -249,7 +262,6 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           priority: ActionPriority.stat,
           tests: [preset.title],
           clinicalNotes: preset.instruction,
-          status: 'active',
         );
       } else if (preset.category == ActionCategory.medication) {
         action = MedicationActionOrder(
@@ -262,10 +274,12 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           updatedAt: now,
           priority: ActionPriority.stat,
           orderType: 'start',
-          medication: preset.title,
-          dose: 'STAT',
-          route: 'IV',
-          frequency: 'Once',
+          medication: preset.drug ?? preset.title,
+          // One dose now: 'STAT' is a single dose, where 'Once' was read as
+          // once a day, until discontinued, of "STAT mg".
+          dose: preset.dose!,
+          route: preset.route ?? 'IV',
+          frequency: 'STAT',
           indication: preset.instruction,
           therapyCategory: TherapyCategory.medication,
           status: 'active',
@@ -283,16 +297,17 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           modality: 'Emergency Imaging',
           bodySite: preset.title,
           clinicalIndication: preset.instruction,
-          status: 'active',
         );
       }
 
-      // Checks every new drug against the allergy record first; null when
-      // the clinician chose not to go ahead, and nothing was saved.
-      final saved = await submitClinicalPlanWithAllergyGate(
+      // Among the encounter's orders outside a plan, not a plan of its own
+      // per tap. Checks every new drug against the allergy record first;
+      // null when the clinician chose not to go ahead, and nothing was saved.
+      final saved = await placeOrdersWithAllergyGate(
         context,
         db: db,
-        plan: plan,
+        patientId: widget.patient.id,
+        encounterId: widget.encounter.id,
         actions: [action],
       );
       if (saved == null) return;
@@ -333,7 +348,6 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
         patient: widget.patient,
         encounter: widget.encounter,
         draft: fluid.draft(_offeredFluidProducts()),
-        planTitle: 'ER STAT: ${preset.title}',
       );
       if (placed && mounted) {
         AppToast.snackbar(
@@ -732,6 +746,12 @@ class _StatPresetItem {
   /// writing an order of its own.
   final StatFluid? fluid;
 
+  /// A drug's name, dose and route, given once now. A drug without a dose
+  /// here (one by weight) opens the order form on medication instead.
+  final String? drug;
+  final String? dose;
+  final String? route;
+
   const _StatPresetItem({
     required this.title,
     required this.category,
@@ -740,5 +760,8 @@ class _StatPresetItem {
     required this.icon,
     required this.color,
     this.fluid,
+    this.drug,
+    this.dose,
+    this.route,
   });
 }

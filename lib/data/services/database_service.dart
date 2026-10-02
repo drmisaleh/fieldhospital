@@ -900,10 +900,23 @@ abstract class DatabaseService {
   Future<void> updateClinicalPlan(ClinicalPlan plan);
   Future<void> deleteClinicalPlan(String planId);
   Future<ClinicalPlan?> getClinicalPlan(String planId);
-  Future<ClinicalPlan> ensureActivePlanForEncounter({
+
+  /// The encounter's list of orders placed outside any plan
+  /// (order_list_for_encounter), made when first needed. A drug prescribed
+  /// with no plan goes here: it used to go into the prescriber's own active
+  /// plan, or any, or one made up for it.
+  Future<ClinicalPlan> orderListForEncounter({
     required String patientId,
     required String encounterId,
-    String? clinicianName,
+  });
+
+  /// Places [actions] on the encounter outside any plan, all of them or none
+  /// (place_orders): into the encounter's list of such orders. Returns the
+  /// list's id.
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
   });
   Stream<List<ClinicalAction>> getActionsForPlanStream(String planId);
   Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId);
@@ -7665,6 +7678,16 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _clinicalPlans.indexWhere((p) => p.id == plan.id);
     if (idx == -1) throw StateError(kPlanNotUpdatedMessage);
+    // As plans_guard_order_list: the list of orders placed outside a plan
+    // is never closed or renamed.
+    final current = _clinicalPlans[idx];
+    if (current.isOrderList &&
+        (plan.status != current.status || plan.title != current.title)) {
+      throw StateError(
+        'Orders placed outside a plan are not completed or cancelled as a '
+        'plan is; each order is finished or discontinued on its own.',
+      );
+    }
     _clinicalPlans[idx] = plan.copyWith(updatedAt: DateTime.now());
   }
 
@@ -7681,53 +7704,54 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<ClinicalPlan> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> orderListForEncounter({
     required String patientId,
     required String encounterId,
-    String? clinicianName,
   }) async {
-    final user = Get.isRegistered<AuthService>()
-        ? Get.find<AuthService>().currentUser
-        : null;
-    final currentUserId = user?.uid;
-
-    final activePlans = _clinicalPlans
-        .where(
-          (p) => p.encounterId == encounterId && p.status == PlanStatus.active,
-        )
-        .toList();
-
-    // Prefer an active plan authored by the current user for this encounter
-    final userPlan = activePlans.firstWhereOrNull(
-      (p) => currentUserId != null && p.createdById == currentUserId,
+    final existing = _clinicalPlans.firstWhereOrNull(
+      (p) => p.encounterId == encounterId && p.isOrderList,
     );
-
-    if (userPlan != null) {
-      return userPlan;
-    }
-
-    if (activePlans.isNotEmpty) {
-      return activePlans.first;
-    }
+    if (existing != null) return existing;
 
     final now = DateTime.now();
-    final id = 'plan_${now.millisecondsSinceEpoch}';
-
-    final newPlan = ClinicalPlan(
-      id: id,
+    final list = ClinicalPlan(
+      id: 'plan_${now.microsecondsSinceEpoch}',
       patientId: patientId,
       encounterId: encounterId,
-      title: 'Medication & Clinical Management Plan',
-      planType: PlanType.initialManagement,
-      summary: 'Auto-generated clinical action plan for encounter management',
-      createdById: user?.uid,
+      title: ClinicalPlan.orderListTitle,
+      planType: PlanType.custom,
+      createdById: Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser?.uid
+          : null,
       createdAt: now,
       updatedAt: now,
       status: PlanStatus.active,
+      isOrderList: true,
     );
+    _clinicalPlans.add(list);
+    return list;
+  }
 
-    _clinicalPlans.add(newPlan);
-    return newPlan;
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    // As place_orders: checked before the list is made, all or nothing.
+    _checkPlanItems(encounterId, actions);
+    final list = await orderListForEncounter(
+      patientId: patientId,
+      encounterId: encounterId,
+    );
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    await _addPlanItems(list.id, actions, user);
+    final idx = _clinicalPlans.indexWhere((p) => p.id == list.id);
+    _clinicalPlans[idx] = list.copyWith(updatedAt: DateTime.now());
+    return list.id;
   }
 
   @override
@@ -8227,7 +8251,7 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 150));
     String planId = order.planId;
     if (planId.isEmpty) {
-      final plan = await ensureActivePlanForEncounter(
+      final plan = await orderListForEncounter(
         patientId: order.patientId,
         encounterId: order.encounterId,
       );
@@ -8665,7 +8689,7 @@ class MockDatabaseService implements DatabaseService {
     final origMedName = origOrder?.medicationName ?? newOrder.medicationName;
     String planId = newOrder.planId;
     if (planId.isEmpty) {
-      final plan = await ensureActivePlanForEncounter(
+      final plan = await orderListForEncounter(
         patientId: newOrder.patientId,
         encounterId: newOrder.encounterId,
       );

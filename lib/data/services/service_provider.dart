@@ -1521,15 +1521,25 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getClinicalPlan(planId);
 
   @override
-  Future<ClinicalPlan> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> orderListForEncounter({
     required String patientId,
     required String encounterId,
-    String? clinicianName,
   }) =>
-      _sp.db.ensureActivePlanForEncounter(
+      _sp.db.orderListForEncounter(
         patientId: patientId,
         encounterId: encounterId,
-        clinicianName: clinicianName,
+      );
+
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) =>
+      _sp.db.placeOrders(
+        patientId: patientId,
+        encounterId: encounterId,
+        actions: actions,
       );
 
   @override

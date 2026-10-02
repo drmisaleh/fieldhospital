@@ -58,7 +58,6 @@ class _MciEncounterOrdersDispositionTabState
         patient: widget.patient,
         encounter: widget.encounter,
         draft: fluid.draft(products),
-        planTitle: 'MCI Stat: $title',
       );
       if (placed && mounted) {
         AppToast.snackbar(
@@ -86,6 +85,9 @@ class _MciEncounterOrdersDispositionTabState
     required String title,
     required ActionCategory category,
     required String instruction,
+    String? drug,
+    String? dose,
+    String? route,
   }) async {
     if (_isOrderingPreset) return;
 
@@ -128,19 +130,6 @@ class _MciEncounterOrdersDispositionTabState
       final currentUserId = authService?.currentUser?.uid;
       final now = DateTime.now();
 
-      final plan = ClinicalPlan(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        title: 'MCI Stat: $title',
-        planType: PlanType.initialManagement,
-        summary: instruction,
-        createdById: currentUserId,
-        createdAt: now,
-        updatedAt: now,
-        status: PlanStatus.active,
-      );
-
       final ClinicalAction action;
       if (category == ActionCategory.laboratory) {
         action = LabActionOrder(
@@ -166,10 +155,12 @@ class _MciEncounterOrdersDispositionTabState
           updatedAt: now,
           priority: ActionPriority.stat,
           orderType: 'start',
-          medication: title,
-          dose: 'Stat',
-          route: 'IV',
-          frequency: 'Once',
+          medication: drug ?? title,
+          // One dose now: 'STAT' is a single dose, where 'Once' was read as
+          // once a day, until discontinued, of "Stat mg".
+          dose: dose!,
+          route: route ?? 'IV',
+          frequency: 'STAT',
           indication: instruction,
           therapyCategory: TherapyCategory.medication,
         );
@@ -189,12 +180,14 @@ class _MciEncounterOrdersDispositionTabState
         );
       }
 
-      // Checks every new drug against the allergy record first; null when
-      // the clinician chose not to go ahead, and nothing was saved.
-      final saved = await submitClinicalPlanWithAllergyGate(
+      // Among the encounter's orders outside a plan, not a plan of its own
+      // per tap. Checks every new drug against the allergy record first;
+      // null when the clinician chose not to go ahead, and nothing was saved.
+      final saved = await placeOrdersWithAllergyGate(
         context,
         db: db,
-        plan: plan,
+        patientId: widget.patient.id,
+        encounterId: widget.encounter.id,
         actions: [action],
       );
       if (saved == null) return;
@@ -622,6 +615,9 @@ class _MciEncounterOrdersDispositionTabState
                 onTap: () => _orderPreset(
                   title: 'Tranexamic Acid 1g IV',
                   category: ActionCategory.medication,
+                  drug: 'Tranexamic acid',
+                  dose: '1 g',
+                  route: 'IV',
                   instruction: 'Tranexamic Acid 1g IV in 100ml NS over 10 minutes stat',
                 ),
               ),
@@ -631,6 +627,9 @@ class _MciEncounterOrdersDispositionTabState
                 onTap: () => _orderPreset(
                   title: 'Cefazolin 2g IV',
                   category: ActionCategory.medication,
+                  drug: 'Cefazolin',
+                  dose: '2 g',
+                  route: 'IV',
                   instruction: 'Cefazolin 2g IV push stat for open fracture / wound prophylaxis',
                 ),
               ),
@@ -640,6 +639,9 @@ class _MciEncounterOrdersDispositionTabState
                 onTap: () => _orderPreset(
                   title: 'Analgesia (Morphine/Ketamine)',
                   category: ActionCategory.medication,
+                  drug: 'Morphine',
+                  dose: '5 mg',
+                  route: 'IV',
                   instruction: 'Morphine 5mg IV slow push stat for severe trauma pain',
                 ),
               ),
@@ -649,6 +651,9 @@ class _MciEncounterOrdersDispositionTabState
                 onTap: () => _orderPreset(
                   title: 'Tetanus Toxoid',
                   category: ActionCategory.medication,
+                  drug: 'Tetanus toxoid',
+                  dose: '0.5 mL',
+                  route: 'IM',
                   instruction: 'Tetanus Toxoid 0.5ml IM stat',
                 ),
               ),

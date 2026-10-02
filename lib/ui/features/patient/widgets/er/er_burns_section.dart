@@ -99,7 +99,6 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
           weightKg: _patientWeightKg,
           products: products,
         ),
-        planTitle: 'Parkland Burn Resuscitation Order',
       );
       if (placed && mounted) {
         AppToast.snackbar(

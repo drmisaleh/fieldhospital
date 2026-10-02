@@ -69,6 +69,19 @@ class _EncounterDb extends MockDatabaseService {
     return plan.id;
   }
 
+  /// Orders placed outside any plan from the tab (Repeat).
+  final placed = <ClinicalAction>[];
+
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) async {
+    placed.addAll(actions);
+    return 'list';
+  }
+
   /// Held orders released from the tab, one call at a time.
   final released = <List<String>>[];
 
@@ -343,6 +356,10 @@ void main() {
         GoRoute(
           path: '/encounters/:id/plan',
           builder: (_, state) => Text('plan form ${state.uri.queryParameters['section']}'),
+        ),
+        GoRoute(
+          path: '/encounters/:id/order',
+          builder: (_, state) => Text('order form ${state.uri.queryParameters['section']}'),
         ),
         GoRoute(
           path: '/encounters/:id/:tab',
@@ -1010,7 +1027,7 @@ void main() {
         settle: false,
       );
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('No Clinical Management Plans Yet'), findsNothing);
+      expect(find.text('No orders yet'), findsNothing);
     });
   });
 
@@ -1046,6 +1063,100 @@ void main() {
         reason: 'the plan the clinician closed stays closed');
     expect(find.byKey(const Key('status-badge-rad1')), findsOneWidget,
         reason: 'the new plan, now first, opens as the first one does');
+  });
+
+  group('an order is placed on its own, outside any plan', () {
+    testWidgets('Order is the main way in, and opens the order form', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+      expect(find.byKey(const Key('quick-order-split-button')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('quick-order-split-button'))).dx,
+        lessThan(tester.getTopLeft(find.byKey(const Key('new-plan-split-button'))).dx),
+        reason: 'Order comes first; a plan is for a round\'s worth',
+      );
+
+      await tester.tap(find.byKey(const Key('quick-order-main-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('order form laboratory'), findsOneWidget);
+    });
+
+    testWidgets('its menu opens the order form on another section', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+      await tester.tap(find.byKey(const Key('quick-order-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('quick-order-radiology')));
+      await tester.pumpAndSettle();
+      expect(find.text('order form radiology'), findsOneWidget);
+    });
+
+    testWidgets('By plan names the list, which is never completed or cancelled',
+        (tester) async {
+      final list = ClinicalPlan(
+        id: 'list1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        title: ClinicalPlan.orderListTitle,
+        planType: PlanType.custom,
+        createdAt: DateTime(2026, 9, 29, 8),
+        updatedAt: DateTime(2026, 9, 29, 8),
+        isOrderList: true,
+      );
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(plans: [list], orders: [procedure('proc1', 'list1', 'Chest drain')]),
+      );
+      await chooseView(tester, 'By plan');
+      expect(find.text(ClinicalPlan.orderListTitle), findsOneWidget);
+      expect(find.text(PlanType.custom.displayName), findsNothing, reason: 'it is no plan type');
+
+      await tester.tap(find.byKey(const Key('plan-menu-list1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-add-orders-list1')), findsOneWidget);
+      expect(find.text('Mark plan complete'), findsNothing);
+      expect(find.text('Cancel plan'), findsNothing);
+      await tester.tap(find.byKey(const Key('plan-add-orders-list1')));
+      await tester.pumpAndSettle();
+      expect(find.text('order form laboratory'), findsOneWidget);
+    });
+
+    testWidgets('with no plan open, Repeat places the order outside a plan', (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Ward round', status: PlanStatus.completed)],
+        orders: [resultedLab('lab1', review: signedOffBy('Dr. Haddad', const Duration(hours: 1)))],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-repeat')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-repeat')));
+      await tester.pumpAndSettle();
+
+      expect(db.added, isEmpty);
+      expect(db.placed.single.title, 'FBC');
+    });
+
+    testWidgets('with plans open, Repeat offers outside a plan beside them', (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Ward round')],
+        orders: [resultedLab('lab1', review: signedOffBy('Dr. Haddad', const Duration(hours: 1)))],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-repeat')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('repeat-into-outside')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-repeat')));
+      await tester.pumpAndSettle();
+
+      expect(db.added, isEmpty);
+      expect(db.placed, hasLength(1));
+    });
   });
 
   testWidgets('New plan split button opens default form on main tap and menu on caret tap', (tester) async {

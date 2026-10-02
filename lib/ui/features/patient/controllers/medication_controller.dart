@@ -208,10 +208,9 @@ class MedicationController extends GetxController {
       return '';
     }
 
-    final plan = await _db.ensureActivePlanForEncounter(
+    final plan = await _db.orderListForEncounter(
       patientId: patientId,
       encounterId: encounterId,
-      clinicianName: clinicianName,
     );
 
     _sessionPlanId = plan.id;

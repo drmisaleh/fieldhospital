@@ -26,24 +26,61 @@ import 'allergy_override_dialog.dart';
 /// asks once more with what the server found.
 ///
 /// With [intoExistingPlan], [actions] are added to [plan], which already
-/// exists (add_to_clinical_plan), and are checked the same way.
+/// exists (add_to_clinical_plan), and are checked the same way; so are orders
+/// placed outside any plan ([placeOrdersWithAllergyGate]).
 Future<String?> submitClinicalPlanWithAllergyGate(
   BuildContext context, {
   required DatabaseService db,
   required ClinicalPlan plan,
   required List<ClinicalAction> actions,
   bool intoExistingPlan = false,
+}) =>
+    _withAllergyGate(
+      context,
+      db: db,
+      patientId: plan.patientId,
+      actions: actions,
+      save: (items) => intoExistingPlan
+          ? db.addToClinicalPlan(plan: plan, actions: items)
+          : db.createClinicalPlanWithActions(plan: plan, actions: items),
+    );
+
+/// Places [actions] on the encounter outside any plan (place_orders), after
+/// the same allergy check. Returns the id of the encounter's list of such
+/// orders, or null when the clinician chose not to go ahead.
+Future<String?> placeOrdersWithAllergyGate(
+  BuildContext context, {
+  required DatabaseService db,
+  required String patientId,
+  required String encounterId,
+  required List<ClinicalAction> actions,
+}) =>
+    _withAllergyGate(
+      context,
+      db: db,
+      patientId: patientId,
+      actions: actions,
+      save: (items) => db.placeOrders(
+        patientId: patientId,
+        encounterId: encounterId,
+        actions: items,
+      ),
+    );
+
+Future<String?> _withAllergyGate(
+  BuildContext context, {
+  required DatabaseService db,
+  required String patientId,
+  required List<ClinicalAction> actions,
+  required Future<String> Function(List<ClinicalAction>) save,
 }) async {
-  Future<String> save(List<ClinicalAction> items) => intoExistingPlan
-      ? db.addToClinicalPlan(plan: plan, actions: items)
-      : db.createClinicalPlanWithActions(plan: plan, actions: items);
   bool checked(ClinicalAction a) =>
       a is MedicationActionOrder && (a.planKind == 'start' || a.planKind == 'adjust');
   if (!actions.any(checked)) {
     return save(actions);
   }
 
-  final allergies = await _allergiesFor(db, plan.patientId);
+  final allergies = await _allergiesFor(db, patientId);
   final catalog =
       Get.isRegistered<PatientController>() ? Get.find<PatientController>().allergyCatalog : AllergyCatalog.seeded;
   final conflictsAt = <int, List<AllergyConflict>>{};
