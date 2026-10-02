@@ -111,6 +111,10 @@ class _LabPortalTabState extends State<LabPortalTab> {
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.enterLabResults);
 
+  bool get _canViewPatientChart =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.viewPatientChart);
+
   void _openForm(LabWorklistItem order, Patient patient) {
     context.push(
       '/lab-portal/${order.request.id}',
@@ -162,6 +166,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
               : '',
           catalog: catalog,
           canEnterResults: _canEnterResults,
+          canViewPatientChart: _canViewPatientChart,
           now: now,
           onOpen: _canEnterResults && patient != null
               ? () => _openForm(item, patient)
@@ -184,9 +189,12 @@ class _LabPortalTabState extends State<LabPortalTab> {
               patientName: item.patientName,
             ),
           ),
-          onOpenPatient: () {
-            if (patient != null) context.go(AppLinks.patient(patient.id));
-          },
+          onOpenPatient: _canViewPatientChart && patient != null
+              ? () => context.go(AppLinks.patient(patient.id))
+              : null,
+          onOpenEncounter: _canViewPatientChart && encounterIds.contains(item.encounter.id)
+              ? () => context.go(AppLinks.encounter(item.encounter.id))
+              : null,
         );
       }
 

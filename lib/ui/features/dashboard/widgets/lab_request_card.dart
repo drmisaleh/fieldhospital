@@ -25,6 +25,7 @@ class LabRequestCard extends StatelessWidget {
     required this.locationLabel,
     required this.catalog,
     required this.canEnterResults,
+    this.canViewPatientChart = false,
     required this.now,
     required this.onAdvance,
     required this.onRedraw,
@@ -32,7 +33,8 @@ class LabRequestCard extends StatelessWidget {
     required this.onQuickResult,
     required this.onReject,
     required this.onBloodGroup,
-    required this.onOpenPatient,
+    this.onOpenPatient,
+    this.onOpenEncounter,
     this.patient,
     this.onOpen,
   }) : super(key: ValueKey(item.request.id));
@@ -45,6 +47,7 @@ class LabRequestCard extends StatelessWidget {
   final String locationLabel;
   final List<LabTest> catalog;
   final bool canEnterResults;
+  final bool canViewPatientChart;
   final DateTime now;
 
   /// Opens the results form; null when this user may not enter results or
@@ -56,7 +59,8 @@ class LabRequestCard extends StatelessWidget {
   final VoidCallback onQuickResult;
   final VoidCallback onReject;
   final VoidCallback onBloodGroup;
-  final VoidCallback onOpenPatient;
+  final VoidCallback? onOpenPatient;
+  final VoidCallback? onOpenEncounter;
 
   /// "Running" has a colour of its own: not the action blue, which means
   /// "press me" across the app.
@@ -140,84 +144,114 @@ class LabRequestCard extends StatelessWidget {
         side: BorderSide(
           color: item.isRejected || callbackPending
               ? alertColor.withValues(alpha: 0.5)
-              : surfaces.border,
+              : (item.isCompleted
+                  ? statusTone.withValues(alpha: 0.35)
+                  : surfaces.border),
+          width: item.isRejected || callbackPending ? 1.5 : 1.0,
         ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(context, surfaces, statusTone),
-              const SizedBox(height: 10),
-              _tests(surfaces, byTest),
-              if (_note != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  _note!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                ),
-              ],
-              if (!item.isCompleted) ...[
-                const SizedBox(height: 10),
-                _stepper(surfaces, statusTone),
-              ],
-              ..._results(surfaces, latest, byTest),
-              if (item.isRejected)
-                _banner(
-                  surfaces,
-                  color: alertColor,
-                  icon: LucideIcons.triangleAlert,
-                  title:
-                      'Redraw required'
-                      '${r.previousRejections > 0 ? ' · ${ordinal(r.previousRejections + 1)} rejection' : ''}',
-                  body: [
-                    if (r.rejectionNotes?.trim().isNotEmpty ?? false)
-                      r.rejectionNotes!.trim(),
-                    if (r.rejectedBy != null || r.rejectedAt != null)
-                      'Logged by ${r.rejectedBy ?? 'the laboratory'}'
-                          '${r.rejectedAt == null ? '' : ' · ${DateFormat('HH:mm').format(r.rejectedAt!)}'}',
-                  ].join('\n'),
-                ),
-              if (callbackPending)
-                _banner(
-                  surfaces,
-                  color: alertColor,
-                  icon: LucideIcons.phoneCall,
-                  title: 'Critical value: call-back not logged',
-                  body: critical
-                      .map(
-                        (x) =>
-                            '${x.componentName} ${x.textValue}${x.unit == null ? '' : ' ${x.unit}'}',
-                      )
-                      .join(' · '),
-                  trailing: TextButton(
-                    key: Key('lab-critical-call-${r.id}'),
-                    style: TextButton.styleFrom(foregroundColor: alertColor),
-                    onPressed: () => showDialog<bool>(
-                      context: context,
-                      builder: (_) => LabCriticalCallbackDialog(
-                        order: item,
-                        criticalSummary: critical
-                            .map(
-                              (x) =>
-                                  '${x.componentName}: ${x.textValue} ${x.unit ?? ''}',
-                            )
-                            .join(' · '),
-                      ),
-                    ),
-                    child: const Text('Log call-back'),
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 4,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: statusTone,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(12),
+                    bottomLeft: Radius.circular(12),
                   ),
                 ),
-              const SizedBox(height: 10),
-              _footer(context, surfaces),
-            ],
-          ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _header(context, surfaces, statusTone),
+                  const SizedBox(height: 10),
+                  _tests(surfaces, byTest),
+                  if (_note != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _note!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                    ),
+                  ],
+                  if (!item.isCompleted) ...[
+                    const SizedBox(height: 10),
+                    _stepper(surfaces, statusTone),
+                  ],
+                  ..._results(surfaces, latest, byTest),
+                  if (item.isCompleted && item.isAwaitingReview)
+                    _banner(
+                      surfaces,
+                      color: LabResultFlag.high.color,
+                      icon: LucideIcons.clock,
+                      title: 'Results Published · Awaiting Clinician Review & Sign-Off',
+                      body: 'Bench analysis complete. Findings require clinical review and cosign.',
+                    ),
+                  if (item.isRejected)
+                    _banner(
+                      surfaces,
+                      color: alertColor,
+                      icon: LucideIcons.triangleAlert,
+                      title:
+                          'Redraw required'
+                          '${r.previousRejections > 0 ? ' · ${ordinal(r.previousRejections + 1)} rejection' : ''}',
+                      body: [
+                        if (r.rejectionNotes?.trim().isNotEmpty ?? false)
+                          r.rejectionNotes!.trim(),
+                        if (r.rejectedBy != null || r.rejectedAt != null)
+                          'Logged by ${r.rejectedBy ?? 'the laboratory'}'
+                              '${r.rejectedAt == null ? '' : ' · ${DateFormat('HH:mm').format(r.rejectedAt!)}'}',
+                      ].join('\n'),
+                    ),
+                  if (callbackPending)
+                    _banner(
+                      surfaces,
+                      color: alertColor,
+                      icon: LucideIcons.phoneCall,
+                      title: 'Critical value: call-back not logged',
+                      body: critical
+                          .map(
+                            (x) =>
+                                '${x.componentName} ${x.textValue}${x.unit == null ? '' : ' ${x.unit}'}',
+                          )
+                          .join(' · '),
+                      trailing: TextButton(
+                        key: Key('lab-critical-call-${r.id}'),
+                        style: TextButton.styleFrom(foregroundColor: alertColor),
+                        onPressed: () => showDialog<bool>(
+                          context: context,
+                          builder: (_) => LabCriticalCallbackDialog(
+                            order: item,
+                            criticalSummary: critical
+                                .map(
+                                  (x) =>
+                                      '${x.componentName}: ${x.textValue} ${x.unit ?? ''}',
+                                )
+                                .join(' · '),
+                          ),
+                        ),
+                        child: const Text('Log call-back'),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  _footer(context, surfaces),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -257,18 +291,28 @@ class LabRequestCard extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
+        // A loose Flexible leaves its unused share empty, which parked the
+        // chips and the menu mid-card; Align fills the share and pins them to
+        // the end.
         Flexible(
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (item.priorityLabel != null)
-                _pill(item.priorityLabel!, r.priority.color),
-              _pill(_statusText, statusTone, key: Key('lab-progress-${r.id}')),
-              if (item.isCompleted) _reviewPill(surfaces),
-            ],
+          child: Align(
+            alignment: AlignmentDirectional.topEnd,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (item.priorityLabel != null)
+                  _pill(item.priorityLabel!, r.priority.color),
+                _pill(
+                  _statusText,
+                  statusTone,
+                  key: Key('lab-progress-${r.id}'),
+                ),
+                if (item.isCompleted) _reviewPill(surfaces),
+              ],
+            ),
           ),
         ),
         _moreMenu(context, surfaces),
@@ -321,6 +365,14 @@ class LabRequestCard extends StatelessWidget {
   Widget _moreMenu(BuildContext context, AppSurfaces surfaces) {
     final id = item.request.id;
     final open = !item.isCompleted && !item.isRejected;
+    final allowPatient =
+        canViewPatientChart && onOpenPatient != null && patient != null;
+    final allowEncounter = canViewPatientChart && onOpenEncounter != null;
+
+    final hasAnyAction =
+        open || item.isBloodBank || allowPatient || allowEncounter;
+    if (!hasAnyAction) return const SizedBox.shrink();
+
     return PopupMenuButton<VoidCallback>(
       key: Key('lab-more-$id'),
       tooltip: 'More actions',
@@ -350,12 +402,18 @@ class LabRequestCard extends StatelessWidget {
             value: onBloodGroup,
             child: const _MenuRow(LucideIcons.droplet, 'Record blood group'),
           ),
-        PopupMenuItem(
-          key: Key('lab-patient-$id'),
-          value: onOpenPatient,
-          enabled: patient != null,
-          child: const _MenuRow(LucideIcons.user, 'Open patient profile'),
-        ),
+        if (allowEncounter)
+          PopupMenuItem(
+            key: Key('lab-encounter-$id'),
+            value: onOpenEncounter!,
+            child: const _MenuRow(LucideIcons.clipboardList, 'Open encounter'),
+          ),
+        if (allowPatient)
+          PopupMenuItem(
+            key: Key('lab-patient-$id'),
+            value: onOpenPatient!,
+            child: const _MenuRow(LucideIcons.user, 'Open patient profile'),
+          ),
       ],
     );
   }
@@ -453,11 +511,17 @@ class LabRequestCard extends StatelessWidget {
     Map<String, List<LabResult>> byTest,
   ) {
     final r = item.request;
-    final textOnly = [
+    final textOnly = <(String, String, String)>[
       for (final test in r.tests)
         if ((byTest[test] ?? const []).isEmpty &&
             (r.testResults[test]?.trim().isNotEmpty ?? false))
-          '${LabTest.labelFor(test, catalog)}: ${r.testResults[test]!.trim()}',
+          (test, LabTest.labelFor(test, catalog), r.testResults[test]!.trim()),
+      for (final entry in r.testResults.entries)
+        if (!r.tests.contains(entry.key) &&
+            !latest.any((x) =>
+                x.componentCode.toLowerCase() == entry.key.toLowerCase()) &&
+            entry.value.trim().isNotEmpty)
+          (entry.key, LabTest.labelFor(entry.key, catalog), entry.value.trim()),
     ];
     final findings = r.result?.trim() ?? '';
     if (latest.isEmpty && textOnly.isEmpty && findings.isEmpty) return const [];
@@ -465,31 +529,118 @@ class LabRequestCard extends StatelessWidget {
     int rank(LabResultFlag f) => f.isCritical ? 0 : (f.isAbnormal ? 1 : 2);
     final sorted = [...latest]
       ..sort((a, b) => rank(a.flag).compareTo(rank(b.flag)));
+
     return [
-      const SizedBox(height: 10),
-      if (sorted.isNotEmpty)
-        Wrap(
-          key: Key('lab-flags-${r.id}'),
-          spacing: 6,
-          runSpacing: 6,
-          children: [for (final x in sorted) _flagPill(surfaces, x)],
+      const SizedBox(height: 12),
+      Container(
+        key: Key('lab-flags-${r.id}'),
+        decoration: BoxDecoration(
+          color: surfaces.inset,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: surfaces.border),
         ),
-      for (final line in textOnly)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            line,
-            style: TextStyle(fontSize: 13, color: surfaces.insetText),
-          ),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.flaskConical,
+                  size: 14,
+                  color: surfaces.secondaryText,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  item.isCompleted ? 'Lab Results' : 'Interim Findings',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: surfaces.secondaryText,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const Spacer(),
+                if (item.isCompleted && item.completedAt != null)
+                  Text(
+                    'Finalized ${DateFormat('d MMM, HH:mm').format(item.completedAt!)}',
+                    style: TextStyle(fontSize: 11, color: surfaces.mutedText),
+                  ),
+              ],
+            ),
+            if (sorted.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                key: Key('lab-flags-wrap-${r.id}'),
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (final x in sorted) _flagPill(surfaces, x)],
+              ),
+            ],
+            if (textOnly.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final (_, label, value) in textOnly)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2.5),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$label: ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: surfaces.insetText,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          value,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: surfaces.insetText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            if (findings.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: surfaces.card,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: surfaces.border),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      LucideIcons.fileText,
+                      size: 13,
+                      color: surfaces.mutedText,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Findings: $findings',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: surfaces.insetText,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
         ),
-      if (findings.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            'Findings: $findings',
-            style: TextStyle(fontSize: 13, color: surfaces.insetText),
-          ),
-        ),
+      ),
     ];
   }
 
@@ -498,36 +649,91 @@ class LabRequestCard extends StatelessWidget {
         ? ''
         : ' ${x.unit}';
     final color = x.flag.isAbnormal ? x.flag.color : surfaces.insetText;
+    final hasRefRange = (x.refRangeText?.trim().isNotEmpty ?? false) ||
+        (x.refRangeLow != null && x.refRangeHigh != null);
+    final refRange = x.refRangeText?.trim().isNotEmpty ?? false
+        ? x.refRangeText!.trim()
+        : (x.refRangeLow != null && x.refRangeHigh != null
+            ? '${x.refRangeLow}–${x.refRangeHigh}'
+            : (x.refRangeLow != null
+                ? '≥ ${x.refRangeLow}'
+                : (x.refRangeHigh != null ? '≤ ${x.refRangeHigh}' : '')));
+
     return Container(
       key: Key('lab-flag-${item.request.id}-${x.componentCode}'),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: ShapeDecoration(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+      decoration: BoxDecoration(
         color: x.flag.isAbnormal
-            ? x.flag.color.withValues(alpha: 0.12)
-            : surfaces.inset,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: x.flag.isAbnormal
-                ? x.flag.color.withValues(alpha: 0.5)
-                : surfaces.border,
-          ),
+            ? x.flag.color.withValues(alpha: 0.10)
+            : surfaces.card,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: x.flag.isAbnormal
+              ? x.flag.color.withValues(alpha: 0.45)
+              : surfaces.border,
+          width: x.flag.isCritical ? 1.5 : 1,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (x.flag.isCritical) ...[
-            Icon(LucideIcons.triangleAlert, size: 11, color: x.flag.color),
+            Icon(LucideIcons.triangleAlert, size: 12, color: x.flag.color),
+            const SizedBox(width: 5),
+          ] else if (x.flag == LabResultFlag.high) ...[
+            Icon(LucideIcons.arrowUp, size: 12, color: x.flag.color),
+            const SizedBox(width: 4),
+          ] else if (x.flag == LabResultFlag.low) ...[
+            Icon(LucideIcons.arrowDown, size: 12, color: x.flag.color),
             const SizedBox(width: 4),
           ],
-          Text(
-            '${x.componentName}: ${x.textValue}$unit'
-            '${x.flag.isAbnormal ? ' · ${x.flag.label}' : ''}'
-            '${x.isPreliminary ? ' · Prelim' : ''}',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: x.flag.isAbnormal ? FontWeight.w600 : FontWeight.w500,
-              color: color,
+          Text.rich(
+            TextSpan(
+              style: TextStyle(fontSize: 12, color: color),
+              children: [
+                TextSpan(
+                  text: '${x.componentName}: ',
+                  style: TextStyle(
+                    fontWeight:
+                        x.flag.isAbnormal ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+                TextSpan(
+                  text: '${x.textValue}$unit',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color:
+                        x.flag.isAbnormal ? x.flag.color : surfaces.insetText,
+                  ),
+                ),
+                if (hasRefRange && refRange.isNotEmpty)
+                  TextSpan(
+                    text: ' (Ref: $refRange)',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w400,
+                      color: surfaces.mutedText,
+                    ),
+                  ),
+                if (x.flag.isAbnormal)
+                  TextSpan(
+                    text: ' · ${x.flag.label}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: x.flag.color,
+                    ),
+                  ),
+                if (x.isPreliminary)
+                  TextSpan(
+                    text: ' · Prelim',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: LabResultFlag.high.color,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -662,12 +868,59 @@ class LabRequestCard extends StatelessWidget {
     );
   }
 
-  /// The next step for the specimen, and result entry. Nothing for a
-  /// completed order: tapping the card opens it.
+  /// The next step for the specimen, and result entry.
   List<Widget> _buttons(BuildContext context) {
-    if (item.isCompleted) return const [];
     final r = item.request;
     final id = r.id;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final action = dark ? AppTheme.actionBright : AppTheme.action;
+
+    if (item.isCompleted) {
+      final viewResults = onOpen != null
+          ? OutlinedButton.icon(
+              key: Key('lab-view-$id'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: action,
+                side: BorderSide(color: action.withValues(alpha: 0.4)),
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: onOpen,
+              icon: const Icon(LucideIcons.fileText, size: 14),
+              label: const Text('View full report'),
+            )
+          : null;
+
+      final viewEncounter = canViewPatientChart && onOpenEncounter != null
+          ? TextButton.icon(
+              key: Key('lab-encounter-btn-$id'),
+              style: TextButton.styleFrom(
+                foregroundColor: action,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              onPressed: onOpenEncounter,
+              icon: const Icon(LucideIcons.arrowUpRight, size: 14),
+              label: const Text('View encounter'),
+            )
+          : null;
+
+      return [?viewResults, ?viewEncounter];
+    }
     Widget? step;
     if (item.isRejected) {
       step = FilledButton.icon(

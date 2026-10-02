@@ -5,14 +5,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -663,6 +667,9 @@ void main() {
 
       final auth = MockAuthService();
       Get.put<AuthService>(auth);
+      final authRepo = AuthRepository(auth);
+      Get.put<AuthRepository>(authRepo);
+      final authController = Get.put<AuthController>(AuthController(authRepo));
       db = MockDatabaseService();
       Get.put<DatabaseService>(db);
 
@@ -671,6 +678,7 @@ void main() {
         // session. The mock's labTech account is deliberately disabled, so
         // this signs in as the admin, who also holds enter_lab_results.
         await auth.login('admin@icrc-hospital.org', 'pw');
+        await authController.loadRolesCache();
         final patient = (await db.getPatientsOnce()).first;
         final encounterId = await db.addEncounter(ClinicalService(
           id: '',
@@ -714,6 +722,7 @@ void main() {
       ]);
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
       return router;
     }
 
@@ -840,6 +849,109 @@ void main() {
 
       expect(find.text('Laboratory Test & Diagnostic Catalog'), findsOneWidget);
       expect(params(router)['mode'], 'catalog');
+    });
+
+    testWidgets('hides patient profile and encounter actions when user lacks viewPatientChart permission',
+        (tester) async {
+      await pumpPortal(tester);
+      final auth = Get.find<AuthController>();
+
+      // Change user to lab technician who lacks viewPatientChart permission
+      auth.user.value = UserProfile(
+        uid: 'u_tech',
+        name: 'Lab Tech',
+        email: 'tech@hospital.org',
+        role: 'labTech',
+      );
+      await tester.pumpAndSettle();
+      expect(auth.can(AppPermissions.viewPatientChart), isFalse);
+
+      // Open the more menu on statCard
+      await tester.tap(find.byKey(Key('lab-more-$statId')));
+      await tester.pumpAndSettle();
+
+      // Related actions/buttons to view patient chart or encounter are hidden
+      expect(find.byKey(Key('lab-patient-$statId')), findsNothing);
+      expect(find.byKey(Key('lab-encounter-$statId')), findsNothing);
+      expect(find.byKey(Key('lab-encounter-btn-$statId')), findsNothing);
+    });
+
+    testWidgets('shows patient profile and encounter actions when user has viewPatientChart permission',
+        (tester) async {
+      await pumpPortal(tester);
+      final auth = Get.find<AuthController>();
+      expect(auth.can(AppPermissions.viewPatientChart), isTrue);
+
+      // Open the more menu on statCard
+      await tester.tap(find.byKey(Key('lab-more-$statId')));
+      await tester.pumpAndSettle();
+
+      // Related actions to view patient profile and encounter are available
+      expect(find.byKey(Key('lab-patient-$statId')), findsOneWidget);
+      expect(find.byKey(Key('lab-encounter-$statId')), findsOneWidget);
+    });
+
+    testWidgets('completed lab card displays formatted results panel and action buttons',
+        (tester) async {
+      late String doneId;
+      await pumpPortal(tester, more: (patientId, encounterId) async {
+        final db = Get.find<DatabaseService>();
+        final now = DateTime.now();
+        doneId = await db.addLabRequest(request(
+          '',
+          patientId: patientId,
+          encounterId: encounterId,
+          tests: ['CBC'],
+          status: 'completed',
+          at: now.subtract(const Duration(hours: 1)),
+        ).copyWith(
+          completedAt: now,
+          testResults: {'WBC': '11.5', 'Hgb': '14.2'},
+        ));
+      });
+
+      await tester.tap(find.byKey(const Key('lab-view-completed')));
+      await tester.pumpAndSettle();
+
+      // Card is rendered in completed view
+      expect(find.byKey(ValueKey(doneId)), findsOneWidget);
+      // Results container is rendered
+      expect(find.byKey(Key('lab-flags-$doneId')), findsOneWidget);
+      // View full report button is available
+      expect(find.byKey(Key('lab-view-$doneId')), findsOneWidget);
+      // Review badge is present
+      expect(find.byKey(Key('lab-review-$doneId')), findsOneWidget);
+    });
+
+    testWidgets('the status chips and the menu sit at the right of the card',
+        (tester) async {
+      late String doneId;
+      await pumpPortal(tester, more: (patientId, encounterId) async {
+        final db = Get.find<DatabaseService>();
+        final now = DateTime.now();
+        doneId = await db.addLabRequest(request(
+          '',
+          patientId: patientId,
+          encounterId: encounterId,
+          tests: ['CBC'],
+          status: 'completed',
+          at: now.subtract(const Duration(hours: 1)),
+        ).copyWith(
+          completedAt: now,
+          testResults: {'WBC': '11.5', 'Hgb': '14.2'},
+        ));
+      });
+
+      await tester.tap(find.byKey(const Key('lab-view-completed')));
+      await tester.pumpAndSettle();
+
+      final card = tester.getRect(find.byKey(ValueKey(doneId)));
+      final menu = tester.getRect(find.byKey(Key('lab-more-$doneId')));
+      final review = tester.getRect(find.byKey(Key('lab-review-$doneId')));
+      // The menu ends at the card's padding, not mid-card.
+      expect(card.right - menu.right, lessThan(24));
+      // The last chip sits just before the menu.
+      expect(menu.left - review.right, lessThan(24));
     });
   });
 }
