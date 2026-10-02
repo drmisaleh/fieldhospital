@@ -6013,825 +6013,461 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       ),
     ];
 
+    void chooseOutcome(EncounterDisposition outcome) => setState(() {
+          _selectedDisposition = outcome;
+          _autoSelectDispositionPlan();
+          if (outcome == EncounterDisposition.scheduleOpd &&
+              _dispositionClinic == null &&
+              clinics.isNotEmpty) {
+            _dispositionClinic = clinics.first;
+          }
+          if ((outcome == EncounterDisposition.inpatientAdmission ||
+                  outcome == EncounterDisposition.internalTransfer) &&
+              _dispositionWard == null &&
+              wards.isNotEmpty) {
+            _dispositionWard = _suggestedDispositionWard(patientCtrl);
+            _dispositionWardId = _dispositionWard?.id;
+          }
+        });
+    final chosen = dispositionOptions.firstWhereOrNull((o) => o.$1 == _selectedDisposition);
+    const conditions = [
+      ('Stable', Color(0xFF10B981)),
+      ('Improved', Color(0xFF3B82F6)),
+      ('Good', Color(0xFF0D9488)),
+      ('Guarded', Color(0xFFF59E0B)),
+      ('Critical', Color(0xFFEF4444)),
+    ];
+    final checklist = [
+      ('Vitals Stable (<2h)', _chkDischargeVitalsStable,
+          (bool v) => _chkDischargeVitalsStable = v),
+      ('Lines / Cannulas Removed', _chkDischargeLinesRemoved,
+          (bool v) => _chkDischargeLinesRemoved = v),
+      ('Meds & Wound Care Explained', _chkDischargeMedsExplained,
+          (bool v) => _chkDischargeMedsExplained = v),
+      ('Follow-up / Alarms Communicated', _chkDischargeFollowUpCommunicated,
+          (bool v) => _chkDischargeFollowUpCommunicated = v),
+    ];
+    void addTakeHome() {
+      final val = _takeHomeMedInputCtrl.text.trim();
+      if (val.isNotEmpty && !_takeHomeMeds.contains(val)) {
+        setState(() {
+          _takeHomeMeds.add(val);
+          _takeHomeMedInputCtrl.clear();
+        });
+      }
+    }
+
+    // The outcome, the patient's condition, then what that outcome needs,
+    // each a labelled group: these were six fixed-width cards in 10-12pt
+    // print, bordered boxes inside the form's own, and dense fields - the
+    // referral's transport and escort ran off the side even on a desktop.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Disposition Type Option Selector Cards
-        const Text(
-          'Select Disposition Outcome:',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: dispositionOptions.map((opt) {
-            final isSelected = _selectedDisposition == opt.$1;
-            final optColor = opt.$5;
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () {
-                  setState(() {
-                    _selectedDisposition = opt.$1;
-                    _autoSelectDispositionPlan();
-                    if (opt.$1 == EncounterDisposition.scheduleOpd &&
-                        _dispositionClinic == null &&
-                        clinics.isNotEmpty) {
-                      _dispositionClinic = clinics.first;
-                    }
-                    if ((opt.$1 == EncounterDisposition.inpatientAdmission ||
-                            opt.$1 == EncounterDisposition.internalTransfer) &&
-                        _dispositionWard == null &&
-                        wards.isNotEmpty) {
-                      _dispositionWard = _suggestedDispositionWard(patientCtrl);
-                      _dispositionWardId = _dispositionWard?.id;
-                    }
-                  });
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 160,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? optColor.withValues(alpha: 0.12)
-                        : (isDark
-                              ? const Color(0xFF1E293B)
-                              : const Color(0xFFF8FAFC)),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSelected
-                          ? optColor
-                          : (isDark
-                                ? const Color(0xFF334155)
-                                : const Color(0xFFE2E8F0)),
-                      width: isSelected ? 2 : 1,
-                    ),
+        _formGroup('Outcome', first: true, [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final opt in dispositionOptions)
+                ChoiceChip(
+                  key: Key('disposition-${opt.$1.name}'),
+                  avatar: Icon(opt.$2, size: AppDimensions.iconSm, color: opt.$5),
+                  label: Text(opt.$3),
+                  tooltip: opt.$4,
+                  selected: _selectedDisposition == opt.$1,
+                  showCheckmark: false,
+                  selectedColor: AppColors.tint(opt.$5),
+                  side: BorderSide(
+                    color: _selectedDisposition == opt.$1 ? opt.$5 : context.colors.borderStrong,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: optColor.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(opt.$2, size: 16, color: optColor),
-                          ),
-                          const Spacer(),
-                          if (isSelected)
-                            Icon(
-                              LucideIcons.circleCheck,
-                              size: 16,
-                              color: optColor,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        opt.$3,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: isSelected ? optColor : null,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        opt.$4,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                  labelStyle: _selectedDisposition == opt.$1
+                      ? TextStyle(color: opt.$5, fontWeight: FontWeight.w600)
+                      : null,
+                  onSelected: (_) => chooseOutcome(opt.$1),
                 ),
-              ),
-            );
-          }).toList(),
-        ),
-
-        const SizedBox(height: 16),
-        const Divider(),
-        const SizedBox(height: 12),
-
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Patient Condition at Disposition:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ],
+          ),
+          // What the chosen outcome means, in full, under the choices.
+          if (chosen != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Text(chosen.$4, style: context.text.bodySmall),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: ['Stable', 'Improved', 'Good', 'Guarded', 'Critical']
-                  .map((cond) {
-                    final isSelected = _dispositionCondition == cond;
-                    Color condColor = const Color(0xFF10B981);
-                    if (cond == 'Improved') condColor = const Color(0xFF3B82F6);
-                    if (cond == 'Good') condColor = const Color(0xFF0D9488);
-                    if (cond == 'Guarded') condColor = const Color(0xFFF59E0B);
-                    if (cond == 'Critical') condColor = const Color(0xFFEF4444);
+        ]),
+        _formGroup('Condition at disposition', [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final (cond, hue) in conditions)
+                ChoiceChip(
+                  key: Key('disposition-condition-$cond'),
+                  label: Text(cond),
+                  selected: _dispositionCondition == cond,
+                  showCheckmark: false,
+                  selectedColor: AppColors.tint(hue),
+                  side: BorderSide(
+                    color: _dispositionCondition == cond ? hue : context.colors.borderStrong,
+                  ),
+                  labelStyle: _dispositionCondition == cond
+                      ? TextStyle(color: hue, fontWeight: FontWeight.w600)
+                      : null,
+                  onSelected: (_) => setState(() => _dispositionCondition = cond),
+                ),
+            ],
+          ),
+        ]),
 
-                    return ChoiceChip(
-                      label: Text(
-                        cond,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: isSelected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      selected: isSelected,
-                      selectedColor: condColor.withValues(alpha: 0.2),
-                      side: BorderSide(
-                        color: isSelected ? condColor : Colors.grey.shade300,
-                      ),
-                      labelStyle: TextStyle(
-                        color: isSelected
-                            ? condColor
-                            : (isDark ? Colors.grey[300] : Colors.black87),
-                      ),
-                      onSelected: (val) {
-                        if (val) setState(() => _dispositionCondition = cond);
-                      },
-                    );
-                  })
-                  .toList(),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 16),
-
-        // Dynamic Sub-forms based on selected disposition
         if (_selectedDisposition == EncounterDisposition.dischargeHome ||
             _selectedDisposition == EncounterDisposition.scheduleOpd) ...[
-          // Take-Home Medications Section
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: const Color(0xFF10B981).withValues(alpha: 0.3),
-              ),
+          _formGroup('Take-home medicines', [
+            // Medicines go home as prescriptions, which the pharmacy can
+            // supply; the field below is for anything else.
+            TakeHomePrescriptionsPanel(
+              patientId: widget.patientId,
+              encounterId: widget.encounterId,
+              isErEncounter: widget.isErEncounter,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: AppSpacing.md),
+            Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      LucideIcons.pill,
-                      size: 16,
-                      color: Color(0xFF10B981),
+                Expanded(
+                  child: TextField(
+                    key: const Key('disposition-take-home-other'),
+                    controller: _takeHomeMedInputCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Other take-home item',
+                      hintText: 'Not a medicine - e.g. wound dressing kit',
                     ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: Text(
-                        'Take-Home Prescriptions / Discharge Medications',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF10B981),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // Medicines go home as prescriptions, which the pharmacy can
-                // supply; the box below is for anything else.
-                TakeHomePrescriptionsPanel(
-                  patientId: widget.patientId,
-                  encounterId: widget.encounterId,
-                  isErEncounter: widget.isErEncounter,
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _takeHomeMedInputCtrl,
-                        decoration: const InputDecoration(
-                          hintText:
-                              'Other take-home item, not a medicine (e.g. wound dressing kit)',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        onSubmitted: (val) {
-                          if (val.trim().isNotEmpty &&
-                              !_takeHomeMeds.contains(val.trim())) {
-                            setState(() {
-                              _takeHomeMeds.add(val.trim());
-                              _takeHomeMedInputCtrl.clear();
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      onPressed: () {
-                        final val = _takeHomeMedInputCtrl.text.trim();
-                        if (val.isNotEmpty && !_takeHomeMeds.contains(val)) {
-                          setState(() {
-                            _takeHomeMeds.add(val);
-                            _takeHomeMedInputCtrl.clear();
-                          });
-                        }
-                      },
-                      icon: const Icon(LucideIcons.plus, size: 16),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_takeHomeMeds.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _takeHomeMeds.map((med) {
-                      return Chip(
-                        label: Text(med, style: const TextStyle(fontSize: 11)),
-                        deleteIcon: const Icon(LucideIcons.x, size: 14),
-                        onDeleted: () =>
-                            setState(() => _takeHomeMeds.remove(med)),
-                        backgroundColor: const Color(
-                          0xFF10B981,
-                        ).withValues(alpha: 0.12),
-                        side: const BorderSide(color: Color(0xFF10B981)),
-                      );
-                    }).toList(),
+                    onSubmitted: (_) => addTakeHome(),
                   ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.filledTonal(
+                  tooltip: 'Add the item',
+                  onPressed: addTakeHome,
+                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                ),
+              ],
+            ),
+            if (_takeHomeMeds.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final med in _takeHomeMeds)
+                    InputChip(
+                      label: Text(med),
+                      deleteButtonTooltipMessage: 'Remove $med',
+                      onDeleted: () => setState(() => _takeHomeMeds.remove(med)),
+                    ),
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          // Pre-Discharge Safety Checklist
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: const Color(0xFF10B981).withValues(alpha: 0.3),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ]),
+          _formGroup('Before discharge', [
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: [
-                const Row(
-                  children: [
-                    Icon(
-                      LucideIcons.shieldCheck,
-                      size: 16,
-                      color: AppTheme.actionBright,
-                    ),
-                    SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Pre-Discharge Clinical Safety Checklist',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.actionBright,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    FilterChip(
-                      label: const Text(
-                        'Vitals Stable (<2h)',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      selected: _chkDischargeVitalsStable,
-                      onSelected: (val) =>
-                          setState(() => _chkDischargeVitalsStable = val),
-                    ),
-                    FilterChip(
-                      label: const Text(
-                        'Lines / Cannulas Removed',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      selected: _chkDischargeLinesRemoved,
-                      onSelected: (val) =>
-                          setState(() => _chkDischargeLinesRemoved = val),
-                    ),
-                    FilterChip(
-                      label: const Text(
-                        'Meds & Wound Care Explained',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      selected: _chkDischargeMedsExplained,
-                      onSelected: (val) =>
-                          setState(() => _chkDischargeMedsExplained = val),
-                    ),
-                    FilterChip(
-                      label: const Text(
-                        'Follow-up / Alarms Communicated',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      selected: _chkDischargeFollowUpCommunicated,
-                      onSelected: (val) => setState(
-                        () => _chkDischargeFollowUpCommunicated = val,
-                      ),
-                    ),
-                  ],
-                ),
+                for (final (label, done, set) in checklist)
+                  FilterChip(
+                    label: Text(label),
+                    selected: done,
+                    onSelected: (v) => setState(() => set(v)),
+                  ),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
+          ]),
         ],
 
         if (_selectedDisposition == EncounterDisposition.dischargeHome ||
-            _selectedDisposition ==
-                EncounterDisposition.leftAgainstMedicalAdvice) ...[
-          TextField(
-            controller: _dispositionSummaryCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Discharge Summary / Clinical Course',
-              hintText:
-                  'e.g. Patient successfully managed and stabilized. Tolerating oral intake.',
-              prefixIcon: Icon(LucideIcons.clipboardCheck, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionInstructionsCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Home Care Instructions & Warning Signs for Patient',
-              hintText:
-                  'e.g. Keep dressing clean and dry. Return immediately if redness or fever occurs.',
-              prefixIcon: Icon(LucideIcons.info, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-        ] else if (_selectedDisposition ==
-            EncounterDisposition.referToHospital) ...[
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  controller: _dispositionHospitalCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Receiving Facility / Hospital Name *',
-                    hintText: 'e.g. Al-Shifa Hospital, ICRC Trauma Center',
-                    prefixIcon: Icon(LucideIcons.landmark, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _dispositionDeptCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Target Department / Specialty',
-                    hintText: 'e.g. Trauma ICU, Vascular Surgery',
-                    prefixIcon: Icon(LucideIcons.building, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionReasonCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Transfer Indication / Clinical Reason *',
-              hintText:
-                  'e.g. Requires emergent neurosurgical intervention unavailable locally',
-              prefixIcon: Icon(LucideIcons.arrowRightCircle, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
-          // Structured Transport & Escort Logistics
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: const Color(0xFFD97706).withValues(alpha: 0.3),
+            _selectedDisposition == EncounterDisposition.leftAgainstMedicalAdvice)
+          _formGroup('Summary and instructions', [
+            TextField(
+              controller: _dispositionSummaryCtrl,
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Discharge Summary / Clinical Course',
+                hintText: 'e.g. Managed and stabilised. Tolerating oral intake.',
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(LucideIcons.truck, size: 16, color: Color(0xFFD97706)),
-                    SizedBox(width: 8),
-                    Text(
-                      'Transport & Medical Escort Logistics',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFD97706),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: kReferralTransportModes
-                                .contains(_dispositionTransportMode)
-                            ? _dispositionTransportMode
-                            : kReferralTransportModes.first,
-                        decoration: const InputDecoration(
-                          labelText: 'Transport Mode',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          for (final mode in kReferralTransportModes)
-                            DropdownMenuItem(value: mode, child: Text(mode)),
-                        ],
-                        onChanged: (val) => setState(
-                          () =>
-                              _dispositionTransportMode =
-                                  val ?? 'ICRC Ambulance',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: kReferralEscorts.contains(_dispositionEscort)
-                            ? _dispositionEscort
-                            : kReferralEscorts.first,
-                        decoration: const InputDecoration(
-                          labelText: 'Medical Escort',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          for (final escort in kReferralEscorts)
-                            DropdownMenuItem(value: escort, child: Text(escort)),
-                        ],
-                        onChanged: (val) => setState(
-                          () => _dispositionEscort = val ?? 'Paramedic',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _dispositionReceivingDoctorCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Receiving Physician Name',
-                          prefixIcon: Icon(LucideIcons.userCheck, size: 16),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _dispositionReceivingPhoneCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Receiving Contact / Radio Frequency',
-                          prefixIcon: Icon(LucideIcons.phone, size: 16),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _dispositionEnRouteSupportCtrl,
-                  decoration: const InputDecoration(
-                    labelText:
-                        'En Route Life Support & Equipment (O2, Monitor, Infusions)',
-                    prefixIcon: Icon(LucideIcons.activity, size: 16),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ],
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionInstructionsCtrl,
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Home Care Instructions & Warning Signs for Patient',
+                hintText: 'e.g. Keep the dressing dry. Return at once with redness or fever.',
+              ),
             ),
-          ),
-        ] else if (_selectedDisposition ==
-            EncounterDisposition.scheduleOpd) ...[
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: DropdownButtonFormField<OutpatientClinic>(
-                  value: _dispositionClinic,
-                  decoration: const InputDecoration(
-                    labelText: 'Target OPD Clinic *',
-                    prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: clinics.map((c) {
-                    return DropdownMenuItem<OutpatientClinic>(
-                      value: c,
-                      child: Text('${c.name} (${c.code})'),
-                    );
-                  }).toList(),
-                  onChanged: (val) =>
-                      setState(() => _dispositionClinic = val),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: InkWell(
-                  onTap: () async {
-                    final picked = await showBoardDateTimePicker(
-                      context: context,
-                      pickerType: DateTimePickerType.date,
-                      initialDate: _dispositionOpdDate,
-                    );
-                    if (picked != null) {
-                      setState(() => _dispositionOpdDate = picked);
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Follow-up Date *',
-                      prefixIcon: Icon(LucideIcons.calendar, size: 18),
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    child: Text(
-                      DateFormat(
-                        'MMM dd, yyyy',
-                      ).format(_dispositionOpdDate),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionOpdReasonCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Clinic Visit Purpose / Specific Task *',
-              hintText:
-                  'e.g. Wound check, suture removal, check post-op X-ray',
-              prefixIcon: Icon(LucideIcons.checkSquare, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-        ] else if (_selectedDisposition ==
-            EncounterDisposition.inpatientAdmission) ...[
-          // Inpatient Admission: Immediate vs Scheduled & Daycare
-          Row(
-            children: [
-              Expanded(
-                child: AppTabBar<bool>(
-                  selectedValue: _dispositionIsImmediate,
-                  items: const [
-                    AppTabItem<bool>(
-                      value: true,
-                      label: 'Admit Now (Immediate)',
-                      icon: LucideIcons.bedSingle,
-                    ),
-                    AppTabItem<bool>(
-                      value: false,
-                      label: 'Schedule for Later Date',
-                      icon: LucideIcons.calendarDays,
-                    ),
-                  ],
-                  onSelected: (val) =>
-                      setState(() => _dispositionIsImmediate = val),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Material(
-            color: Colors.transparent,
-            child: CheckboxListTile(
-              title: const Text(
-                'Daycare / Ambulatory Admission',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              subtitle: const Text(
-                'For day procedures or short-stay observations',
-                style: TextStyle(fontSize: 10),
-              ),
-              value: _dispositionIsDaycare,
-              onChanged: (val) =>
-                  setState(() => _dispositionIsDaycare = val ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (!_dispositionIsImmediate) ...[
-            InkWell(
-              onTap: () async {
-                final picked = await showBoardDateTimePicker(
-                  context: context,
-                  pickerType: DateTimePickerType.datetime,
-                  initialDate: _dispositionScheduledAdmDate,
-                );
-                if (picked != null) {
-                  setState(() => _dispositionScheduledAdmDate = picked);
-                }
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: InputDecorator(
+          ])
+        else if (_selectedDisposition == EncounterDisposition.referToHospital) ...[
+          _formGroup('Receiving facility', [
+            _fieldsSideBySide(
+              TextField(
+                controller: _dispositionHospitalCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Scheduled Admission Date & Time *',
-                  prefixIcon: Icon(LucideIcons.calendarCheck, size: 18),
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                  labelText: 'Receiving Facility / Hospital Name *',
+                  hintText: 'e.g. ICRC Trauma Center',
                 ),
-                child: Text(
-                  DateFormat(
-                    'MMM dd, yyyy • HH:mm',
-                  ).format(_dispositionScheduledAdmDate),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              TextField(
+                controller: _dispositionDeptCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Target Department / Specialty',
+                  hintText: 'e.g. Trauma ICU',
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-          ],
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: WardPicker(
-                  label: 'Target Inpatient Ward *',
-                  options: wardOptions,
-                  lineName: lineName,
-                  value: _dispositionWard?.id ?? _dispositionWardId,
-                  onChanged: (val) => setState(() {
-                    _dispositionWard = val;
-                    _dispositionWardId = val?.id;
-                  }),
-                ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionReasonCtrl,
+              minLines: 1,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Transfer Indication / Clinical Reason *',
+                hintText: 'e.g. Needs neurosurgery not available here',
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _dispositionBedCtrl,
+            ),
+          ]),
+          _formGroup('Transport and escort', [
+            _fieldsSideBySide(
+              DropdownButtonFormField<String>(
+                key: const Key('disposition-transport'),
+                // Follows the state, as an edited referral's must.
+                // ignore: deprecated_member_use
+                value: kReferralTransportModes.contains(_dispositionTransportMode)
+                    ? _dispositionTransportMode
+                    : kReferralTransportModes.first,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Transport Mode'),
+                items: [
+                  for (final mode in kReferralTransportModes)
+                    DropdownMenuItem(
+                      value: mode,
+                      child: Text(mode, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (val) =>
+                    setState(() => _dispositionTransportMode = val ?? 'ICRC Ambulance'),
+              ),
+              DropdownButtonFormField<String>(
+                key: const Key('disposition-escort'),
+                // ignore: deprecated_member_use
+                value: kReferralEscorts.contains(_dispositionEscort)
+                    ? _dispositionEscort
+                    : kReferralEscorts.first,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Medical Escort'),
+                items: [
+                  for (final escort in kReferralEscorts)
+                    DropdownMenuItem(
+                      value: escort,
+                      child: Text(escort, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (val) => setState(() => _dispositionEscort = val ?? 'Paramedic'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _fieldsSideBySide(
+              TextField(
+                controller: _dispositionReceivingDoctorCtrl,
+                decoration: const InputDecoration(labelText: 'Receiving Physician Name'),
+              ),
+              TextField(
+                controller: _dispositionReceivingPhoneCtrl,
+                decoration: const InputDecoration(labelText: 'Receiving Contact / Radio Frequency'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionEnRouteSupportCtrl,
+              decoration: const InputDecoration(
+                labelText: 'En Route Life Support & Equipment',
+                hintText: 'e.g. O2, monitor, infusions',
+              ),
+            ),
+          ]),
+        ] else if (_selectedDisposition == EncounterDisposition.scheduleOpd)
+          _formGroup('Clinic appointment', [
+            _fieldsSideBySide(
+              DropdownButtonFormField<OutpatientClinic>(
+                // ignore: deprecated_member_use
+                value: _dispositionClinic,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Target OPD Clinic *'),
+                items: [
+                  for (final c in clinics)
+                    DropdownMenuItem<OutpatientClinic>(
+                      value: c,
+                      child: Text('${c.name} (${c.code})', overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (val) => setState(() => _dispositionClinic = val),
+              ),
+              InkWell(
+                onTap: () async {
+                  final picked = await showBoardDateTimePicker(
+                    context: context,
+                    pickerType: DateTimePickerType.date,
+                    initialDate: _dispositionOpdDate,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _dispositionOpdDate = picked);
+                  }
+                },
+                borderRadius: AppRadius.inputAll,
+                child: InputDecorator(
                   decoration: const InputDecoration(
-                    labelText: 'Bed Number (Optional)',
-                    hintText: 'e.g. Bed 04-A',
-                    prefixIcon: Icon(LucideIcons.bedDouble, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                    labelText: 'Follow-up Date *',
+                    prefixIcon: Icon(LucideIcons.calendar, size: AppDimensions.iconMd),
                   ),
+                  child: Text(DateFormat('EEE d MMM yyyy').format(_dispositionOpdDate)),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionInstructionsCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Inpatient Handover & Admission Instructions',
-              hintText:
-                  'e.g. Continuous cardiac monitoring, start D5W NS maintenance at 120 mL/hr...',
-              prefixIcon: Icon(LucideIcons.fileText, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
             ),
-          ),
-        ] else if (_selectedDisposition ==
-            EncounterDisposition.internalTransfer) ...[
-          // Internal Transfer: Moving between ICU, HDU, Wards
-          Container(
-            padding: const EdgeInsets.all(8),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: Colors.indigo.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionOpdReasonCtrl,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Clinic Visit Purpose / Specific Task *',
+                hintText: 'e.g. Wound check, suture removal, post-op X-ray',
+              ),
             ),
-            child: const Row(
-              children: [
-                Icon(LucideIcons.info, size: 16, color: Colors.indigo),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Order internal transfer to move patient between ICU, HDU, or other units. Active encounter stays open.',
-                    style: TextStyle(fontSize: 11, color: Colors.indigo),
-                  ),
+          ])
+        else if (_selectedDisposition == EncounterDisposition.inpatientAdmission)
+          _formGroup('Admission', [
+            AppTabBar<bool>(
+              selectedValue: _dispositionIsImmediate,
+              items: const [
+                AppTabItem<bool>(
+                  value: true,
+                  label: 'Admit Now (Immediate)',
+                  icon: LucideIcons.bedSingle,
+                ),
+                AppTabItem<bool>(
+                  value: false,
+                  label: 'Schedule for Later Date',
+                  icon: LucideIcons.calendarDays,
                 ),
               ],
+              onSelected: (val) => setState(() => _dispositionIsImmediate = val),
             ),
-          ),
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: WardPicker(
-                  label: 'Destination Ward / Unit *',
-                  options: wardOptions,
-                  lineName: lineName,
-                  value: _dispositionWard?.id ?? _dispositionWardId,
-                  onChanged: (val) => setState(() {
-                    _dispositionWard = val;
-                    _dispositionWardId = val?.id;
-                  }),
-                ),
+            const SizedBox(height: AppSpacing.sm),
+            // A list tile paints its ink on the Material behind it.
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                title: const Text('Daycare / Ambulatory Admission'),
+                subtitle: const Text('For day procedures or short-stay observation'),
+                value: _dispositionIsDaycare,
+                onChanged: (val) => setState(() => _dispositionIsDaycare = val ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _dispositionBedCtrl,
+            ),
+            if (!_dispositionIsImmediate) ...[
+              const SizedBox(height: AppSpacing.sm),
+              InkWell(
+                onTap: () async {
+                  final picked = await showBoardDateTimePicker(
+                    context: context,
+                    pickerType: DateTimePickerType.datetime,
+                    initialDate: _dispositionScheduledAdmDate,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _dispositionScheduledAdmDate = picked);
+                  }
+                },
+                borderRadius: AppRadius.inputAll,
+                child: InputDecorator(
                   decoration: const InputDecoration(
-                    labelText: 'Target Bed',
-                    prefixIcon: Icon(LucideIcons.bedDouble, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                    labelText: 'Scheduled Admission Date & Time *',
+                    prefixIcon: Icon(LucideIcons.calendarCheck, size: AppDimensions.iconMd),
+                  ),
+                  child: Text(
+                    DateFormat('EEE d MMM yyyy • HH:mm').format(_dispositionScheduledAdmDate),
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionTransferReasonCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Clinical Transfer Indication & Handover Notes *',
-              hintText:
-                  'e.g. Stepping down from ICU to General Ward following extubation and clinical stabilization.',
-              prefixIcon: Icon(LucideIcons.fileText, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
+            const SizedBox(height: AppSpacing.md),
+            _fieldsSideBySide(
+              WardPicker(
+                label: 'Target Inpatient Ward *',
+                options: wardOptions,
+                lineName: lineName,
+                value: _dispositionWard?.id ?? _dispositionWardId,
+                onChanged: (val) => setState(() {
+                  _dispositionWard = val;
+                  _dispositionWardId = val?.id;
+                }),
+              ),
+              TextField(
+                controller: _dispositionBedCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Bed Number (Optional)',
+                  hintText: 'e.g. Bed 04-A',
+                ),
+              ),
             ),
-          ),
-        ],
-
-        // const SizedBox(height: 16),
-        // Align(
-        //   alignment: Alignment.centerRight,
-        //   child: ElevatedButton.icon(
-        //     onPressed: _addCurrentAction,
-        //     icon: const Icon(LucideIcons.plus, size: 16),
-        //     label: const Text('Add Disposition / Referral to Plan'),
-        //     style: ElevatedButton.styleFrom(
-        //       backgroundColor: const Color(0xFF475569),
-        //       foregroundColor: Colors.white,
-        //       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        //       shape: RoundedRectangleBorder(
-        //         borderRadius: BorderRadius.circular(10),
-        //       ),
-        //     ),
-        //   ),
-        // ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionInstructionsCtrl,
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Inpatient Handover & Admission Instructions',
+                hintText: 'e.g. Continuous cardiac monitoring, maintenance fluids',
+              ),
+            ),
+          ])
+        else if (_selectedDisposition == EncounterDisposition.internalTransfer)
+          _formGroup('Transfer', [
+            Text(
+              'Moves the patient between ICU, HDU or other units; the encounter stays open.',
+              style: context.text.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _fieldsSideBySide(
+              WardPicker(
+                label: 'Destination Ward / Unit *',
+                options: wardOptions,
+                lineName: lineName,
+                value: _dispositionWard?.id ?? _dispositionWardId,
+                onChanged: (val) => setState(() {
+                  _dispositionWard = val;
+                  _dispositionWardId = val?.id;
+                }),
+              ),
+              TextField(
+                controller: _dispositionBedCtrl,
+                decoration: const InputDecoration(labelText: 'Target Bed'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _dispositionTransferReasonCtrl,
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Clinical Transfer Indication & Handover Notes *',
+                hintText: 'e.g. Step-down from ICU after extubation',
+              ),
+            ),
+          ]),
       ],
     );
   }

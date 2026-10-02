@@ -515,9 +515,9 @@
     "radii": 7
   },
   "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
-    "colours": 153,
-    "fontSizes": 66,
-    "radii": 51
+    "colours": 132,
+    "fontSizes": 50,
+    "radii": 41
   },
   "lib/ui/features/patient/widgets/diagnosis_form_dialog.dart": {
     "colours": 2,
