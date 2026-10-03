@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_prin
 import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
 import 'package:icrc_fieldhospital/data/models/prescription.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -434,6 +435,14 @@ void main() {
       expect(Prescriptions.canContinueAtHome(_order()), isFalse);
     });
 
+    test('nor a drug given IV or IM; a self-injected SC one can', () {
+      MedicationOrder given(String route) =>
+          _order(kind: MedicationOrderKind.administered).copyWith(route: route);
+      expect(Prescriptions.canContinueAtHome(given('IV')), isFalse);
+      expect(Prescriptions.canContinueAtHome(given('IM')), isFalse);
+      expect(Prescriptions.canContinueAtHome(given('SC')), isTrue);
+    });
+
     test('writes the line a disposition keeps', () {
       final rx = _order().copyWith(formulation: '500 mg capsule');
       expect(
@@ -651,12 +660,200 @@ void main() {
       routes: ['PO'],
       dispensingUnit: 'capsule',
     );
+    // Given here only: an IV/IM injection and an infusion.
+    const ceftriaxone = DrugProduct(
+      id: 'dp_cro',
+      genericName: 'Amoxicillin-clavulanate IV',
+      form: DrugForm.injection,
+      strength: '1.2 g',
+      doseUnit: 'g',
+      routes: ['IV', 'IM'],
+      dispensingUnit: 'vial',
+    );
+    const amoxInfusion = DrugProduct(
+      id: 'dp_amx_inf',
+      genericName: 'Amoxicillin infusion',
+      form: DrugForm.infusion,
+      strength: '1 g/100 mL',
+      doseUnit: 'g',
+      routes: ['IV'],
+      dispensingUnit: 'bag',
+    );
+    // Self-injected at home.
+    const enoxaparin = DrugProduct(
+      id: 'dp_enox',
+      genericName: 'Enoxaparin',
+      form: DrugForm.injection,
+      strength: '40 mg/0.4 mL',
+      doseUnit: 'mg',
+      routes: ['IV', 'SC'],
+      dispensingUnit: 'syringe',
+    );
+    const formulary = [amoxicillin, ceftriaxone, amoxInfusion, enoxaparin];
 
-    Future<List<MedicationOrder>> pumpForm(
-      WidgetTester tester, {
-      MedicationOrderKind? kind,
-      bool er = false,
-    }) async {
+    Future<List<MedicationOrder>> pumpForm(WidgetTester tester, {bool pick = true}) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final submitted = <MedicationOrder>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PrescriptionFormDialog(
+              patientId: 'p1',
+              encounterId: 'e1',
+              planId: 'plan1',
+              drugProducts: formulary,
+              onSubmit: submitted.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (pick) {
+        await tester.enterText(find.byKey(const Key('rx-name')), 'amox');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('drug-option-dp_amx')));
+        await tester.pumpAndSettle();
+      }
+      return submitted;
+    }
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(WidgetTester tester) => tap(tester, find.byKey(const Key('save-prescription')));
+
+    testWidgets('has no given-here choice, schedule type or first dose', (tester) async {
+      await pumpForm(tester);
+      expect(find.text('Given here'), findsNothing);
+      expect(find.text('Schedule Type *'), findsNothing);
+      expect(find.textContaining('First dose'), findsNothing);
+      expect(find.text('How often *'), findsOneWidget);
+    });
+
+    testWidgets('offers only what can be taken at home', (tester) async {
+      await pumpForm(tester, pick: false);
+      await tester.enterText(find.byKey(const Key('rx-name')), 'amox');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drug-option-dp_amx')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drug-option-dp_cro')), findsNothing, reason: 'IV and IM only');
+      expect(find.byKey(const ValueKey('drug-option-dp_amx_inf')), findsNothing, reason: 'an infusion');
+
+      await tester.enterText(find.byKey(const Key('rx-name')), 'enox');
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const ValueKey('drug-option-dp_enox')));
+      expect(
+        find.descendant(of: find.byKey(const Key('rx-route')), matching: find.text('SC')),
+        findsOneWidget,
+        reason: 'its home route, not its default IV',
+      );
+    });
+
+    testWidgets('says when a typed drug is only given here', (tester) async {
+      await pumpForm(tester, pick: false);
+      await tester.enterText(find.byKey(const Key('rx-name')), 'Amoxicillin infusion');
+      await tester.pumpAndSettle();
+      expect(find.text('The formulary has this only for use here (IV, IM or infusion)'), findsOneWidget);
+    });
+
+    testWidgets('saves the course and who supplies it, and says what to dispense', (tester) async {
+      final submitted = await pumpForm(tester);
+      await tap(tester, find.byKey(const ValueKey('rx-days-7')));
+      await tap(tester, find.byKey(const Key('rx-frequency')));
+      await tap(tester, find.text('3 times a day').last);
+      expect(find.textContaining('Dispense: 21 capsule for 7 days'), findsOneWidget);
+
+      await save(tester);
+      final order = submitted.single;
+      expect(order.isPrescription, isTrue);
+      expect(order.supplySource, PrescriptionSupply.pharmacy);
+      expect(order.medicationName, 'Amoxicillin');
+      expect(order.drugProductId, 'dp_amx');
+      expect(order.route, 'PO');
+      expect(order.dose, '500');
+      expect(order.schedule.dosesPerDay, 3);
+      expect(order.course.kind, CourseKind.duration);
+      expect(order.course.durationDays, 7);
+    });
+
+    testWidgets('can be filled outside', (tester) async {
+      final submitted = await pumpForm(tester);
+      await tap(tester, find.byKey(const ValueKey('rx-days-5')));
+      await tap(tester, find.text('Filled outside'));
+      await save(tester);
+      expect(submitted.single.supplySource, PrescriptionSupply.outside);
+    });
+
+    testWidgets('needs the days the course runs', (tester) async {
+      final submitted = await pumpForm(tester);
+      await save(tester);
+      expect(submitted, isEmpty);
+      expect(find.text('Enter the days the course runs'), findsOneWidget);
+    });
+
+    testWidgets('as needed: what for, and at most how often', (tester) async {
+      final submitted = await pumpForm(tester);
+      await tap(tester, find.byKey(const Key('rx-frequency')));
+      await tap(tester, find.text('As needed').last);
+      await tester.enterText(find.byKey(const Key('rx-prn-for')), 'pain');
+      await tester.enterText(find.byKey(const Key('rx-prn-max')), '4');
+      await tester.enterText(find.byKey(const Key('rx-days')), '3');
+      await tester.pumpAndSettle();
+      await save(tester);
+      final order = submitted.single;
+      expect(order.schedule.kind, ScheduleKind.prn);
+      expect(order.schedule.prnIndication, 'pain');
+      expect(order.schedule.maxDosesPer24h, 4);
+      expect(order.course.durationDays, 3);
+    });
+
+    testWidgets('a staged prescription opens as it was', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final submitted = <MedicationOrder>[];
+      final staged = _order(id: 'rx9', supply: PrescriptionSupply.outside)
+          .copyWith(drugProductId: 'dp_amx', instructions: 'after food');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PrescriptionFormDialog(
+              patientId: 'p1',
+              encounterId: 'e1',
+              planId: 'plan1',
+              originalOrder: staged,
+              drugProducts: formulary,
+              onSubmit: submitted.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Every 8 hours'), findsOneWidget);
+      await save(tester);
+      final order = submitted.single;
+      expect(order.id, 'rx9');
+      expect(order.supplySource, PrescriptionSupply.outside);
+      expect(order.schedule.intervalHours, 8);
+      expect(order.course.durationDays, 7);
+      expect(order.instructions, 'after food');
+    });
+  });
+
+  group('The given-here form', () {
+    setUp(() {
+      Get.reset();
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<PatientRepository>(PatientRepository(db));
+      Get.put(PatientSessionRegistry());
+    });
+
+    testWidgets('orders a medicine given here, with no prescription choice', (tester) async {
       tester.view.physicalSize = const Size(1200, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -668,105 +865,21 @@ void main() {
               patientId: 'p1',
               encounterId: 'e1',
               planId: 'plan1',
-              isErEncounter: er,
-              initialOrderKind: kind,
-              drugProducts: const [amoxicillin],
-              onSubmit: (order, {changes, adjustmentReason}) =>
-                  submitted.add(order),
+              drugProducts: const [],
+              onSubmit: (order, {changes, adjustmentReason}) => submitted.add(order),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('med-name')), 'amox');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drug-option-dp_amx')));
-      await tester.pumpAndSettle();
-      return submitted;
-    }
-
-    Future<void> tapText(WidgetTester tester, String text) async {
-      await tester.tap(find.text(text));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets(
-      'saves the course and who supplies it, and says what to dispense',
-      (tester) async {
-        final submitted = await pumpForm(
-          tester,
-          kind: MedicationOrderKind.prescription,
-        );
-        expect(find.byKey(const Key('prescription-card')), findsOneWidget);
-        expect(
-          find.textContaining('Dispense: 7 capsule for 7 days'),
-          findsOneWidget,
-        );
-
-        await tapText(tester, 'Save Prescription');
-        final order = submitted.single;
-        expect(order.isPrescription, isTrue);
-        expect(order.supplySource, PrescriptionSupply.pharmacy);
-        expect(order.medicationName, 'Amoxicillin');
-        expect(order.course.kind, CourseKind.duration);
-        expect(order.course.durationDays, 7);
-      },
-    );
-
-    testWidgets('can be filled outside', (tester) async {
-      final submitted = await pumpForm(
-        tester,
-        kind: MedicationOrderKind.prescription,
-      );
-      await tapText(tester, 'Filled outside');
-      await tapText(tester, 'Save Prescription');
-      expect(submitted.single.supplySource, PrescriptionSupply.outside);
-    });
-
-    testWidgets('needs a course', (tester) async {
-      final submitted = await pumpForm(
-        tester,
-        kind: MedicationOrderKind.prescription,
-      );
-      await tester.enterText(find.byKey(const Key('rx-duration')), '');
-      await tester.pumpAndSettle();
-      await tapText(tester, 'Save Prescription');
-      expect(submitted, isEmpty);
-      expect(find.text('Enter days or doses, e.g. 7 days'), findsOneWidget);
-    });
-
-    testWidgets('Given here saves an ordinary MAR order', (tester) async {
-      final submitted = await pumpForm(
-        tester,
-        kind: MedicationOrderKind.prescription,
-      );
-      await tapText(tester, 'Given here');
+      expect(find.text('Prescription'), findsNothing);
       expect(find.byKey(const Key('prescription-card')), findsNothing);
-      await tapText(tester, 'Activate Medication Order');
+      await tester.tap(find.text('Paracetamol'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Activate Medication Order'));
+      await tester.pumpAndSettle();
       expect(submitted.single.orderKind, MedicationOrderKind.administered);
       expect(submitted.single.supplySource, isNull);
-    });
-
-    testWidgets('the ER prescribes to take home without forcing a STAT dose', (
-      tester,
-    ) async {
-      final submitted = await pumpForm(
-        tester,
-        kind: MedicationOrderKind.prescription,
-        er: true,
-      );
-      await tapText(tester, 'Save Prescription');
-      expect(submitted.single.isPrescription, isTrue);
-      expect(submitted.single.isStat, isFalse);
-    });
-
-    testWidgets('outside an OPD visit a new order is given here', (
-      tester,
-    ) async {
-      final submitted = await pumpForm(tester);
-      expect(find.byKey(const Key('prescription-card')), findsNothing);
-      await tapText(tester, 'Activate Medication Order');
-      expect(submitted.single.orderKind, MedicationOrderKind.administered);
     });
   });
 }

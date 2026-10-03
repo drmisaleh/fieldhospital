@@ -297,7 +297,9 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
 
       final ClinicalAction action;
       if (preset.category == ActionCategory.medication) {
-        action = MedicationActionOrder(
+        // An outpatient's medicine goes home with them: a prescription the
+        // pharmacy supplies, not doses charted here.
+        final regimen = MedicationActionOrder(
           id: '',
           patientId: widget.patient.id,
           encounterId: widget.encounter.id,
@@ -322,6 +324,14 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
           instructions: preset.subtitle,
           therapyCategory: TherapyCategory.medication,
           status: 'active',
+        );
+        action = MedicationActionOrder.fromMedicationOrder(
+          regimen.toMedicationOrder().copyWith(
+            orderKind: MedicationOrderKind.prescription,
+            supplySource: PrescriptionSupply.pharmacy,
+          ),
+          requestedBy: currentUserName,
+          requestedById: currentUserId,
         );
       } else if (preset.category == ActionCategory.laboratory) {
         action = LabActionOrder(

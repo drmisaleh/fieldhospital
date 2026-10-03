@@ -8,7 +8,7 @@ import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 
 /// The prescribing form checks the drug against the allergy record of the
@@ -74,21 +74,22 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: UnifiedMedicationFormDialog(
+          body: PrescriptionFormDialog(
             patientId: patientId,
             encounterId: 'e-$patientId',
             planId: 'plan1',
-            initialOrderKind: MedicationOrderKind.prescription,
             drugProducts: const [amoxicillin],
-            onSubmit: (order, {changes, adjustmentReason}) => submitted.add(order),
+            onSubmit: submitted.add,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('med-name')), 'amox');
+    await tester.enterText(find.byKey(const Key('rx-name')), 'amox');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('drug-option-dp_amx')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('rx-days')), '7');
     await tester.pumpAndSettle();
     return submitted;
   }
@@ -100,7 +101,7 @@ void main() {
     expect(find.byKey(const Key('prescribe-allergy-banner')), findsOneWidget,
         reason: 'the prescriber is told as the drug is picked');
 
-    await tester.tap(find.text('Save Prescription'));
+    await tester.tap(find.byKey(const Key('save-prescription')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('allergy-override-dialog')), findsOneWidget);
     expect(find.textContaining('Anaphylaxis is documented'), findsOneWidget);
@@ -110,7 +111,7 @@ void main() {
     expect(submitted, isEmpty, reason: 'cancelling the override prescribes nothing');
 
     // A typed reason lets it through and travels with the order.
-    await tester.tap(find.text('Save Prescription'));
+    await tester.tap(find.byKey(const Key('save-prescription')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('allergy-override-confirm')));
     await tester.pumpAndSettle();
@@ -135,7 +136,7 @@ void main() {
     registry.focus('pA');
 
     final submitted = await pumpForm(tester, patientId: 'pB');
-    await tester.tap(find.text('Save Prescription'));
+    await tester.tap(find.byKey(const Key('save-prescription')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('allergy-override-dialog')), findsNothing);
     expect(submitted, hasLength(1));

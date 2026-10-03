@@ -9,7 +9,7 @@ import '../../../../data/models/prescription.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/medication_controller.dart';
 import '../controllers/patient_controller.dart';
-import 'unified_medication_form_dialog.dart';
+import 'prescription_form_dialog.dart';
 import '../../../../data/models/prescription_sheet.dart';
 import 'prescription_print.dart';
 import '../../common/widgets/app_tab_bar.dart';
@@ -24,14 +24,12 @@ class PrescriptionListWidget extends StatelessWidget {
   final String patientId;
   final String encounterId;
   final bool canPrescribe;
-  final bool isErEncounter;
 
   const PrescriptionListWidget({
     super.key,
     required this.patientId,
     required this.encounterId,
     this.canPrescribe = false,
-    this.isErEncounter = false,
   });
 
   static final _date = DateFormat('d MMM');
@@ -208,14 +206,12 @@ class PrescriptionListWidget extends StatelessWidget {
   void _prescribe(BuildContext context, MedicationController medCtrl) {
     showDialog(
       context: context,
-      builder: (_) => UnifiedMedicationFormDialog(
+      builder: (_) => PrescriptionFormDialog(
         patientId: patientId,
         encounterId: encounterId,
         planId: medCtrl.sessionPlanId ?? '',
-        isErEncounter: isErEncounter,
-        initialOrderKind: MedicationOrderKind.prescription,
         // Saved at once: a prescription has no doses to stage on the MAR.
-        onSubmit: (order, {changes, adjustmentReason}) => medCtrl.prescribeMedication(order),
+        onSubmit: medCtrl.prescribeMedication,
       ),
     );
   }
@@ -260,13 +256,11 @@ class PrescriptionListWidget extends StatelessWidget {
 class TakeHomePrescriptionsPanel extends StatelessWidget {
   final String patientId;
   final String encounterId;
-  final bool isErEncounter;
 
   const TakeHomePrescriptionsPanel({
     super.key,
     required this.patientId,
     required this.encounterId,
-    this.isErEncounter = false,
   });
 
   @override
@@ -279,7 +273,6 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
           patientId: patientId,
           encounterId: encounterId,
           canPrescribe: true,
-          isErEncounter: isErEncounter,
         ),
         Obx(() {
           final visit = medCtrl.orders.where((o) => o.encounterId == encounterId).toList();

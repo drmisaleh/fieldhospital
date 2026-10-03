@@ -1051,7 +1051,6 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
           TakeHomePrescriptionsPanel(
             patientId: widget.patientId,
             encounterId: widget.encounter.id,
-            isErEncounter: widget.encounter.type == ServiceType.er,
           ),
           const SizedBox(height: 12),
         ],

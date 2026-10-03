@@ -13,13 +13,32 @@ String _fmtQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.to
 class Prescriptions {
   Prescriptions._();
 
+  /// The routes a patient takes a medicine by at home: by mouth, on the
+  /// skin or eye, inhaled, rectally, or self-injected under the skin
+  /// (insulin, enoxaparin). Never IV or IM: those are given here.
+  static const List<String> homeRoutes = ['PO', 'Sublingual', 'Inhalation', 'Topical', 'PR', 'SC'];
+
+  static bool isHomeRoute(String route) =>
+      homeRoutes.any((r) => r.toLowerCase() == route.trim().toLowerCase());
+
+  /// Whether [product] can be prescribed to take home: it has a home route
+  /// and is not an infusion.
+  static bool suitsHome(DrugProduct product) =>
+      product.form != DrugForm.infusion && product.routes.any(isHomeRoute);
+
+  /// [product]'s routes that are taken at home, its default first.
+  static List<String> homeRoutesOf(DrugProduct product) =>
+      [for (final r in product.routes) if (isHomeRoute(r)) r];
+
   /// Whether [order], given here, can carry on at home: a live medicine on a
-  /// schedule or as needed; not a one-off dose, an infusion, a fluid or
-  /// blood, nor already a prescription.
+  /// schedule or as needed, by a route taken at home; not a one-off dose,
+  /// an infusion, a fluid or blood, an IV or IM drug, nor already a
+  /// prescription.
   static bool canContinueAtHome(MedicationOrder order) =>
       !order.isPrescription &&
       order.isLive &&
       order.therapyCategory.name == 'medication' &&
+      isHomeRoute(order.route) &&
       (order.scheduleType == MedicationScheduleType.scheduled || order.scheduleType == MedicationScheduleType.prn);
 
   /// A prescription carrying [given] on at home for [days]: the same drug,

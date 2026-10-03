@@ -44,7 +44,6 @@ class EncounterMedicationsTab extends StatelessWidget {
       patientId: patient.id,
       encounterId: encounter.id,
       canPrescribe: canEdit,
-      isErEncounter: isEr,
     );
     final chart = MedicationChartWidget(
       patientId: patient.id,

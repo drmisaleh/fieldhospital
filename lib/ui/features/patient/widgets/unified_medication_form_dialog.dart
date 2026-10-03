@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
-import '../../../../data/models/patient_allergy.dart';
-import 'allergies/patient_allergy_panel.dart';
 import 'allergy_override_dialog.dart';
+import 'drug_allergy_banner.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
@@ -18,8 +17,6 @@ import '../../../../data/models/mci_intake.dart';
 import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
 import '../controllers/patient_controller.dart';
-import '../../../../data/models/clinical_service.dart';
-import '../../../../data/models/prescription.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum UnifiedMedicationFormMode {
@@ -63,10 +60,6 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
   /// The drug formulary to search; defaults to PatientController's.
   final List<DrugProduct>? drugProducts;
 
-  /// Given here or a prescription, for a new order; an order being changed
-  /// keeps its own. Defaults by the visit: a prescription on an OPD visit.
-  final MedicationOrderKind? initialOrderKind;
-
   /// A fluid or blood order to start a new one from: the ER and MCI
   /// shortcuts open the form on one, so it is checked like any other.
   final FluidOrderDraft? initialFluidDraft;
@@ -88,7 +81,6 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
     this.mode = UnifiedMedicationFormMode.start,
     this.originalOrder,
     this.drugProducts,
-    this.initialOrderKind,
     this.initialFluidDraft,
     required this.onSubmit,
   });
@@ -115,11 +107,6 @@ class _UnifiedMedicationFormDialogState
   String? _drugProductId;
   String? _linkedName;
 
-  // Given here (charted on the MAR), or a prescription to take away, and
-  // for a prescription, who supplies it.
-  late MedicationOrderKind _orderKind;
-  late PrescriptionSupply _supplySource;
-  bool get _isPrescription => _orderKind == MedicationOrderKind.prescription;
 
   // Diluent volume parsed from infusion-concentration strengths like
   // "500 mg/100 mL". Threaded through to _buildResultingOrder so new orders
@@ -348,10 +335,6 @@ class _UnifiedMedicationFormDialogState
     super.initState();
     final orig = widget.originalOrder;
     _prescribingMode = PrescribingMode.of(orig);
-    _orderKind = orig?.orderKind ??
-        widget.initialOrderKind ??
-        (_isOpdEncounter() ? MedicationOrderKind.prescription : MedicationOrderKind.administered);
-    _supplySource = orig?.supplySource ?? PrescriptionSupply.pharmacy;
     // An order being changed keeps its formulary link while its name does.
     _drugProductId = orig?.drugProductId;
     _selectedDrug = DrugFormulary.byId(_drugProductId, _allDrugProducts());
@@ -473,8 +456,8 @@ class _UnifiedMedicationFormDialogState
       _selectedRoute = 'IV';
       _selectedFrequency = 'QD';
       _selectedPriority = ActionPriority.routine;
-      // The ER gives a first dose now; a prescription is for home.
-      _scheduleType = widget.isErEncounter && !_isPrescription
+      // The ER gives a first dose now.
+      _scheduleType = widget.isErEncounter
           ? MedicationScheduleType.stat
           : MedicationScheduleType.scheduled;
       _startAt = DateTime.now();
@@ -530,7 +513,7 @@ class _UnifiedMedicationFormDialogState
       _minRateController.text = item['minRate'] ?? '';
       _maxRateController.text = item['maxRate'] ?? '';
 
-      if (widget.isErEncounter && !_isPrescription) {
+      if (widget.isErEncounter) {
         _scheduleType = MedicationScheduleType.stat;
         _selectedFrequency = 'STAT';
       } else if (item['freq'] == 'Continuous') {
@@ -622,8 +605,7 @@ class _UnifiedMedicationFormDialogState
       schedule = MedicationSchedule.fromPreset(_selectedFrequency);
     }
 
-    // A PRN prescription still has a course: it is supplied for so many days.
-    final dur = ((_scheduleType == MedicationScheduleType.prn && !_isPrescription) ||
+    final dur = (_scheduleType == MedicationScheduleType.prn ||
             _scheduleType == MedicationScheduleType.stat ||
             _scheduleType == MedicationScheduleType.continuous)
         ? null
@@ -672,8 +654,10 @@ class _UnifiedMedicationFormDialogState
       genericName: _selectedDrug?.genericName ?? (_drugProductId != null ? orig?.genericName : null),
       drugProductId: _drugProductId,
       formulation: _drugProductId != null ? (_selectedDrug?.formulation ?? orig?.formulation) : null,
-      orderKind: _orderKind,
-      supplySource: _isPrescription ? _supplySource : null,
+      // Medicines given here. Prescriptions to take home have their own
+      // form (PrescriptionFormDialog); an order passed in keeps its kind.
+      orderKind: orig?.orderKind ?? MedicationOrderKind.administered,
+      supplySource: orig?.supplySource,
       dose: dose,
       unit: unit,
       route: route,
@@ -970,116 +954,6 @@ class _UnifiedMedicationFormDialogState
     Navigator.of(context).pop();
   }
 
-  /// An OPD visit prescribes to take home by default; the ER and wards give
-  /// doses here.
-  bool _isOpdEncounter() {
-    if (!Get.isRegistered<PatientController>()) return false;
-    final encounter =
-        Get.find<PatientController>().allEncounters.firstWhereOrNull((e) => e.id == widget.encounterId);
-    return encounter?.type == ServiceType.opd;
-  }
-
-  /// Given here (charted on the MAR) or a prescription to take away. Fixed
-  /// once an order exists, like the kind of therapy.
-  Widget _buildOrderKindToggle() {
-    final locked = widget.originalOrder != null;
-    return AppTabBar<MedicationOrderKind>(
-      tabKey: const Key('order-kind'),
-      enabled: !locked,
-      selectedValue: _orderKind,
-      items: const [
-        AppTabItem(
-          value: MedicationOrderKind.administered,
-          label: 'Given here',
-          icon: LucideIcons.clipboardList,
-        ),
-        AppTabItem(
-          value: MedicationOrderKind.prescription,
-          label: 'Prescription',
-          icon: LucideIcons.fileText,
-        ),
-      ],
-      onSelected: locked
-          ? null
-          : (selection) => setState(() {
-                _orderKind = selection;
-                // A prescription is never a continuous infusion.
-                if (_isPrescription && _scheduleType == MedicationScheduleType.continuous) {
-                  _scheduleType = MedicationScheduleType.scheduled;
-                  if (!_frequencies.contains(_selectedFrequency)) _selectedFrequency = _frequencies.first;
-                }
-              }),
-    );
-  }
-
-  /// A prescription's own details: how long the course runs, who supplies
-  /// it, and how much that comes to.
-  Widget _buildPrescriptionCard(MedicationOrder candidate) {
-    final estimate = PrescriptionQuantity.estimate(candidate, _selectedDrug);
-    final fromPharmacy = _supplySource == PrescriptionSupply.pharmacy;
-    return Container(
-      key: const Key('prescription-card'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFBFDBFE)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Prescription, taken at home', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-          const SizedBox(height: 2),
-          Text(
-            'No doses are charted. ${fromPharmacy ? 'The pharmacy supplies the whole course.' : 'The patient fills it elsewhere.'}',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (_scheduleType != MedicationScheduleType.stat) ...[
-                Expanded(
-                  child: TextFormField(
-                    key: const Key('rx-duration'),
-                    controller: _durationController,
-                    onChanged: (_) => setState(() {}),
-                    validator: (_) => _isPrescription && _buildResultingOrder().course.kind == CourseKind.untilDiscontinued
-                        ? 'Enter days or doses, e.g. 7 days'
-                        : null,
-                    decoration: const InputDecoration(
-                      labelText: 'Course *',
-                      hintText: 'e.g. 7 days, 10 doses',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              AppTabBar<PrescriptionSupply>(
-                tabKey: const Key('rx-supply'),
-                selectedValue: _supplySource,
-                items: [
-                  for (final s in PrescriptionSupply.values)
-                    AppTabItem(value: s, label: s.label),
-                ],
-                onSelected: (selection) => setState(() => _supplySource = selection),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            estimate == null
-                ? (fromPharmacy ? 'Quantity: the pharmacy will work it out' : 'Quantity: not worked out')
-                : '${fromPharmacy ? 'Dispense' : 'Patient needs'}: ${estimate.label}',
-            key: const Key('rx-quantity'),
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Medication, IV fluid or blood & colloids. Fixed once an order exists:
   /// changing what kind of therapy it is means a new order.
   Widget _buildPrescribingModeToggle() {
@@ -1132,86 +1006,19 @@ class _UnifiedMedicationFormDialogState
     return false;
   }
 
+  Widget _allergyBanner() => DrugAllergyBanner(
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        medicationName: _medNameController.text,
+        genericName: _selectedDrug?.genericName,
+        drugProductId: _drugProductId,
+      );
+
   /// This patient's drug chart, by id. A dialog sits above the workspace
   /// shell with no PatientScope over it, so it must not fall back to the
   /// focused chart: that is another patient when the dialog was opened from
   /// a search result or a notification. Null when no session registry is
   /// running, as in a bare widget test.
-  /// What the allergy record says about the drug as it stands, as soon as
-  /// it is picked or typed; submitting still asks for a reason. Nothing
-  /// when the drug is clear, or while the chart's record is still loading.
-  Widget _allergyBanner() {
-    final name = _medNameController.text.trim();
-    final meds = _medications();
-    if (name.isEmpty || meds == null) return const SizedBox.shrink();
-    final conflicts = meds.allergyConflicts(MedicationOrder(
-      id: '',
-      patientId: widget.patientId,
-      encounterId: widget.encounterId,
-      planId: '',
-      medicationId: name,
-      medicationName: name,
-      genericName: _selectedDrug?.genericName,
-      drugProductId: _drugProductId,
-      dose: '',
-      unit: '',
-      route: '',
-      startAt: DateTime.now(),
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    ));
-    PatientSessionController? session;
-    try {
-      session = PatientScope.sessionFor(widget.patientId);
-    } catch (_) {
-      session = null;
-    }
-    final unknown = session != null &&
-        session.allergiesLoaded.value &&
-        session.allergyProfile.effectiveStatus == PatientAllergyStatus.unknown;
-    if (conflicts.isEmpty && !unknown) return const SizedBox.shrink();
-
-    final worst = AllergyConflictEngine.worst(conflicts);
-    final color = switch (worst) {
-      AllergyConflictTier.hardStop => const Color(0xFFDC2626),
-      AllergyConflictTier.warning => const Color(0xFFD97706),
-      _ => const Color(0xFF64748B),
-    };
-    final text = conflicts.isEmpty
-        ? 'Allergy status not recorded for this patient. Ask before prescribing.'
-        : conflicts
-            .map((c) => '${c.tier.displayName}: ${c.substance}'
-                '${c.reactions.isEmpty ? '' : ' (${c.reactions.map((r) => r.displayName.toLowerCase()).join(', ')})'}'
-                '${c.unverified ? ', unverified' : ''}. ${c.explanation}')
-            .join('\n');
-    return Container(
-      key: const Key('prescribe-allergy-banner'),
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(conflicts.isEmpty ? LucideIcons.circleHelp : LucideIcons.shieldAlert, size: 18, color: color),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: color))),
-          if (session?.selectedPatient.value != null)
-            TextButton(
-              onPressed: () async {
-                await showAllergyRecord(context, session!.selectedPatient.value!, encounterId: widget.encounterId);
-                if (mounted) setState(() {});
-              },
-              child: const Text('Allergy record'),
-            ),
-        ],
-      ),
-    );
-  }
-
   MedicationController? _medications() {
     try {
       return PatientScope.medicationsFor(widget.patientId);
@@ -1455,10 +1262,6 @@ class _UnifiedMedicationFormDialogState
               const SizedBox(height: 8),
               _buildPrescribingModeToggle(),
               const SizedBox(height: 12),
-              if (_prescribingMode == PrescribingMode.medication) ...[
-                _buildOrderKindToggle(),
-                const SizedBox(height: 12),
-              ],
 
               Expanded(
                 child: SingleChildScrollView(
@@ -1731,7 +1534,6 @@ class _UnifiedMedicationFormDialogState
                                     isDense: true,
                                   ),
                                   items: MedicationScheduleType.values
-                                      .where((t) => !_isPrescription || t != MedicationScheduleType.continuous)
                                       .map((t) {
                                     return DropdownMenuItem(
                                       value: t,
@@ -1802,21 +1604,18 @@ class _UnifiedMedicationFormDialogState
                                 },
                               ),
                             ),
-                            // A prescription's course is in its own card.
-                            if (!_isPrescription) ...[
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _durationController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Duration / Course',
-                                    hintText: 'e.g. 7 days, 10 doses',
-                                    border: OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _durationController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Duration / Course',
+                                  hintText: 'e.g. 7 days, 10 doses',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
                               ),
-                            ],
+                            ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -2060,11 +1859,6 @@ class _UnifiedMedicationFormDialogState
                         const SizedBox(height: 16),
                       ],
 
-
-                      if (_isPrescription) ...[
-                        _buildPrescriptionCard(candidateOrder),
-                        const SizedBox(height: 16),
-                      ],
 
                       // PRN Specific Configuration
                       if (_scheduleType == MedicationScheduleType.prn) ...[
@@ -2421,9 +2215,7 @@ class _UnifiedMedicationFormDialogState
                               ? (widget.originalOrder != null
                                   ? 'Update Staged Medication'
                                   : 'Stage Medication Order')
-                              : (_isPrescription && _prescribingMode == PrescribingMode.medication
-                                  ? 'Save Prescription'
-                                  : 'Activate Medication Order')),
+                              : 'Activate Medication Order'),
                     ),
                     onPressed: _handleFormSubmission,
                   ),

@@ -37,6 +37,7 @@ import '../../../../data/models/prescription.dart';
 import 'prescription_list_widget.dart';
 import '../controllers/patient_controller.dart';
 import 'medication_action_dialogs.dart';
+import 'prescription_form_dialog.dart';
 import 'unified_medication_form_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
@@ -347,6 +348,35 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   void _editStagedMedication(MedicationActionOrder medAct, int idx) {
+    final staged = medAct.toMedicationOrder();
+    if (staged.isPrescription) {
+      showDialog(
+        context: context,
+        builder: (ctx) => PrescriptionFormDialog(
+          patientId: widget.patientId,
+          encounterId: widget.encounterId,
+          planId: '',
+          originalOrder: staged,
+          submitLabel: 'Update prescription',
+          onSubmit: (order) {
+            String? note;
+            setState(() {
+              note = _stageAction(
+                MedicationActionOrder.fromMedicationOrder(
+                  order,
+                  originPlanTitle: medAct.originPlanTitle,
+                  requestedBy: medAct.requestedBy,
+                  requestedById: medAct.requestedById,
+                ),
+                editingIndex: idx,
+              );
+            });
+            _toldAboutStaging(note);
+          },
+        ),
+      );
+      return;
+    }
     showDialog(
       context: context,
       builder: (ctx) => UnifiedMedicationFormDialog(
@@ -1195,6 +1225,44 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     return true;
   }
 
+  Widget _medicationStarts({required bool isOpd}) {
+    final hue = ActionCategory.medication.color;
+    final giveHere = (bool primary) => primary
+        ? FilledButton.icon(
+            key: const Key('med-action-add'),
+            onPressed: _openStartMedicationAction,
+            style: AppButtonStyles.filledIn(hue),
+            icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
+            label: const Text('Give here'),
+          )
+        : OutlinedButton.icon(
+            key: const Key('med-action-add'),
+            onPressed: _openStartMedicationAction,
+            icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
+            label: const Text('Give here'),
+          );
+    final prescribe = (bool primary) => primary
+        ? FilledButton.icon(
+            key: const Key('med-action-prescribe'),
+            onPressed: _openPrescriptionAction,
+            style: AppButtonStyles.filledIn(hue),
+            icon: const Icon(LucideIcons.fileText, size: AppDimensions.iconSm),
+            label: const Text('Prescription'),
+          )
+        : OutlinedButton.icon(
+            key: const Key('med-action-prescribe'),
+            onPressed: _openPrescriptionAction,
+            icon: const Icon(LucideIcons.fileText, size: AppDimensions.iconSm),
+            label: const Text('Prescription'),
+          );
+    final buttons = isOpd ? [prescribe(true), giveHere(false)] : [giveHere(true), prescribe(false)];
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: buttons,
+    );
+  }
+
   void _openStartMedicationAction() {
     showDialog(
       context: context,
@@ -1219,11 +1287,37 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
+  /// A prescription to take home, staged with the plan's other orders.
+  void _openPrescriptionAction() {
+    showDialog(
+      context: context,
+      builder: (ctx) => PrescriptionFormDialog(
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        planId: '',
+        submitLabel: 'Stage prescription',
+        onSubmit: (order) {
+          String? note;
+          setState(() => note = _stageAction(MedicationActionOrder.fromMedicationOrder(order)));
+          if (_toldAboutStaging(note)) return;
+          AppToast.snackbar(
+            'Prescription staged',
+            '${Prescriptions.takeHomeLine(order)} staged in clinical plan.',
+          );
+        },
+      ),
+    );
+  }
+
+  /// The medicines given here that are live in [status]. Prescriptions are
+  /// taken at home: they are not adjusted, held or resumed like the MAR's.
+  List<MedicationOrder> _givenHere(MedicationOrderStatus status) => _getMedController()
+      .orders
+      .where((o) => !o.isPrescription && o.status == status)
+      .toList();
+
   void _openAdjustMedicationAction() {
-    final medController = _getMedController();
-    final activeOrders = medController.orders
-        .where((o) => o.status == MedicationOrderStatus.active)
-        .toList();
+    final activeOrders = _givenHere(MedicationOrderStatus.active);
 
     showDialog(
       context: context,
@@ -1284,10 +1378,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   void _openHoldMedicationAction() {
-    final medController = _getMedController();
-    final activeOrders = medController.orders
-        .where((o) => o.status == MedicationOrderStatus.active)
-        .toList();
+    final activeOrders = _givenHere(MedicationOrderStatus.active);
 
     showDialog(
       context: context,
@@ -1337,10 +1428,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   void _openResumeMedicationAction() {
-    final medController = _getMedController();
-    final heldOrders = medController.orders
-        .where((o) => o.status == MedicationOrderStatus.onHold)
-        .toList();
+    final heldOrders = _givenHere(MedicationOrderStatus.onHold);
 
     showDialog(
       context: context,
@@ -1388,14 +1476,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   void _openStopMedicationAction() {
-    final medController = _getMedController();
-    final activeOrHeldOrders = medController.orders
-        .where(
-          (o) =>
-              o.status == MedicationOrderStatus.active ||
-              o.status == MedicationOrderStatus.onHold,
-        )
-        .toList();
+    final activeOrHeldOrders = [
+      ..._givenHere(MedicationOrderStatus.active),
+      ..._givenHere(MedicationOrderStatus.onHold),
+    ];
 
     showDialog(
       context: context,
@@ -5157,11 +5241,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.medication:
         final medController = PatientScope.medicationsFor(widget.patientId);
+        // The MAR's medicines; prescriptions are not adjusted or held.
         final activeCount = medController.orders
-            .where((o) => o.status == MedicationOrderStatus.active)
+            .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.active)
             .length;
         final heldCount = medController.orders
-            .where((o) => o.status == MedicationOrderStatus.onHold)
+            .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.onHold)
             .length;
 
         return Column(
@@ -5218,16 +5303,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const Key('med-action-add'),
-                onPressed: _openStartMedicationAction,
-                style: AppButtonStyles.filledIn(ActionCategory.medication.color),
-                icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
-                label: const Text('Add medication'),
-              ),
-            ),
+            // Given here, on the MAR, or a prescription to take home: two
+            // forms. An OPD visit mostly prescribes, so that one leads there.
+            _medicationStarts(isOpd: widget.encounter?.type == ServiceType.opd),
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
@@ -6252,7 +6330,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             TakeHomePrescriptionsPanel(
               patientId: widget.patientId,
               encounterId: widget.encounterId,
-              isErEncounter: widget.isErEncounter,
             ),
             const SizedBox(height: AppSpacing.md),
             Row(
