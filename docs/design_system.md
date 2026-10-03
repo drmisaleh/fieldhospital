@@ -169,7 +169,7 @@ dashboard tile. `AppShadows.raised` is for a segmented control's thumb.
 | `AppErrorState` | Could not load | `onRetry`. For a failed action use `AppToast.error`. |
 | `AppDialog` + `showAppDialog` | A form dialog | Header with tile and close, scrolling body, wrapping actions. `AlertDialog` is still right for a yes/no question; the theme styles it to match. |
 | `AppSearchField` | A search box | No fixed height |
-| `AppTabBar` | A segmented control (pill tabs) | Grows with text; scrolls at large text if labels don't fit |
+| `AppTabBar` | A segmented control (pill tabs) | Grows with text; scrolls at large text if labels don't fit. `fitContent: true` sizes it to its labels, for a switch that shares a header row with buttons |
 | `AppToast` | Feedback after an action | `success`, `error` (stays), `warning`, `info` |
 | `AppButtonStyles` | Button styles the theme can't infer | `destructive`, `filledIn(hue)`, `dense()` |
 | `AppChip.fill` | A chip's own colours | Pass to a chip's `color`: `selected`, `unselected`. Never `selectedColor` (test/app_chip_test.dart). |

@@ -50,7 +50,9 @@ class EncounterMedicationsTab extends StatelessWidget {
       final takeHome = visit.where((o) => o.isPrescription).length;
       final switcher = AppTabBar<MedicationPane>(
         tabKey: const Key('medication-pane'),
-        isScrollable: true,
+        // As wide as its two labels, so the rest of the header row fits
+        // beside it.
+        fitContent: true,
         selectedValue: pane,
         items: [
           AppTabItem(

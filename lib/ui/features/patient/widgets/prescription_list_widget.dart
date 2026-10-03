@@ -43,12 +43,12 @@ class PrescriptionListWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final medCtrl = PatientScope.medicationsOf(context);
     final colors = context.colors;
+    // With the tab's switch on it, the header is a bar like the drug
+    // chart's, so the switch stays put when the panes change.
+    final paneStyle = leading != null;
     return Container(
       key: const Key('prescriptions-panel'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.sm,
-      ),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -68,12 +68,21 @@ class PrescriptionListWidget extends StatelessWidget {
             ? Get.find<PatientController>().drugProducts.toList()
             : const <DrugProduct>[];
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // The title and its note on the left, the buttons on the right;
             // on a phone or at a large text size the buttons go under it.
-            SizedBox(
-              width: double.infinity,
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: paneStyle ? AppSpacing.md : AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: paneStyle
+                  ? BoxDecoration(
+                      color: colors.inset,
+                      border: Border(bottom: BorderSide(color: colors.border)),
+                    )
+                  : null,
               child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -113,7 +122,7 @@ class PrescriptionListWidget extends StatelessWidget {
                     runSpacing: AppSpacing.sm,
                     children: [
                       if (prescriptions.any((o) => o.isLive))
-                        TextButton.icon(
+                        OutlinedButton.icon(
                           key: const Key('print-prescriptions'),
                           icon: const Icon(
                             LucideIcons.printer,
@@ -138,20 +147,39 @@ class PrescriptionListWidget extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            if (prescriptions.isEmpty)
-              Text(
-                'No prescriptions for this visit. Medicines taken at home are written here, not charted.',
-                style: context.text.bodySmall.copyWith(color: colors.textMuted),
-              )
-            else
-              for (final o in prescriptions)
-                _row(
-                  context,
-                  medCtrl,
-                  o,
-                  DrugFormulary.byId(o.drugProductId, products),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.xs,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (prescriptions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.sm,
+                      ),
+                      child: Text(
+                        'No prescriptions for this visit. Medicines taken at home are written here, not charted.',
+                        style: context.text.bodySmall.copyWith(
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    )
+                  else
+                    for (final o in prescriptions)
+                      _row(
+                        context,
+                        medCtrl,
+                        o,
+                        DrugFormulary.byId(o.drugProductId, products),
+                      ),
+                ],
+              ),
+            ),
           ],
         );
       }),

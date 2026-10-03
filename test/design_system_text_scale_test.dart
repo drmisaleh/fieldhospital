@@ -135,6 +135,24 @@ void main() {
           onSelected: (_) {},
         ),
         const SizedBox(height: AppSpacing.lg),
+        // Sized to its labels, sharing a row with a button.
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            AppTabBar<int>(
+              fitContent: true,
+              items: const [
+                AppTabItem(value: 0, label: 'Given here (4)', icon: Icons.medication),
+                AppTabItem(value: 1, label: 'Take home (2)'),
+              ],
+              selectedValue: 0,
+              onSelected: (_) {},
+            ),
+            FilledButton(onPressed: () {}, child: const Text('Add')),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
         const AppSearchField(hintText: 'Search patients by name, MRN or bed'),
         const SizedBox(height: AppSpacing.lg),
         const AppEmptyState.card(

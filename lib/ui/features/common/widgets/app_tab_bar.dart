@@ -35,6 +35,11 @@ class AppTabBar<T> extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final bool enabled;
 
+  /// As wide as its labels need, not the whole row: for a switch that shares
+  /// a header row with buttons. It still takes no more than the row has, and
+  /// scrolls past that.
+  final bool fitContent;
+
   const AppTabBar({
     super.key,
     required this.items,
@@ -45,6 +50,7 @@ class AppTabBar<T> extends StatelessWidget {
     this.tabKey,
     this.padding = const EdgeInsets.all(3),
     this.enabled = true,
+    this.fitContent = false,
   });
 
   @override
@@ -64,11 +70,17 @@ class AppTabBar<T> extends StatelessWidget {
         builder: (context, constraints) {
           // At an enlarged text size, scroll rather than cut labels short.
           // At 100% the bar keeps the layout it always had.
-          final effectiveScrollable = isScrollable ||
-              !constraints.hasBoundedWidth ||
-              (AppDimensions.textFactor(context) > 1 &&
-                  !_labelsFit(constraints.maxWidth, scaler));
+          // Equal shares as wide as the widest label needs, when the row
+          // has room for them.
+          final fitted = fitContent ? _fittedWidth(scaler) : null;
+          final fits = fitted != null && (!constraints.hasBoundedWidth || fitted <= constraints.maxWidth);
+          final effectiveScrollable = !fits &&
+              (isScrollable ||
+                  !constraints.hasBoundedWidth ||
+                  (AppDimensions.textFactor(context) > 1 &&
+                      !_labelsFit(constraints.maxWidth, scaler)));
           return Container(
+            width: fits ? fitted : null,
             height: AppDimensions.forText(context, height, fontSize: _labelSize),
             decoration: BoxDecoration(
               color: isDark ? colors.card : colors.fill,
@@ -154,21 +166,31 @@ class AppTabBar<T> extends StatelessWidget {
   bool _labelsFit(double width, TextScaler scaler) {
     if (items.isEmpty) return true;
     final share = (width - padding.horizontal) / items.length;
-    for (final it in items) {
-      if (it.customTab != null) continue;
-      final painter = TextPainter(
-        text: TextSpan(
-          text: it.label,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: _labelSize),
-        ),
-        textScaler: scaler,
-        maxLines: 1,
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final needed = painter.width + (it.icon != null ? 15 + 6 : 0) + 2 * 16;
-      painter.dispose();
-      if (needed > share) return false;
-    }
-    return true;
+    return items.every((it) => it.customTab != null || _needed(it, scaler) <= share);
+  }
+
+  /// The width [fitContent] takes: one equal share per tab, each as wide as
+  /// the widest label needs, and the track's padding and border. Null when a
+  /// tab is custom and cannot be measured.
+  double? _fittedWidth(TextScaler scaler) {
+    if (items.isEmpty || items.any((it) => it.customTab != null)) return null;
+    final widest = items.map((it) => _needed(it, scaler)).reduce((a, b) => a > b ? a : b);
+    return widest * items.length + padding.horizontal + 2;
+  }
+
+  /// A tab's label, its icon, and the tab's own padding.
+  double _needed(AppTabItem<T> it, TextScaler scaler) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: it.label,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: _labelSize),
+      ),
+      textScaler: scaler,
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final needed = painter.width + (it.icon != null ? 15 + 6 : 0) + 2 * 16;
+    painter.dispose();
+    return needed.ceilToDouble();
   }
 }

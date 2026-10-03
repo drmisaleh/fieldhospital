@@ -701,7 +701,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
             runSpacing: AppSpacing.xs,
             children: [
               if (widget.leading != null) widget.leading!,
-              _buildFilterChips(),
+              _buildFilterMenu(),
               if (widget.isErEncounter)
                 AppBadge(
                   label: 'ER: STAT only',
@@ -738,39 +738,50 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   }
 
   /// All, or one part of the chart: what is due, PRN, infusions, held. A
-  /// filter on one page, not a tab. A part with nothing in it is not
-  /// offered, unless it is the one chosen.
-  Widget _buildFilterChips() {
+  /// filter on one page, not a tab: one button beside History, styled like
+  /// it, that says what is shown and how much is due.
+  Widget _buildFilterMenu() {
     return Obx(() {
       final proj = _medController.chartProjection.value;
       final selected = _medController.marFilter.value;
       final counts = proj == null
           ? const <MarFilter, int>{}
           : _filterCounts(proj);
-      return Wrap(
+      final due = counts[MarFilter.due] ?? 0;
+      final label = switch (selected) {
+        MarFilter.all => due == 0 ? 'Show: All' : 'Show: All · $due due',
+        _ => 'Show: ${selected.label} (${counts[selected] ?? 0})',
+      };
+      return MenuAnchor(
         key: const Key('mar-filters'),
-        spacing: AppSpacing.xs,
-        runSpacing: AppSpacing.xs,
-        children: [
+        menuChildren: [
           for (final f in MarFilter.values)
-            if (f == MarFilter.all || f == selected || (counts[f] ?? 0) > 0)
-              ChoiceChip(
-                key: ValueKey('mar-filter-${f.name}'),
-                label: Text(
-                  f == MarFilter.all ? f.label : '${f.label} ${counts[f] ?? 0}',
-                ),
-                selected: f == selected,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) {
-                  _medController.marFilter.value = f;
-                  if (f == MarFilter.all) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _scrollToCurrentHour(),
-                    );
-                  }
-                },
+            MenuItemButton(
+              key: ValueKey('mar-filter-${f.name}'),
+              leadingIcon: Icon(
+                f == selected ? LucideIcons.check : null,
+                size: AppDimensions.iconSm,
               ),
+              onPressed: () {
+                _medController.marFilter.value = f;
+                if (f == MarFilter.all) {
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _scrollToCurrentHour(),
+                  );
+                }
+              },
+              child: Text(
+                f == MarFilter.all ? f.label : '${f.label} (${counts[f] ?? 0})',
+              ),
+            ),
         ],
+        builder: (context, controller, _) => OutlinedButton.icon(
+          key: const Key('mar-filter-open'),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          icon: const Icon(LucideIcons.listFilter, size: AppDimensions.iconSm),
+          label: Text(label),
+        ),
       );
     });
   }

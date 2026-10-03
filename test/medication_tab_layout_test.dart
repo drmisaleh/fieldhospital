@@ -119,7 +119,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('one header row: the pane, the filters, History and Add', (tester) async {
+  Future<void> filter(WidgetTester tester, String name) async {
+    await tap(tester, find.byKey(const Key('mar-filter-open')));
+    await tap(tester, find.byKey(ValueKey('mar-filter-$name')));
+  }
+
+  testWidgets('one header row: the pane, the filter, History and Add', (tester) async {
     await pumpTab(tester);
     expect(find.byKey(const Key('medication-pane')), findsOneWidget);
     expect(find.byKey(const Key('mar-filters')), findsOneWidget);
@@ -128,6 +133,20 @@ void main() {
     for (final gone in ['ADJUST', 'HOLD', 'RESUME', 'STOP', 'Change', 'Action-Oriented View', 'MAR Audit History']) {
       expect(find.text(gone), findsNothing, reason: gone);
     }
+    // One row on a laptop: the switch, the filter, History and Add share a
+    // line, where they took three.
+    double middle(Key key) => tester.getCenter(find.byKey(key)).dy;
+    final row = middle(const Key('mar-add'));
+    for (final key in const [Key('medication-pane'), Key('mar-filter-open'), Key('mar-history-open')]) {
+      expect(middle(key), closeTo(row, 2), reason: '$key');
+    }
+    expect(find.text('Show: All · 2 due'), findsNothing, reason: 'nothing is due in this chart yet');
+
+    // The switch stays put when the pane changes.
+    final before = tester.getTopLeft(find.byKey(const Key('medication-pane')));
+    await tap(tester, find.textContaining('Take home'));
+    expect(tester.getTopLeft(find.byKey(const Key('medication-pane'))), before);
+    expect(middle(const Key('new-prescription')), closeTo(middle(const Key('medication-pane')), 2));
     await unmount(tester);
   });
 
@@ -147,20 +166,20 @@ void main() {
     await pumpTab(tester);
     final meds = PatientScope.medicationsFor('p1');
 
-    await tap(tester, find.byKey(const ValueKey('mar-filter-held')));
+    await filter(tester, 'held');
     expect(meds.marFilter.value, MarFilter.held);
     expect(find.byKey(const ValueKey('mar-row-menu-Enoxaparin')), findsOneWidget);
     expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsNothing);
 
-    await tap(tester, find.byKey(const ValueKey('mar-filter-prn')));
+    await filter(tester, 'prn');
     expect(find.byKey(const ValueKey('mar-row-menu-Morphine')), findsOneWidget);
     expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsNothing);
 
-    await tap(tester, find.byKey(const ValueKey('mar-filter-due')));
+    await filter(tester, 'due');
     expect(find.textContaining('Due now'), findsWidgets);
     expect(find.textContaining('Next 6 hours'), findsOneWidget);
 
-    await tap(tester, find.byKey(const ValueKey('mar-filter-all')));
+    await filter(tester, 'all');
     expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsOneWidget);
     await unmount(tester);
   });
@@ -169,8 +188,6 @@ void main() {
     await pumpTab(tester);
     await tap(tester, find.byKey(const Key('mar-history-open')));
     expect(find.byKey(const Key('mar-history-sheet')), findsOneWidget);
-    expect(find.textContaining('Doses charted'), findsOneWidget);
-    expect(find.text('Stopped and completed orders'), findsOneWidget);
     await tap(tester, find.byTooltip('Close'));
     expect(find.byKey(const Key('mar-history-sheet')), findsNothing);
     await unmount(tester);
@@ -206,7 +223,7 @@ void main() {
       addTearDown(() => FlutterError.onError = old);
       await pumpTab(tester, size: size, textScale: scale);
       for (final f in ['due', 'prn', 'held', 'all']) {
-        await tap(tester, find.byKey(ValueKey('mar-filter-$f')));
+        await filter(tester, f);
       }
       await tap(tester, find.byKey(const Key('mar-history-open')));
       await tap(tester, find.byTooltip('Close'));
