@@ -10,6 +10,7 @@ import '../../../../../data/models/lab_models.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../auth/controllers/auth_controller.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 import '../../controllers/patient_controller.dart';
 import '../../models/lab_flowsheet_models.dart';
 import '../../../../design_system/design_system.dart';
@@ -25,6 +26,8 @@ import '../lab_trend_sheet.dart';
 /// - Abnormal and Panic/Critical value color coding (`[H]`, `[L]`, `!!`).
 /// - An amended value carries a pencil mark; the cell detail lists what it
 ///   replaced.
+/// - A column from another encounter than the one opened is shaded and
+///   badged with that encounter's type; its tooltip and the cell detail name it.
 /// - Quick filters: Time range (24h, 48h, 7d, Admission, All), "Abnormal Only" switch, Analyte Search.
 /// - Cell tap for comprehensive result detail and audit metadata.
 /// - Multi-analyte selection for comparative overlay trend graphing.
@@ -40,6 +43,10 @@ class LabFlowsheetWidget extends StatefulWidget {
   /// signed-in user.
   final bool? canEnterOutsideResults;
 
+  /// The patient's encounters, to name the one a result from another
+  /// encounter belongs to. Null reads them from the chart's patient session.
+  final List<ClinicalService>? encounters;
+
   const LabFlowsheetWidget({
     super.key,
     required this.patient,
@@ -48,6 +55,7 @@ class LabFlowsheetWidget extends StatefulWidget {
     required this.patientCtrl,
     this.database,
     this.canEnterOutsideResults,
+    this.encounters,
   });
 
   @override
@@ -92,6 +100,32 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
       widget.canEnterOutsideResults ??
       (Get.isRegistered<AuthController>() &&
           Get.find<AuthController>().can(AppPermissions.createClinicalPlan));
+
+  /// The encounter [encounterId] names, when the patient's encounters are
+  /// known.
+  ClinicalService? _encounterFor(String? encounterId) {
+    if (encounterId == null) return null;
+    final encounters = widget.encounters ??
+        PatientScope.maybeOf(context)?.selectedPatientEncounters ??
+        const <ClinicalService>[];
+    return encounters.firstWhereOrNull((e) => e.id == encounterId);
+  }
+
+  /// "ER Visit, 12 Sep 2026", or a plain "Another encounter" when the
+  /// encounter is not loaded.
+  String _encounterLabel(ClinicalService? encounter) {
+    if (encounter == null) return 'Another encounter';
+    final start = encounter.admissionDateTime ?? encounter.timestamp;
+    return '${encounter.type.displayName}, ${DateFormat('d MMM yyyy').format(start)}';
+  }
+
+  /// The badge on a column from another encounter: its type in short.
+  String _encounterBadge(ClinicalService? encounter) => switch (encounter?.type) {
+        ServiceType.er => 'ER',
+        ServiceType.opd => 'OPD',
+        ServiceType.admission => 'ADM',
+        null => 'Other',
+      };
 
   void _openEnterOutsideLabDialog() {
     EnterOutsideLabDialog.show(
@@ -172,6 +206,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
           abnormalOnly: _abnormalOnly,
           searchQuery: _searchQuery,
           admissionDate: admissionDate,
+          currentEncounterId: widget.encounter.id,
         );
 
         return Column(
@@ -521,11 +556,15 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: matrix.columns.map((col) {
-                        return Container(
+                        final otherEncounter = col.isOtherEncounter
+                            ? _encounterFor(col.encounterId)
+                            : null;
+                        final header = Container(
                           width: dims.colWidth,
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
+                            color: col.isOtherEncounter ? context.colors.fill : null,
                             border: Border(
                               right: BorderSide(
                                 color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
@@ -535,12 +574,26 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              if (col.isExternal)
+                              if (col.isExternal || col.isOtherEncounter)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 2),
-                                  child: AppBadge(
-                                    label: 'EXT',
-                                    color: context.colors.accent,
+                                  child: Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: AppSpacing.xs,
+                                    runSpacing: AppSpacing.xxs,
+                                    children: [
+                                      if (col.isExternal)
+                                        AppBadge(
+                                          label: 'EXT',
+                                          color: context.colors.accent,
+                                        ),
+                                      if (col.isOtherEncounter)
+                                        AppBadge(
+                                          key: Key('lab-other-encounter-${col.actionId ?? col.timestamp.toIso8601String()}'),
+                                          label: _encounterBadge(otherEncounter),
+                                          color: context.colors.textMuted,
+                                        ),
+                                    ],
                                   ),
                                 ),
                               Text(
@@ -559,6 +612,11 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                               ),
                             ],
                           ),
+                        );
+                        if (!col.isOtherEncounter) return header;
+                        return Tooltip(
+                          message: 'From another encounter: ${_encounterLabel(otherEncounter)}',
+                          child: header,
                         );
                       }).toList(),
                     ),
@@ -851,7 +909,11 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
       child: Row(
         children: columns.map((col) {
           final cell = row.cells[col] ?? const LabFlowsheetCell();
-          return _buildCell(context, isDark, surfaces, dims, row, cell);
+          final built = _buildCell(context, isDark, surfaces, dims, row, col, cell);
+          // A column from another encounter is shaded down its length, as
+          // in its header.
+          if (!col.isOtherEncounter) return built;
+          return ColoredBox(color: context.colors.fill, child: built);
         }).toList(),
       ),
     );
@@ -863,6 +925,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     AppSurfaces surfaces,
     _FlowsheetDimensions dims,
     LabFlowsheetRow row,
+    LabFlowsheetColumn col,
     LabFlowsheetCell cell,
   ) {
     if (!cell.hasValue) {
@@ -916,7 +979,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     if (res.isPreliminary) badge = '$badge [P]';
 
     final cellBody = InkWell(
-      onTap: () => _showCellDetailModal(row, res, cell.earlier),
+      onTap: () => _showCellDetailModal(row, col, res, cell.earlier),
       child: Container(
         width: dims.colWidth,
         alignment: Alignment.center,
@@ -990,6 +1053,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
 
   void _showCellDetailModal(
     LabFlowsheetRow row,
+    LabFlowsheetColumn col,
     LabResult res,
     List<LabResult> earlier,
   ) {
@@ -1061,6 +1125,11 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                 _detailRow('Result Value', '${res.numericValue ?? res.textValue} ${res.unit ?? ""}'),
                 _detailRow('Reference Range', row.displayRefRange),
                 _detailRow('Status', res.status.toUpperCase()),
+                if (col.isOtherEncounter)
+                  _detailRow(
+                    'Encounter',
+                    '${_encounterLabel(_encounterFor(col.encounterId))} (not this one)',
+                  ),
                 // An outside result was collected elsewhere and entered here
                 // later: both times, never one under the other's name.
                 if (res.isExternal) ...[

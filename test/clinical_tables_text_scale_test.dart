@@ -37,13 +37,14 @@ void main() {
     LabResultFlag flag = LabResultFlag.normal,
     required DateTime at,
     required String actionId,
+    String encounterId = 'enc1',
     bool isExternal = false,
   }) =>
       LabResult(
         id: id,
         actionId: actionId,
         patientId: 'p1',
-        encounterId: 'enc1',
+        encounterId: encounterId,
         componentCode: code,
         componentName: name,
         numericValue: value,
@@ -60,7 +61,8 @@ void main() {
       );
 
   // Six draws, each its own order; the latest potassium was corrected. One
-  // more came from an outside lab, whose column is badged in the header.
+  // more came from an outside lab, whose column is badged in the header, and
+  // one from the patient's earlier ER visit.
   final results = [
     result('k0-first', 'k', 'Potassium', 5.2,
         actionId: 'act0', at: now.subtract(const Duration(minutes: 30))),
@@ -79,6 +81,10 @@ void main() {
         actionId: 'act-ext',
         isExternal: true,
         at: now.subtract(const Duration(hours: 40))),
+    result('na-er', 'na', 'Sodium', 131,
+        actionId: 'act-er',
+        encounterId: 'enc-er',
+        at: now.subtract(const Duration(days: 30))),
   ];
 
   Future<void> pumpFlowsheet(
@@ -119,6 +125,14 @@ void main() {
                 patientCtrl: _FakePatientController(),
                 database: _FakeDatabase(results),
                 canEnterOutsideResults: canEnterOutsideResults,
+                encounters: [
+                  ClinicalService(
+                    id: 'enc-er',
+                    patientId: 'p1',
+                    type: ServiceType.er,
+                    timestamp: DateTime(2026, 8, 31, 9),
+                  ),
+                ],
               ),
             ),
           ),
@@ -148,6 +162,22 @@ void main() {
     expect(find.textContaining('5.2 mmol/L · 30 Sep 2026, 13:30'), findsOneWidget);
   });
 
+  testWidgets('a result from another encounter is marked and named',
+      (tester) async {
+    await pumpFlowsheet(tester, 1.0);
+
+    // Only the ER visit's column is badged.
+    expect(find.byKey(const Key('lab-other-encounter-act-er')), findsOneWidget);
+    expect(find.text('ER'), findsOneWidget);
+
+    // Its result's detail names the encounter it came from.
+    await tester.ensureVisible(find.text('131'));
+    await tester.tap(find.text('131'));
+    await tester.pumpAndSettle();
+    expect(find.text('Encounter'), findsOneWidget);
+    expect(find.text('ER Visit, 31 Aug 2026 (not this one)'), findsOneWidget);
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('the lab flowsheet lays out at ${(scale * 100).round()}% text',
         (tester) async {
@@ -166,6 +196,9 @@ void main() {
       // The corrected potassium carries the amended mark, and only it.
       expect(find.byKey(const Key('lab-amended-k0')), findsOneWidget);
       expect(find.byIcon(LucideIcons.pencilLine), findsOneWidget);
+
+      // The other encounter's badge fits its column.
+      expect(find.byKey(const Key('lab-other-encounter-act-er')), findsOneWidget);
     });
   }
 }
