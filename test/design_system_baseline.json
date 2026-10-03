@@ -411,7 +411,7 @@
     "radii": 22
   },
   "lib/ui/features/patient/widgets/allergies/allergy_entry_dialog.dart": {
-    "colours": 4,
+    "colours": 3,
     "fontSizes": 4,
     "radii": 1
   },
@@ -517,7 +517,7 @@
   "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
     "colours": 132,
     "fontSizes": 50,
-    "radii": 41
+    "radii": 40
   },
   "lib/ui/features/patient/widgets/diagnosis_form_dialog.dart": {
     "colours": 2,
@@ -744,9 +744,9 @@
     "radii": 6
   },
   "lib/ui/features/patient/widgets/medication_chart_widget.dart": {
-    "colours": 291,
-    "fontSizes": 102,
-    "radii": 41
+    "colours": 123,
+    "fontSizes": 81,
+    "radii": 33
   },
   "lib/ui/features/patient/widgets/medication_plan_history_badge.dart": {
     "colours": 46,
@@ -769,9 +769,9 @@
     "radii": 15
   },
   "lib/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart": {
-    "colours": 21,
-    "fontSizes": 13,
-    "radii": 9
+    "colours": 4,
+    "fontSizes": 5,
+    "radii": 5
   },
   "lib/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart": {
     "colours": 37,
@@ -830,9 +830,8 @@
     "radii": 9
   },
   "lib/ui/features/patient/widgets/prescription_list_widget.dart": {
-    "colours": 11,
-    "fontSizes": 8,
-    "radii": 1
+    "colours": 1,
+    "fontSizes": 2
   },
   "lib/ui/features/patient/widgets/printable_disposition_dialog.dart": {
     "colours": 61,
@@ -926,9 +925,9 @@
     "radii": 9
   },
   "lib/ui/features/patient/widgets/unified_medication_form_dialog.dart": {
-    "colours": 42,
-    "fontSizes": 26,
-    "radii": 15
+    "colours": 35,
+    "fontSizes": 22,
+    "radii": 13
   },
   "lib/ui/features/pharmacy/views/pharmacy_discharges_view.dart": {
     "colours": 16,

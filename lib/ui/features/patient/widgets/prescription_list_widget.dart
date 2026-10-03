@@ -25,11 +25,18 @@ class PrescriptionListWidget extends StatelessWidget {
   final String encounterId;
   final bool canPrescribe;
 
+  /// Folded to its title line until [onToggle] opens it, beside the drug
+  /// chart, where it is glanced at more than worked in. Null: always open.
+  final bool? expanded;
+  final VoidCallback? onToggle;
+
   const PrescriptionListWidget({
     super.key,
     required this.patientId,
     required this.encounterId,
     this.canPrescribe = false,
+    this.expanded,
+    this.onToggle,
   });
 
   static final _date = DateFormat('d MMM');
@@ -37,14 +44,15 @@ class PrescriptionListWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final medCtrl = PatientScope.medicationsOf(context);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
+    final open = expanded ?? true;
     return Container(
-      padding: const EdgeInsets.all(16),
+      key: const Key('prescriptions-panel'),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+        color: colors.card,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: colors.border),
       ),
       child: Obx(() {
         // Current ones first, then the newest.
@@ -71,29 +79,41 @@ class PrescriptionListWidget extends StatelessWidget {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(LucideIcons.fileText, size: 18, color: AppTheme.action),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
+                  InkWell(
+                    key: const Key('prescriptions-toggle'),
+                    onTap: onToggle,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (onToggle != null) ...[
+                            Icon(
+                              open ? LucideIcons.chevronDown : LucideIcons.chevronRight,
+                              size: AppDimensions.iconMd,
+                              color: colors.textMuted,
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                          ],
+                          const Icon(LucideIcons.fileText, size: AppDimensions.iconMd, color: AppTheme.action),
+                          const SizedBox(width: AppSpacing.sm),
+                          Flexible(
+                            child: Text.rich(
                               TextSpan(
-                                text: 'Prescriptions',
-                                style: theme.textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
+                                children: [
+                                  TextSpan(text: 'Prescriptions', style: context.text.cardTitle),
+                                  TextSpan(
+                                    text: '  ${_summary(prescriptions)}',
+                                    style: context.text.caption,
+                                  ),
+                                ],
                               ),
-                              TextSpan(
-                                text: '  taken at home, not charted',
-                                style: context.text.caption,
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                   Wrap(
                     spacing: AppSpacing.sm,
@@ -102,14 +122,14 @@ class PrescriptionListWidget extends StatelessWidget {
                       if (prescriptions.any((o) => o.isLive))
                         TextButton.icon(
                           key: const Key('print-prescriptions'),
-                          icon: const Icon(LucideIcons.printer, size: 16),
+                          icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
                           label: const Text('Print'),
                           onPressed: () => _print(prescriptions.where((o) => o.isLive)),
                         ),
                       if (canPrescribe)
                         FilledButton.icon(
                           key: const Key('new-prescription'),
-                          icon: const Icon(LucideIcons.plus, size: 16),
+                          icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
                           label: const Text('New prescription'),
                           onPressed: () => _prescribe(context, medCtrl),
                         ),
@@ -118,18 +138,31 @@ class PrescriptionListWidget extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            if (prescriptions.isEmpty)
-              Text(
-                'No prescriptions for this visit.',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
-              )
-            else
-              for (final o in prescriptions) _row(context, medCtrl, o, DrugFormulary.byId(o.drugProductId, products)),
+            if (open) ...[
+              const SizedBox(height: AppSpacing.sm),
+              if (prescriptions.isEmpty)
+                Text(
+                  'No prescriptions for this visit.',
+                  style: context.text.bodySmall.copyWith(color: colors.textMuted),
+                )
+              else
+                for (final o in prescriptions) _row(context, medCtrl, o, DrugFormulary.byId(o.drugProductId, products)),
+            ],
           ],
         );
       }),
     );
+  }
+
+  /// "3 current, 1 stopped", or what they are when there are none.
+  static String _summary(List<MedicationOrder> prescriptions) {
+    if (prescriptions.isEmpty) return 'taken at home, not charted';
+    final current = prescriptions.where((o) => o.isLive).length;
+    final ended = prescriptions.length - current;
+    return [
+      if (current > 0) '$current current',
+      if (ended > 0) '$ended ended',
+    ].join(', ');
   }
 
   Widget _row(BuildContext context, MedicationController medCtrl, MedicationOrder o, DrugProduct? product) {
@@ -142,13 +175,13 @@ class PrescriptionListWidget extends StatelessWidget {
       if (estimate != null) estimate.label,
     ].join('  ·  ');
     final (statusText, statusColor) = switch (o.status) {
-      MedicationOrderStatus.completed => ('Course finished', const Color(0xFF64748B)),
-      MedicationOrderStatus.discontinued || MedicationOrderStatus.cancelled => ('Stopped', const Color(0xFFDC2626)),
-      _ => ('Current', const Color(0xFF059669)),
+      MedicationOrderStatus.completed => ('Course finished', context.colors.textMuted),
+      MedicationOrderStatus.discontinued || MedicationOrderStatus.cancelled => ('Stopped', context.colors.danger),
+      _ => ('Current', context.colors.success),
     };
     return Padding(
       key: ValueKey('prescription-${o.id}'),
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xsPlus),
       child: Row(
         children: [
           Expanded(
@@ -156,27 +189,25 @@ class PrescriptionListWidget extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Wrap(
-                  spacing: 8,
+                  spacing: AppSpacing.sm,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       o.medicationName,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        color: o.isLive ? null : Colors.grey,
+                      style: context.text.clinicalValue.copyWith(
+                        color: o.isLive ? null : context.colors.textMuted,
                         decoration: o.isLive ? null : TextDecoration.lineThrough,
                       ),
                     ),
                     if (o.formulation != null)
-                      Text(o.formulation!, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
-                    Text(statusText, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: statusColor)),
+                      Text(o.formulation!, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
+                    Text(statusText, style: context.text.label.copyWith(fontWeight: FontWeight.w700, color: statusColor)),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(details, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(details, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
                 if (o.instructions != null && o.instructions!.trim().isNotEmpty)
-                  Text(o.instructions!, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
+                  Text(o.instructions!, style: context.text.bodySmall.copyWith(fontStyle: FontStyle.italic)),
               ],
             ),
           ),

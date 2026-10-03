@@ -6,6 +6,7 @@ import '../../../../../data/models/patient.dart';
 import '../medication_chart_widget.dart';
 import '../prescription_list_widget.dart';
 import '../../../workspace/widgets/patient_scope.dart';
+import '../../../../design_system/design_system.dart';
 
 /// What the patient is being given here, and what they are going home with.
 ///
@@ -15,13 +16,13 @@ import '../../../workspace/widgets/patient_scope.dart';
 /// Putting it in a page that also scrolled meant two scrollables on one axis,
 /// and Flutter does not chain between them: a drag anywhere over the chart
 /// moved the chart and left the page still, so the prescriptions underneath
-/// were awkward to reach. It was given a hard 720px box, which on a tablet is
-/// most of the screen.
+/// were awkward to reach.
 ///
-/// So the chart takes the room that is left and scrolls itself, the list
-/// takes what it needs up to [_listPaneShare] of the tab and scrolls within
-/// that, and neither one sits inside the other.
-class EncounterMedicationsTab extends StatelessWidget {
+/// On the ER and the wards the chart is what is worked in, so it takes the
+/// room and the prescriptions fold to one line under it ("Prescriptions  2
+/// current") until opened; open, they take what they need up to
+/// [_listPaneShare] of the tab and scroll within that.
+class EncounterMedicationsTab extends StatefulWidget {
   final Patient patient;
   final ClinicalService encounter;
   final bool canEdit;
@@ -33,23 +34,27 @@ class EncounterMedicationsTab extends StatelessWidget {
     required this.canEdit,
   });
 
-  /// The most of the tab the prescription list may take before it starts
-  /// scrolling inside its own pane, leaving the rest to the chart.
-  static const double _listPaneShare = 0.35;
+  @override
+  State<EncounterMedicationsTab> createState() => _EncounterMedicationsTabState();
+}
+
+class _EncounterMedicationsTabState extends State<EncounterMedicationsTab> {
+  /// The most of the tab the open prescription list may take before it
+  /// scrolls inside its own pane, leaving the rest to the chart.
+  static const double _listPaneShare = 0.4;
+
+  bool _prescriptionsOpen = false;
 
   @override
   Widget build(BuildContext context) {
+    final patient = widget.patient;
+    final encounter = widget.encounter;
     final isEr = encounter.type == ServiceType.er;
-    final prescriptions = PrescriptionListWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      canPrescribe: canEdit,
-    );
     final chart = MedicationChartWidget(
       patientId: patient.id,
       encounterId: encounter.id,
       planId: '',
-      isPhysician: canEdit,
+      isPhysician: widget.canEdit,
       isErEncounter: isEr,
     );
 
@@ -58,9 +63,24 @@ class EncounterMedicationsTab extends StatelessWidget {
     // once a dose is ordered to be given in clinic (a STAT injection, say).
     final isOpd = encounter.type == ServiceType.opd;
     if (!isOpd) {
-      return _panes(chart: chart, list: prescriptions, chartFirst: true);
+      return _panes(
+        chart: chart,
+        list: PrescriptionListWidget(
+          patientId: patient.id,
+          encounterId: encounter.id,
+          canPrescribe: widget.canEdit,
+          expanded: _prescriptionsOpen,
+          onToggle: () => setState(() => _prescriptionsOpen = !_prescriptionsOpen),
+        ),
+        chartFirst: true,
+      );
     }
 
+    final prescriptions = PrescriptionListWidget(
+      patientId: patient.id,
+      encounterId: encounter.id,
+      canPrescribe: widget.canEdit,
+    );
     final medCtrl = PatientScope.medicationsOf(context);
     return Obx(() {
       final givenHere = medCtrl.orders
@@ -85,9 +105,8 @@ class EncounterMedicationsTab extends StatelessWidget {
           constraints: BoxConstraints(
             maxHeight: constraints.maxHeight * _listPaneShare,
           ),
-          // Sized to the list when it is short, capped when it is long: a
-          // handful of take-home drugs should not hold a third of the screen
-          // whether it needs it or not.
+          // Sized to the list when it is short or folded, capped when it is
+          // long.
           child: SingleChildScrollView(child: list),
         );
         final chartPane = Expanded(child: chart);
@@ -95,8 +114,8 @@ class EncounterMedicationsTab extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: chartFirst
-              ? [chartPane, const SizedBox(height: 16), listPane]
-              : [listPane, const SizedBox(height: 16), chartPane],
+              ? [chartPane, const SizedBox(height: AppSpacing.sm), listPane]
+              : [listPane, const SizedBox(height: AppSpacing.sm), chartPane],
         );
       },
     );

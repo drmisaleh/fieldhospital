@@ -48,10 +48,13 @@ class MedicationChartWidget extends StatefulWidget {
   State<MedicationChartWidget> createState() => _MedicationChartWidgetState();
 }
 
-class _MedicationChartWidgetState extends State<MedicationChartWidget>
-    with SingleTickerProviderStateMixin {
+/// The chart's views. Chart is the 24-hour grid; Due is a nurse's list of
+/// what to give; History is what has been charted and stopped.
+enum _ChartView { chart, due, history }
+
+class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   late MedicationController _medController;
-  late TabController _viewTabController;
+  _ChartView _view = _ChartView.chart;
   final ScrollController _matrixScrollController = ScrollController();
   final ScrollController _prnScrollController = ScrollController();
 
@@ -70,18 +73,34 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       encounterId: widget.encounterId,
     );
 
-    _viewTabController = TabController(length: 4, vsync: this);
-
+    // The scheduled and PRN grids share one hour axis: scrolling either
+    // moves both, so a column is the same hour all the way down.
+    _matrixScrollController.addListener(
+      () => _mirror(_matrixScrollController, _prnScrollController),
+    );
+    _prnScrollController.addListener(
+      () => _mirror(_prnScrollController, _matrixScrollController),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToCurrentHour();
     });
+  }
+
+  bool _mirroring = false;
+
+  void _mirror(ScrollController from, ScrollController to) {
+    if (_mirroring || !from.hasClients || !to.hasClients) return;
+    final target = from.offset.clamp(0.0, to.position.maxScrollExtent);
+    if ((to.offset - target).abs() < 0.5) return;
+    _mirroring = true;
+    to.jumpTo(target);
+    _mirroring = false;
   }
 
   @override
   void dispose() {
     _matrixScrollController.dispose();
     _prnScrollController.dispose();
-    _viewTabController.dispose();
     super.dispose();
   }
 
@@ -94,6 +113,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final hourWidth = _MarGridDimensions.of(context).hourWidth;
     final double targetOffset = ((currentHour * hourWidth) - 2 * hourWidth);
 
+    // One grid is animated; the other follows it (see [_mirror]).
     if (_matrixScrollController.hasClients) {
       final offset = targetOffset.clamp(
         0.0,
@@ -104,8 +124,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         duration: const Duration(milliseconds: 500),
         curve: Curves.easeOutCubic,
       );
-    }
-    if (_prnScrollController.hasClients) {
+    } else if (_prnScrollController.hasClients) {
       final offset = targetOffset.clamp(
         0.0,
         _prnScrollController.position.maxScrollExtent,
@@ -223,7 +242,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   void _openHoldDialog([MedicationOrder? initialOrder]) {
     final activeOrders = _medController.orders
-        .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.active)
+        .where(
+          (o) => !o.isPrescription && o.status == MedicationOrderStatus.active,
+        )
         .toList();
     showDialog(
       context: context,
@@ -246,7 +267,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   void _openResumeDialog([MedicationOrder? initialOrder]) {
     final heldOrders = _medController.orders
-        .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.onHold)
+        .where(
+          (o) => !o.isPrescription && o.status == MedicationOrderStatus.onHold,
+        )
         .toList();
     showDialog(
       context: context,
@@ -304,12 +327,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   ]) {
     // A slot that is already charted is shown, not charted again.
     if (slot != null) {
-      final charted = slot.administrationRecord ??
+      final charted =
+          slot.administrationRecord ??
           _medController.administrations.firstWhereOrNull(
             (m) =>
                 m.medicationOrderId == order.id &&
                 m.status.countsAsAdministered &&
-                ((m.doseOccurrenceId != null && m.doseOccurrenceId == slot.occurrence.id) ||
+                ((m.doseOccurrenceId != null &&
+                        m.doseOccurrenceId == slot.occurrence.id) ||
                     (m.scheduledTime != null &&
                         m.scheduledTime!.difference(slot.scheduledTime).abs() <
                             const Duration(minutes: 30))),
@@ -330,7 +355,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         ReplacementDose.isReplacementOrder(order) &&
         !order.isOnHold &&
         slot.occurrence.status != DoseOccurrenceStatus.administered) {
-      final dose = ReplacementDose.forOccurrence(order, slot.occurrence, _medController.fluidRecords.toList());
+      final dose = ReplacementDose.forOccurrence(
+        order,
+        slot.occurrence,
+        _medController.fluidRecords.toList(),
+      );
       if (dose != null) {
         _giveReplacement(order, dose);
         return;
@@ -420,7 +449,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       AppToast.snackbar(
         'Administration Recorded',
         '${order.medicationName} marked as ${status.displayName}.',
-        backgroundColor: const Color(0xFF065F46),
+        backgroundColor: context.colors.successStrong,
         colorText: Colors.white,
         icon: const Icon(LucideIcons.checkCircle2, color: Colors.white),
       );
@@ -463,7 +492,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         prescriberReason: e.prescriberReason,
       );
       // Cancelled; or, for a conflict nobody has accepted yet, no reason.
-      if (reason == null || (reason.trim().isEmpty && !e.acknowledgedByPrescriber)) {
+      if (reason == null ||
+          (reason.trim().isEmpty && !e.acknowledgedByPrescriber)) {
         AppToast.snackbar(
           'Not Recorded',
           'Dose was NOT given: ${e.message}',
@@ -610,398 +640,287 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        color: colors.card,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: colors.border),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Bar
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: const BoxDecoration(
-              color: Color(0xFF0F172A),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  LucideIcons.pill,
-                  color: Color(0xFF34D399),
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Flexible(
-                            child: Text(
-                              'Medication Chart & MAR Workspace',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (widget.isErEncounter) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFDC2626),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    LucideIcons.siren,
-                                    color: Colors.white,
-                                    size: 12,
-                                  ),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'ER MODE: STAT ONLY',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const Text(
-                        'Synchronized Clinical Projection • Order is Source of Truth',
-                        style: TextStyle(
-                          color: Color(0xFFCBD5E1),
-                          fontSize: 11,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.plusCircle, size: 15),
-                      label: const Text(
-                        'ADD',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: _openStartDialog,
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber.shade800,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.sliders, size: 15),
-                      label: const Text(
-                        'ADJUST',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: () => _openAdjustDialog(),
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFD97706),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.pause, size: 15),
-                      label: const Text(
-                        'HOLD',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: () => _openHoldDialog(),
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.action,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.play, size: 15),
-                      label: const Text(
-                        'RESUME',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: () => _openResumeDialog(),
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFDC2626),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.square, size: 15),
-                      label: const Text(
-                        'STOP',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: () => _openStopDialog(),
-                    ),
-                    Obx(() {
-                      final count = _medController.stagedChanges.length;
-                      if (count == 0) return const SizedBox.shrink();
-                      return ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          elevation: 3,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                        icon: const Icon(LucideIcons.clipboardCheck, size: 15),
-                        label: Text(
-                          'STAGED PLAN ($count)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                        onPressed: _openStagedPlanDialog,
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Staged Changes Banner
-          Obx(() {
-            final staged = _medController.stagedChanges.toList();
-            if (staged.isEmpty) return const SizedBox.shrink();
-
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                border: Border(
-                  bottom: BorderSide(
-                    color: const Color(0xFF059669).withValues(alpha: 0.3),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF059669).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      LucideIcons.clipboardList,
-                      color: Color(0xFF059669),
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${staged.length} Staged Change${staged.length == 1 ? "" : "s"}:',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: Color(0xFF065F46),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: staged.map((item) {
-                          final color = item.changeType.color;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Chip(
-                              visualDensity: VisualDensity.compact,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                              backgroundColor: color.withValues(alpha: 0.12),
-                              side: BorderSide(
-                                color: color.withValues(alpha: 0.3),
-                              ),
-                              label: Text(
-                                '${item.changeType.displayName}: ${item.medicationName}',
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              deleteIcon: const Icon(LucideIcons.x, size: 13),
-                              deleteIconColor: color,
-                              onDeleted: () =>
-                                  _medController.removeStagedChange(item.id),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFDC2626),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onPressed: () => _medController.clearStagedChanges(),
-                    child: const Text(
-                      'Discard',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    icon: const Icon(LucideIcons.checkCheck, size: 14),
-                    label: const Text(
-                      'Review & Confirm Plan',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onPressed: _openStagedPlanDialog,
-                  ),
-                ],
-              ),
-            );
-          }),
-
-          // Workspace View Tabs
-          Container(
-            color: Colors.grey.shade100,
-            child: TabBar(
-              controller: _viewTabController,
-              isScrollable: false,
-              labelColor: const Color(0xFF059669),
-              unselectedLabelColor: const Color(0xFF475569),
-              indicatorColor: const Color(0xFF059669),
-              indicatorWeight: 3,
-              tabs: const [
-                Tab(
-                  icon: Icon(LucideIcons.grid3x3, size: 16),
-                  text: '24-Hour eMAR Matrix Board',
-                ),
-                Tab(
-                  icon: Icon(LucideIcons.listTodo, size: 16),
-                  text: 'Action-Oriented View',
-                ),
-                Tab(
-                  icon: Icon(LucideIcons.archive, size: 16),
-                  text: 'Completed & Discontinued',
-                ),
-                Tab(
-                  icon: Icon(LucideIcons.history, size: 16),
-                  text: 'MAR Audit History',
-                ),
-              ],
-            ),
-          ),
-
-          // Tab Views
+          _buildHeader(),
+          _buildStagedBanner(),
           Expanded(
             child: Obx(() {
               if (_medController.isLoading.value) {
-                return const Center(child: CircularProgressIndicator());
+                return const AppLoadingState();
               }
-
               final proj = _medController.chartProjection.value;
               if (proj == null) {
-                return const Center(
-                  child: Text('Initializing Medication Chart...'),
+                return const AppLoadingState(
+                  message: 'Opening the medication chart',
                 );
               }
-
-              return TabBarView(
-                physics: const NeverScrollableScrollPhysics(),
-                controller: _viewTabController,
-                children: [
-                  _buildMatrixBoardView(proj),
-                  _buildActionOrientedView(proj),
-                  _buildCompletedDiscontinuedOrdersView(),
-                  _buildMarHistoryView(proj),
-                ],
-              );
+              return switch (_view) {
+                _ChartView.chart => _buildMatrixBoardView(proj),
+                _ChartView.due => _buildDueView(proj),
+                _ChartView.history => _buildHistoryView(proj),
+              };
             }),
           ),
         ],
       ),
     );
   }
+
+  /// One row: which view, then Add and the changes. It wraps on a narrow
+  /// screen or at a large text size rather than overflowing.
+  Widget _buildHeader() {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: colors.inset,
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Obx(() {
+                final due =
+                    _medController.chartProjection.value?.dueNowSlots.length ??
+                    0;
+                return AppTabBar<_ChartView>(
+                  tabKey: const Key('mar-view'),
+                  isScrollable: true,
+                  selectedValue: _view,
+                  items: [
+                    const AppTabItem(
+                      value: _ChartView.chart,
+                      label: 'Chart',
+                      icon: LucideIcons.grid3x3,
+                    ),
+                    AppTabItem(
+                      value: _ChartView.due,
+                      label: due == 0 ? 'Due' : 'Due ($due)',
+                      icon: LucideIcons.listTodo,
+                    ),
+                    const AppTabItem(
+                      value: _ChartView.history,
+                      label: 'History',
+                      icon: LucideIcons.history,
+                    ),
+                  ],
+                  onSelected: (v) {
+                    setState(() => _view = v);
+                    if (v == _ChartView.chart) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _scrollToCurrentHour(),
+                      );
+                    }
+                  },
+                );
+              }),
+              if (widget.isErEncounter)
+                AppBadge(
+                  label: 'ER: STAT only',
+                  color: colors.danger,
+                  icon: LucideIcons.siren,
+                ),
+            ],
+          ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.icon(
+                key: const Key('mar-add'),
+                onPressed: _openStartDialog,
+                icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                label: const Text('Add'),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('mar-change'),
+                tooltip: 'Adjust, hold, resume or stop a medicine',
+                onSelected: (action) => switch (action) {
+                  'adjust' => _openAdjustDialog(),
+                  'hold' => _openHoldDialog(),
+                  'resume' => _openResumeDialog(),
+                  _ => _openStopDialog(),
+                },
+                itemBuilder: (_) => [
+                  for (final (value, label, icon) in const [
+                    ('adjust', 'Adjust', LucideIcons.sliders),
+                    ('hold', 'Hold', LucideIcons.pause),
+                    ('resume', 'Resume', LucideIcons.play),
+                    ('stop', 'Stop', LucideIcons.square),
+                  ])
+                    PopupMenuItem(
+                      value: value,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: AppDimensions.iconSm),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(label),
+                        ],
+                      ),
+                    ),
+                ],
+                child: IgnorePointer(
+                  child: OutlinedButton.icon(
+                    onPressed: () {},
+                    icon: const Icon(
+                      LucideIcons.chevronDown,
+                      size: AppDimensions.iconSm,
+                    ),
+                    label: const Text('Change'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The changes staged and not yet confirmed, and the way to confirm them.
+  Widget _buildStagedBanner() {
+    return Obx(() {
+      final staged = _medController.stagedChanges.toList();
+      if (staged.isEmpty) return const SizedBox.shrink();
+      final colors = context.colors;
+      return Container(
+        key: const Key('mar-staged'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: AppColors.tint(colors.success),
+          border: Border(
+            bottom: BorderSide(color: AppColors.tintBorder(colors.success)),
+          ),
+        ),
+        child: Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '${staged.length} staged change${staged.length == 1 ? '' : 's'}',
+              style: context.text.label.copyWith(
+                color: colors.successStrong,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            for (final item in staged)
+              InputChip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(
+                  '${item.changeType.displayName}: ${item.medicationName}',
+                ),
+                onDeleted: () => _medController.removeStagedChange(item.id),
+              ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: colors.danger),
+              onPressed: _medController.clearStagedChanges,
+              child: const Text('Discard'),
+            ),
+            FilledButton.icon(
+              key: const Key('mar-review-staged'),
+              onPressed: _openStagedPlanDialog,
+              icon: const Icon(
+                LucideIcons.checkCheck,
+                size: AppDimensions.iconSm,
+              ),
+              label: const Text('Review and confirm'),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  /// What a nurse works from: the doses due now and in the next six hours,
+  /// and the PRN medicines that may be given. One list, no further tabs.
+  Widget _buildDueView(MedicationChartProjection proj) {
+    return SingleChildScrollView(
+      key: const Key('mar-due'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle('Due now', proj.dueNowSlots.length),
+          _buildActionSlotsList(proj.dueNowSlots, 'Nothing is due now.'),
+          const SizedBox(height: AppSpacing.lg),
+          _sectionTitle('Next 6 hours', proj.upcomingSlots.length),
+          _buildActionSlotsList(
+            proj.upcomingSlots,
+            'Nothing is due in the next 6 hours.',
+          ),
+          if (proj.prnOrders.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            _sectionTitle('PRN', proj.prnOrders.length),
+            _buildPrnActionList(proj.prnOrders),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// What has happened: every dose charted (given, held, refused), and the
+  /// orders stopped or finished.
+  Widget _buildHistoryView(MedicationChartProjection proj) {
+    return SingleChildScrollView(
+      key: const Key('mar-history'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle('Doses charted', proj.marHistory.length),
+          _buildMarHistoryView(proj),
+          const SizedBox(height: AppSpacing.lg),
+          _sectionTitle('Stopped and completed orders', null),
+          _buildCompletedDiscontinuedOrdersView(),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, int? count) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: Text(
+      count == null ? title : '$title ($count)',
+      style: context.text.sectionTitle,
+    ),
+  );
+
+  /// A section with nothing in it: one quiet line, not a full-page empty state.
+  Widget _emptyLine(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+    child: Text(
+      text,
+      style: context.text.bodySmall.copyWith(color: context.colors.textMuted),
+    ),
+  );
 
   // Timeline Shift Matrix View
   Widget _buildMatrixBoardView(MedicationChartProjection proj) {
@@ -1013,7 +932,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     // charting of the same dose), remove from active Matrix view.
     final pendingStatOrders = proj.statOrders.where((o) {
       // A fluid bolus and a blood unit are given in the Fluids section.
-      if (BolusProgress.isBolusOrder(o) || TransfusionProgress.isTransfusionOrder(o)) return false;
+      if (BolusProgress.isBolusOrder(o) ||
+          TransfusionProgress.isTransfusionOrder(o))
+        return false;
       final isGivenInAdmin = _medController.administrations.any(
         (m) => m.medicationOrderId == o.id && m.status.countsAsAdministered,
       );
@@ -1026,13 +947,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     }).toList();
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(12),
+      key: const Key('mar-chart'),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        AppSpacing.xs,
+        AppSpacing.sm,
+        AppSpacing.md,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Toolbar: Date Navigator + Legend Bar
           _buildMatrixToolbar(),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.xs),
 
           // Part 1: STAT Immediate Tasks (APPEARS FIRST IF PENDING!)
           if (pendingStatOrders.isNotEmpty) ...[
@@ -1062,7 +988,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             onCompleteBolus: _completeBolus,
             onPumpReading: _recordPumpReading,
             onGiveReplacement: _giveReplacement,
-            transfusionObservations: _medController.transfusionObservations.toList(),
+            transfusionObservations: _medController.transfusionObservations
+                .toList(),
             onStartUnit: _startTransfusionUnit,
             onUnitCheck: _recordTransfusionCheck,
             onCompleteUnit: _completeTransfusionUnit,
@@ -1079,141 +1006,90 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
+  /// The day shown and the way to move it, and what the cell colours mean.
+  /// No box of its own: it sits on the chart and wraps when narrow.
   Widget _buildMatrixToolbar() {
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
-    final dateStr = DateFormat('EEE, MMM d').format(_selectedDate);
+    final dateStr = DateFormat('EEE d MMM').format(_selectedDate);
+    void moveTo(DateTime day) {
+      setState(() => _selectedDate = day);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToCurrentHour(),
+      );
+    }
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade300),
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          // Date Selector Chips
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                icon: const Icon(LucideIcons.chevronLeft, size: 18),
-                onPressed: () {
-                  setState(() {
-                    _selectedDate = _selectedDate.subtract(
-                      const Duration(days: 1),
-                    );
-                  });
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _scrollToCurrentHour(),
-                  );
-                },
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.xs,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Previous day',
+              icon: const Icon(
+                LucideIcons.chevronLeft,
+                size: AppDimensions.iconMd,
               ),
-              ChoiceChip(
-                label: Text(
-                  isToday ? '● Today ($dateStr)' : dateStr,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                selected: true,
-                color: AppChip.fill(context, selected: const Color(0xFF059669)),
-                labelStyle: const TextStyle(color: Colors.white),
-                onSelected: (_) {},
+              onPressed: () =>
+                  moveTo(_selectedDate.subtract(const Duration(days: 1))),
+            ),
+            TextButton.icon(
+              key: const Key('mar-date'),
+              icon: const Icon(
+                LucideIcons.calendar,
+                size: AppDimensions.iconSm,
               ),
-              const SizedBox(width: 6),
-              IconButton(
-                icon: const Icon(LucideIcons.chevronRight, size: 18),
-                onPressed: () {
-                  setState(() {
-                    _selectedDate = _selectedDate.add(const Duration(days: 1));
-                  });
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _scrollToCurrentHour(),
-                  );
-                },
+              label: Text(isToday ? 'Today, $dateStr' : dateStr),
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _selectedDate,
+                  firstDate: DateTime.now().subtract(const Duration(days: 30)),
+                  lastDate: DateTime.now().add(const Duration(days: 30)),
+                );
+                if (picked != null) moveTo(picked);
+              },
+            ),
+            IconButton(
+              tooltip: 'Next day',
+              icon: const Icon(
+                LucideIcons.chevronRight,
+                size: AppDimensions.iconMd,
               ),
+              onPressed: () =>
+                  moveTo(_selectedDate.add(const Duration(days: 1))),
+            ),
+            if (isToday)
               IconButton(
+                tooltip: 'Scroll to now',
                 icon: const Icon(
-                  LucideIcons.calendar,
-                  size: 18,
-                  color: Color(0xFF059669),
+                  LucideIcons.locateFixed,
+                  size: AppDimensions.iconMd,
                 ),
-                tooltip: 'Select Date',
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime.now().subtract(
-                      const Duration(days: 30),
-                    ),
-                    lastDate: DateTime.now().add(const Duration(days: 30)),
-                  );
-                  if (picked != null) {
-                    setState(() => _selectedDate = picked);
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _scrollToCurrentHour(),
-                    );
-                  }
-                },
+                onPressed: _scrollToCurrentHour,
+              )
+            else
+              TextButton(
+                onPressed: () => moveTo(DateTime.now()),
+                child: const Text('Today'),
               ),
-              if (isToday) ...[
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: _scrollToCurrentHour,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFDF5),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF10B981)),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          LucideIcons.locateFixed,
-                          size: 12,
-                          color: Color(0xFF059669),
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          'Scroll to Now',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF065F46),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          // Legend Bar
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _buildLegendBadge('Overdue / Due', const Color(0xFFEF4444)),
-              _buildLegendBadge('Given', const Color(0xFF10B981)),
-              _buildLegendBadge('Held / Refused', const Color(0xFFF59E0B)),
-              _buildLegendBadge('Scheduled', const Color(0xFF3B82F6)),
-            ],
-          ),
-        ],
-      ),
+          ],
+        ),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _buildLegendBadge('Overdue / due', const Color(0xFFEF4444)),
+            _buildLegendBadge('Given', const Color(0xFF10B981)),
+            _buildLegendBadge('Held / refused', const Color(0xFFF59E0B)),
+            _buildLegendBadge('Scheduled', const Color(0xFF3B82F6)),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1227,10 +1103,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
-        ),
+        Text(label, style: context.text.caption),
       ],
     );
   }
@@ -1243,9 +1116,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       return Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.colors.card,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(color: context.colors.border),
         ),
         child: const Center(
           child: Text(
@@ -1266,9 +1139,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.colors.card,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: context.colors.borderStrong),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
@@ -1284,15 +1157,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   // Left Header Cell
                   Container(
                     height: dims.headerHeight,
-                    color: const Color(0xFFF8FAFC),
+                    color: context.colors.inset,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.centerLeft,
-                    child: const Text(
+                    child: Text(
                       'Active Regimen & Dosage',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
-                        color: Color(0xFF334155),
+                        color: context.colors.textSecondary,
                       ),
                     ),
                   ),
@@ -1309,7 +1182,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       alignment: Alignment.centerLeft,
                       decoration: BoxDecoration(
                         border: Border(
-                          bottom: BorderSide(color: Colors.grey.shade200),
+                          bottom: BorderSide(color: context.colors.border),
                         ),
                       ),
                       child: Column(
@@ -1319,21 +1192,30 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  order.medicationName,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
+                                // The column is narrow and its rows a fixed
+                                // height: the whole regimen is a hover or a
+                                // long press away.
+                                child: Tooltip(
+                                  message: order.formattedRegimen,
+                                  child: Text(
+                                    order.medicationName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               if (order.formulation != null)
                                 Flexible(
                                   child: Text(
                                     ' ${order.formulation}',
-                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: context.colors.textMuted,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1347,9 +1229,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           const SizedBox(height: 2),
                           Text(
                             '${order.dose} ${order.unit} ${order.route} • ${order.frequency}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Color(0xFF475569),
+                              color: context.colors.textSecondary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1368,101 +1250,108 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             ),
                           if (widget.isPhysician) ...[
                             const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                if (order.status ==
-                                    MedicationOrderStatus.active) ...[
-                                  InkWell(
-                                    onTap: () => _openQuickTitrateDialog(order),
-                                    child: const Text(
-                                      'Titrate',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF0D9488),
-                                        fontWeight: FontWeight.bold,
+                            // One line that scrolls: wrapped, it outgrew the fixed row.
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (order.status ==
+                                      MedicationOrderStatus.active) ...[
+                                    InkWell(
+                                      onTap: () =>
+                                          _openQuickTitrateDialog(order),
+                                      child: const Text(
+                                        'Titrate',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFF0D9488),
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => _openQuickAdjustDialog(order),
-                                    child: const Text(
-                                      'Adjust',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppTheme.action,
-                                        fontWeight: FontWeight.bold,
+                                    InkWell(
+                                      onTap: () =>
+                                          _openQuickAdjustDialog(order),
+                                      child: const Text(
+                                        'Adjust',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.action,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => _openHoldDialog(order),
-                                    child: const Text(
-                                      'Hold',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFFD97706),
-                                        fontWeight: FontWeight.bold,
+                                    InkWell(
+                                      onTap: () => _openHoldDialog(order),
+                                      child: const Text(
+                                        'Hold',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFFD97706),
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => _openStopDialog(order),
-                                    child: const Text(
-                                      'Stop',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFFDC2626),
-                                        fontWeight: FontWeight.bold,
+                                    InkWell(
+                                      onTap: () => _openStopDialog(order),
+                                      child: const Text(
+                                        'Stop',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFFDC2626),
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ] else if (order.status ==
-                                    MedicationOrderStatus.onHold) ...[
-                                  InkWell(
-                                    onTap: () => _openResumeDialog(order),
-                                    child: const Text(
-                                      'Resume',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF059669),
-                                        fontWeight: FontWeight.bold,
+                                  ] else if (order.status ==
+                                      MedicationOrderStatus.onHold) ...[
+                                    InkWell(
+                                      onTap: () => _openResumeDialog(order),
+                                      child: const Text(
+                                        'Resume',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFF059669),
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => _openStopDialog(order),
-                                    child: const Text(
-                                      'Stop',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFFDC2626),
-                                        fontWeight: FontWeight.bold,
+                                    InkWell(
+                                      onTap: () => _openStopDialog(order),
+                                      child: const Text(
+                                        'Stop',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFFDC2626),
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => _openQuickAdjustDialog(order),
-                                    child: const Text(
-                                      'Adjust',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppTheme.action,
-                                        fontWeight: FontWeight.bold,
+                                    InkWell(
+                                      onTap: () =>
+                                          _openQuickAdjustDialog(order),
+                                      child: const Text(
+                                        'Adjust',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.action,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ] else ...[
-                                  Text(
-                                    order.status.displayName,
-                                    style: const TextStyle(
-                                      fontSize: 9,
-                                      color: Colors.grey,
-                                      fontStyle: FontStyle.italic,
+                                  ] else ...[
+                                    Text(
+                                      order.status.displayName,
+                                      style: const TextStyle(
+                                        fontSize: 9,
+                                        color: Colors.grey,
+                                        fontStyle: FontStyle.italic,
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ],
                         ],
@@ -1477,7 +1366,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             Container(
               width: 1,
               height: dims.headerHeight + (rowHeight * orders.length),
-              color: Colors.grey.shade300,
+              color: context.colors.borderStrong,
             ),
 
             // Right Scrollable 24-Hour Grid
@@ -1491,7 +1380,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                     // Matrix Header Hours Row
                     Container(
                       height: dims.headerHeight,
-                      color: const Color(0xFFF8FAFC),
+                      color: context.colors.inset,
                       child: Row(
                         children: hours.map((h) {
                           final hStr = '${h.toString().padLeft(2, '0')}:00';
@@ -1550,10 +1439,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isShiftStart
-                                  ? const Color(0xFFECFDF5)
+                                  ? AppColors.tint(context.colors.success)
                                   : null,
                               border: Border(
-                                right: BorderSide(color: Colors.grey.shade200),
+                                right: BorderSide(color: context.colors.border),
                               ),
                             ),
                             child: Text(
@@ -1566,7 +1455,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     : FontWeight.normal,
                                 color: isShiftStart
                                     ? const Color(0xFF059669)
-                                    : const Color(0xFF64748B),
+                                    : context.colors.textMuted,
                               ),
                             ),
                           );
@@ -1587,7 +1476,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         height: rowHeight,
                         decoration: BoxDecoration(
                           border: Border(
-                            bottom: BorderSide(color: Colors.grey.shade200),
+                            bottom: BorderSide(color: context.colors.border),
                           ),
                         ),
                         child: Row(
@@ -1605,7 +1494,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: isCurrentHour
-                                    ? const Color(0xFFECFDF5)
+                                    ? AppColors.tint(context.colors.success)
                                     : null,
                                 border: Border(
                                   left: isCurrentHour
@@ -1619,7 +1508,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           color: Color(0xFF10B981),
                                           width: 1.5,
                                         )
-                                      : BorderSide(color: Colors.grey.shade100),
+                                      : BorderSide(color: context.colors.fill),
                                 ),
                               ),
                               child: matchingSlotTime == null
@@ -1716,7 +1605,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               decoration: BoxDecoration(
                 color: isDelayedStatus
                     ? const Color(0xFFF3E8FF)
-                    : const Color(0xFFECFDF5),
+                    : AppColors.tint(context.colors.success),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
                   color: isDelayedStatus
@@ -1742,7 +1631,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       fontWeight: FontWeight.bold,
                       color: isDelayedStatus
                           ? const Color(0xFF6B21A8)
-                          : const Color(0xFF065F46),
+                          : context.colors.successStrong,
                     ),
                   ),
                 ],
@@ -1756,7 +1645,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFFEF3C7),
+              color: AppColors.tint(context.colors.warning),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: const Color(0xFFF59E0B)),
             ),
@@ -1769,10 +1658,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 Text(
                   mar.status.displayName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 8,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF92400E),
+                    color: context.colors.warningStrong,
                   ),
                 ),
               ],
@@ -1791,24 +1680,24 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     IconData icon;
 
     if (order.isOnHold) {
-      bgColor = const Color(0xFFFEF3C7);
+      bgColor = AppColors.tint(context.colors.warning);
       borderColor = const Color(0xFFF59E0B);
-      textColor = const Color(0xFFB45309);
+      textColor = context.colors.warningStrong;
       icon = LucideIcons.circlePause;
     } else if (isPast) {
-      bgColor = const Color(0xFFFEF2F2);
+      bgColor = AppColors.tint(context.colors.danger);
       borderColor = const Color(0xFFF87171);
-      textColor = const Color(0xFF991B1B);
+      textColor = context.colors.dangerStrong;
       icon = LucideIcons.alertTriangle;
     } else if (isDueNow) {
-      bgColor = const Color(0xFFFFFBEB);
+      bgColor = AppColors.tint(context.colors.warning);
       borderColor = const Color(0xFFF59E0B);
-      textColor = const Color(0xFF92400E);
+      textColor = context.colors.warningStrong;
       icon = LucideIcons.clock;
     } else {
-      bgColor = const Color(0xFFEFF6FF);
+      bgColor = AppColors.tint(context.colors.info);
       borderColor = const Color(0xFF3B82F6);
-      textColor = const Color(0xFF1E40AF);
+      textColor = context.colors.infoStrong;
       icon = LucideIcons.calendarClock;
     }
 
@@ -1820,16 +1709,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         status: order.isOnHold
             ? DoseOccurrenceStatus.held
             : (isPast
-                ? DoseOccurrenceStatus.omitted
-                : DoseOccurrenceStatus.scheduled),
+                  ? DoseOccurrenceStatus.omitted
+                  : DoseOccurrenceStatus.scheduled),
       ),
       scheduledTime: slotTime,
       shiftName: MedicationSchedulerService.getShiftName(slotTime),
       displayStatus: order.isOnHold
           ? AdministrationStatus.held
           : (isPast
-              ? AdministrationStatus.missed
-              : AdministrationStatus.scheduled),
+                ? AdministrationStatus.missed
+                : AdministrationStatus.scheduled),
       isDueNow: !order.isOnHold && isDueNow,
       isOverdue: !order.isOnHold && isPast,
     );
@@ -1869,16 +1758,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
             Icon(LucideIcons.zap, color: Color(0xFFDC2626), size: 18),
             SizedBox(width: 6),
-            Text(
-              'STAT Immediate Tasks',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-                color: Color(0xFF991B1B),
+            Expanded(
+              child: Text(
+                'STAT Immediate Tasks',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  color: context.colors.dangerStrong,
+                ),
               ),
             ),
           ],
@@ -1891,7 +1782,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           itemBuilder: (ctx, idx) {
             final order = statOrders[idx];
             return Card(
-              color: const Color(0xFFFEF2F2),
+              color: AppColors.tint(context.colors.danger),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
                 side: const BorderSide(color: Color(0xFFEF4444)),
@@ -1899,13 +1790,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: const Icon(LucideIcons.zap, color: Color(0xFFDC2626)),
-                title: Row(
+                title: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        order.medicationName,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                    Text(
+                      order.medicationName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     MedicationVersionBadge(order: order),
                     MedicationVerificationBadge(order: order),
@@ -1913,20 +1803,34 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                     MedicationPlanHistoryBadge(orderId: order.id),
                   ],
                 ),
-                subtitle: Text(
-                  '${order.dose} ${order.unit} ${order.route} STAT',
-                ),
-                trailing: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFDC2626),
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(LucideIcons.checkCircle2, size: 16),
-                  label: const Text(
-                    'GIVE STAT NOW',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                  onPressed: () => _openAdministerDialog(order),
+                // The button under the dose, not trailing: at a large text
+                // size on a phone a trailing button took the whole width.
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${order.dose} ${order.unit} ${order.route} STAT'),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFDC2626),
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(LucideIcons.checkCircle2, size: 16),
+                          label: const Text(
+                            'Give STAT now',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          onPressed: () => _openAdministerDialog(order),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -1950,34 +1854,39 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        // The title and its hint wrap onto two lines rather than
+        // overflowing on a phone or at a large text size.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.xxs,
           children: [
-            const Icon(
-              LucideIcons.clockAlert,
-              color: Color(0xFFD97706),
-              size: 18,
-            ),
-            const SizedBox(width: 6),
-            const Text(
-              'PRN Regimens',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-                color: Color(0xFF92400E),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Takes the rest of the row and wraps rather than overflowing
-            // at a large text size.
-            Expanded(
-              child: Text(
-                'Click any hour cell to record a PRN administration',
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.amber.shade900,
-                  fontStyle: FontStyle.italic,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  LucideIcons.clockAlert,
+                  color: Color(0xFFD97706),
+                  size: 18,
                 ),
+                const SizedBox(width: 6),
+                Text(
+                  'PRN',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: context.colors.warningStrong,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              'Tap an hour to record a dose',
+              style: TextStyle(
+                fontSize: 11,
+                color: context.colors.warningStrong,
+                fontStyle: FontStyle.italic,
               ),
             ),
           ],
@@ -1985,9 +1894,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.colors.card,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.amber.shade300),
+            border: Border.all(
+              color: AppColors.tintBorder(context.colors.warning),
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -2003,15 +1914,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       // Header
                       Container(
                         height: dims.headerHeight,
-                        color: const Color(0xFFFFFBEB),
+                        color: AppColors.tint(context.colors.warning),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         alignment: Alignment.centerLeft,
-                        child: const Text(
+                        child: Text(
                           'PRN Regimen & Parameters',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 12,
-                            color: Color(0xFF92400E),
+                            color: context.colors.warningStrong,
                           ),
                         ),
                       ),
@@ -2028,7 +1939,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           alignment: Alignment.centerLeft,
                           decoration: BoxDecoration(
                             border: Border(
-                              bottom: BorderSide(color: Colors.amber.shade100),
+                              bottom: BorderSide(
+                                color: AppColors.tint(context.colors.warning),
+                              ),
                             ),
                           ),
                           child: Column(
@@ -2038,14 +1951,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               Row(
                                 children: [
                                   Flexible(
-                                    child: Text(
-                                      order.medicationName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
+                                    child: Tooltip(
+                                      message: order.formattedRegimen,
+                                      child: Text(
+                                        order.medicationName,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   if (order.isOnHold)
@@ -2056,18 +1972,20 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         vertical: 1,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFFEF3C7),
+                                        color: AppColors.tint(
+                                          context.colors.warning,
+                                        ),
                                         borderRadius: BorderRadius.circular(4),
                                         border: Border.all(
                                           color: const Color(0xFFF59E0B),
                                         ),
                                       ),
-                                      child: const Text(
+                                      child: Text(
                                         'ON HOLD',
                                         style: TextStyle(
                                           fontSize: 8,
                                           fontWeight: FontWeight.bold,
-                                          color: Color(0xFF92400E),
+                                          color: context.colors.warningStrong,
                                         ),
                                       ),
                                     ),
@@ -2080,91 +1998,97 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               const SizedBox(height: 2),
                               Text(
                                 '${order.dose} ${order.unit} ${order.route}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10,
-                                  color: Color(0xFF92400E),
+                                  color: context.colors.warningStrong,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
                                 'Min Int: ${order.minimumIntervalMinutes ?? 0}m • Max: ${order.maxDailyDose ?? 'N/A'}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 9,
-                                  color: Color(0xFFB45309),
+                                  color: context.colors.warningStrong,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               if (widget.isPhysician) ...[
                                 const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    if (order.status ==
-                                        MedicationOrderStatus.active) ...[
-                                      InkWell(
-                                        onTap: () => _openQuickTitrateDialog(order),
-                                        child: const Text(
-                                          'Titrate',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: Color(0xFF0D9488),
-                                            fontWeight: FontWeight.bold,
+                                // One line that scrolls: wrapped, it outgrew the fixed row.
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      if (order.status ==
+                                          MedicationOrderStatus.active) ...[
+                                        InkWell(
+                                          onTap: () =>
+                                              _openQuickTitrateDialog(order),
+                                          child: const Text(
+                                            'Titrate',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: Color(0xFF0D9488),
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          onTap: () =>
+                                              _openQuickAdjustDialog(order),
+                                          child: const Text(
+                                            'Adjust',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: AppTheme.action,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 8),
+                                      if (order.status ==
+                                          MedicationOrderStatus.onHold)
+                                        InkWell(
+                                          onTap: () => _openResumeDialog(order),
+                                          child: const Text(
+                                            'Resume',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: Color(0xFF059669),
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        InkWell(
+                                          onTap: () => _openHoldDialog(order),
+                                          child: const Text(
+                                            'Hold',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: Color(0xFFD97706),
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
                                       const SizedBox(width: 8),
                                       InkWell(
-                                        onTap: () => _openQuickAdjustDialog(order),
+                                        onTap: () => _openStopDialog(order),
                                         child: const Text(
-                                          'Adjust',
+                                          'Stop',
                                           style: TextStyle(
                                             fontSize: 10,
-                                            color: AppTheme.action,
+                                            color: Color(0xFFDC2626),
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
                                       ),
                                     ],
-                                    const SizedBox(width: 8),
-                                    if (order.status ==
-                                        MedicationOrderStatus.onHold)
-                                      InkWell(
-                                        onTap: () => _openResumeDialog(order),
-                                        child: const Text(
-                                          'Resume',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: Color(0xFF059669),
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      InkWell(
-                                        onTap: () => _openHoldDialog(order),
-                                        child: const Text(
-                                          'Hold',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: Color(0xFFD97706),
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(width: 8),
-                                    InkWell(
-                                      onTap: () => _openStopDialog(order),
-                                      child: const Text(
-                                        'Stop',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Color(0xFFDC2626),
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ],
                             ],
@@ -2178,9 +2102,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 // Divider line separating pinned column and grid
                 Container(
                   width: 1,
-                  height: dims.headerHeight +
+                  height:
+                      dims.headerHeight +
                       (dims.prnRowHeight * prnOrders.length),
-                  color: Colors.amber.shade300,
+                  color: AppColors.tintBorder(context.colors.warning),
                 ),
 
                 // Right Scrollable 24-Hour Grid
@@ -2194,7 +2119,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         // Matrix Header Hours Row
                         Container(
                           height: dims.headerHeight,
-                          color: const Color(0xFFFFFBEB),
+                          color: AppColors.tint(context.colors.warning),
                           child: Row(
                             children: hours.map((h) {
                               final hStr = '${h.toString().padLeft(2, '0')}:00';
@@ -2209,7 +2134,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFD97706),
                                     border: Border.all(
-                                      color: const Color(0xFFB45309),
+                                      color: context.colors.warningStrong,
                                       width: 1.5,
                                     ),
                                   ),
@@ -2255,7 +2180,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: isShiftStart
-                                      ? const Color(0xFFFEF3C7)
+                                      ? AppColors.tint(context.colors.warning)
                                       : null,
                                   border: Border(
                                     right: BorderSide(
@@ -2272,7 +2197,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         ? FontWeight.bold
                                         : FontWeight.normal,
                                     color: isShiftStart
-                                        ? const Color(0xFFB45309)
+                                        ? context.colors.warningStrong
                                         : const Color(0xFF78350F),
                                   ),
                                 ),
@@ -2289,7 +2214,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             decoration: BoxDecoration(
                               border: Border(
                                 bottom: BorderSide(
-                                  color: Colors.amber.shade100,
+                                  color: AppColors.tint(context.colors.warning),
                                 ),
                               ),
                             ),
@@ -2337,11 +2262,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       color: isCurrentHour
-                                          ? const Color(0xFFFEF3C7)
+                                          ? AppColors.tint(
+                                              context.colors.warning,
+                                            )
                                           : null,
                                       border: Border(
                                         right: BorderSide(
-                                          color: Colors.amber.shade100,
+                                          color: AppColors.tint(
+                                            context.colors.warning,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -2376,11 +2305,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: isCurrentHour
-                                        ? const Color(0xFFFFFBEB)
+                                        ? AppColors.tint(context.colors.warning)
                                         : null,
                                     border: Border(
                                       right: BorderSide(
-                                        color: Colors.amber.shade100,
+                                        color: AppColors.tint(
+                                          context.colors.warning,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -2398,10 +2329,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         ),
                                         decoration: BoxDecoration(
                                           color: order.isOnHold
-                                              ? const Color(0xFFFEF3C7)
+                                              ? AppColors.tint(
+                                                  context.colors.warning,
+                                                )
                                               : (isCurrentHour
-                                                  ? const Color(0xFFFEF3C7)
-                                                  : const Color(0xFFFFFBEB)),
+                                                    ? AppColors.tint(
+                                                        context.colors.warning,
+                                                      )
+                                                    : AppColors.tint(
+                                                        context.colors.warning,
+                                                      )),
                                           borderRadius: BorderRadius.circular(
                                             6,
                                           ),
@@ -2409,8 +2346,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                             color: order.isOnHold
                                                 ? const Color(0xFFF59E0B)
                                                 : (isCurrentHour
-                                                    ? const Color(0xFFF59E0B)
-                                                    : const Color(0xFFFDE68A)),
+                                                      ? const Color(0xFFF59E0B)
+                                                      : AppColors.tintBorder(
+                                                          context
+                                                              .colors
+                                                              .warning,
+                                                        )),
                                           ),
                                         ),
                                         child: Column(
@@ -2425,8 +2366,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                               color: order.isOnHold
                                                   ? const Color(0xFFD97706)
                                                   : (isCurrentHour
-                                                      ? const Color(0xFFD97706)
-                                                      : const Color(0xFFB45309)),
+                                                        ? const Color(
+                                                            0xFFD97706,
+                                                          )
+                                                        : context
+                                                              .colors
+                                                              .warningStrong),
                                             ),
                                           ],
                                         ),
@@ -2454,12 +2399,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     if (AlbuminDose.isAlbumin(order)) {
       final albumin = await showDialog<AlbuminStart>(
         context: context,
-        builder: (_) => AlbuminStartDialog(order: order, witnesses: _witnessChoices()),
+        builder: (_) =>
+            AlbuminStartDialog(order: order, witnesses: _witnessChoices()),
       );
       if (albumin == null) return;
       await _transfusionStep(
         'Albumin Not Started',
-        () => _medController.startBolus(order: order, lotNumber: albumin.lotNumber, witnessId: albumin.witnessId),
+        () => _medController.startBolus(
+          order: order,
+          lotNumber: albumin.lotNumber,
+          witnessId: albumin.witnessId,
+        ),
       );
       return;
     }
@@ -2468,15 +2418,22 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     try {
       await _medController.startBolus(order: order);
     } catch (e) {
-      AppToast.snackbar('Bolus Not Started', e is StateError ? e.message : '$e',
-          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+      AppToast.snackbar(
+        'Bolus Not Started',
+        e is StateError ? e.message : '$e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+      );
     }
   }
 
   Future<void> _completeBolus(MedicationOrder order) async {
     final result = await showDialog<BolusCompletion>(
       context: context,
-      builder: (_) => BolusCompleteDialog(order: order, requireVitals: AlbuminDose.needsVitals(order)),
+      builder: (_) => BolusCompleteDialog(
+        order: order,
+        requireVitals: AlbuminDose.needsVitals(order),
+      ),
     );
     if (result == null) return;
     try {
@@ -2486,15 +2443,22 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         reassessment: result.reassessment,
       );
     } catch (e) {
-      AppToast.snackbar('Bolus Not Recorded', e is StateError ? e.message : '$e',
-          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+      AppToast.snackbar(
+        'Bolus Not Recorded',
+        e is StateError ? e.message : '$e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+      );
     }
   }
 
   Future<void> _recordPumpReading(MedicationOrder order) async {
     final reading = await showDialog<PumpReading>(
       context: context,
-      builder: (_) => PumpReadingDialog(order: order, bag: BagProgress.of(order, DateTime.now())),
+      builder: (_) => PumpReadingDialog(
+        order: order,
+        bag: BagProgress.of(order, DateTime.now()),
+      ),
     );
     if (reading == null) return;
     try {
@@ -2504,12 +2468,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         notes: reading.notes,
       );
     } catch (e) {
-      AppToast.snackbar('Pump Reading Not Recorded', e is StateError ? e.message : '$e',
-          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+      AppToast.snackbar(
+        'Pump Reading Not Recorded',
+        e is StateError ? e.message : '$e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+      );
     }
   }
 
-  Future<void> _giveReplacement(MedicationOrder order, ReplacementDose dose) async {
+  Future<void> _giveReplacement(
+    MedicationOrder order,
+    ReplacementDose dose,
+  ) async {
     final given = await showDialog<ReplacementGiven>(
       context: context,
       builder: (_) => ReplacementDoseDialog(order: order, dose: dose),
@@ -2523,32 +2494,50 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         notes: given.notes,
       );
     } catch (e) {
-      AppToast.snackbar('Replacement Not Recorded', e is StateError ? e.message : '$e',
-          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+      AppToast.snackbar(
+        'Replacement Not Recorded',
+        e is StateError ? e.message : '$e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+      );
     }
   }
 
   /// The other staff who may co-sign a blood unit's bedside check.
   Map<String, String> _witnessChoices() {
-    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    final auth = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>()
+        : null;
     final me = auth?.user.value?.uid;
-    final users = [...?auth?.userCache.values]..sort((a, b) => a.name.compareTo(b.name));
-    return {for (final u in users) if (u.uid != me) u.uid: u.name};
+    final users = [...?auth?.userCache.values]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return {
+      for (final u in users)
+        if (u.uid != me) u.uid: u.name,
+    };
   }
 
-  Future<void> _transfusionStep(String failure, Future<Object?> Function() step) async {
+  Future<void> _transfusionStep(
+    String failure,
+    Future<Object?> Function() step,
+  ) async {
     try {
       await step();
     } catch (e) {
-      AppToast.snackbar(failure, e is StateError ? e.message : '$e',
-          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+      AppToast.snackbar(
+        failure,
+        e is StateError ? e.message : '$e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+      );
     }
   }
 
   Future<void> _startTransfusionUnit(MedicationOrder order) async {
     final start = await showDialog<TransfusionStart>(
       context: context,
-      builder: (_) => TransfusionStartDialog(order: order, witnesses: _witnessChoices()),
+      builder: (_) =>
+          TransfusionStartDialog(order: order, witnesses: _witnessChoices()),
     );
     if (start == null) return;
     await _transfusionStep(
@@ -2564,7 +2553,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
-  Future<void> _recordTransfusionCheck(MedicationOrder order, TransfusionUnit unit) async {
+  Future<void> _recordTransfusionCheck(
+    MedicationOrder order,
+    TransfusionUnit unit,
+  ) async {
     final result = await showDialog<TransfusionVitals>(
       context: context,
       builder: (_) => TransfusionVitalsDialog(
@@ -2575,14 +2567,23 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       ),
     );
     if (result == null) return;
-    if (result.reactionSuspected) return _recordTransfusionReaction(order, unit);
+    if (result.reactionSuspected)
+      return _recordTransfusionReaction(order, unit);
     await _transfusionStep(
       'Check Not Recorded',
-      () => _medController.recordTransfusionCheck(order: order, unit: unit, vitals: result.vitals!, notes: result.notes),
+      () => _medController.recordTransfusionCheck(
+        order: order,
+        unit: unit,
+        vitals: result.vitals!,
+        notes: result.notes,
+      ),
     );
   }
 
-  Future<void> _completeTransfusionUnit(MedicationOrder order, TransfusionUnit unit) async {
+  Future<void> _completeTransfusionUnit(
+    MedicationOrder order,
+    TransfusionUnit unit,
+  ) async {
     final result = await showDialog<TransfusionVitals>(
       context: context,
       builder: (_) => TransfusionVitalsDialog(
@@ -2593,7 +2594,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       ),
     );
     if (result == null) return;
-    if (result.reactionSuspected) return _recordTransfusionReaction(order, unit);
+    if (result.reactionSuspected)
+      return _recordTransfusionReaction(order, unit);
     await _transfusionStep(
       'Unit Not Completed',
       () => _medController.completeTransfusionUnit(
@@ -2606,7 +2608,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
-  Future<void> _recordTransfusionReaction(MedicationOrder order, TransfusionUnit unit) async {
+  Future<void> _recordTransfusionReaction(
+    MedicationOrder order,
+    TransfusionUnit unit,
+  ) async {
     final result = await showDialog<TransfusionReactionRecord>(
       context: context,
       barrierDismissible: false,
@@ -2697,18 +2702,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       children: [
         Row(
           children: [
-            const Icon(
-              LucideIcons.activity,
-              color: AppTheme.action,
-              size: 18,
-            ),
+            const Icon(LucideIcons.activity, color: AppTheme.action, size: 18),
             const SizedBox(width: 6),
-            const Text(
+            Text(
               'Continuous Infusions',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
-                color: Color(0xFF1E40AF),
+                color: context.colors.infoStrong,
               ),
             ),
             const Spacer(),
@@ -2716,7 +2717,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               '${continuousOrders.length} active infusion${continuousOrders.length == 1 ? "" : "s"}',
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey.shade600,
+                color: context.colors.textMuted,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -2749,15 +2750,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       !d.contains('pause') &&
                       !d.contains('hold'));
             });
-            final isNeverStarted = !hasBeenStarted &&
+            final isNeverStarted =
+                !hasBeenStarted &&
                 (order.status == MedicationOrderStatus.onHold ||
                     order.currentInfusionRate == null);
-            final isPaused = !isNeverStarted &&
+            final isPaused =
+                !isNeverStarted &&
                 (statusStr == 'paused' ||
                     order.status == MedicationOrderStatus.onHold);
-            final isStopped = statusStr == 'stopped' ||
+            final isStopped =
+                statusStr == 'stopped' ||
                 order.status == MedicationOrderStatus.discontinued;
-            final isRunning = !isNeverStarted &&
+            final isRunning =
+                !isNeverStarted &&
                 !isPaused &&
                 !isStopped &&
                 order.status == MedicationOrderStatus.active;
@@ -2791,14 +2796,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               statusColor = const Color(0xFFD97706);
               statusLabel = 'PAUSED / ON HOLD';
             } else if (isStopped) {
-              statusColor = const Color(0xFF6B7280);
+              statusColor = context.colors.textMuted;
               statusLabel = 'STOPPED';
             }
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.colors.card,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: statusColor.withAlpha(80),
@@ -2806,7 +2811,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withAlpha(8),
+                    color: context.colors.textPrimary.withAlpha(8),
                     blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
@@ -2890,7 +2895,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 '${order.dose} ${order.unit} in $carrierStr • ${order.route}',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: Colors.grey.shade700,
+                                  color: context.colors.textSecondary,
                                 ),
                               ),
                               if (order.totalVolumeInfusedMl != null)
@@ -2898,7 +2903,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   'Infused: ${order.totalVolumeInfusedMl!.round()} mL (to last event)',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.grey.shade700,
+                                    color: context.colors.textSecondary,
                                   ),
                                 ),
                               if (FluidPurposeBadge.describe(order) != null)
@@ -2913,7 +2918,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           'Started: ${DateFormat('dd MMM, HH:mm').format(order.startAt)}',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey.shade600,
+                            color: context.colors.textMuted,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -2936,10 +2941,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 vertical: 8,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFEFF6FF),
+                                color: AppColors.tint(context.colors.info),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: const Color(0xFF93C5FD),
+                                  color: AppColors.tintBorder(
+                                    context.colors.info,
+                                  ),
                                 ),
                               ),
                               child: Row(
@@ -2954,12 +2961,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
+                                      Text(
                                         'CURRENT RUNNING RATE',
                                         style: TextStyle(
                                           fontSize: 9,
                                           fontWeight: FontWeight.bold,
-                                          color: Color(0xFF1E40AF),
+                                          color: context.colors.infoStrong,
                                         ),
                                       ),
                                       Text(
@@ -2990,7 +2997,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFF0FDF4),
+                                        color: AppColors.tint(
+                                          context.colors.success,
+                                        ),
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
                                           color: const Color(0xFF86EFAC),
@@ -3026,10 +3035,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFFFFBEB),
+                                        color: AppColors.tint(
+                                          context.colors.warning,
+                                        ),
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
-                                          color: const Color(0xFFFDE68A),
+                                          color: AppColors.tintBorder(
+                                            context.colors.warning,
+                                          ),
                                         ),
                                       ),
                                       child: Row(
@@ -3043,10 +3056,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           const SizedBox(width: 4),
                                           Text(
                                             'Safety Limits: ${minLimit ?? "0"} – ${maxLimit ?? "Max"}',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
-                                              color: Color(0xFF92400E),
+                                              color:
+                                                  context.colors.warningStrong,
                                             ),
                                           ),
                                         ],
@@ -3075,10 +3089,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             ),
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   LucideIcons.history,
                                   size: 13,
-                                  color: Color(0xFF6B7280),
+                                  color: context.colors.textMuted,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -3143,7 +3157,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                icon: const Icon(LucideIcons.playCircle, size: 14),
+                                icon: const Icon(
+                                  LucideIcons.playCircle,
+                                  size: 14,
+                                ),
                                 label: const Text('Resume Infusion'),
                                 onPressed: () => _openInfusionActionDialog(
                                   order,
@@ -3237,7 +3254,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             ),
                             if (widget.isPhysician) ...[
                               TextButton.icon(
-                                icon: const Icon(LucideIcons.slidersHorizontal, size: 14),
+                                icon: const Icon(
+                                  LucideIcons.slidersHorizontal,
+                                  size: 14,
+                                ),
                                 label: const Text(
                                   'Quick Titrate',
                                   style: TextStyle(fontSize: 12),
@@ -3288,12 +3308,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       children: [
         Row(
           children: [
-            const Text(
+            Text(
               '24-Hour Timeline Ribbon:',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF64748B),
+                color: context.colors.textMuted,
               ),
             ),
             const SizedBox(width: 6),
@@ -3307,9 +3327,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             const SizedBox(width: 8),
             _buildRibbonLegendChip(const Color(0xFFF59E0B), 'Paused'),
             const SizedBox(width: 8),
-            _buildRibbonLegendChip(const Color(0xFFCBD5E1), 'Inactive'),
+            _buildRibbonLegendChip(context.colors.borderStrong, 'Inactive'),
             const SizedBox(width: 8),
-            _buildRibbonLegendChip(const Color(0xFF64748B), 'Stopped'),
+            _buildRibbonLegendChip(context.colors.textMuted, 'Stopped'),
           ],
         ),
         const SizedBox(height: 5),
@@ -3318,7 +3338,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           decoration: BoxDecoration(
             color: const Color(0xFFF1F5F9),
             borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: const Color(0xFFCBD5E1)),
+            border: Border.all(color: context.colors.borderStrong),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(4),
@@ -3354,9 +3374,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         const SizedBox(width: 3),
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 9,
-            color: Color(0xFF64748B),
+            color: context.colors.textMuted,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -3408,15 +3428,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         (order.discontinuedAt != null &&
             order.discontinuedAt!.isBefore(slotStart))) {
       final stopTime = order.stopAt ?? order.discontinuedAt!;
-      segmentBg = const Color(0xFFE2E8F0);
-      textColor = const Color(0xFF64748B);
+      segmentBg = context.colors.border;
+      textColor = context.colors.textMuted;
       statusDesc =
           'Stopped / Discontinued at ${DateFormat('HH:mm').format(stopTime)}';
     }
     // 2. Inactive: Before order creation OR between when drug was added and first start
-    else if (firstStartMar == null || slotEnd.isBefore(firstStartMar.administeredTime!)) {
-      segmentBg = const Color(0xFFE2E8F0);
-      textColor = const Color(0xFF64748B);
+    else if (firstStartMar == null ||
+        slotEnd.isBefore(firstStartMar.administeredTime!)) {
+      segmentBg = context.colors.border;
+      textColor = context.colors.textMuted;
       final addedTimeStr = DateFormat('HH:mm').format(order.createdAt);
       statusDesc =
           'Inactive – Awaiting initial start by nurse (Prescribed at $addedTimeStr)';
@@ -3441,36 +3462,52 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         final isStopEvent = doseText.toLowerCase().contains('stop');
 
         if (isStopEvent) {
-          segmentBg = const Color(0xFFE2E8F0);
-          textColor = const Color(0xFF64748B);
+          segmentBg = context.colors.border;
+          textColor = context.colors.textMuted;
           statusDesc =
               'Stopped / Weaned at ${DateFormat('HH:mm').format(lastMar.administeredTime!)}';
         } else if (isPauseEvent) {
           // Paused interval
           segmentBg = isFutureHour
-              ? const Color(0xFFFEF3C7)
+              ? AppColors.tint(context.colors.warning)
               : const Color(0xFFF59E0B);
-          textColor = isFutureHour ? const Color(0xFF92400E) : Colors.white;
-          final pauseTimeStr = DateFormat('HH:mm').format(lastMar.administeredTime!);
+          textColor = isFutureHour
+              ? context.colors.warningStrong
+              : Colors.white;
+          final pauseTimeStr = DateFormat(
+            'HH:mm',
+          ).format(lastMar.administeredTime!);
           final reasonStr = lastMar.reasonNotGiven ?? lastMar.notes ?? 'Paused';
-          statusDesc = 'Paused / On Hold (Paused at $pauseTimeStr • $reasonStr)';
+          statusDesc =
+              'Paused / On Hold (Paused at $pauseTimeStr • $reasonStr)';
         } else {
           // Active interval: Rich continuous infusion information
           segmentBg = isFutureHour
-              ? const Color(0xFF93C5FD)
+              ? AppColors.tintBorder(context.colors.info)
               : const Color(0xFF2563EB);
           textColor = Colors.white;
-          final currentRate = lastMar.doseGiven ?? order.currentInfusionRate ?? order.infusionRate ?? order.schedule.infusionRate ?? 'Active rate';
-          final targetStr = order.titrationTarget ?? order.schedule.titrationTarget ?? 'None';
-          final carrier = (order.carrierFluid != null && order.carrierFluid!.isNotEmpty) ? ' in ${order.carrierFluid}' : '';
-          final concentration = order.schedule.concentration != null ? ' (${order.schedule.concentration})' : '';
+          final currentRate =
+              lastMar.doseGiven ??
+              order.currentInfusionRate ??
+              order.infusionRate ??
+              order.schedule.infusionRate ??
+              'Active rate';
+          final targetStr =
+              order.titrationTarget ?? order.schedule.titrationTarget ?? 'None';
+          final carrier =
+              (order.carrierFluid != null && order.carrierFluid!.isNotEmpty)
+              ? ' in ${order.carrierFluid}'
+              : '';
+          final concentration = order.schedule.concentration != null
+              ? ' (${order.schedule.concentration})'
+              : '';
           statusDesc = isFutureHour
               ? 'Active (Scheduled Infusion @ $currentRate)'
               : 'Active Running: ${order.medicationName}$concentration$carrier @ $currentRate | Target: $targetStr';
         }
       } else {
-        segmentBg = const Color(0xFFE2E8F0);
-        textColor = const Color(0xFF64748B);
+        segmentBg = context.colors.border;
+        textColor = context.colors.textMuted;
         statusDesc = 'Inactive – Awaiting start';
       }
     }
@@ -3487,10 +3524,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           border: Border(
             right: BorderSide(color: Colors.white.withAlpha(160), width: 1),
             top: isCurrentHour
-                ? const BorderSide(color: Color(0xFF1D4ED8), width: 2.5)
+                ? BorderSide(color: context.colors.infoStrong, width: 2.5)
                 : BorderSide.none,
             bottom: isCurrentHour
-                ? const BorderSide(color: Color(0xFF1D4ED8), width: 2.5)
+                ? BorderSide(color: context.colors.infoStrong, width: 2.5)
                 : BorderSide.none,
           ),
         ),
@@ -3503,8 +3540,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   width: 3,
                   height: 3,
                   margin: const EdgeInsets.only(bottom: 1),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF1D4ED8),
+                  decoration: BoxDecoration(
+                    color: context.colors.infoStrong,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -3513,7 +3550,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 style: TextStyle(
                   fontSize: 8.5,
                   fontWeight: isCurrentHour ? FontWeight.w900 : FontWeight.w600,
-                  color: isCurrentHour ? const Color(0xFF1D4ED8) : textColor,
+                  color: isCurrentHour ? context.colors.infoStrong : textColor,
                 ),
               ),
             ],
@@ -3544,17 +3581,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           );
 
     if (inactiveOrders.isEmpty) {
-      return _buildEmptyState(
-        icon: LucideIcons.archive,
-        title: 'No Discontinued or Completed Medications',
-        subtitle:
-            'All inactive, adjusted, or completed medication regimens for this encounter will appear here.',
-        color: const Color(0xFF64748B),
+      return _emptyLine(
+        'No medicine has been stopped or completed in this encounter.',
       );
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.all(12),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
       itemCount: inactiveOrders.length,
       itemBuilder: (ctx, idx) {
         final order = inactiveOrders[idx];
@@ -3616,20 +3651,20 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.colors.card,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isAdjusted
-                  ? const Color(0xFFFDE68A)
+                  ? AppColors.tintBorder(context.colors.warning)
                   : (isDiscontinued
-                        ? const Color(0xFFFECDD3)
+                        ? AppColors.tintBorder(context.colors.danger)
                         : (isCompleted
                               ? const Color(0xFFBFDBFE)
-                              : Colors.grey.shade300)),
+                              : context.colors.borderStrong)),
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
+                color: context.colors.textPrimary.withValues(alpha: 0.03),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -3646,11 +3681,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 decoration: BoxDecoration(
                   color: isAdjusted
-                      ? const Color(0xFFFFFBEB)
+                      ? AppColors.tint(context.colors.warning)
                       : (isDiscontinued
-                            ? const Color(0xFFFFF1F2)
+                            ? AppColors.tint(context.colors.danger)
                             : (isCompleted
-                                  ? const Color(0xFFEFF6FF)
+                                  ? AppColors.tint(context.colors.info)
                                   : Colors.grey.shade50)),
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(9),
@@ -3684,10 +3719,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             children: [
                               Text(
                                 '${order.medicationName} ${order.dose} ${order.unit}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
-                                  color: Color(0xFF0F172A),
+                                  color: context.colors.textPrimary,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -3698,8 +3733,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 ),
                                 decoration: BoxDecoration(
                                   color: isAdjusted
-                                      ? const Color(0xFFFEF3C7)
-                                      : const Color(0xFFE2E8F0),
+                                      ? AppColors.tint(context.colors.warning)
+                                      : context.colors.border,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
@@ -3708,8 +3743,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
                                     color: isAdjusted
-                                        ? const Color(0xFFB45309)
-                                        : const Color(0xFF475569),
+                                        ? context.colors.warningStrong
+                                        : context.colors.textSecondary,
                                   ),
                                 ),
                               ),
@@ -3717,9 +3752,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           ),
                           Text(
                             'Route: ${order.route} | Frequency: ${order.frequency} | Type: ${order.scheduleType.displayName}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF64748B),
+                              color: context.colors.textMuted,
                             ),
                           ),
                         ],
@@ -3732,21 +3767,23 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       ),
                       decoration: BoxDecoration(
                         color: isAdjusted
-                            ? const Color(0xFFFEF3C7)
+                            ? AppColors.tint(context.colors.warning)
                             : (isDiscontinued
                                   ? const Color(0xFFFFE4E6)
                                   : (isCompleted
                                         ? const Color(0xFFDBEAFE)
-                                        : Colors.grey.shade200)),
+                                        : context.colors.border)),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: isAdjusted
-                              ? const Color(0xFFFCD34D)
+                              ? AppColors.tintBorder(context.colors.warning)
                               : (isDiscontinued
                                     ? const Color(0xFFFDA4AF)
                                     : (isCompleted
-                                          ? const Color(0xFF93C5FD)
-                                          : Colors.grey.shade300)),
+                                          ? AppColors.tintBorder(
+                                              context.colors.info,
+                                            )
+                                          : context.colors.borderStrong)),
                         ),
                       ),
                       child: Text(
@@ -3757,12 +3794,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           color: isAdjusted
-                              ? const Color(0xFFB45309)
+                              ? context.colors.warningStrong
                               : (isDiscontinued
-                                    ? const Color(0xFF9F1239)
+                                    ? context.colors.dangerStrong
                                     : (isCompleted
-                                          ? const Color(0xFF1E40AF)
-                                          : Colors.grey.shade700)),
+                                          ? context.colors.infoStrong
+                                          : context.colors.textSecondary)),
                         ),
                       ),
                     ),
@@ -3872,17 +3909,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: isAdjusted
-                            ? const Color(0xFFFFFBEB)
+                            ? AppColors.tint(context.colors.warning)
                             : (isDiscontinued
-                                  ? const Color(0xFFFFF1F2)
-                                  : const Color(0xFFF8FAFC)),
+                                  ? AppColors.tint(context.colors.danger)
+                                  : context.colors.inset),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: isAdjusted
-                              ? const Color(0xFFFDE68A)
+                              ? AppColors.tintBorder(context.colors.warning)
                               : (isDiscontinued
-                                    ? const Color(0xFFFECDD3)
-                                    : const Color(0xFFE2E8F0)),
+                                    ? AppColors.tintBorder(
+                                        context.colors.danger,
+                                      )
+                                    : context.colors.border),
                         ),
                       ),
                       child: Row(
@@ -3897,15 +3936,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 ? const Color(0xFFD97706)
                                 : (isDiscontinued
                                       ? const Color(0xFFE11D48)
-                                      : const Color(0xFF64748B)),
+                                      : context.colors.textMuted),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: RichText(
                               text: TextSpan(
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: Color(0xFF334155),
+                                  color: context.colors.textSecondary,
                                 ),
                                 children: [
                                   TextSpan(
@@ -3915,10 +3954,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: isAdjusted
-                                          ? const Color(0xFFB45309)
+                                          ? context.colors.warningStrong
                                           : (isDiscontinued
-                                                ? const Color(0xFF9F1239)
-                                                : const Color(0xFF0F172A)),
+                                                ? context.colors.dangerStrong
+                                                : context.colors.textPrimary),
                                     ),
                                   ),
                                   TextSpan(text: endReason),
@@ -3937,27 +3976,29 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
+                          color: AppColors.tint(context.colors.warning),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFFCD34D)),
+                          border: Border.all(
+                            color: AppColors.tintBorder(context.colors.warning),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   LucideIcons.gitCommit,
                                   size: 14,
-                                  color: Color(0xFFB45309),
+                                  color: context.colors.warningStrong,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
                                   'What Changed in Version ${replacementOrder?.version ?? (order.version + 1)}:',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFFB45309),
+                                    color: context.colors.warningStrong,
                                   ),
                                 ),
                               ],
@@ -4045,19 +4086,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             children: [
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  color: Color(0xFF64748B),
+                  color: context.colors.textMuted,
                 ),
               ),
               const SizedBox(height: 1),
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF0F172A),
+                  color: context.colors.textPrimary,
                 ),
               ),
             ],
@@ -4069,15 +4110,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   Widget _buildMarHistoryView(MedicationChartProjection proj) {
     if (proj.marHistory.isEmpty) {
-      return _buildEmptyState(
-        icon: LucideIcons.history,
-        title: 'No Administration Logs Yet',
-        subtitle: 'History will automatically update as doses are documented.',
-      );
+      return _emptyLine('No dose has been charted yet.');
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
       itemCount: proj.marHistory.length,
       itemBuilder: (ctx, idx) {
         final mar = proj.marHistory[idx];
@@ -4124,32 +4163,6 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           ),
         );
       },
-    );
-  }
-
-  Widget _buildEmptyState({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    Color color = Colors.grey,
-  }) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 48, color: color),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(color: Colors.grey, fontSize: 13),
-          ),
-        ],
-      ),
     );
   }
 
@@ -4204,89 +4217,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   // ---------------------------------------------------------------------------
   // Action-Oriented Medication View
   // ---------------------------------------------------------------------------
-  Widget _buildActionOrientedView(MedicationChartProjection proj) {
-    return DefaultTabController(
-      length: 6,
-      child: Column(
-        children: [
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: TabBar(
-              isScrollable: true,
-              labelColor: const Color(0xFF059669),
-              unselectedLabelColor: Colors.grey.shade600,
-              indicatorColor: const Color(0xFF059669),
-              tabs: [
-                Tab(text: 'Due Now (${proj.dueNowSlots.length})'),
-                Tab(text: 'Upcoming (${proj.upcomingSlots.length})'),
-                Tab(
-                  text:
-                      'Completed (${proj.marHistory.where((m) => m.status.countsAsAdministered).length})',
-                ),
-                Tab(text: 'PRN Available (${proj.prnOrders.length})'),
-                Tab(
-                  text:
-                      'Held / Not Given (${proj.marHistory.where((m) => m.status != AdministrationStatus.given).length})',
-                ),
-                Tab(text: 'Continuous (${proj.continuousOrders.length})'),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: TabBarView(
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                _buildActionSlotsList(
-                  proj.dueNowSlots,
-                  'No medications currently due now.',
-                ),
-                _buildActionSlotsList(
-                  proj.upcomingSlots,
-                  'No upcoming medications due in next 6 hours.',
-                ),
-                _buildCompletedMarList(
-                  proj.marHistory
-                      .where((m) => m.status.countsAsAdministered)
-                      .toList(),
-                ),
-                _buildPrnActionList(proj.prnOrders),
-                _buildCompletedMarList(
-                  proj.marHistory
-                      .where((m) => m.status != AdministrationStatus.given)
-                      .toList(),
-                ),
-                _buildContinuousOrdersSection(proj.continuousOrders),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildActionSlotsList(
     List<MedicationChartSlot> slots,
     String emptyMessage,
   ) {
-    if (slots.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            emptyMessage,
-            style: const TextStyle(
-              color: Colors.grey,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-        ),
-      );
-    }
+    if (slots.isEmpty) return _emptyLine(emptyMessage);
 
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
       itemCount: slots.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, idx) {
@@ -4298,7 +4238,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             side: BorderSide(
               color: slot.isOverdue
                   ? Colors.red.shade300
-                  : Colors.grey.shade300,
+                  : context.colors.borderStrong,
             ),
           ),
           child: ListTile(
@@ -4309,7 +4249,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               child: Icon(
                 slot.isOverdue ? LucideIcons.alertTriangle : LucideIcons.clock,
                 color: slot.isOverdue
-                    ? Colors.red.shade800
+                    ? context.colors.dangerStrong
                     : Colors.blue.shade800,
                 size: 20,
               ),
@@ -4321,7 +4261,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (slot.order.formulation != null) Text(slot.order.formulation!),
+                if (slot.order.formulation != null)
+                  Text(slot.order.formulation!),
                 Text(
                   '${slot.order.dose} ${slot.order.unit} ${slot.order.route} • ${slot.order.frequency}',
                 ),
@@ -4329,25 +4270,35 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   'Scheduled Target: ${DateFormat('HH:mm').format(slot.scheduledTime)} (${slot.shiftName} Shift)',
                   style: TextStyle(
                     color: slot.isOverdue
-                        ? Colors.red.shade800
-                        : Colors.grey.shade700,
+                        ? context.colors.dangerStrong
+                        : context.colors.textSecondary,
                     fontWeight: slot.isOverdue
                         ? FontWeight.bold
                         : FontWeight.normal,
                     fontSize: 12,
                   ),
                 ),
+
+                // Under the details, not trailing: at a large text size on a
+                // phone a trailing button took the whole width.
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(LucideIcons.syringe, size: 16),
+                      label: const Text('Administer'),
+                      onPressed: () => _openAdministerDialog(slot.order, slot),
+                    ),
+                  ),
+                ),
               ],
             ),
-            trailing: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF059669),
-                foregroundColor: Colors.white,
-              ),
-              icon: const Icon(LucideIcons.syringe, size: 16),
-              label: const Text('Administer'),
-              onPressed: () => _openAdministerDialog(slot.order, slot),
-            ),
+
             onTap: () => _showOccurrenceDetailsDialog(slot),
           ),
         );
@@ -4355,84 +4306,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
-  Widget _buildCompletedMarList(List<MedicationAdministrationRecord> records) {
-    if (records.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'No administration records found.',
-            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
-          ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: records.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (ctx, idx) {
-        final mar = records[idx];
-        return Card(
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: _getStatusColor(
-                mar.status,
-              ).withValues(alpha: 0.2),
-              child: Icon(
-                _getStatusIcon(mar.status),
-                color: _getStatusColor(mar.status),
-                size: 20,
-              ),
-            ),
-            title: Text(
-              mar.medicationName ?? 'Medication',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Status: ${mar.status.displayName} • Dose: ${mar.doseGiven ?? "1 dose"} ${mar.routeUsed ?? ""}',
-                ),
-                Text(
-                  'Administered: ${mar.administeredTime != null ? DateFormat('MMM d, HH:mm').format(mar.administeredTime!) : "N/A"} by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                if (mar.reasonNotGiven != null &&
-                    mar.reasonNotGiven!.isNotEmpty)
-                  Text(
-                    'Reason: ${mar.reasonNotGiven}',
-                    style: const TextStyle(fontSize: 12, color: Colors.amber),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildPrnActionList(List<MedicationOrder> prnOrders) {
-    if (prnOrders.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'No active PRN medication orders.',
-            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
-          ),
-        ),
-      );
-    }
+    if (prnOrders.isEmpty) return _emptyLine('No PRN medicines are ordered.');
 
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
       itemCount: prnOrders.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, idx) {
@@ -4446,14 +4326,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             side: BorderSide(
               color: avail.isAvailable
                   ? const Color(0xFF10B981)
-                  : Colors.grey.shade300,
+                  : context.colors.borderStrong,
             ),
           ),
           child: ListTile(
             leading: CircleAvatar(
               backgroundColor: avail.isAvailable
-                  ? const Color(0xFFECFDF5)
-                  : Colors.grey.shade100,
+                  ? AppColors.tint(context.colors.success)
+                  : context.colors.fill,
               child: Icon(
                 LucideIcons.clockAlert,
                 color: avail.isAvailable
@@ -4474,7 +4354,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   '${order.dose} ${order.unit} ${order.route} PRN (${order.schedule.prnIndication ?? order.indication ?? "As Needed"})',
                 ),
                 const SizedBox(height: 4),
-                Row(
+                // The status and what is left wrap rather than overflow.
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -4483,8 +4367,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       ),
                       decoration: BoxDecoration(
                         color: avail.isAvailable
-                            ? const Color(0xFFECFDF5)
-                            : Colors.amber.shade50,
+                            ? AppColors.tint(context.colors.success)
+                            : AppColors.tint(context.colors.warning),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: avail.isAvailable
@@ -4498,12 +4382,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: avail.isAvailable
-                              ? const Color(0xFF065F46)
-                              : Colors.amber.shade900,
+                              ? context.colors.successStrong
+                              : context.colors.warningStrong,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Text(
                       avail.remainingDoses24h >= 0
                           ? 'Remaining: ${avail.remainingDoses24h} doses/24h'
@@ -4522,20 +4405,29 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       style: const TextStyle(fontSize: 11, color: Colors.red),
                     ),
                   ),
+
+                // Under the details, not trailing: at a large text size on a
+                // phone a trailing button took the whole width.
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: avail.isAvailable
+                            ? const Color(0xFF059669)
+                            : Colors.grey,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(LucideIcons.syringe, size: 16),
+                      label: const Text('Give PRN Dose'),
+                      onPressed: avail.isAvailable
+                          ? () => _openAdministerDialog(order)
+                          : null,
+                    ),
+                  ),
+                ),
               ],
-            ),
-            trailing: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: avail.isAvailable
-                    ? const Color(0xFF059669)
-                    : Colors.grey,
-                foregroundColor: Colors.white,
-              ),
-              icon: const Icon(LucideIcons.syringe, size: 16),
-              label: const Text('Give PRN Dose'),
-              onPressed: avail.isAvailable
-                  ? () => _openAdministerDialog(order)
-                  : null,
             ),
           ),
         );
@@ -4569,7 +4461,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   if (slot.order.formulation != null)
                     Text(
                       slot.order.formulation!,
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.colors.textMuted,
+                      ),
                     ),
                 ],
               ),
@@ -4639,7 +4534,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   ),
                 if (slot.administrationRecord!.notes != null &&
                     slot.administrationRecord!.notes!.isNotEmpty)
-                  _buildDetailRow(ctx, 'Notes', slot.administrationRecord!.notes!),
+                  _buildDetailRow(
+                    ctx,
+                    'Notes',
+                    slot.administrationRecord!.notes!,
+                  ),
               ],
             ],
           ),
@@ -4725,8 +4624,12 @@ class _MarGridDimensions {
 
   factory _MarGridDimensions.of(BuildContext context) {
     double s(double logical) => AppDimensions.scaled(context, logical);
+    // The pinned column grows with the text but never past 45% of the
+    // screen: on a phone at a large text size it was wider than the screen,
+    // with no room left for a single hour.
+    final screen = MediaQuery.sizeOf(context).width;
     return _MarGridDimensions(
-      regimenWidth: s(240),
+      regimenWidth: s(240).clamp(0.0, screen * 0.45),
       headerHeight: s(40),
       hourWidth: s(56),
       nurseRowHeight: s(76),

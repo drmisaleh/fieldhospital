@@ -1107,22 +1107,15 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 // No page scroll: the chart inside fills its box
                                 // and scrolls itself, and a scroll view around
                                 // that one would swallow every drag over it.
+                                // No width cap: the 24-hour grid is wider
+                                // than any screen, so every pixel is an hour
+                                // less to scroll.
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  child: Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1400,
-                                      ),
-                                      child: EncounterMedicationsTab(
-                                        patient: activePatient,
-                                        encounter: encounter,
-                                        canEdit: canEdit,
-                                      ),
-                                    ),
+                                  padding: const EdgeInsets.all(AppSpacing.sm),
+                                  child: EncounterMedicationsTab(
+                                    patient: activePatient,
+                                    encounter: encounter,
+                                    canEdit: canEdit,
                                   ),
                                 ),
 
