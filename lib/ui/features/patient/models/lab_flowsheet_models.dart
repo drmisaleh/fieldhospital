@@ -23,11 +23,21 @@ class LabFlowsheetColumn {
   final bool isExternal;
   final String? externalFacility;
 
+  /// The encounter the order belongs to; null when the results do not say.
+  final String? encounterId;
+
+  /// Whether the order belongs to an encounter other than the one the
+  /// flowsheet is opened from: the flowsheet shows every result the patient
+  /// has, and a value from an earlier visit must not read as this one's.
+  final bool isOtherEncounter;
+
   LabFlowsheetColumn({
     required this.timestamp,
     this.actionId,
     this.isExternal = false,
     this.externalFacility,
+    this.encounterId,
+    this.isOtherEncounter = false,
   });
 
   String get formattedDateTime => DateFormat('d MMM HH:mm').format(timestamp);
@@ -41,7 +51,8 @@ class LabFlowsheetColumn {
           runtimeType == other.runtimeType &&
           timestamp.difference(other.timestamp).abs().inMinutes < 2 &&
           (actionId == null || other.actionId == null || actionId == other.actionId) &&
-          isExternal == other.isExternal;
+          isExternal == other.isExternal &&
+          encounterId == other.encounterId;
 
   @override
   int get hashCode =>
@@ -178,6 +189,7 @@ class LabFlowsheetMatrix {
     bool abnormalOnly = false,
     String searchQuery = '',
     DateTime? admissionDate,
+    String? currentEncounterId,
     DateTime? now,
   }) {
     if (allResults.isEmpty) {
@@ -243,11 +255,17 @@ class LabFlowsheetMatrix {
       ..sort((a, b) => columnTime(b).compareTo(columnTime(a)));
 
     for (final r in sortedByTimeDesc) {
+      final encounterId = r.encounterId.isNotEmpty ? r.encounterId : null;
       final col = LabFlowsheetColumn(
         timestamp: columnTime(r),
         actionId: r.actionId.isNotEmpty ? r.actionId : null,
         isExternal: r.isExternal,
         externalFacility: r.externalFacility,
+        encounterId: encounterId,
+        isOtherEncounter: encounterId != null &&
+            currentEncounterId != null &&
+            currentEncounterId.isNotEmpty &&
+            encounterId != currentEncounterId,
       );
       if (!columnList.contains(col)) {
         columnList.add(col);
@@ -324,7 +342,11 @@ class LabFlowsheetMatrix {
           if (col.actionId != null && r.actionId.isNotEmpty) {
             return r.actionId == col.actionId;
           }
-          return columnTime(r).difference(col.timestamp).abs().inMinutes < 5;
+          // A result on no order joins the column drawn at its time, but
+          // never one of another encounter.
+          final encounterId = r.encounterId.isNotEmpty ? r.encounterId : null;
+          return encounterId == col.encounterId &&
+              columnTime(r).difference(col.timestamp).abs().inMinutes < 5;
         }).firstOrNull;
 
         rowCells[col] = LabFlowsheetCell(

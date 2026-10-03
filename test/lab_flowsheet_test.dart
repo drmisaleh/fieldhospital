@@ -18,6 +18,7 @@ void main() {
     LabResultFlag flag = LabResultFlag.normal,
     DateTime? reportedAt,
     String actionId = 'act1',
+    String encounterId = 'enc1',
     bool isExternal = false,
     String? externalFacility,
     DateTime? externalCollectedAt,
@@ -26,7 +27,7 @@ void main() {
       id: id,
       actionId: actionId,
       patientId: 'pat1',
-      encounterId: 'enc1',
+      encounterId: encounterId,
       componentCode: code,
       componentName: name,
       numericValue: numVal,
@@ -215,6 +216,56 @@ void main() {
       final rows = matrix.panels.expand((p) => p.rows).toList();
       expect(rows.length, 1);
       expect(rows.first.componentCode, 'plt');
+    });
+
+    test('marks the columns of orders from another encounter', () {
+      final results = [
+        createResult(id: 'r1', code: 'hb', name: 'Hemoglobin', numVal: 12.0,
+            reportedAt: now.subtract(const Duration(days: 40)), actionId: 'old', encounterId: 'enc-er'),
+        createResult(id: 'r2', code: 'hb', name: 'Hemoglobin', numVal: 13.5,
+            reportedAt: now.subtract(const Duration(hours: 2)), actionId: 'new'),
+        // A result that names no encounter is never said to be another's.
+        createResult(id: 'r3', code: 'hb', name: 'Hemoglobin', numVal: 13.1,
+            reportedAt: now.subtract(const Duration(hours: 6)), actionId: 'legacy', encounterId: ''),
+      ];
+
+      final matrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        currentEncounterId: 'enc1',
+        now: now,
+      );
+      expect(
+        {for (final c in matrix.columns) c.actionId: c.isOtherEncounter},
+        {'new': false, 'legacy': false, 'old': true},
+      );
+      expect(matrix.columns.last.encounterId, 'enc-er');
+
+      // Opened from no encounter, nothing is marked.
+      final unscoped = LabFlowsheetMatrix.build(allResults: results, now: now);
+      expect(unscoped.columns.any((c) => c.isOtherEncounter), isFalse);
+    });
+
+    test('a result on no order joins no column of another encounter', () {
+      final at = now.subtract(const Duration(hours: 1));
+      final results = [
+        createResult(id: 'u1', code: 'na', name: 'Sodium', numVal: 140, reportedAt: at, actionId: ''),
+        createResult(id: 'u2', code: 'k', name: 'Potassium', numVal: 4.1, reportedAt: at, actionId: '', encounterId: 'enc-er'),
+      ];
+      final matrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        currentEncounterId: 'enc1',
+        now: now,
+      );
+      expect(matrix.columns, hasLength(2));
+      final rows = {
+        for (final r in matrix.panels.expand((p) => p.rows)) r.componentCode: r,
+      };
+      final other = matrix.columns.firstWhere((c) => c.isOtherEncounter);
+      final own = matrix.columns.firstWhere((c) => !c.isOtherEncounter);
+      expect(rows['k']!.cells[other]!.displayValue, '4.1');
+      expect(rows['k']!.cells[own]!.hasValue, isFalse);
+      expect(rows['na']!.cells[own]!.displayValue, '140');
+      expect(rows['na']!.cells[other]!.hasValue, isFalse);
     });
 
     test('marks external lab results and columns with isExternal and externalFacility', () {
