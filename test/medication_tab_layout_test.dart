@@ -104,6 +104,7 @@ void main() {
       order('Morphine', schedule: const MedicationSchedule(kind: ScheduleKind.prn, minIntervalMinutes: 240)),
       order('Adrenaline', schedule: const MedicationSchedule(kind: ScheduleKind.oneTime)),
       order('Amoxicillin', kind: MedicationOrderKind.prescription, route: 'PO'),
+      order('Piperacillin-tazobactam', status: MedicationOrderStatus.discontinued),
     ]);
     await tester.pump(const Duration(seconds: 1));
   }
@@ -193,6 +194,54 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('History: doses by day with why one was held, and ended orders on their own page', (tester) async {
+    await pumpTab(tester);
+    final meds = PatientScope.medicationsFor('p1');
+    MedicationAdministrationRecord dose(String id, AdministrationStatus status, DateTime at, {String? why}) =>
+        MedicationAdministrationRecord(
+          id: id,
+          medicationOrderId: 'Ceftriaxone',
+          patientId: 'p1',
+          encounterId: 'e1',
+          status: status,
+          administeredTime: at,
+          doseGiven: '1',
+          administeredDoseUnit: 'g',
+          routeUsed: 'IV',
+          reasonNotGiven: why,
+          createdAt: at,
+        );
+    final today = DateTime(now.year, now.month, now.day, 8);
+    meds.administrations.assignAll([
+      dose('d1', AdministrationStatus.given, today),
+      dose('d2', AdministrationStatus.held, today.subtract(const Duration(days: 1)), why: 'Nil by mouth for theatre'),
+    ]);
+    meds.orders.add(order('Metoclopramide', status: MedicationOrderStatus.discontinued));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tap(tester, find.byKey(const Key('mar-history-open')));
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
+    expect(find.text('Why: Nil by mouth for theatre'), findsOneWidget);
+    // Newest first.
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('mar-history-dose-d1'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('mar-history-dose-d2'))).dy),
+    );
+
+    // The status chips narrow the list.
+    await tap(tester, find.byKey(const ValueKey('mar-history-status-held')));
+    expect(find.byKey(const ValueKey('mar-history-dose-d1')), findsNothing);
+    expect(find.byKey(const ValueKey('mar-history-dose-d2')), findsOneWidget);
+
+    // Ended orders are a page of their own, not under every dose.
+    await tap(tester, find.textContaining('Stopped and completed (2)'));
+    expect(find.byKey(const Key('mar-history-orders')), findsOneWidget);
+    expect(find.textContaining('Metoclopramide'), findsWidgets);
+    expect(find.byKey(const Key('mar-history-doses')), findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets('Given here and Take home are two panes, one at a time', (tester) async {
     await pumpTab(tester);
     expect(find.byKey(const ValueKey('prescription-Amoxicillin')), findsNothing);
@@ -226,6 +275,7 @@ void main() {
         await filter(tester, f);
       }
       await tap(tester, find.byKey(const Key('mar-history-open')));
+      await tap(tester, find.textContaining('Stopped and completed'));
       await tap(tester, find.byTooltip('Close'));
       await tap(tester, find.textContaining('Take home'));
       FlutterError.onError = old;

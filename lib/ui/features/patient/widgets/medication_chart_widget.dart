@@ -53,6 +53,9 @@ class MedicationChartWidget extends StatefulWidget {
   State<MedicationChartWidget> createState() => _MedicationChartWidgetState();
 }
 
+/// The history sheet's two pages.
+enum _HistoryPage { doses, orders }
+
 class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   late MedicationController _medController;
   final ScrollController _matrixScrollController = ScrollController();
@@ -828,42 +831,53 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   /// the orders stopped or finished. From the side on a wide screen, from
   /// the bottom on a phone.
   void _openHistory() {
-    Widget body(BuildContext sheetContext) => Obx(() {
-      final proj = _medController.chartProjection.value;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.md,
-              AppSpacing.sm,
-              0,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Medication history',
-                    style: context.text.dialogTitle,
+    // The sheet's own choices: which page, and which statuses of dose.
+    var page = _HistoryPage.doses;
+    AdministrationStatus? status;
+    Widget body(BuildContext sheetContext) => StatefulBuilder(
+      builder: (sheetContext, setSheet) => Obx(() {
+        final proj = _medController.chartProjection.value;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.sm,
+                0,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Medication history',
+                      style: context.text.dialogTitle,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  icon: const Icon(LucideIcons.x, size: AppDimensions.iconLg),
-                  onPressed: () => Navigator.of(sheetContext).pop(),
-                ),
-              ],
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(LucideIcons.x, size: AppDimensions.iconLg),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: proj == null
-                ? const AppLoadingState()
-                : _buildHistoryView(proj),
-          ),
-        ],
-      );
-    });
+            Expanded(
+              child: proj == null
+                  ? const AppLoadingState()
+                  : _buildHistoryView(
+                      proj,
+                      page: page,
+                      status: status,
+                      onPage: (p) => setSheet(() => page = p),
+                      onStatus: (s) => setSheet(() => status = s),
+                    ),
+            ),
+          ],
+        );
+      }),
+    );
 
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.navigation;
     if (wide) {
@@ -980,18 +994,287 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   /// What has happened: every dose charted (given, held, refused), and the
   /// orders stopped or finished.
-  Widget _buildHistoryView(MedicationChartProjection proj) {
-    return SingleChildScrollView(
+  /// What has happened, on two pages so neither is buried under the other:
+  /// the doses charted, by day and newest first, and the orders that have
+  /// stopped or finished.
+  Widget _buildHistoryView(
+    MedicationChartProjection proj, {
+    required _HistoryPage page,
+    required AdministrationStatus? status,
+    required ValueChanged<_HistoryPage> onPage,
+    required ValueChanged<AdministrationStatus?> onStatus,
+  }) {
+    final ended = _endedOrders();
+    final switcher = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: AppTabBar<_HistoryPage>(
+          tabKey: const Key('mar-history-page'),
+          fitContent: true,
+          selectedValue: page,
+          items: [
+            AppTabItem(
+              value: _HistoryPage.doses,
+              label: 'Doses (${proj.marHistory.length})',
+              icon: LucideIcons.syringe,
+            ),
+            AppTabItem(
+              value: _HistoryPage.orders,
+              label: 'Stopped and completed (${ended.length})',
+              icon: LucideIcons.archive,
+            ),
+          ],
+          onSelected: onPage,
+        ),
+      ),
+    );
+
+    return Column(
       key: const Key('mar-history'),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        switcher,
+        Expanded(
+          child: page == _HistoryPage.doses
+              ? _buildDoseHistory(proj, status, onStatus)
+              : SingleChildScrollView(
+                  key: const Key('mar-history-orders'),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.lg,
+                  ),
+                  child: _buildCompletedDiscontinuedOrdersView(),
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// The orders of this encounter that have stopped or finished, the
+  /// latest first. Prescriptions are listed with the prescriptions.
+  List<MedicationOrder> _endedOrders() => _medController.orders
+      .where(
+        (o) =>
+            !o.isPrescription &&
+            (o.status == MedicationOrderStatus.discontinued ||
+                o.status == MedicationOrderStatus.completed ||
+                o.status == MedicationOrderStatus.cancelled),
+      )
+      .toList();
+
+  /// When a charted dose happened: given, or else when it was due.
+  static DateTime _doseTime(MedicationAdministrationRecord m) =>
+      m.administeredTime ?? m.scheduledTime ?? m.createdAt;
+
+  /// Every dose charted, newest first, under a line for each day; the
+  /// status chips say how many of each there are and narrow the list.
+  Widget _buildDoseHistory(
+    MedicationChartProjection proj,
+    AdministrationStatus? status,
+    ValueChanged<AdministrationStatus?> onStatus,
+  ) {
+    final all = [...proj.marHistory]
+      ..sort((a, b) => _doseTime(b).compareTo(_doseTime(a)));
+    if (all.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        child: _emptyLine('No dose has been charted yet.'),
+      );
+    }
+    final counts = <AdministrationStatus, int>{};
+    for (final m in all) {
+      counts[m.status] = (counts[m.status] ?? 0) + 1;
+    }
+    final shown = status == null
+        ? all
+        : all.where((m) => m.status == status).toList();
+
+    // Day lines and doses, in one lazily built list.
+    final entries = <Object>[];
+    DateTime? day;
+    for (final m in shown) {
+      final t = _doseTime(m);
+      final d = DateTime(t.year, t.month, t.day);
+      if (day != d) entries.add(day = d);
+      entries.add(m);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: Wrap(
+            key: const Key('mar-history-statuses'),
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              ChoiceChip(
+                label: Text('All ${all.length}'),
+                selected: status == null,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => onStatus(null),
+              ),
+              for (final s in AdministrationStatus.values)
+                if ((counts[s] ?? 0) > 0)
+                  ChoiceChip(
+                    key: ValueKey('mar-history-status-${s.name}'),
+                    avatar: Icon(
+                      _getStatusIcon(s),
+                      size: AppDimensions.iconXs,
+                      color: _getStatusColor(s),
+                    ),
+                    label: Text('${s.displayName} ${counts[s]}'),
+                    selected: status == s,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => onStatus(status == s ? null : s),
+                  ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            key: const Key('mar-history-doses'),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            itemCount: entries.length,
+            itemBuilder: (_, i) {
+              final e = entries[i];
+              return e is DateTime
+                  ? _doseDayLine(e)
+                  : _doseRow(e as MedicationAdministrationRecord, proj);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _doseDayLine(DateTime day) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final label = day == today
+        ? 'Today'
+        : day == today.subtract(const Duration(days: 1))
+        ? 'Yesterday'
+        : DateFormat('EEEE d MMMM').format(day);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md, bottom: AppSpacing.xs),
+      child: Text(label, style: context.text.overline),
+    );
+  }
+
+  /// One dose: when, what and how much, who charted it, and why, for a
+  /// dose not given.
+  Widget _doseRow(
+    MedicationAdministrationRecord mar,
+    MedicationChartProjection proj,
+  ) {
+    final colors = context.colors;
+    final order =
+        _medController.orders.firstWhereOrNull(
+          (o) => o.id == mar.medicationOrderId,
+        ) ??
+        proj.activeOrders.firstWhereOrNull(
+          (o) => o.id == mar.medicationOrderId,
+        );
+    final drug = order?.medicationName.isNotEmpty == true
+        ? order!.medicationName
+        : (mar.medicationName?.isNotEmpty == true
+              ? mar.medicationName!
+              : 'Medication');
+    final dose = [
+      if (mar.doseGiven?.isNotEmpty == true)
+        '${mar.doseGiven} ${mar.administeredDoseUnit ?? ''}'.trim()
+      else if (order != null)
+        '${order.dose} ${order.unit}'.trim(),
+      mar.routeUsed ?? order?.route,
+      if (mar.eventType?.isNotEmpty == true) mar.eventType,
+    ].whereType<String>().where((x) => x.isNotEmpty).join(' · ');
+    final by = mar.administeredById == null
+        ? null
+        : Get.find<AuthController>().getUserName(
+            mar.administeredById,
+            fallback: 'Nurse',
+          );
+    final why = mar.reasonNotGiven?.trim();
+    final note = mar.notes?.trim();
+    final hue = _getStatusColor(mar.status);
+
+    return Container(
+      key: ValueKey('mar-history-dose-${mar.id}'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.divider)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionTitle('Doses charted', proj.marHistory.length),
-          _buildMarHistoryView(proj),
-          const SizedBox(height: AppSpacing.lg),
-          _sectionTitle('Stopped and completed orders', null),
-          _buildCompletedDiscontinuedOrdersView(),
+          SizedBox(
+            width: AppDimensions.scaled(context, 48),
+            child: Text(
+              DateFormat('HH:mm').format(_doseTime(mar)),
+              style: context.text.clinicalMeta,
+            ),
+          ),
+          AppIconTile(
+            icon: _getStatusIcon(mar.status),
+            color: hue,
+            size: AppIconTileSize.small,
+            circle: true,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(drug, style: context.text.clinicalValue),
+                    if (mar.status != AdministrationStatus.given)
+                      AppBadge(label: mar.status.displayName, color: hue),
+                  ],
+                ),
+                if (dose.isNotEmpty) Text(dose, style: context.text.bodySmall),
+                if (by != null)
+                  Text(
+                    mar.status == AdministrationStatus.given
+                        ? 'Given by $by'
+                        : 'Charted by $by',
+                    style: context.text.caption,
+                  ),
+                if (why != null && why.isNotEmpty)
+                  Text(
+                    'Why: $why',
+                    style: context.text.bodySmall.copyWith(color: hue),
+                  ),
+                if (note != null && note.isNotEmpty)
+                  Text(
+                    note,
+                    style: context.text.bodySmall.copyWith(
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -3608,21 +3891,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   // Completed & Discontinued Medications View
   // ---------------------------------------------------------------------------
   Widget _buildCompletedDiscontinuedOrdersView() {
-    final inactiveOrders =
-        _medController.orders
-            .where(
-              (o) =>
-                  !o.isPrescription &&
-                  (o.status == MedicationOrderStatus.discontinued ||
-                      o.status == MedicationOrderStatus.completed ||
-                      o.status == MedicationOrderStatus.cancelled),
-            )
-            .toList()
-          ..sort(
-            (a, b) => (b.discontinuedAt ?? b.stopAt ?? b.updatedAt).compareTo(
-              a.discontinuedAt ?? a.stopAt ?? a.updatedAt,
-            ),
-          );
+    final inactiveOrders = _endedOrders()
+      ..sort(
+        (a, b) => (b.discontinuedAt ?? b.stopAt ?? b.updatedAt).compareTo(
+          a.discontinuedAt ?? a.stopAt ?? a.updatedAt,
+        ),
+      );
 
     if (inactiveOrders.isEmpty) {
       return _emptyLine(
@@ -3759,7 +4033,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            // Wraps on a narrow sheet; the status goes with the name.
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.xxs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 '${order.medicationName} ${order.dose} ${order.unit}',
@@ -3769,7 +4047,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                   color: context.colors.textPrimary,
                                 ),
                               ),
-                              const SizedBox(width: 8),
+
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 6,
@@ -3792,6 +4070,55 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                   ),
                                 ),
                               ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isAdjusted
+                                      ? AppColors.tint(context.colors.warning)
+                                      : (isDiscontinued
+                                            ? const Color(0xFFFFE4E6)
+                                            : (isCompleted
+                                                  ? const Color(0xFFDBEAFE)
+                                                  : context.colors.border)),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isAdjusted
+                                        ? AppColors.tintBorder(
+                                            context.colors.warning,
+                                          )
+                                        : (isDiscontinued
+                                              ? const Color(0xFFFDA4AF)
+                                              : (isCompleted
+                                                    ? AppColors.tintBorder(
+                                                        context.colors.info,
+                                                      )
+                                                    : context
+                                                          .colors
+                                                          .borderStrong)),
+                                  ),
+                                ),
+                                child: Text(
+                                  isAdjusted
+                                      ? 'ADJUSTED (REPLACED BY v${replacementOrder?.version ?? (order.version + 1)})'
+                                      : order.status.displayName.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: isAdjusted
+                                        ? context.colors.warningStrong
+                                        : (isDiscontinued
+                                              ? context.colors.dangerStrong
+                                              : (isCompleted
+                                                    ? context.colors.infoStrong
+                                                    : context
+                                                          .colors
+                                                          .textSecondary)),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                           Text(
@@ -3802,49 +4129,6 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isAdjusted
-                            ? AppColors.tint(context.colors.warning)
-                            : (isDiscontinued
-                                  ? const Color(0xFFFFE4E6)
-                                  : (isCompleted
-                                        ? const Color(0xFFDBEAFE)
-                                        : context.colors.border)),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isAdjusted
-                              ? AppColors.tintBorder(context.colors.warning)
-                              : (isDiscontinued
-                                    ? const Color(0xFFFDA4AF)
-                                    : (isCompleted
-                                          ? AppColors.tintBorder(
-                                              context.colors.info,
-                                            )
-                                          : context.colors.borderStrong)),
-                        ),
-                      ),
-                      child: Text(
-                        isAdjusted
-                            ? 'ADJUSTED (REPLACED BY v${replacementOrder?.version ?? (order.version + 1)})'
-                            : order.status.displayName.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isAdjusted
-                              ? context.colors.warningStrong
-                              : (isDiscontinued
-                                    ? context.colors.dangerStrong
-                                    : (isCompleted
-                                          ? context.colors.infoStrong
-                                          : context.colors.textSecondary)),
-                        ),
                       ),
                     ),
                   ],
@@ -4152,64 +4436,6 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     );
   }
 
-  Widget _buildMarHistoryView(MedicationChartProjection proj) {
-    if (proj.marHistory.isEmpty) {
-      return _emptyLine('No dose has been charted yet.');
-    }
-
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      itemCount: proj.marHistory.length,
-      itemBuilder: (ctx, idx) {
-        final mar = proj.marHistory[idx];
-        final order =
-            _medController.orders.firstWhereOrNull(
-              (o) => o.id == mar.medicationOrderId,
-            ) ??
-            proj.activeOrders.firstWhereOrNull(
-              (o) => o.id == mar.medicationOrderId,
-            );
-
-        final drugName =
-            (order?.medicationName != null && order!.medicationName.isNotEmpty)
-            ? order.medicationName
-            : ((mar.medicationName != null && mar.medicationName!.isNotEmpty)
-                  ? mar.medicationName!
-                  : 'Medication');
-
-        final adminTimeStr = mar.administeredTime != null
-            ? _formatDateTime(mar.administeredTime!)
-            : 'Unknown';
-
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: _getStatusColor(
-                mar.status,
-              ).withValues(alpha: 0.15),
-              child: Icon(
-                _getStatusIcon(mar.status),
-                color: _getStatusColor(mar.status),
-                size: 20,
-              ),
-            ),
-            title: Text(
-              '$drugName • ${mar.status.displayName}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(
-              'Administered by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")} at $adminTimeStr\nDose: ${mar.doseGiven ?? 'N/A'} via ${mar.routeUsed ?? 'N/A'}${mar.notes != null && mar.notes!.isNotEmpty ? ' • Note: ${mar.notes}' : ''}',
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Color _getStatusColor(AdministrationStatus status) {
     switch (status) {
       case AdministrationStatus.given:
@@ -4217,15 +4443,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       case AdministrationStatus.held:
         return context.colors.warning;
       case AdministrationStatus.missed:
-        return Colors.orange;
+        return context.colors.warningStrong;
       case AdministrationStatus.refused:
         return context.colors.danger;
       case AdministrationStatus.delayed:
-        return Colors.purple;
+        return context.colors.info;
       case AdministrationStatus.notAvailable:
-        return Colors.grey;
+        return context.colors.textMuted;
       case AdministrationStatus.scheduled:
-        return Colors.blue;
+        return context.colors.info;
     }
   }
 
@@ -4246,16 +4472,6 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       case AdministrationStatus.scheduled:
         return LucideIcons.calendar;
     }
-  }
-
-  String _formatTime(DateTime dt) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-
-  String _formatDateTime(DateTime dt) {
-    return '${dt.day}/${dt.month} ${_formatTime(dt)}';
   }
 
   // ---------------------------------------------------------------------------
