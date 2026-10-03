@@ -1501,9 +1501,11 @@ class MedicationOrder {
       // column the database may not have yet (20260911234000).
       if (drugProductId != null) 'drugProductId': drugProductId,
       if (formulation != null) 'formulation': formulation, // likewise (20260913000000)
-      // Only for a prescription, likewise (20260914000000); an administered
-      // order is the column's default.
-      if (orderKind != MedicationOrderKind.administered) 'orderKind': orderKind.dbValue,
+      // Always, though administered is the column's default: the plan and
+      // order functions insert through jsonb_populate_record, which leaves a
+      // key the map does not carry null rather than defaulted, and
+      // order_kind is not null (20261111100000).
+      'orderKind': orderKind.dbValue,
       if (supplySource != null) 'supplySource': supplySource!.dbValue,
       'verificationStatus': verificationStatus.name,
       'verifiedBy': verifiedBy,

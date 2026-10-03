@@ -87,11 +87,13 @@ const _syrup = DrugProduct(
 void main() {
   group('MedicationOrder kind', () {
     test(
-      'an order is administered unless it says otherwise, and keeps that out of its map',
+      'an order is administered unless it says otherwise, and says so in its map',
       () {
         final order = _order(kind: MedicationOrderKind.administered);
         expect(order.isPrescription, isFalse);
-        expect(order.toMap().containsKey('orderKind'), isFalse);
+        // The plan functions insert through jsonb_populate_record: a key
+        // left out arrives null, not as the column's default.
+        expect(order.toMap()['orderKind'], 'administered');
         expect(order.toMap().containsKey('supplySource'), isFalse);
         final restored = MedicationOrder.fromMap(order.toMap());
         expect(restored.orderKind, MedicationOrderKind.administered);
