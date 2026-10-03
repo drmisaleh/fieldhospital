@@ -185,6 +185,40 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a STAT card says what to give, why, and how long it has waited', (tester) async {
+    await pumpTab(tester);
+    final meds = PatientScope.medicationsFor('p1');
+    final i = meds.orders.indexWhere((o) => o.id == 'Adrenaline');
+    meds.orders[i] = meds.orders[i].copyWith(
+      dose: '0.5',
+      unit: 'mg',
+      route: 'IM',
+      indication: 'Anaphylaxis',
+      allergyOverrideReason: 'No alternative',
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const Key('mar-stat')), findsOneWidget);
+    expect(find.text('STAT: give now'), findsOneWidget);
+    expect(find.text('0.5 mg · IM · once, now'), findsOneWidget);
+    expect(find.text('For: Anaphylaxis'), findsOneWidget);
+    expect(find.text('Allergy overridden: No alternative'), findsOneWidget);
+
+    // Ordered an hour ago: past half an hour, so it is red.
+    final waiting = find.descendant(
+      of: find.byKey(const ValueKey('mar-stat-waiting-Adrenaline')),
+      matching: find.byType(Text),
+    );
+    expect(tester.widget<Text>(waiting).data, contains('waiting 1 h'));
+    expect(tester.widget<Text>(waiting).style?.color, AppColors.light.danger);
+
+    // On a laptop Give now sits beside the details, not under them.
+    final give = tester.getCenter(find.byKey(const ValueKey('mar-stat-give-Adrenaline')));
+    final dose = tester.getCenter(find.text('0.5 mg · IM · once, now'));
+    expect(give.dx, greaterThan(dose.dx));
+    await unmount(tester);
+  });
+
   testWidgets('History opens over the chart, not as a tab', (tester) async {
     await pumpTab(tester);
     await tap(tester, find.byKey(const Key('mar-history-open')));

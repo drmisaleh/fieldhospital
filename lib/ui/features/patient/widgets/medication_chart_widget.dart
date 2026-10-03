@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'medication_supply_badge.dart';
 import 'medication_verification_badge.dart';
@@ -2143,90 +2145,170 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     ),
   );
 
+  /// STAT doses ordered and not yet given: first on the chart, one card
+  /// each, saying what to give, why, and how long it has been waiting.
   Widget _buildStatOrdersSection(List<MedicationOrder> statOrders) {
+    final colors = context.colors;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      key: const Key('mar-stat'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xxs,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Icon(LucideIcons.zap, color: context.colors.danger, size: 18),
-            SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                'STAT Immediate Tasks',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: context.colors.dangerStrong,
-                ),
+            AppIconTile(
+              icon: LucideIcons.zap,
+              color: colors.danger,
+              size: AppIconTileSize.small,
+            ),
+            Text(
+              'STAT: give now',
+              style: context.text.sectionTitle.copyWith(
+                color: colors.dangerStrong,
               ),
             ),
+            AppBadge(label: '${statOrders.length}', color: colors.danger),
           ],
         ),
-        const SizedBox(height: 8),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: statOrders.length,
-          itemBuilder: (ctx, idx) {
-            final order = statOrders[idx];
-            return Card(
-              color: AppColors.tint(context.colors.danger),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(color: context.colors.danger),
-              ),
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: Icon(LucideIcons.zap, color: context.colors.danger),
-                title: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      order.medicationName,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    MedicationVersionBadge(order: order),
-                    MedicationVerificationBadge(order: order),
-                    MedicationSupplyBadge(order: order),
-                    MedicationPlanHistoryBadge(orderId: order.id),
-                    _rowMenu(order),
-                  ],
+        const SizedBox(height: AppSpacing.sm),
+        for (final order in statOrders) _statCard(order),
+      ],
+    );
+  }
+
+  /// One STAT dose: the drug and its badges, the dose as it is drawn up,
+  /// what it is for, an allergy the prescriber overrode, and the minutes it
+  /// has waited; Give now beside it when there is room, under it when not.
+  Widget _statCard(MedicationOrder order) {
+    final colors = context.colors;
+    final instructions = order.instructions?.trim() ?? '';
+    final indication = order.indication?.trim() ?? '';
+    final override = order.allergyOverrideReason?.trim() ?? '';
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xxs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(order.medicationName, style: context.text.cardTitle),
+            if (order.formulation != null)
+              Text(order.formulation!, style: context.text.caption),
+            MedicationVersionBadge(order: order),
+            MedicationVerificationBadge(order: order),
+            MedicationSupplyBadge(order: order),
+            MedicationPlanHistoryBadge(orderId: order.id),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        Text(
+          [
+            '${order.dose} ${order.unit}'.trim(),
+            order.route,
+            'once, now',
+          ].where((x) => x.isNotEmpty).join(' · '),
+          key: ValueKey('mar-stat-dose-${order.id}'),
+          style: context.text.clinicalValue.copyWith(
+            color: colors.dangerStrong,
+          ),
+        ),
+        if (indication.isNotEmpty)
+          Text('For: $indication', style: context.text.bodySmall),
+        if (instructions.isNotEmpty)
+          Text(
+            instructions,
+            style: context.text.bodySmall.copyWith(fontStyle: FontStyle.italic),
+          ),
+        if (override.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  LucideIcons.shieldAlert,
+                  size: AppDimensions.iconSm,
+                  color: colors.warningStrong,
                 ),
-                // The button under the dose, not trailing: at a large text
-                // size on a phone a trailing button took the whole width.
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${order.dose} ${order.unit} ${order.route} STAT'),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.xs),
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: context.colors.danger,
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(LucideIcons.checkCircle2, size: 16),
-                          label: const Text(
-                            'Give STAT now',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                          onPressed: () => _openAdministerDialog(order),
-                        ),
-                      ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    'Allergy overridden: $override',
+                    style: context.text.bodySmall.copyWith(
+                      color: colors.warningStrong,
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            );
-          },
+              ],
+            ),
+          ),
+        const SizedBox(height: AppSpacing.xxs),
+        _StatWaiting(
+          key: ValueKey('mar-stat-waiting-${order.id}'),
+          since: order.startAt,
         ),
       ],
+    );
+
+    final give = FilledButton.icon(
+      key: ValueKey('mar-stat-give-${order.id}'),
+      style: AppButtonStyles.filledIn(colors.danger),
+      onPressed: () => _openAdministerDialog(order),
+      icon: const Icon(LucideIcons.syringe, size: AppDimensions.iconSm),
+      label: const Text('Give now'),
+    );
+
+    return Container(
+      key: ValueKey('mar-stat-${order.id}'),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.tint(colors.danger, alpha: AppOpacity.tint / 2),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.tintBorder(colors.danger)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Beside the details when the card is wide enough for both;
+          // under them on a phone or at a large text size.
+          final wide =
+              constraints.maxWidth / AppDimensions.textFactor(context) >= 520;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppIconTile(
+                icon: LucideIcons.zap,
+                color: colors.danger,
+                size: AppIconTileSize.medium,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: wide
+                    ? details
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          details,
+                          const SizedBox(height: AppSpacing.sm),
+                          give,
+                        ],
+                      ),
+              ),
+              if (wide) ...[const SizedBox(width: AppSpacing.md), give],
+              _rowMenu(order),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -4916,4 +4998,72 @@ class _MarGridDimensions {
 
   /// A PRN regimen's row.
   final double prnRowHeight;
+}
+
+/// How long a STAT dose has been waiting, from when it was ordered: muted
+/// for the first quarter hour, amber past 15 minutes, red past 30. It ticks
+/// by itself, once a minute; the chart only rebuilds when its data changes.
+class _StatWaiting extends StatefulWidget {
+  final DateTime since;
+
+  const _StatWaiting({super.key, required this.since});
+
+  @override
+  State<_StatWaiting> createState() => _StatWaitingState();
+}
+
+class _StatWaitingState extends State<_StatWaiting> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  /// "just now", "12 min", "1 h 05 min".
+  static String waited(Duration d) {
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min';
+    return '${d.inHours} h ${(d.inMinutes % 60).toString().padLeft(2, '0')} min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final d = DateTime.now().difference(widget.since);
+    final late = d.inMinutes >= 30;
+    final slow = d.inMinutes >= 15;
+    final hue = late
+        ? colors.danger
+        : (slow ? colors.warningStrong : colors.textMuted);
+    final ordered = DateFormat('HH:mm').format(widget.since);
+    final text = d.inMinutes < 1
+        ? 'Ordered $ordered, just now'
+        : 'Ordered $ordered, waiting ${waited(d)}';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(LucideIcons.timer, size: AppDimensions.iconXs, color: hue),
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text(
+            text,
+            style: context.text.caption.copyWith(
+              color: hue,
+              fontWeight: slow ? FontWeight.w700 : null,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

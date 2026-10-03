@@ -744,9 +744,9 @@
     "radii": 6
   },
   "lib/ui/features/patient/widgets/medication_chart_widget.dart": {
-    "colours": 37,
-    "fontSizes": 68,
-    "radii": 33
+    "colours": 36,
+    "fontSizes": 65,
+    "radii": 32
   },
   "lib/ui/features/patient/widgets/medication_plan_history_badge.dart": {
     "colours": 46,
