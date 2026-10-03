@@ -23,7 +23,6 @@ void main() {
     'patient/widgets/fluid_order_panel.dart': 1, // warning: info
     'patient/widgets/infusion_action_dialog.dart': 1, // mode: titrate
     'patient/widgets/maternity/partograph_chart.dart': 1, // descent line
-    'patient/widgets/medication_chart_widget.dart': 6, // status: active
     'patient/widgets/opd/opd_prescriptions_orders_panel.dart': 4, // presets, pending
     'patient/widgets/opd/opd_specialty_lens_card.dart': 2, // module
     'patient/widgets/opd/opd_vitals_intake_bar.dart': 1, // SpO2
@@ -74,7 +73,6 @@ void main() {
     'patient/widgets/encounter/timeline/encounter_surgical_card.dart': 5, // scheduled
     'patient/widgets/encounter/timeline/encounter_timeline_tab.dart': 1, // encounter started
     'patient/widgets/medication_action_trail_widget.dart': 1, // version chip
-    'patient/widgets/medication_chart_widget.dart': 2, // scheduled
     'pharmacy/views/pharmacy_portal_view.dart': 7, // returns
     'surgery/views/surgery_calendar_view.dart': 9, // scheduled, queue
     'surgery/views/surgical_dossier_view.dart': 3, // surgeon, scheduled

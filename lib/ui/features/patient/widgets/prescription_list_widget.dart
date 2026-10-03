@@ -25,18 +25,16 @@ class PrescriptionListWidget extends StatelessWidget {
   final String encounterId;
   final bool canPrescribe;
 
-  /// Folded to its title line until [onToggle] opens it, beside the drug
-  /// chart, where it is glanced at more than worked in. Null: always open.
-  final bool? expanded;
-  final VoidCallback? onToggle;
+  /// Put where the title would be: the Medication tab's switch between the
+  /// medicines given here and the ones taken home.
+  final Widget? leading;
 
   const PrescriptionListWidget({
     super.key,
     required this.patientId,
     required this.encounterId,
     this.canPrescribe = false,
-    this.expanded,
-    this.onToggle,
+    this.leading,
   });
 
   static final _date = DateFormat('d MMM');
@@ -45,10 +43,12 @@ class PrescriptionListWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final medCtrl = PatientScope.medicationsOf(context);
     final colors = context.colors;
-    final open = expanded ?? true;
     return Container(
       key: const Key('prescriptions-panel'),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -56,13 +56,14 @@ class PrescriptionListWidget extends StatelessWidget {
       ),
       child: Obx(() {
         // Current ones first, then the newest.
-        final prescriptions = medCtrl.orders
-            .where((o) => o.encounterId == encounterId && o.isPrescription)
-            .toList()
-          ..sort((a, b) {
-            if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
-            return b.createdAt.compareTo(a.createdAt);
-          });
+        final prescriptions =
+            medCtrl.orders
+                .where((o) => o.encounterId == encounterId && o.isPrescription)
+                .toList()
+              ..sort((a, b) {
+                if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
+                return b.createdAt.compareTo(a.createdAt);
+              });
         final products = Get.isRegistered<PatientController>()
             ? Get.find<PatientController>().drugProducts.toList()
             : const <DrugProduct>[];
@@ -79,30 +80,24 @@ class PrescriptionListWidget extends StatelessWidget {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  InkWell(
-                    key: const Key('prescriptions-toggle'),
-                    onTap: onToggle,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                      child: Row(
+                  leading ??
+                      Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (onToggle != null) ...[
-                            Icon(
-                              open ? LucideIcons.chevronDown : LucideIcons.chevronRight,
-                              size: AppDimensions.iconMd,
-                              color: colors.textMuted,
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                          ],
-                          const Icon(LucideIcons.fileText, size: AppDimensions.iconMd, color: AppTheme.action),
+                          const Icon(
+                            LucideIcons.fileText,
+                            size: AppDimensions.iconMd,
+                            color: AppTheme.action,
+                          ),
                           const SizedBox(width: AppSpacing.sm),
                           Flexible(
                             child: Text.rich(
                               TextSpan(
                                 children: [
-                                  TextSpan(text: 'Prescriptions', style: context.text.cardTitle),
+                                  TextSpan(
+                                    text: 'Prescriptions',
+                                    style: context.text.cardTitle,
+                                  ),
                                   TextSpan(
                                     text: '  ${_summary(prescriptions)}',
                                     style: context.text.caption,
@@ -113,8 +108,6 @@ class PrescriptionListWidget extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ),
-                  ),
                   Wrap(
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
@@ -122,14 +115,21 @@ class PrescriptionListWidget extends StatelessWidget {
                       if (prescriptions.any((o) => o.isLive))
                         TextButton.icon(
                           key: const Key('print-prescriptions'),
-                          icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                          icon: const Icon(
+                            LucideIcons.printer,
+                            size: AppDimensions.iconSm,
+                          ),
                           label: const Text('Print'),
-                          onPressed: () => _print(prescriptions.where((o) => o.isLive)),
+                          onPressed: () =>
+                              _print(prescriptions.where((o) => o.isLive)),
                         ),
                       if (canPrescribe)
                         FilledButton.icon(
                           key: const Key('new-prescription'),
-                          icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                          icon: const Icon(
+                            LucideIcons.plus,
+                            size: AppDimensions.iconSm,
+                          ),
                           label: const Text('New prescription'),
                           onPressed: () => _prescribe(context, medCtrl),
                         ),
@@ -138,16 +138,20 @@ class PrescriptionListWidget extends StatelessWidget {
                 ],
               ),
             ),
-            if (open) ...[
-              const SizedBox(height: AppSpacing.sm),
-              if (prescriptions.isEmpty)
-                Text(
-                  'No prescriptions for this visit.',
-                  style: context.text.bodySmall.copyWith(color: colors.textMuted),
-                )
-              else
-                for (final o in prescriptions) _row(context, medCtrl, o, DrugFormulary.byId(o.drugProductId, products)),
-            ],
+            const SizedBox(height: AppSpacing.sm),
+            if (prescriptions.isEmpty)
+              Text(
+                'No prescriptions for this visit. Medicines taken at home are written here, not charted.',
+                style: context.text.bodySmall.copyWith(color: colors.textMuted),
+              )
+            else
+              for (final o in prescriptions)
+                _row(
+                  context,
+                  medCtrl,
+                  o,
+                  DrugFormulary.byId(o.drugProductId, products),
+                ),
           ],
         );
       }),
@@ -165,18 +169,36 @@ class PrescriptionListWidget extends StatelessWidget {
     ].join(', ');
   }
 
-  Widget _row(BuildContext context, MedicationController medCtrl, MedicationOrder o, DrugProduct? product) {
+  Widget _row(
+    BuildContext context,
+    MedicationController medCtrl,
+    MedicationOrder o,
+    DrugProduct? product,
+  ) {
     final ends = o.prescriptionEndsAt;
-    final estimate = o.supplySource == PrescriptionSupply.pharmacy ? PrescriptionQuantity.estimate(o, product) : null;
+    final estimate = o.supplySource == PrescriptionSupply.pharmacy
+        ? PrescriptionQuantity.estimate(o, product)
+        : null;
     final details = [
-      ['${o.dose} ${o.unit}'.trim(), o.route, o.frequency].where((s) => s.trim().isNotEmpty).join(' · '),
-      if (o.duration != null) ends == null ? o.duration! : '${o.duration} (until ${_date.format(ends)})',
+      [
+        '${o.dose} ${o.unit}'.trim(),
+        o.route,
+        o.frequency,
+      ].where((s) => s.trim().isNotEmpty).join(' · '),
+      if (o.duration != null)
+        ends == null
+            ? o.duration!
+            : '${o.duration} (until ${_date.format(ends)})',
       (o.supplySource ?? PrescriptionSupply.pharmacy).label,
       if (estimate != null) estimate.label,
     ].join('  ·  ');
     final (statusText, statusColor) = switch (o.status) {
-      MedicationOrderStatus.completed => ('Course finished', context.colors.textMuted),
-      MedicationOrderStatus.discontinued || MedicationOrderStatus.cancelled => ('Stopped', context.colors.danger),
+      MedicationOrderStatus.completed => (
+        'Course finished',
+        context.colors.textMuted,
+      ),
+      MedicationOrderStatus.discontinued ||
+      MedicationOrderStatus.cancelled => ('Stopped', context.colors.danger),
       _ => ('Current', context.colors.success),
     };
     return Padding(
@@ -196,23 +218,49 @@ class PrescriptionListWidget extends StatelessWidget {
                       o.medicationName,
                       style: context.text.clinicalValue.copyWith(
                         color: o.isLive ? null : context.colors.textMuted,
-                        decoration: o.isLive ? null : TextDecoration.lineThrough,
+                        decoration: o.isLive
+                            ? null
+                            : TextDecoration.lineThrough,
                       ),
                     ),
                     if (o.formulation != null)
-                      Text(o.formulation!, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
-                    Text(statusText, style: context.text.label.copyWith(fontWeight: FontWeight.w700, color: statusColor)),
+                      Text(
+                        o.formulation!,
+                        style: context.text.bodySmall.copyWith(
+                          color: context.colors.textMuted,
+                        ),
+                      ),
+                    Text(
+                      statusText,
+                      style: context.text.label.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xxs),
-                Text(details, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
+                Text(
+                  details,
+                  style: context.text.bodySmall.copyWith(
+                    color: context.colors.textMuted,
+                  ),
+                ),
                 if (o.instructions != null && o.instructions!.trim().isNotEmpty)
-                  Text(o.instructions!, style: context.text.bodySmall.copyWith(fontStyle: FontStyle.italic)),
+                  Text(
+                    o.instructions!,
+                    style: context.text.bodySmall.copyWith(
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
               ],
             ),
           ),
           if (canPrescribe && o.isLive)
-            TextButton(onPressed: () => _stop(context, medCtrl, o), child: const Text('Stop')),
+            TextButton(
+              onPressed: () => _stop(context, medCtrl, o),
+              child: const Text('Stop'),
+            ),
         ],
       ),
     );
@@ -220,18 +268,28 @@ class PrescriptionListWidget extends StatelessWidget {
 
   /// The patient's sheet of [prescriptions], to print and give them.
   Future<void> _print(Iterable<MedicationOrder> prescriptions) {
-    final patientCtrl = Get.isRegistered<PatientController>() ? Get.find<PatientController>() : null;
-    final patient = patientCtrl?.patients.firstWhereOrNull((p) => p.id == patientId);
-    final encounter = patientCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encounterId);
-    final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
-    return printPrescriptionSheet(PrescriptionSheet.build(
-      patientName: patient?.name ?? 'Patient',
-      patientDetails: patient == null ? '' : 'Age ${patient.ageString}',
-      visit: encounter?.type.displayName ?? '',
-      printedBy: user?.name,
-      prescriptions: prescriptions,
-      printedAt: DateTime.now(),
-    ));
+    final patientCtrl = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>()
+        : null;
+    final patient = patientCtrl?.patients.firstWhereOrNull(
+      (p) => p.id == patientId,
+    );
+    final encounter = patientCtrl?.allEncounters.firstWhereOrNull(
+      (e) => e.id == encounterId,
+    );
+    final user = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>().user.value
+        : null;
+    return printPrescriptionSheet(
+      PrescriptionSheet.build(
+        patientName: patient?.name ?? 'Patient',
+        patientDetails: patient == null ? '' : 'Age ${patient.ageString}',
+        visit: encounter?.type.displayName ?? '',
+        printedBy: user?.name,
+        prescriptions: prescriptions,
+        printedAt: DateTime.now(),
+      ),
+    );
   }
 
   void _prescribe(BuildContext context, MedicationController medCtrl) {
@@ -247,7 +305,11 @@ class PrescriptionListWidget extends StatelessWidget {
     );
   }
 
-  Future<void> _stop(BuildContext context, MedicationController medCtrl, MedicationOrder o) async {
+  Future<void> _stop(
+    BuildContext context,
+    MedicationController medCtrl,
+    MedicationOrder o,
+  ) async {
     final reasonCtrl = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
@@ -256,10 +318,16 @@ class PrescriptionListWidget extends StatelessWidget {
         content: TextField(
           controller: reasonCtrl,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Reason *', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Reason *',
+            border: OutlineInputBorder(),
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () {
               final r = reasonCtrl.text.trim();
@@ -272,7 +340,9 @@ class PrescriptionListWidget extends StatelessWidget {
     );
     reasonCtrl.dispose();
     if (reason == null) return;
-    final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    final user = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>().user.value
+        : null;
     await medCtrl.discontinueMedicationOrder(
       orderId: o.id,
       clinicianName: user?.name ?? 'Clinician',
@@ -306,16 +376,23 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
           canPrescribe: true,
         ),
         Obx(() {
-          final visit = medCtrl.orders.where((o) => o.encounterId == encounterId).toList();
+          final visit = medCtrl.orders
+              .where((o) => o.encounterId == encounterId)
+              .toList();
           // Already going home: a live prescription of the same product, or
           // by name for a drug prescribed by name.
-          bool continued(MedicationOrder given) => visit.any((o) =>
-              o.isPrescription &&
-              o.isLive &&
-              (given.drugProductId != null
-                  ? o.drugProductId == given.drugProductId
-                  : o.medicationName.trim().toLowerCase() == given.medicationName.trim().toLowerCase()));
-          final continuable = visit.where((o) => Prescriptions.canContinueAtHome(o) && !continued(o)).toList();
+          bool continued(MedicationOrder given) => visit.any(
+            (o) =>
+                o.isPrescription &&
+                o.isLive &&
+                (given.drugProductId != null
+                    ? o.drugProductId == given.drugProductId
+                    : o.medicationName.trim().toLowerCase() ==
+                          given.medicationName.trim().toLowerCase()),
+          );
+          final continuable = visit
+              .where((o) => Prescriptions.canContinueAtHome(o) && !continued(o))
+              .toList();
           if (continuable.isEmpty) return const SizedBox.shrink();
           return Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -324,7 +401,10 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('Continue at home:', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                Text(
+                  'Continue at home:',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
                 for (final o in continuable)
                   ActionChip(
                     key: ValueKey('continue-${o.id}'),
@@ -345,7 +425,11 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
 
   /// Asks how many days, and who supplies it, then prescribes [given] to
   /// carry on at home.
-  Future<void> _continue(BuildContext context, MedicationController medCtrl, MedicationOrder given) async {
+  Future<void> _continue(
+    BuildContext context,
+    MedicationController medCtrl,
+    MedicationOrder given,
+  ) async {
     final daysCtrl = TextEditingController(text: '5');
     var supply = PrescriptionSupply.pharmacy;
     final days = await showDialog<int>(
@@ -367,18 +451,28 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
                 controller: daysCtrl,
                 autofocus: true,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Days *', border: OutlineInputBorder(), isDense: true),
+                decoration: const InputDecoration(
+                  labelText: 'Days *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 12),
               AppTabBar<PrescriptionSupply>(
                 selectedValue: supply,
-                items: [for (final s in PrescriptionSupply.values) AppTabItem(value: s, label: s.label)],
+                items: [
+                  for (final s in PrescriptionSupply.values)
+                    AppTabItem(value: s, label: s.label),
+                ],
                 onSelected: (selection) => setState(() => supply = selection),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: () {
                 final d = int.tryParse(daysCtrl.text.trim());
@@ -392,6 +486,8 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
     );
     daysCtrl.dispose();
     if (days == null) return;
-    await medCtrl.prescribeMedication(Prescriptions.continueAtHome(given, days: days, supply: supply));
+    await medCtrl.prescribeMedication(
+      Prescriptions.continueAtHome(given, days: days, supply: supply),
+    );
   }
 }

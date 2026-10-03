@@ -11,14 +11,16 @@ import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_medications_tab.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 
-/// The ward's Medication tab: one header row (the view, Add, Change), three
-/// views where there were four tabs with six more inside one, and the
-/// prescriptions folded to a line under the chart. It has to fit a phone and
-/// 200% text without overflowing, and draw from the theme in the dark.
+/// The Medication tab: Given here or Take home, one at a time; on Given
+/// here one page with filters (Due now, PRN, Infusions, Held) where there
+/// were views and tabs inside tabs; each drug's changes in a menu on its
+/// row; History in a sheet. It has to fit a phone and 200% text without
+/// overflowing, and draw from the theme in the dark.
 void main() {
   setUp(() {
     Get.put<PatientRepository>(PatientRepository(MockDatabaseService()));
@@ -31,6 +33,7 @@ void main() {
     String id, {
     MedicationOrderKind kind = MedicationOrderKind.administered,
     String route = 'IV',
+    MedicationOrderStatus status = MedicationOrderStatus.active,
     MedicationSchedule schedule = const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
   }) =>
       MedicationOrder(
@@ -48,6 +51,7 @@ void main() {
         startAt: now.subtract(const Duration(hours: 1)),
         createdAt: now,
         updatedAt: now,
+        status: status,
         orderKind: kind,
         supplySource: kind == MedicationOrderKind.prescription ? PrescriptionSupply.pharmacy : null,
       );
@@ -62,13 +66,14 @@ void main() {
     createdAt: now,
     updatedAt: now,
   );
-  final admission = ClinicalService(id: 'e1', patientId: 'p1', type: ServiceType.admission, timestamp: now);
+  ClinicalService visit(ServiceType type) => ClinicalService(id: 'e1', patientId: 'p1', type: type, timestamp: now);
 
   Future<void> pumpTab(
     WidgetTester tester, {
     Size size = const Size(1280, 800),
     double textScale = 1,
     ThemeData? theme,
+    ServiceType type = ServiceType.admission,
   }) async {
     Get.put<DatabaseService>(MockDatabaseService());
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
@@ -77,6 +82,8 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    // Bound before the tab is built, as the encounter view does.
+    PatientScope.medicationsFor('p1').bindEncounter(patientId: 'p1', encounterId: 'e1');
     await tester.pumpWidget(GetMaterialApp(
       theme: theme ?? AppTheme.lightTheme,
       home: MediaQuery(
@@ -84,16 +91,16 @@ void main() {
         child: Scaffold(
           body: PatientScope(
             patientId: 'p1',
-            child: EncounterMedicationsTab(patient: patient, encounter: admission, canEdit: true),
+            child: EncounterMedicationsTab(patient: patient, encounter: visit(type), canEdit: true),
           ),
         ),
       ),
     ));
-    // After the chart has bound the encounter, which starts it empty.
     await tester.pump(const Duration(milliseconds: 100));
     PatientScope.medicationsFor('p1').orders.assignAll([
       order('Ceftriaxone'),
       order('Metronidazole'),
+      order('Enoxaparin', route: 'SC', status: MedicationOrderStatus.onHold),
       order('Morphine', schedule: const MedicationSchedule(kind: ScheduleKind.prn, minIntervalMinutes: 240)),
       order('Adrenaline', schedule: const MedicationSchedule(kind: ScheduleKind.oneTime)),
       order('Amoxicillin', kind: MedicationOrderKind.prescription, route: 'PO'),
@@ -106,52 +113,84 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   }
 
-  testWidgets('one header row: three views, Add and Change, no wall of buttons', (tester) async {
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('one header row: the pane, the filters, History and Add', (tester) async {
     await pumpTab(tester);
-    expect(find.text('Chart'), findsOneWidget);
-    expect(find.text('History'), findsOneWidget);
+    expect(find.byKey(const Key('medication-pane')), findsOneWidget);
+    expect(find.byKey(const Key('mar-filters')), findsOneWidget);
+    expect(find.byKey(const Key('mar-history-open')), findsOneWidget);
     expect(find.byKey(const Key('mar-add')), findsOneWidget);
-    expect(find.byKey(const Key('mar-change')), findsOneWidget);
-    for (final gone in ['ADJUST', 'HOLD', 'RESUME', 'STOP', '24-Hour eMAR Matrix Board', 'Action-Oriented View']) {
+    for (final gone in ['ADJUST', 'HOLD', 'RESUME', 'STOP', 'Change', 'Action-Oriented View', 'MAR Audit History']) {
       expect(find.text(gone), findsNothing, reason: gone);
     }
+    await unmount(tester);
+  });
 
-    await tester.tap(find.byKey(const Key('mar-change')));
-    await tester.pumpAndSettle();
-    for (final action in ['Adjust', 'Hold', 'Resume', 'Stop']) {
+  testWidgets("each drug's changes are in a menu on its row", (tester) async {
+    await pumpTab(tester);
+    await tap(tester, find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')));
+    for (final action in ['Titrate', 'Adjust', 'Hold', 'Stop']) {
       expect(find.widgetWithText(PopupMenuItem<String>, action), findsOneWidget, reason: action);
     }
+    expect(find.widgetWithText(PopupMenuItem<String>, 'Resume'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     await unmount(tester);
   });
 
-  testWidgets('Due and History are single lists, not more tabs', (tester) async {
+  testWidgets('filters show one part of the chart, on the same page', (tester) async {
     await pumpTab(tester);
-    await tester.tap(find.textContaining('Due'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('mar-due')), findsOneWidget);
-    expect(find.textContaining('Due now'), findsOneWidget);
-    expect(find.textContaining('Next 6 hours'), findsOneWidget);
-    // The view switch is the one tab bar: Due has no tabs of its own.
-    expect(find.byType(TabBar), findsOneWidget);
+    final meds = PatientScope.medicationsFor('p1');
 
-    await tester.tap(find.text('History'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('mar-history')), findsOneWidget);
-    expect(find.textContaining('Doses charted'), findsOneWidget);
-    expect(find.text('Stopped and completed orders'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('mar-filter-held')));
+    expect(meds.marFilter.value, MarFilter.held);
+    expect(find.byKey(const ValueKey('mar-row-menu-Enoxaparin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsNothing);
+
+    await tap(tester, find.byKey(const ValueKey('mar-filter-prn')));
+    expect(find.byKey(const ValueKey('mar-row-menu-Morphine')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsNothing);
+
+    await tap(tester, find.byKey(const ValueKey('mar-filter-due')));
+    expect(find.textContaining('Due now'), findsWidgets);
+    expect(find.textContaining('Next 6 hours'), findsOneWidget);
+
+    await tap(tester, find.byKey(const ValueKey('mar-filter-all')));
+    expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsOneWidget);
     await unmount(tester);
   });
 
-  testWidgets('prescriptions fold to one line under the chart until opened', (tester) async {
+  testWidgets('History opens over the chart, not as a tab', (tester) async {
     await pumpTab(tester);
-    expect(find.textContaining('1 current'), findsOneWidget);
-    expect(find.byKey(const ValueKey('prescription-Amoxicillin')), findsNothing);
+    await tap(tester, find.byKey(const Key('mar-history-open')));
+    expect(find.byKey(const Key('mar-history-sheet')), findsOneWidget);
+    expect(find.textContaining('Doses charted'), findsOneWidget);
+    expect(find.text('Stopped and completed orders'), findsOneWidget);
+    await tap(tester, find.byTooltip('Close'));
+    expect(find.byKey(const Key('mar-history-sheet')), findsNothing);
+    await unmount(tester);
+  });
 
-    await tester.tap(find.byKey(const Key('prescriptions-toggle')));
-    await tester.pumpAndSettle();
+  testWidgets('Given here and Take home are two panes, one at a time', (tester) async {
+    await pumpTab(tester);
+    expect(find.byKey(const ValueKey('prescription-Amoxicillin')), findsNothing);
+    await tap(tester, find.text('Take home (1)'));
     expect(find.byKey(const ValueKey('prescription-Amoxicillin')), findsOneWidget);
+    expect(find.byKey(const Key('mar-filters')), findsNothing);
+    expect(PatientScope.medicationsFor('p1').pane.value, MedicationPane.home,
+        reason: 'kept on the chart, so a tab switch does not lose it');
+    await unmount(tester);
+  });
+
+  testWidgets('an OPD visit opens on Take home', (tester) async {
+    await pumpTab(tester, type: ServiceType.opd);
+    expect(find.byKey(const ValueKey('prescription-Amoxicillin')), findsOneWidget);
+    expect(find.byKey(const Key('mar-filters')), findsNothing);
     await unmount(tester);
   });
 
@@ -166,10 +205,12 @@ void main() {
       FlutterError.onError = errors.add;
       addTearDown(() => FlutterError.onError = old);
       await pumpTab(tester, size: size, textScale: scale);
-      for (final view in ['Due', 'History', 'Chart']) {
-        await tester.tap(find.textContaining(view).first);
-        await tester.pumpAndSettle();
+      for (final f in ['due', 'prn', 'held', 'all']) {
+        await tap(tester, find.byKey(ValueKey('mar-filter-$f')));
       }
+      await tap(tester, find.byKey(const Key('mar-history-open')));
+      await tap(tester, find.byTooltip('Close'));
+      await tap(tester, find.textContaining('Take home'));
       FlutterError.onError = old;
       for (final d in errors) {
         debugPrint(d.toString());
@@ -181,10 +222,10 @@ void main() {
 
   testWidgets('draws its surfaces from the theme in the dark', (tester) async {
     await pumpTab(tester, theme: AppTheme.darkTheme);
+    await tap(tester, find.textContaining('Take home'));
     final panel = tester.widget<Container>(find.byKey(const Key('prescriptions-panel')));
     final decoration = panel.decoration! as BoxDecoration;
     expect(decoration.color, AppColors.dark.card);
-    expect(decoration.color, isNot(Colors.white));
     await unmount(tester);
   });
 }

@@ -1,28 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../medication_chart_widget.dart';
 import '../prescription_list_widget.dart';
+import '../../controllers/medication_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../../../design_system/design_system.dart';
 
-/// What the patient is being given here, and what they are going home with.
+/// What the patient is being given here, and what they are going home with:
+/// two panes, one at a time, chosen on the pane's own header row.
 ///
-/// The two are stacked panes rather than one scrolling page.
-/// MedicationChartWidget fills whatever box it is given and scrolls inside it
-/// - that is its own layout, a header and tabs above a scrolling body.
-/// Putting it in a page that also scrolled meant two scrollables on one axis,
-/// and Flutter does not chain between them: a drag anywhere over the chart
-/// moved the chart and left the page still, so the prescriptions underneath
-/// were awkward to reach.
+/// They were stacked - the chart above, the prescriptions below - and each
+/// took room from the other: the chart got two rows on a laptop. Now the
+/// chart has the whole tab, and so does the list. The ER and the wards open
+/// on Given here; an OPD visit, which mostly prescribes, on Take home. The
+/// choice lives on the chart's controller, so it survives the encounter
+/// view being rebuilt on a tab switch.
 ///
-/// On the ER and the wards the chart is what is worked in, so it takes the
-/// room and the prescriptions fold to one line under it ("Prescriptions  2
-/// current") until opened; open, they take what they need up to
-/// [_listPaneShare] of the tab and scroll within that.
-class EncounterMedicationsTab extends StatefulWidget {
+/// MedicationChartWidget fills whatever box it is given and scrolls inside
+/// it; it is never put in a page that also scrolls, where a drag over it
+/// would move one and not the other.
+class EncounterMedicationsTab extends StatelessWidget {
   final Patient patient;
   final ClinicalService encounter;
   final bool canEdit;
@@ -35,89 +36,55 @@ class EncounterMedicationsTab extends StatefulWidget {
   });
 
   @override
-  State<EncounterMedicationsTab> createState() => _EncounterMedicationsTabState();
-}
-
-class _EncounterMedicationsTabState extends State<EncounterMedicationsTab> {
-  /// The most of the tab the open prescription list may take before it
-  /// scrolls inside its own pane, leaving the rest to the chart.
-  static const double _listPaneShare = 0.4;
-
-  bool _prescriptionsOpen = false;
-
-  @override
   Widget build(BuildContext context) {
-    final patient = widget.patient;
-    final encounter = widget.encounter;
-    final isEr = encounter.type == ServiceType.er;
-    final chart = MedicationChartWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      planId: '',
-      isPhysician: widget.canEdit,
-      isErEncounter: isEr,
-    );
+    final medCtrl = PatientScope.medicationsOf(context);
+    final fallback = encounter.type == ServiceType.opd
+        ? MedicationPane.home
+        : MedicationPane.ward;
+    return Obx(() {
+      final pane = medCtrl.pane.value ?? fallback;
+      final visit = medCtrl.orders.where(
+        (o) => o.encounterId == encounter.id && o.isLive,
+      );
+      final givenHere = visit.where((o) => !o.isPrescription).length;
+      final takeHome = visit.where((o) => o.isPrescription).length;
+      final switcher = AppTabBar<MedicationPane>(
+        tabKey: const Key('medication-pane'),
+        isScrollable: true,
+        selectedValue: pane,
+        items: [
+          AppTabItem(
+            value: MedicationPane.ward,
+            label: givenHere == 0 ? 'Given here' : 'Given here ($givenHere)',
+            icon: LucideIcons.pill,
+          ),
+          AppTabItem(
+            value: MedicationPane.home,
+            label: takeHome == 0 ? 'Take home' : 'Take home ($takeHome)',
+            icon: LucideIcons.fileText,
+          ),
+        ],
+        onSelected: (p) => medCtrl.pane.value = p,
+      );
 
-    // The ER and the wards chart doses given here first, and list what goes
-    // home below. An OPD visit prescribes to take home; its chart shows only
-    // once a dose is ordered to be given in clinic (a STAT injection, say).
-    final isOpd = encounter.type == ServiceType.opd;
-    if (!isOpd) {
-      return _panes(
-        chart: chart,
-        list: PrescriptionListWidget(
+      if (pane == MedicationPane.ward) {
+        return MedicationChartWidget(
           patientId: patient.id,
           encounterId: encounter.id,
-          canPrescribe: widget.canEdit,
-          expanded: _prescriptionsOpen,
-          onToggle: () => setState(() => _prescriptionsOpen = !_prescriptionsOpen),
-        ),
-        chartFirst: true,
-      );
-    }
-
-    final prescriptions = PrescriptionListWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      canPrescribe: widget.canEdit,
-    );
-    final medCtrl = PatientScope.medicationsOf(context);
-    return Obx(() {
-      final givenHere = medCtrl.orders
-          .any((o) => o.encounterId == encounter.id && !o.isPrescription);
-      if (!givenHere) {
-        // Nothing was given in clinic, so the list is the whole tab and can
-        // have all of it.
-        return SingleChildScrollView(child: prescriptions);
+          planId: '',
+          isPhysician: canEdit,
+          isErEncounter: encounter.type == ServiceType.er,
+          leading: switcher,
+        );
       }
-      return _panes(chart: chart, list: prescriptions, chartFirst: false);
+      return SingleChildScrollView(
+        child: PrescriptionListWidget(
+          patientId: patient.id,
+          encounterId: encounter.id,
+          canPrescribe: canEdit,
+          leading: switcher,
+        ),
+      );
     });
-  }
-
-  Widget _panes({
-    required Widget chart,
-    required Widget list,
-    required bool chartFirst,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final listPane = ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: constraints.maxHeight * _listPaneShare,
-          ),
-          // Sized to the list when it is short or folded, capped when it is
-          // long.
-          child: SingleChildScrollView(child: list),
-        );
-        final chartPane = Expanded(child: chart);
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: chartFirst
-              ? [chartPane, const SizedBox(height: AppSpacing.sm), listPane]
-              : [listPane, const SizedBox(height: AppSpacing.sm), chartPane],
-        );
-      },
-    );
   }
 }

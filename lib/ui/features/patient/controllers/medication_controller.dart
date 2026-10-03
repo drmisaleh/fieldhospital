@@ -159,7 +159,13 @@ class MedicationController extends GetxController {
       Rxn<MedicationChartProjection>();
 
   final RxBool isLoading = false.obs;
-  final RxString selectedShiftFilter = 'All'.obs; // All, Morning, Afternoon, Evening, DueNow, Upcoming, PRN, STAT, Continuous, History
+
+  // The Medication tab's own state: which pane (given here or taken home)
+  // and which part of the chart is shown. Kept here, not in the tab, because
+  // the encounter view's State is rebuilt on every tab switch; cleared when
+  // another encounter is bound. A null pane means the visit's default.
+  final Rxn<MedicationPane> pane = Rxn<MedicationPane>();
+  final Rx<MarFilter> marFilter = MarFilter.all.obs;
 
   String? _boundEncounterId;
 
@@ -229,6 +235,8 @@ class MedicationController extends GetxController {
     _sessionPlanId = null;
     _sessionPlanTitle = null;
     stagedChanges.clear();
+    pane.value = null;
+    marFilter.value = MarFilter.all;
     isLoading.value = true;
 
     // Clear stale data from the previous encounter immediately — otherwise
@@ -2209,3 +2217,19 @@ class MedicationController extends GetxController {
   }
 }
 
+/// The Medication tab's two panes: the medicines given here, on the MAR, and
+/// the prescriptions taken home.
+enum MedicationPane { ward, home }
+
+/// What the drug chart shows: everything, or one part of it. A filter on
+/// one page, where there used to be views and tabs inside tabs.
+enum MarFilter {
+  all('All'),
+  due('Due now'),
+  prn('PRN'),
+  infusions('Infusions'),
+  held('Held');
+
+  final String label;
+  const MarFilter(this.label);
+}
