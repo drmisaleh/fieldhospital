@@ -141,10 +141,15 @@ List<LabActionOrder> expandLabSeries(
 }
 
 /// A series key, unique enough for one hospital's orders.
+///
+/// Built from 24-bit pieces: on the web `1 << 32` is 0 (JavaScript shifts
+/// are 32-bit), and `nextInt(0)` threw, refusing every order that held a
+/// lab request.
 String newLabSeriesId([Random? random]) {
   final r = random ?? Random.secure();
+  const piece = 0xFFFFFF;
   final bits =
-      List.generate(4, (_) => r.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')).join();
+      List.generate(5, (_) => r.nextInt(piece).toRadixString(16).padLeft(6, '0')).join();
   return 'series_$bits';
 }
 

@@ -166,7 +166,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final now = DateTime.now();
     final orders = [
       for (final a in _stagedActions)
-        if (a is LabActionOrder)
+        if (a is LabActionOrder && (a.seriesCount ?? 1) > 1)
           ...expandLabSeries(a, seriesId: newLabSeriesId(), now: now)
         else
           a,

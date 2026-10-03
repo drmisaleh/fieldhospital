@@ -350,12 +350,12 @@ bool mayTakeActionStep(
 /// verification, and a closed order nothing left to see. A nursing
 /// instruction acknowledged before acknowledgements were stamped reads as
 /// acknowledged by its status.
-bool awaitsAcknowledgement(ClinicalAction action) {
+bool awaitsAcknowledgement(ClinicalAction action, {DateTime? now}) {
   if (action.acknowledgement != null) return false;
   // Seen once it is released: there is nothing to take on before.
   if (action.isHeld) return false;
   // Nor before a timed draw comes due.
-  if (isScheduledDraw(action, DateTime.now())) return false;
+  if (isScheduledDraw(action, now ?? DateTime.now())) return false;
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
     return false;

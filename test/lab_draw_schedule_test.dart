@@ -152,6 +152,12 @@ void main() {
       expect((back.seriesId, back.seriesIndex, back.seriesCount, back.seriesEveryHours), ('s1', 2, 3, 24));
     });
 
+    test('a series key is made without a 32-bit shift, which is 0 on the web', () {
+      final ids = {for (var i = 0; i < 50; i++) newLabSeriesId()};
+      expect(ids, hasLength(50));
+      expect(ids.every((id) => RegExp(r'^series_[0-9a-f]{30}$').hasMatch(id)), isTrue);
+    });
+
     test('the same test at another time is another draw in one form', () {
       final staged = <ClinicalAction>[_lab('', tests: ['FBC'])];
       expect(stageOrder(staged, _lab('', tests: ['FBC'], drawAt: DateTime(2026, 10, 3, 6))).add, isNotNull);

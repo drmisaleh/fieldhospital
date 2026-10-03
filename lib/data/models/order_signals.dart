@@ -54,7 +54,7 @@ Map<String, EncounterOrderSignals> orderSignalsByEncounter({
     );
     final counted = EncounterOrderSignals(
       newResults: orders.where(awaitsResultReview).length,
-      unacknowledged: orders.where(awaitsAcknowledgement).length,
+      unacknowledged: orders.where((a) => awaitsAcknowledgement(a, now: now)).length,
       overdue: orders.where((a) => schedule.isOverdue(a) && LabDrawDue.of(a) == null).length,
       drawsDue: orders.where((a) => LabDrawDue.of(a) != null && schedule.isDue(a)).length,
     );
