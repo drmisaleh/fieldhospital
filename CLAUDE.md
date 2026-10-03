@@ -16,3 +16,7 @@ Before adding UI:
 - Make new UI work with the global text size (up to 200%): no fixed heights around text, flexible rows, wrapping chip groups, clinical values never truncated.
 
 `test/design_system_guard_test.dart` blocks new hard-coded colours, font sizes and radii under `lib/ui`; `test/design_system_text_scale_test.dart` checks components at 100–200%.
+
+## Commits and pull requests
+
+Do not add attribution to commits or pull requests: no `Co-Authored-By` trailer, no `Claude-Session` trailer or session link, no "Generated with Claude Code" line. `.claude/settings.json` turns these off too.
