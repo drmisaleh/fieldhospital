@@ -98,6 +98,7 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
             // Rows are built here; reading the tags is what redraws them
             // when a product is tagged.
             patientCtrl.drugProductAllergens.length;
+            patientCtrl.drugAllergens.length;
             if (products.isEmpty && drugs.isEmpty) {
               return const AppEmptyState(
                 icon: LucideIcons.pill,
@@ -172,7 +173,12 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
     final key = g.name.trim().toLowerCase();
     final infoOpen = _infoOpen.contains(key);
     final activeForms = g.products.where((p) => p.isActive).length;
+    final contains = [
+      for (final c in drug == null ? const <String>[] : ctrl.drugAllergens[drug.id] ?? const <String>[])
+        ctrl.allergyCatalog.describe(c),
+    ];
     final summary = [
+      if (contains.isNotEmpty) 'contains ${contains.join(', ')}',
       g.products.isEmpty
           ? 'No forms yet'
           : '$activeForms ${activeForms == 1 ? 'form' : 'forms'}'
@@ -319,8 +325,12 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
                   if (!p.isActive) AppBadge.neutral(context, 'Archived'),
                   if (p.isControlled) AppBadge(label: 'Controlled', color: colors.dangerStrong),
                   if (p.isHighAlert) AppBadge(label: 'High alert', color: colors.warningStrong),
-                  if (p.isActive && (ctrl.drugProductAllergens[p.id] ?? const []).isEmpty)
+                  if (p.isActive &&
+                      (ctrl.drugProductAllergens[p.id] ?? const []).isEmpty &&
+                      (ctrl.drugAllergens[p.drugId] ?? const []).isEmpty)
                     AppBadge.neutral(context, 'No allergen tags'),
+                  for (final code in ctrl.drugProductAllergens[p.id] ?? const <String>[])
+                    AppBadge.neutral(context, '+ ${ctrl.allergyCatalog.describe(code)}'),
                 ],
               ),
               const SizedBox(height: AppSpacing.xxs),
@@ -357,10 +367,10 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
   Future<void> _addDrug(BuildContext context, PatientController ctrl) async {
     final result = await showDialog<DrugEdit>(
       context: context,
-      builder: (_) => DrugDialog(takenNames: _takenDrugNames(ctrl)),
+      builder: (_) => DrugDialog(takenNames: _takenDrugNames(ctrl), catalog: ctrl.allergyCatalog),
     );
     if (result == null) return;
-    final id = await ctrl.addDrug(result.drug);
+    final id = await ctrl.addDrug(result.drug, allergenCodes: result.allergenCodes);
     if (id == null || !context.mounted) return;
     await _editProduct(context, ctrl, drug: result.drug.copyWith(id: id));
   }
@@ -368,10 +378,15 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
   Future<void> _editDrug(BuildContext context, PatientController ctrl, Drug drug) async {
     final result = await showDialog<DrugEdit>(
       context: context,
-      builder: (_) => DrugDialog(existing: drug, takenNames: _takenDrugNames(ctrl, drug)),
+      builder: (_) => DrugDialog(
+        existing: drug,
+        takenNames: _takenDrugNames(ctrl, drug),
+        allergenCodes: [...?ctrl.drugAllergens[drug.id]],
+        catalog: ctrl.allergyCatalog,
+      ),
     );
     if (result == null) return;
-    await ctrl.updateDrug(result.drug, reason: result.reason ?? 'Drug updated');
+    await ctrl.updateDrug(result.drug, reason: result.reason ?? 'Drug updated', allergenCodes: result.allergenCodes);
   }
 
   Future<void> _editProduct(
@@ -388,6 +403,7 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
       context: context,
       builder: (_) => DrugProductDialog(
         drug: drug,
+        drugAllergenCodes: [...?ctrl.drugAllergens[drug?.id]],
         existing: existing,
         takenKeys: taken,
         allergenCodes: existing == null ? const [] : [...?ctrl.drugProductAllergens[existing.id]],
@@ -464,6 +480,9 @@ class DrugProductEdit {
 /// named here and the database links it to the drug of that name.
 class DrugProductDialog extends StatefulWidget {
   final Drug? drug;
+
+  /// What [drug] contains, which every form inherits.
+  final List<String> drugAllergenCodes;
   final DrugProduct? existing;
   final Set<String> takenKeys;
   final List<String> allergenCodes;
@@ -472,6 +491,7 @@ class DrugProductDialog extends StatefulWidget {
   const DrugProductDialog({
     super.key,
     this.drug,
+    this.drugAllergenCodes = const [],
     this.existing,
     this.takenKeys = const {},
     this.allergenCodes = const [],
@@ -644,77 +664,32 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
   }
 
   /// The allergens this product contains, which is what an allergy on a
-  /// patient's record is matched against when it is prescribed.
+  /// patient's record is matched against when it is prescribed. A form of a
+  /// drug lists only what it adds: the drug's own are on the drug.
   Widget _allergenSection() {
-    final suggested = _suggestedAllergens.where((c) => !_allergenCodes.contains(c)).toList();
-    return InputDecorator(
-      decoration: const InputDecoration(
-        labelText: 'Allergens it contains',
-        helperText: 'Each ingredient, so prescribing can check it against the patient\'s allergies.',
-        border: OutlineInputBorder(),
-        isDense: true,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_allergenCodes.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 6),
-              child: Text(
-                'None tagged: allergies will be matched on the name only.',
-                style: TextStyle(fontSize: 12, color: Color(0xFFD97706)),
-              ),
-            ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final code in _allergenCodes)
-                InputChip(
-                  key: Key('dp-allergen-$code'),
-                  label: Text(_catalog.describe(code), style: const TextStyle(fontSize: 12)),
-                  onDeleted: () => setState(() => _allergenCodes.remove(code)),
-                ),
-            ],
-          ),
-          if (suggested.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: TextButton.icon(
-                key: const Key('dp-allergen-suggest'),
-                icon: const Icon(LucideIcons.sparkles, size: 14),
-                label: Text(
-                  'Add ${suggested.map((c) => _catalog.byCode(c)?.name ?? c).join(', ')} from the name',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                onPressed: () => setState(() => _allergenCodes.addAll(suggested)),
-              ),
-            ),
-          const SizedBox(height: 6),
-          Autocomplete<Allergen>(
-            key: const Key('dp-allergen-search'),
-            displayStringForOption: (a) => a.name,
-            optionsBuilder: (v) => _catalog
-                .search(v.text)
-                .where((a) => a.kind.isDrug && !_allergenCodes.contains(a.code)),
-            onSelected: (a) => setState(() => _allergenCodes.add(a.code)),
-            fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
-              controller: controller,
-              focusNode: focusNode,
-              decoration: const InputDecoration(
-                hintText: 'Add an ingredient or excipient',
-                prefixIcon: Icon(LucideIcons.search, size: 14),
-                isDense: true,
-                border: InputBorder.none,
-              ),
-              onSubmitted: (_) {
-                onSubmitted();
-                controller.clear();
-              },
-            ),
-          ),
-        ],
-      ),
+    final drug = widget.drug;
+    if (drug == null) {
+      return AllergenTagsField(
+        keyPrefix: 'dp',
+        codes: _allergenCodes,
+        catalog: _catalog,
+        suggested: _suggestedAllergens,
+        label: 'Allergens it contains',
+        helper: 'Each ingredient, so prescribing can check it against the patient\'s allergies.',
+        emptyNote: 'None tagged: allergies will be matched on the name only.',
+        onChanged: () => setState(() {}),
+      );
+    }
+    final inherited = widget.drugAllergenCodes.map(_catalog.describe).join(', ');
+    return AllergenTagsField(
+      keyPrefix: 'dp',
+      codes: _allergenCodes,
+      catalog: _catalog,
+      label: 'Further allergens in this form',
+      helper: inherited.isEmpty
+          ? 'What this form adds, such as an excipient or a latex stopper. ${drug.name} itself has no allergens tagged yet.'
+          : 'Every form contains $inherited. Add only what this form adds, such as an excipient or a latex stopper.',
+      onChanged: () => setState(() {}),
     );
   }
 
@@ -846,7 +821,10 @@ class DrugEdit {
   final Drug drug;
   final String? reason;
 
-  const DrugEdit(this.drug, {this.reason});
+  /// What the drug contains, every form of it included.
+  final List<String> allergenCodes;
+
+  const DrugEdit(this.drug, {this.reason, this.allergenCodes = const []});
 }
 
 /// Adds or edits a drug: its name, class, 24-hour ceiling across every form,
@@ -856,7 +834,17 @@ class DrugDialog extends StatefulWidget {
   final Drug? existing;
   final Set<String> takenNames;
 
-  const DrugDialog({super.key, this.existing, this.takenNames = const {}});
+  /// Its current allergen tags, chosen from [catalog].
+  final List<String> allergenCodes;
+  final AllergyCatalog? catalog;
+
+  const DrugDialog({
+    super.key,
+    this.existing,
+    this.takenNames = const {},
+    this.allergenCodes = const [],
+    this.catalog,
+  });
 
   @override
   State<DrugDialog> createState() => _DrugDialogState();
@@ -874,7 +862,23 @@ class _DrugDialogState extends State<DrugDialog> {
   final _reason = TextEditingController();
   late TherapeuticClass _class = _e?.therapeuticClass ?? TherapeuticClass.other;
   late String _maxUnit = _e?.maxDailyDoseUnit ?? 'mg';
+  late final List<String> _allergenCodes = [...widget.allergenCodes];
+  late final AllergyCatalog _catalog = widget.catalog ?? AllergyCatalog.seeded;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // The allergen suggestion follows the name as it is typed.
+    _name.addListener(() => setState(() {}));
+  }
+
+  /// What the name says the drug contains: "Amoxicillin + clavulanic acid"
+  /// is both.
+  List<String> get _suggestedAllergens => [
+        for (final c in _catalog.resolveCodes(_name.text, collapse: false))
+          if (_catalog.byCode(c)?.kind == AllergenKind.drugIngredient) c,
+      ];
 
   @override
   void dispose() {
@@ -923,6 +927,7 @@ class _DrugDialogState extends State<DrugDialog> {
         history: _e?.history ?? const [],
       ),
       reason: _e != null ? _reason.text.trim() : null,
+      allergenCodes: List.unmodifiable(_allergenCodes),
     ));
   }
 
@@ -989,6 +994,18 @@ class _DrugDialogState extends State<DrugDialog> {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.field),
+          AllergenTagsField(
+            keyPrefix: 'drug',
+            codes: _allergenCodes,
+            catalog: _catalog,
+            suggested: _suggestedAllergens,
+            label: 'Allergens it contains',
+            helper: 'Its ingredients, which every form contains; prescribing checks them against the patient\'s '
+                'allergies. A form adds its own, such as an excipient.',
+            emptyNote: 'None tagged: allergies will be matched on the name only.',
+            onChanged: () => setState(() {}),
+          ),
           const SizedBox(height: AppSpacing.section),
           Text('About the drug', style: context.text.sectionTitle),
           const SizedBox(height: AppSpacing.xs),
@@ -1013,6 +1030,109 @@ class _DrugDialogState extends State<DrugDialog> {
             const SizedBox(height: AppSpacing.field),
             Text(_error!, key: const Key('drug-error'), style: context.text.error),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The allergens a drug or a product contains, picked from [catalog]: chips
+/// to take one off, one tap to add what the name suggests, and a search of
+/// the catalog. Edits [codes] in place and calls [onChanged].
+class AllergenTagsField extends StatelessWidget {
+  final List<String> codes;
+  final AllergyCatalog catalog;
+  final List<String> suggested;
+  final String label;
+  final String helper;
+
+  /// Said when nothing is tagged; nothing when null.
+  final String? emptyNote;
+  final VoidCallback onChanged;
+
+  /// Starts each key: "dp-allergen-paracetamol".
+  final String keyPrefix;
+
+  const AllergenTagsField({
+    super.key,
+    required this.codes,
+    required this.catalog,
+    this.suggested = const [],
+    required this.label,
+    required this.helper,
+    this.emptyNote,
+    required this.onChanged,
+    required this.keyPrefix,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final toAdd = suggested.where((c) => !codes.contains(c)).toList();
+    return InputDecorator(
+      decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (codes.isEmpty && emptyNote != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xsPlus),
+              child: Text(emptyNote!, style: context.text.bodySmall.copyWith(color: colors.warningStrong)),
+            ),
+          Wrap(
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xsPlus,
+            children: [
+              for (final code in codes)
+                InputChip(
+                  key: Key('$keyPrefix-allergen-$code'),
+                  label: Text(catalog.describe(code)),
+                  onDeleted: () {
+                    codes.remove(code);
+                    onChanged();
+                  },
+                ),
+            ],
+          ),
+          if (toAdd.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xsPlus),
+              child: TextButton.icon(
+                key: Key('$keyPrefix-allergen-suggest'),
+                style: AppButtonStyles.dense(),
+                icon: const Icon(LucideIcons.sparkles, size: AppDimensions.iconXs),
+                label: Text('Add ${toAdd.map((c) => catalog.byCode(c)?.name ?? c).join(', ')} from the name'),
+                onPressed: () {
+                  codes.addAll(toAdd);
+                  onChanged();
+                },
+              ),
+            ),
+          const SizedBox(height: AppSpacing.xsPlus),
+          Autocomplete<Allergen>(
+            key: Key('$keyPrefix-allergen-search'),
+            displayStringForOption: (a) => a.name,
+            optionsBuilder: (v) => catalog.search(v.text).where((a) => a.kind.isDrug && !codes.contains(a.code)),
+            onSelected: (a) {
+              codes.add(a.code);
+              onChanged();
+            },
+            fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
+              controller: controller,
+              focusNode: focusNode,
+              decoration: const InputDecoration(
+                hintText: 'Add an ingredient or excipient',
+                prefixIcon: Icon(LucideIcons.search, size: AppDimensions.iconXs),
+                isDense: true,
+                border: InputBorder.none,
+                filled: false,
+              ),
+              onSubmitted: (_) {
+                onSubmitted();
+                controller.clear();
+              },
+            ),
+          ),
         ],
       ),
     );

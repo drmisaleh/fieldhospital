@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../data/models/drug.dart';
+import '../../../../data/models/drug_daily_total.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
 import 'allergy_override_dialog.dart';
@@ -62,6 +63,9 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
   /// The drug formulary to search; defaults to PatientController's.
   final List<DrugProduct>? drugProducts;
 
+  /// The drugs those products are forms of; PatientController's when null.
+  final List<Drug>? drugs;
+
   /// A fluid or blood order to start a new one from: the ER and MCI
   /// shortcuts open the form on one, so it is checked like any other.
   final FluidOrderDraft? initialFluidDraft;
@@ -83,6 +87,7 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
     this.mode = UnifiedMedicationFormMode.start,
     this.originalOrder,
     this.drugProducts,
+    this.drugs,
     this.initialFluidDraft,
     required this.onSubmit,
   });
@@ -719,7 +724,8 @@ class _UnifiedMedicationFormDialogState
   /// The drugs the products are forms of: their 24-hour ceilings across
   /// every form.
   List<Drug> _allDrugs() =>
-      Get.isRegistered<PatientController>() ? Get.find<PatientController>().drugs.toList() : const <Drug>[];
+      widget.drugs ??
+      (Get.isRegistered<PatientController>() ? Get.find<PatientController>().drugs.toList() : const <Drug>[]);
 
   static String _fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
@@ -1019,6 +1025,85 @@ class _UnifiedMedicationFormDialogState
         genericName: _selectedDrug?.genericName,
         drugProductId: _drugProductId,
       );
+
+  /// The drug's 24-hour total across this patient's live orders of it,
+  /// this one included (in place of the order it changes): shown once a
+  /// second order of the drug is live, and as a warning once the total
+  /// passes the drug's ceiling across all its forms. Advice; it blocks
+  /// nothing.
+  Widget _dailyTotalBanner() {
+    if (_prescribingMode != PrescribingMode.medication) return const SizedBox.shrink();
+    final drugs = _allDrugs();
+    if (drugs.isEmpty) return const SizedBox.shrink();
+    final selected = _selectedDrug;
+    final typed = _medNameController.text.trim().toLowerCase();
+    final drug = selected != null
+        ? DrugFormulary.drugOf(selected, drugs)
+        : drugs.firstWhereOrNull((d) => d.key == typed);
+    if (drug == null) return const SizedBox.shrink();
+    MedicationOrder? draft;
+    try {
+      draft = _buildResultingOrder();
+    } catch (_) {
+      draft = null;
+    }
+    if (draft == null || draft.isPrescription) return const SizedBox.shrink();
+    final total = DrugDailyTotal.of(
+      drug,
+      _medications()?.orders ?? const <MedicationOrder>[],
+      products: _allDrugProducts(),
+      draft: draft,
+      replacing: widget.originalOrder?.id,
+    );
+    if (total == null || (total.orderCount < 2 && !total.isOver)) return const SizedBox.shrink();
+
+    final colors = context.colors;
+    final hue = total.isOver ? colors.dangerStrong : colors.infoStrong;
+    String line(MedicationOrder o, double? amount) {
+      final what = identical(o, draft)
+          ? 'This order'
+          : [o.medicationName, if (o.formulation != null) o.formulation!].join(' ');
+      final regimen = ['${o.dose} ${o.unit}'.trim(), o.route, o.frequency].where((s) => s.trim().isNotEmpty).join(' ');
+      return amount == null
+          ? '$what: $regimen, not counted'
+          : '$what: $regimen = ${DrugDailyTotal.format(amount, total.unit)}';
+    }
+
+    return Padding(
+      key: const Key('daily-total-banner'),
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: AppCard(
+        color: AppColors.tint(hue),
+        borderColor: AppColors.tintBorder(hue),
+        padding: AppInsets.cardDense,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(total.isOver ? LucideIcons.triangleAlert : LucideIcons.sigma, size: AppDimensions.iconSm, color: hue),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    total.isOver
+                        ? '${drug.name}: ${DrugDailyTotal.format(total.total, total.unit)} in 24 h, over the '
+                            '${DrugDailyTotal.format(total.ceiling, total.unit)} maximum across all its forms'
+                        : '${drug.name}: ${DrugDailyTotal.format(total.total, total.unit)} in 24 h of a '
+                            '${DrugDailyTotal.format(total.ceiling, total.unit)} maximum across all its forms',
+                    style: context.text.cardTitle.copyWith(color: hue),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  for (final (o, amount) in total.counted) Text(line(o, amount), style: context.text.bodySmall),
+                  for (final o in total.uncounted) Text(line(o, null), style: context.text.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// This patient's drug chart, by id. A dialog sits above the workspace
   /// shell with no PatientScope over it, so it must not fall back to the
@@ -1457,7 +1542,10 @@ class _UnifiedMedicationFormDialogState
                           Expanded(
                             flex: 2,
                             child: TextFormField(
+                              key: const Key('med-dose'),
                               controller: _doseController,
+                              // The drug's 24-hour total follows the dose.
+                              onChanged: (_) => setState(() {}),
                               validator: (v) => (v == null || v.trim().isEmpty)
                                   ? 'Dose required'
                                   : null,
@@ -1499,6 +1587,7 @@ class _UnifiedMedicationFormDialogState
                         ],
                       ),
                       if (!isAdjust) _allergyBanner(),
+                      _dailyTotalBanner(),
                       const SizedBox(height: 16),
 
                       // Route & Schedule Type

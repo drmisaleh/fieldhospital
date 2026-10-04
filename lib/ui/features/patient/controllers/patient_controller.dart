@@ -326,7 +326,10 @@ class PatientController extends GetxController {
   /// and each formulary product's allergen tags.
   final RxList<Allergen> allergens = <Allergen>[].obs;
   final RxList<AllergenCrossReactivity> allergenCrossRules = <AllergenCrossReactivity>[].obs;
+  /// A product's own additions (an excipient); what its drug contains is
+  /// [drugAllergens], by drug id.
   final RxMap<String, List<String>> drugProductAllergens = <String, List<String>>{}.obs;
+  final RxMap<String, List<String>> drugAllergens = <String, List<String>>{}.obs;
 
   AllergyCatalog? _allergyCatalog;
 
@@ -336,7 +339,13 @@ class PatientController extends GetxController {
   AllergyCatalog get allergyCatalog => _allergyCatalog ??= AllergyCatalog(
         allergens: allergens.isEmpty ? kAllergenSeed : allergens,
         crossRules: allergens.isEmpty ? kCrossReactivitySeed : allergenCrossRules.toList(),
-        productAllergens: Map.of(drugProductAllergens),
+        // Each product's drug's tags with its own, as the server's check
+        // reads them (drug_allergen_codes, 20261113100000).
+        productAllergens: DrugFormulary.allergensByProduct(
+          drugProducts,
+          drugAllergens: Map.of(drugAllergens),
+          productAllergens: Map.of(drugProductAllergens),
+        ),
       );
 
   /// The laboratory test & diagnostic catalog: all orderable tests/panels and analytes.
@@ -428,7 +437,11 @@ class PatientController extends GetxController {
     allergens.bindStream(_patientRepo.getAllergensStream());
     allergenCrossRules.bindStream(_patientRepo.getAllergenCrossReactivityStream());
     drugProductAllergens.bindStream(_patientRepo.getDrugProductAllergensStream());
-    everAll([allergens, allergenCrossRules, drugProductAllergens], (_) => _allergyCatalog = null);
+    drugAllergens.bindStream(_patientRepo.getDrugAllergensStream());
+    everAll(
+      [allergens, allergenCrossRules, drugProductAllergens, drugAllergens, drugProducts],
+      (_) => _allergyCatalog = null,
+    );
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
     _feedLexicon();
   }
@@ -1577,13 +1590,16 @@ class PatientController extends GetxController {
     }
   }
 
-  /// Adds [drug] to the formulary. Returns its id, or null when it was not
-  /// saved.
-  Future<String?> addDrug(Drug drug) async {
+  /// Adds [drug] to the formulary, tagged with [allergenCodes]. Returns its
+  /// id, or null when it was not saved.
+  Future<String?> addDrug(Drug drug, {List<String>? allergenCodes}) async {
     try {
       final id = await _patientRepo.addDrug(drug.copyWith(
         history: [_fluidProductAudit('create', 'Added to the drug formulary')],
       ));
+      if (allergenCodes != null && allergenCodes.isNotEmpty) {
+        await _patientRepo.setDrugAllergens(id, allergenCodes);
+      }
       _showNotification('Drug Added', '${drug.name.trim()} is in the formulary; add the forms you stock.');
       return id;
     } catch (e) {
@@ -1593,13 +1609,25 @@ class PatientController extends GetxController {
   }
 
   /// Saves an edit to a drug, recording what changed and why. A new name or
-  /// class reaches its products too.
-  Future<bool> updateDrug(Drug drug, {required String reason}) async {
+  /// class reaches its products too. [allergenCodes], when given, replaces
+  /// what it contains.
+  Future<bool> updateDrug(Drug drug, {required String reason, List<String>? allergenCodes}) async {
     final before = drugs.firstWhereOrNull((d) => d.id == drug.id);
     try {
-      await _patientRepo.updateDrug(drug.copyWith(history: [
-        _fluidProductAudit('update', reason, before == null ? null : drug.changesFrom(before)),
-      ]));
+      final changes = before == null ? null : drug.changesFrom(before);
+      final had = [...?drugAllergens[drug.id]]..sort();
+      final tagsChanged =
+          allergenCodes != null && had.join(',') != ([...allergenCodes]..sort()).join(',');
+      // A change to the tags alone goes on the trail through
+      // set_drug_allergens, not as an empty edit.
+      if (!tagsChanged || changes == null || changes.isNotEmpty) {
+        await _patientRepo.updateDrug(drug.copyWith(history: [
+          _fluidProductAudit('update', reason, changes),
+        ]));
+      }
+      if (tagsChanged) {
+        await _patientRepo.setDrugAllergens(drug.id, allergenCodes);
+      }
       _showNotification('Drug Updated', '${drug.name.trim()} updated.');
       return true;
     } catch (e) {

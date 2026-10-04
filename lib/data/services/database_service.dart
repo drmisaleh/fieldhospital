@@ -423,8 +423,18 @@ abstract class DatabaseService {
   Stream<Map<String, List<String>>> getDrugProductAllergensStream();
 
   /// Replaces [drugProductId]'s allergen tags with [codes], on the product's
-  /// audit trail. Throws [ArgumentError] for a code not in the catalog.
+  /// audit trail: its own additions, so a code its drug has is dropped.
+  /// Throws [ArgumentError] for a code not in the catalog.
   Future<void> setDrugProductAllergens(String drugProductId, List<String> codes);
+
+  /// Drug id -> the allergen codes every form of it contains
+  /// (20261113100000).
+  Stream<Map<String, List<String>>> getDrugAllergensStream();
+
+  /// Replaces [drugId]'s allergen tags with [codes], on the drug's audit
+  /// trail, and takes them off its forms' own tags. Throws [ArgumentError]
+  /// for a code not in the catalog.
+  Future<void> setDrugAllergens(String drugId, List<String> codes);
 
   /// Adds an allergen to the catalog. Throws [StateError] if the code is
   /// taken or the parent would make a loop.
@@ -1489,6 +1499,7 @@ class MockDatabaseService implements DatabaseService {
       <AllergenCrossReactivity>[...kCrossReactivitySeed].obs;
   // (drug product id, allergen code), one per tag.
   final RxList<(String, String)> _drugProductAllergens = <(String, String)>[].obs;
+  final RxList<(String, String)> _drugAllergens = <(String, String)>[].obs;
   final RxList<PatientAllergy> _patientAllergies = <PatientAllergy>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<StockItem> _stockItems = <StockItem>[].obs;
@@ -1566,11 +1577,11 @@ class MockDatabaseService implements DatabaseService {
     _drugProducts.assignAll([
       for (final p in _drugProducts) p.copyWith(drugId: _drugs.firstWhere((d) => d.key == p.drugKey).id),
     ]);
-    // Tagged as 20260927200000 tags them, by generic name.
-    _drugProductAllergens.assignAll([
-      for (final p in _drugProducts)
-        for (final code in kFormularyAllergenSeed[p.genericName.trim().toLowerCase()] ?? const <String>[])
-          (p.id, code),
+    // Tagged as 20260927200000 tagged them by generic name, and as
+    // 20261113100000 moved those tags onto the drug: every form has them.
+    _drugAllergens.assignAll([
+      for (final d in _drugs)
+        for (final code in kFormularyAllergenSeed[d.key] ?? const <String>[]) (d.id, code),
     ]);
 
     _labCatalog.assignAll([
@@ -3860,12 +3871,38 @@ class MockDatabaseService implements DatabaseService {
     final known = {for (final a in _allergens) a.code};
     final unknown = codes.where((c) => !known.contains(c)).toList();
     if (unknown.isNotEmpty) throw ArgumentError('Unknown allergen ${unknown.first}.');
-    if (!_drugProducts.any((p) => p.id == drugProductId)) {
-      throw StateError('No formulary product $drugProductId.');
-    }
+    final product = _drugProducts.firstWhereOrNull((p) => p.id == drugProductId);
+    if (product == null) throw StateError('No formulary product $drugProductId.');
+    // What the drug has stays on the drug.
+    final drugHas = {for (final r in _drugAllergens) if (r.$1 == product.drugId) r.$2};
     _drugProductAllergens
       ..removeWhere((r) => r.$1 == drugProductId)
-      ..addAll({for (final c in codes) (drugProductId, c)});
+      ..addAll({for (final c in codes) if (!drugHas.contains(c)) (drugProductId, c)});
+  }
+
+  @override
+  Stream<Map<String, List<String>>> getDrugAllergensStream() =>
+      _createMockStream(_drugAllergens, (list) => [...list]).map((rows) {
+        final byDrug = <String, List<String>>{};
+        for (final (drugId, code) in rows) {
+          (byDrug[drugId] ??= []).add(code);
+        }
+        return byDrug;
+      });
+
+  @override
+  Future<void> setDrugAllergens(String drugId, List<String> codes) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final known = {for (final a in _allergens) a.code};
+    final unknown = codes.where((c) => !known.contains(c)).toList();
+    if (unknown.isNotEmpty) throw ArgumentError('Unknown allergen ${unknown.first}.');
+    if (!_drugs.any((d) => d.id == drugId)) throw StateError('No drug $drugId.');
+    _drugAllergens
+      ..removeWhere((r) => r.$1 == drugId)
+      ..addAll({for (final c in codes) (drugId, c)});
+    // Its forms need not repeat them.
+    final forms = {for (final p in _drugProducts) if (p.drugId == drugId) p.id};
+    _drugProductAllergens.removeWhere((r) => forms.contains(r.$1) && codes.contains(r.$2));
   }
 
   void _checkAllergenParent(Allergen allergen) {
@@ -3904,10 +3941,17 @@ class MockDatabaseService implements DatabaseService {
   AllergyCatalog get _mockAllergyCatalog => AllergyCatalog(
         allergens: _allergens,
         crossRules: _allergenCrossRules,
-        productAllergens: _drugProductAllergens.fold<Map<String, List<String>>>({}, (byProduct, row) {
-          (byProduct[row.$1] ??= []).add(row.$2);
-          return byProduct;
-        }),
+        productAllergens: DrugFormulary.allergensByProduct(
+          _drugProducts,
+          drugAllergens: _drugAllergens.fold<Map<String, List<String>>>({}, (byDrug, row) {
+            (byDrug[row.$1] ??= []).add(row.$2);
+            return byDrug;
+          }),
+          productAllergens: _drugProductAllergens.fold<Map<String, List<String>>>({}, (byProduct, row) {
+            (byProduct[row.$1] ??= []).add(row.$2);
+            return byProduct;
+          }),
+        ),
       );
 
   String? get _mockUserName =>

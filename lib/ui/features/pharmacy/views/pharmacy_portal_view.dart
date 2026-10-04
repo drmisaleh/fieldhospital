@@ -10,6 +10,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/drug_daily_total.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/pharmacy_queue.dart';
@@ -457,7 +458,12 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     Map<String, Patient> patients,
   ) {
     final shown = PharmacyQueue.apply(items, filter: _filter, query: _search.text);
-    final groups = PharmacyQueue.group(shown);
+    final groups = PharmacyQueue.group(
+      shown,
+      drugs: _patients.drugs,
+      products: _patients.drugProducts,
+      everything: items,
+    );
     return [
       Wrap(
         spacing: AppSpacing.sm,
@@ -628,9 +634,21 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                 ],
               ),
             ),
+            for (final t in p.overCeiling)
+              Padding(
+                key: ValueKey('pharmacy-over-${p.encounterId}-${t.drug.key}'),
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                child: _iconLine(
+                  context,
+                  LucideIcons.triangleAlert,
+                  '${t.drug.name}: ${DrugDailyTotal.format(t.total, t.unit)} in 24 h across '
+                  '${t.orderCount} orders, over the ${DrugDailyTotal.format(t.ceiling, t.unit)} maximum.',
+                  color: colors.dangerStrong,
+                ),
+              ),
             for (final item in p.items) ...[
               Divider(height: 1, thickness: 1, color: colors.divider),
-              _orderRow(context, item),
+              _orderRow(context, item, overCeiling: p.isOverCeiling(item)),
             ],
           ],
         ),
@@ -708,7 +726,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
   /// One order inside its patient's card: the drug and its flags, the
   /// regimen, the pharmacy's check and the ward supply, with the actions
   /// beside it, or under it when the card is narrow.
-  Widget _orderRow(BuildContext context, PharmacyQueueItem item) {
+  Widget _orderRow(BuildContext context, PharmacyQueueItem item, {bool overCeiling = false}) {
     final colors = context.colors;
     final o = item.order;
     final priority = item.priorityLabel;
@@ -732,6 +750,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
             if (o.formulation != null) Text(o.formulation!, style: context.text.bodySmall),
             if (priority != null)
               AppBadge(label: priority, color: item.priorityRank <= 1 ? colors.dangerStrong : colors.warningStrong),
+            if (overCeiling) AppBadge(label: 'Over 24 h max', color: colors.dangerStrong, uppercase: true),
             ?_verificationBadge(context, item),
             ?_supplyBadge(context, item),
             if (item.isOnHold) AppBadge(label: 'On hold', color: colors.textMuted, uppercase: true),

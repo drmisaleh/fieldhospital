@@ -1800,6 +1800,30 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<Map<String, List<String>>> getDrugAllergensStream() {
+    return _db
+        .from('drug_allergens')
+        .stream(primaryKey: ['drug_id', 'allergen_code'])
+        .map((rows) {
+      final byDrug = <String, List<String>>{};
+      for (final r in rows) {
+        (byDrug[r['drug_id'] as String] ??= []).add(r['allergen_code'] as String);
+      }
+      return byDrug;
+    });
+  }
+
+  @override
+  Future<void> setDrugAllergens(String drugId, List<String> codes) async {
+    try {
+      await _db.rpc('set_drug_allergens', params: {'p_drug_id': drugId, 'p_codes': codes});
+    } on PostgrestException catch (e) {
+      if (e.code == '22023') throw ArgumentError(e.message);
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> addAllergen(Allergen allergen) async {
     try {
       await _db.from('allergens').insert(_toRow(allergen.toMap()));

@@ -179,8 +179,8 @@
     "radii": 3
   },
   "lib/ui/features/dashboard/widgets/drug_formulary_panel.dart": {
-    "colours": 2,
-    "fontSizes": 6
+    "colours": 1,
+    "fontSizes": 3
   },
   "lib/ui/features/dashboard/widgets/er_visit_card.dart": {
     "colours": 49,

@@ -333,6 +333,10 @@ class PatientRepository {
   Future<void> setDrugProductAllergens(String drugProductId, List<String> codes) =>
       _db.setDrugProductAllergens(drugProductId, codes);
 
+  Stream<Map<String, List<String>>> getDrugAllergensStream() => _db.getDrugAllergensStream();
+
+  Future<void> setDrugAllergens(String drugId, List<String> codes) => _db.setDrugAllergens(drugId, codes);
+
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
       _db.getPatientAllergiesStream(patientId);
 

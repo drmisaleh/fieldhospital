@@ -134,8 +134,11 @@ class _AllergenCatalogPanelState extends State<AllergenCatalogPanel> {
             final shown = all
                 .where((a) => (a.isActive || _showInactive) && (_kind == null || a.kind == _kind) && _matches(a, q))
                 .toList();
+            // Every product containing it: its drug's tags and its own.
+            ctrl.drugProductAllergens.length;
+            ctrl.drugAllergens.length;
             final productCounts = <String, int>{};
-            for (final codes in ctrl.drugProductAllergens.values) {
+            for (final codes in catalog.productAllergens.values) {
               for (final c in codes) {
                 productCounts[c] = (productCounts[c] ?? 0) + 1;
               }

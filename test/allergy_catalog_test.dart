@@ -112,15 +112,19 @@ void main() {
     test('seeds the catalog and tags its formulary', () async {
       final db = MockDatabaseService();
       expect(await db.getAllergensStream().first, hasLength(kAllergenSeed.length));
-      final tags = await db.getDrugProductAllergensStream().first;
-      expect(tags['dp_1'], ['ceftriaxone']);
-      expect(tags['dp_4'], ['morphine']);
+      // 20261113100000 moved the seeded tags onto the drugs.
+      final drugs = await db.getDrugsStream().first;
+      final tags = await db.getDrugAllergensStream().first;
+      expect(tags[drugs.singleWhere((d) => d.name == 'Ceftriaxone').id], ['ceftriaxone']);
+      expect(tags[drugs.singleWhere((d) => d.name == 'Morphine').id], ['morphine']);
+      expect(await db.getDrugProductAllergensStream().first, isEmpty);
     });
 
     test('replaces a product\'s tags and refuses an unknown code', () async {
       final db = MockDatabaseService();
+      // Ceftriaxone is the drug's; the product keeps what it adds.
       await db.setDrugProductAllergens('dp_1', ['ceftriaxone', 'sulfites']);
-      expect((await db.getDrugProductAllergensStream().first)['dp_1'], unorderedEquals(['ceftriaxone', 'sulfites']));
+      expect((await db.getDrugProductAllergensStream().first)['dp_1'], ['sulfites']);
       await expectLater(db.setDrugProductAllergens('dp_1', ['nope']), throwsArgumentError);
     });
 

@@ -1,5 +1,7 @@
 import 'clinical_action_models.dart';
 import 'clinical_service.dart';
+import 'drug.dart';
+import 'drug_daily_total.dart';
 import 'drug_product.dart';
 import 'er_room.dart';
 import 'ward.dart';
@@ -233,13 +235,22 @@ class PharmacyPatientGroup {
   final ClinicalService? encounter;
   final List<PharmacyQueueItem> items;
 
+  /// The drugs these orders together give more of in 24 hours than the
+  /// drug's ceiling across all its forms.
+  final List<DrugDailyTotal> overCeiling;
+
   const PharmacyPatientGroup({
     required this.encounterId,
     required this.patientId,
     required this.patientName,
     this.encounter,
     required this.items,
+    this.overCeiling = const [],
   });
+
+  /// Whether [item] is an order of a drug these orders give too much of.
+  bool isOverCeiling(PharmacyQueueItem item) =>
+      overCeiling.any((t) => t.counted.any((c) => c.$1.id == item.order.id));
 
   String get bed => encounter?.bedNumber?.trim() ?? '';
 
@@ -406,8 +417,22 @@ class PharmacyQueue {
   /// place, and a patient within it, goes by its most urgent order and then
   /// by whether anything waits on the pharmacy's check; equally urgent
   /// places go wards first, then by name, and equally urgent patients by
-  /// bed, then by name. Orders keep [build]'s order.
-  static List<PharmacyPlaceGroup> group(List<PharmacyQueueItem> items) {
+  /// bed, then by name. Orders keep [build]'s order. With [drugs], a
+  /// patient's orders are added up against each drug's 24-hour ceiling -
+  /// all of them, from [everything] when [items] is a filtered view of it,
+  /// so a filter never hides part of a total.
+  static List<PharmacyPlaceGroup> group(
+    List<PharmacyQueueItem> items, {
+    Iterable<Drug> drugs = const [],
+    Iterable<DrugProduct> products = const [],
+    List<PharmacyQueueItem>? everything,
+  }) {
+    final ordersByVisit = <String, List<MedicationOrder>>{};
+    if (drugs.isNotEmpty) {
+      for (final i in everything ?? items) {
+        (ordersByVisit[i.order.encounterId] ??= []).add(i.order);
+      }
+    }
     final byPlace = <PharmacyPlace, Map<String, List<PharmacyQueueItem>>>{};
     for (final i in items) {
       (byPlace.putIfAbsent(i.place, () => {})[i.order.encounterId] ??= []).add(i);
@@ -424,6 +449,13 @@ class PharmacyQueue {
                 patientName: visit.first.patientName,
                 encounter: visit.first.encounter,
                 items: visit,
+                overCeiling: drugs.isEmpty
+                    ? const []
+                    : DrugDailyTotal.overAll(
+                        ordersByVisit[visit.first.order.encounterId] ?? const [],
+                        drugs: drugs,
+                        products: products,
+                      ),
               ),
           ]..sort((a, b) {
               final byUrgency = _compareUrgency(_urgency(a.items), _urgency(b.items));

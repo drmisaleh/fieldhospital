@@ -689,6 +689,12 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.setDrugProductAllergens(drugProductId, codes);
 
   @override
+  Stream<Map<String, List<String>>> getDrugAllergensStream() => _sp.db.getDrugAllergensStream();
+
+  @override
+  Future<void> setDrugAllergens(String drugId, List<String> codes) => _sp.db.setDrugAllergens(drugId, codes);
+
+  @override
   Future<void> addAllergen(Allergen allergen) => _sp.db.addAllergen(allergen);
 
   @override

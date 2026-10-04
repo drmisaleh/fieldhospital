@@ -574,6 +574,26 @@ class DrugFormulary {
     return byName;
   }
 
+  /// Each product's allergens as a check sees them (20261113100000): its
+  /// drug's, which every form contains, and its own additions, such as an
+  /// excipient. A product whose drug has not loaded has its own only.
+  static Map<String, List<String>> allergensByProduct(
+    Iterable<DrugProduct> products, {
+    Map<String, List<String>> drugAllergens = const {},
+    Map<String, List<String>> productAllergens = const {},
+  }) {
+    final result = <String, List<String>>{};
+    for (final p in products) {
+      final codes = {...?drugAllergens[p.drugId], ...?productAllergens[p.id]};
+      if (codes.isNotEmpty) result[p.id] = codes.toList()..sort();
+    }
+    // Tags on a product that has not loaded still count.
+    for (final e in productAllergens.entries) {
+      result.putIfAbsent(e.key, () => [...e.value]..sort());
+    }
+    return result;
+  }
+
   static const _perMg = {'mcg': 0.001, 'mg': 1.0, 'g': 1000.0};
 
   /// The 24-hour ceiling for an order of [product], in its dose unit: its

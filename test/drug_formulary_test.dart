@@ -296,7 +296,35 @@ void main() {
     });
   });
 
+  group('allergensByProduct', () {
+    test("a product's allergens are its drug's and its own", () {
+      final tags = DrugFormulary.allergensByProduct(
+        [paracetamol.copyWith(drugId: 'drug_pct'), paracetamolInfusion.copyWith(drugId: 'drug_pct'), morphine],
+        drugAllergens: {'drug_pct': ['paracetamol']},
+        productAllergens: {'dp_pci': ['sulfites'], 'dp_gone': ['latex']},
+      );
+      expect(tags['dp_pct'], ['paracetamol']);
+      expect(tags['dp_pci'], ['paracetamol', 'sulfites']);
+      expect(tags.containsKey('dp_mor'), isFalse);
+      expect(tags['dp_gone'], ['latex'], reason: "a product that hasn't loaded keeps its own tags");
+    });
+  });
+
   group('MockDatabaseService drugs', () {
+    test("a drug's tags are its forms', and a form keeps only what it adds", () async {
+      final db = MockDatabaseService();
+      final pct = (await db.getDrugsStream().first).singleWhere((d) => d.name == 'Paracetamol');
+      expect((await db.getDrugAllergensStream().first)[pct.id], ['paracetamol']);
+      final infusion = (await db.getDrugProductsStream().first)
+          .firstWhere((p) => p.drugId == pct.id && p.form == DrugForm.infusion);
+      await db.setDrugProductAllergens(infusion.id, ['paracetamol', 'sulfites']);
+      expect((await db.getDrugProductAllergensStream().first)[infusion.id], ['sulfites']);
+
+      await db.setDrugAllergens(pct.id, ['paracetamol', 'sulfites']);
+      expect((await db.getDrugProductAllergensStream().first)[infusion.id], isNull);
+      await expectLater(db.setDrugAllergens(pct.id, ['nope']), throwsArgumentError);
+    });
+
     test('every seeded product has its drug, and a drug its ceiling', () async {
       final db = MockDatabaseService();
       final products = await db.getDrugProductsStream().first;
@@ -578,7 +606,7 @@ void main() {
   });
 
   group('Prescribing from the formulary', () {
-    Future<List<MedicationOrder>> pumpForm(WidgetTester tester) async {
+    Future<List<MedicationOrder>> pumpForm(WidgetTester tester, {List<Drug>? drugs}) async {
       // The form reads the chart's medications through PatientScope, so the
       // registry has to exist the way it does in the app.
       final db = MockDatabaseService();
@@ -598,6 +626,7 @@ void main() {
             encounterId: 'e1',
             planId: 'plan1',
             drugProducts: formulary,
+            drugs: drugs,
             onSubmit: (order, {changes, adjustmentReason}) => submitted.add(order),
           ),
         ),
@@ -705,6 +734,17 @@ void main() {
       expect(submitted.single.drugProductId, 'dp_pci');
       expect(submitted.single.route, 'IV');
       expect(submitted.single.unit, 'g');
+    });
+
+    testWidgets("a dose past the drug's 24-hour ceiling says so as it is typed", (tester) async {
+      await pumpForm(tester, drugs: const [paracetamolDrug]);
+      await pick(tester, 'parac', 'dp_pct'); // 500 mg once a day
+      expect(find.byKey(const Key('daily-total-banner')), findsNothing, reason: 'one order, under the ceiling');
+
+      await tester.enterText(find.byKey(const Key('med-dose')), '5000');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('daily-total-banner')), findsOneWidget);
+      expect(find.textContaining('Paracetamol: 5 g in 24 h, over the 4 g maximum'), findsOneWidget);
     });
 
     testWidgets('picking a simple product auto-fills dose from strength', (tester) async {
