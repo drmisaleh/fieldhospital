@@ -61,6 +61,8 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
     final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
+      final failed = _ctrl.requisitionsError;
+      if (failed != null) return AppErrorState(title: 'Requisitions could not be loaded', message: failed);
       final all = _ctrl.requisitions.toList();
       final shown = all.where((r) => _filter.passes(r)).toList();
 

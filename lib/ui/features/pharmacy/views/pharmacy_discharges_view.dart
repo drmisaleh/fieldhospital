@@ -3,13 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 const _green = Color(0xFF16A34A);
 const _amber = Color(0xFFD97706);
@@ -52,6 +52,10 @@ class PharmacyDischargesView extends StatelessWidget {
     final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
+      final failed = ctrl.dischargesError;
+      if (failed != null) {
+        return AppErrorState(title: 'The patients going home could not be loaded', message: failed);
+      }
       final at = now ?? DateTime.now();
       final discharges = PharmacyDischarge.build(
         dispositions: ctrl.dispositions,

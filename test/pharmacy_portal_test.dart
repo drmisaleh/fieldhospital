@@ -7,7 +7,10 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:icrc_fieldhospital/data/models/er_room.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
+import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -64,6 +67,30 @@ final ward = ClinicalService(
 );
 final erVisit = ClinicalService(id: 'e2', patientId: 'p2', type: ServiceType.er, timestamp: DateTime(2026, 9, 12));
 
+/// A database whose stock feed fails, as it does offline.
+class _StockFailsDb extends MockDatabaseService {
+  @override
+  Stream<List<StockItem>> getStockItemsStream() => Stream.error(StateError('offline'));
+}
+
+/// The portal over [db] in a router, with the chart route the queue opens.
+Future<void> _pumpPortal(WidgetTester tester, MockDatabaseService db) async {
+  Get.put(PatientController(PatientRepository(db)));
+  Get.put(PharmacyController(db: db));
+  final router = GoRouter(initialLocation: '/pharmacy-portal', routes: [
+    GoRoute(
+      path: '/pharmacy-portal',
+      builder: (context, state) => const Scaffold(body: PharmacyPortalTab()),
+    ),
+    GoRoute(
+      path: '/encounters/:id/medications',
+      builder: (_, state) => Text('chart ${state.pathParameters['id']}'),
+    ),
+  ]);
+  await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(Get.reset);
 
@@ -111,7 +138,7 @@ void main() {
       expect(a.regimen, startsWith('2 g · IV'));
 
       final b = items.firstWhere((i) => i.order.id == 'b');
-      expect(b.location, 'ER Visit');
+      expect(b.location, 'Emergency');
       expect(b.isInFormulary, isFalse);
 
       // A product that hasn't loaded, or was deleted, still counts as from
@@ -129,6 +156,97 @@ void main() {
       ]);
       expect(items.single.isChange, isTrue);
       expect(items.single.isOnHold, isTrue);
+    });
+  });
+
+  group('PharmacyPlaces', () {
+    final surgical = Ward(id: '3f2a1c9e-1111-4c4c-8a8a-000000000001', name: 'Surgical Ward', code: 'SURG',
+        capacity: 20, createdAt: DateTime(2026));
+    final red = ErRoom(id: 'room-red', name: 'Red', code: 'RED', createdAt: DateTime(2026));
+    final places = PharmacyPlaces(wards: [surgical], erRooms: [red]);
+    ClinicalService admitted({String? wardNumber, String? wardId}) => ClinicalService(
+        id: 'a', patientId: 'p', type: ServiceType.admission, timestamp: DateTime(2026),
+        wardNumber: wardNumber, wardId: wardId, bedNumber: '4');
+
+    test('names a ward from its id or its name, never twice and never as an id', () {
+      expect(places.of(admitted(wardId: surgical.id)).name, 'Surgical Ward');
+      expect(places.of(admitted(wardNumber: surgical.id)).name, 'Surgical Ward');
+      expect(places.of(admitted(wardNumber: 'surgical ward')).key, 'ward:${surgical.id}');
+      expect(PharmacyPlaces().of(admitted(wardNumber: 'Female Ward')).name, 'Female Ward');
+      expect(PharmacyPlaces().of(admitted(wardNumber: '3')).name, 'Ward 3');
+      expect(PharmacyPlaces().of(admitted(wardNumber: surgical.id)).name, 'Unlisted ward');
+      expect(places.of(admitted()).name, 'Admitted, no ward');
+      expect(PharmacyQueue.locationOf(admitted(wardId: surgical.id), places), 'Surgical Ward · Bed 4');
+    });
+
+    test('names an ER room and a clinic, and an encounter that has not loaded', () {
+      ClinicalService visit(ServiceType type, {String? room, String? clinic}) => ClinicalService(
+          id: 'v', patientId: 'p', type: type, timestamp: DateTime(2026), erRoomId: room, clinicName: clinic);
+      expect(places.of(visit(ServiceType.er, room: 'room-red')).name, 'Emergency · Red');
+      expect(places.of(visit(ServiceType.er)).name, 'Emergency');
+      expect(places.of(visit(ServiceType.opd, clinic: 'Orthopaedics')).name, 'Outpatients · Orthopaedics');
+      expect(places.of(visit(ServiceType.opd)).name, 'Outpatients');
+      expect(places.of(null), PharmacyPlace.unknown);
+    });
+  });
+
+  group('PharmacyQueue.group', () {
+    ClinicalService bedOn(String id, String patientId, String ward, String bed) => ClinicalService(
+        id: id, patientId: patientId, type: ServiceType.admission, timestamp: DateTime(2026, 9, 10),
+        wardNumber: ward, bedNumber: bed);
+    final encounters = [
+      bedOn('w1-b10', 'p1', 'Female Ward', '10'),
+      bedOn('w1-b2', 'p2', 'Female Ward', '2'),
+      bedOn('w2-b1', 'p3', 'Male Ward', '1'),
+      erVisit,
+    ];
+    List<PharmacyPlaceGroup> grouped(List<MedicationOrder> orders) => PharmacyQueue.group(PharmacyQueue.build(
+          orders: orders,
+          patientNames: {'p1': 'Amina', 'p2': 'Bisi', 'p3': 'Chidi', 'p2x': 'Dawit'},
+          encounters: encounters,
+        ));
+
+    test('groups by place, then by patient visit, keeping the most urgent order first', () {
+      final groups = grouped([
+        order('a1', patientId: 'p1', encounterId: 'w1-b10'),
+        order('a2', patientId: 'p1', encounterId: 'w1-b10', priority: ActionPriority.urgent),
+        order('b1', patientId: 'p2', encounterId: 'w1-b2'),
+        order('c1', patientId: 'p3', encounterId: 'w2-b1'),
+      ]);
+      expect(groups.map((g) => g.place.name), ['Female Ward', 'Male Ward']);
+      final female = groups.first;
+      expect(female.patients.map((p) => p.patientName), ['Amina', 'Bisi']);
+      expect(female.patients.first.items.map((i) => i.order.id), ['a2', 'a1']);
+      expect(female.orderCount, 3);
+    });
+
+    test('puts the place with a STAT order first, and orders equal patients by bed', () {
+      final groups = grouped([
+        order('a', patientId: 'p1', encounterId: 'w1-b10'),
+        order('b', patientId: 'p2', encounterId: 'w1-b2'),
+        order('c', patientId: 'p3', encounterId: 'w2-b1', priority: ActionPriority.stat),
+        order('er', patientId: 'p2x', encounterId: 'e2'),
+      ]);
+      expect(groups.map((g) => g.place.name), ['Male Ward', 'Female Ward', 'Emergency']);
+      expect(groups[1].patients.map((p) => p.bed), ['2', '10']);
+      expect(groups.first.tally.urgent, 1);
+    });
+
+    test('a place goes by its most urgent order, then by whether it waits on the pharmacy', () {
+      final groups = grouped([
+        order('a', patientId: 'p1', encounterId: 'w1-b10')
+            .copyWith(verificationStatus: VerificationStatus.verified),
+        order('c', patientId: 'p3', encounterId: 'w2-b1')
+            .copyWith(verificationStatus: VerificationStatus.pending),
+      ]);
+      expect(groups.map((g) => g.place.name), ['Male Ward', 'Female Ward']);
+      expect(groups.first.tally.toVerify, 1);
+      expect(groups.last.tally.toVerify, 0);
+    });
+
+    test('beds sort as numbers, and no bed goes last', () {
+      final beds = ['10', '', 'B2', '2', 'A1']..sort(PharmacyQueue.compareBeds);
+      expect(beds, ['2', '10', 'A1', 'B2', '']);
     });
   });
 
@@ -183,6 +301,16 @@ void main() {
       await db.updateMedicationOrder(created.copyWith(status: MedicationOrderStatus.discontinued));
       active = await db.getActiveMedicationOrdersStream().first;
       expect(active.any((o) => o.id == id), isFalse);
+    });
+  });
+
+  group('PharmacyController feeds', () {
+    test('says why a feed failed instead of leaving its tab empty', () async {
+      final ctrl = PharmacyController(db: _StockFailsDb())..onInit();
+      addTearDown(ctrl.onClose);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.stockError, contains('offline'));
+      expect(ctrl.requisitionsError, isNull);
     });
   });
 
@@ -244,20 +372,77 @@ void main() {
       expect(find.byKey(ValueKey('pharmacy-order-$routineId')), findsOneWidget);
       expect(find.text('Stopped drug'), findsNothing);
       expect(find.text('STAT'), findsOneWidget);
-      expect(find.textContaining('$patientName  ·  Ward 5 · Bed 2'), findsNWidgets(2));
+      // One place, one patient, both orders under them.
+      expect(find.text('Ward 5'), findsOneWidget);
+      expect(find.byKey(ValueKey('pharmacy-patient-$encounterId')), findsOneWidget);
+      expect(find.text(patientName), findsOneWidget);
+      expect(find.textContaining('Bed 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('pharmacy-patient-$encounterId')),
+          matching: find.byKey(ValueKey('pharmacy-order-$routineId')),
+        ),
+        findsOneWidget,
+      );
+
+      // A place folds away, and opens again.
+      await tester.tap(find.byKey(const ValueKey('pharmacy-place-toggle-ward:5')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pharmacy-order-$statId')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('pharmacy-place-toggle-ward:5')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pharmacy-order-$statId')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('pharmacy-filter-urgent')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('pharmacy-order-$statId')), findsOneWidget);
       expect(find.byKey(ValueKey('pharmacy-order-$routineId')), findsNothing);
 
-      await tester.tap(find.byKey(ValueKey('pharmacy-open-$statId')));
+      // A counter is a filter.
+      await tester.tap(find.byKey(const Key('pharmacy-counter-all')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pharmacy-order-$routineId')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pharmacy-counter-urgent')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pharmacy-order-$routineId')), findsNothing);
+
+      await tester.tap(find.byKey(ValueKey('pharmacy-open-$encounterId')));
       await tester.pumpAndSettle();
       expect(find.text('chart $encounterId'), findsOneWidget);
       expect(
         router.routerDelegate.currentConfiguration.uri.toString(),
         AppLinks.encounter(encounterId, tab: EncounterTab.medications),
       );
+    });
+
+    testWidgets('a phone at double text size shows the grouped queue without overflowing', (tester) async {
+      tester.view.physicalSize = const Size(360, 3000);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      late String statId;
+      late String encounterId;
+      await tester.runAsync(() async {
+        final patient = (await db.getPatientsOnce()).first;
+        encounterId = await db.addEncounter(ClinicalService(
+          id: '', patientId: patient.id, type: ServiceType.admission,
+          timestamp: DateTime(2026, 9, 12), wardNumber: 'Surgical Ward', bedNumber: '14',
+        ));
+        statId = await db.createMedicationOrder(order('',
+            patientId: patient.id, encounterId: encounterId,
+            name: 'Amoxicillin + clavulanic acid 500 mg + 125 mg tablet', priority: ActionPriority.stat));
+      });
+      await _pumpPortal(tester, db);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Surgical Ward'), findsOneWidget);
+      expect(find.text('Ward Surgical Ward'), findsNothing);
+      expect(find.byKey(ValueKey('pharmacy-order-$statId')), findsOneWidget);
+      expect(find.text('Amoxicillin + clavulanic acid 500 mg + 125 mg tablet'), findsOneWidget);
     });
   });
 }

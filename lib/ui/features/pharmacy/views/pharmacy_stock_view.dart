@@ -205,6 +205,8 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
+      final failed = _ctrl.stockError;
+      if (failed != null) return AppErrorState(title: 'Stock could not be loaded', message: failed);
       final today = widget.today ?? DateTime.now();
       final products = _patients.drugProducts.toList();
       final all = ProductStock.build(products: products, items: _ctrl.stockItems, today: today);

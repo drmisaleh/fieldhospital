@@ -103,6 +103,26 @@ class PharmacyController extends GetxController {
   /// Why the orders could not be loaded, if they could not.
   final RxnString error = RxnString();
 
+  /// Why the other feeds could not be loaded, if they could not, so a tab
+  /// says so rather than looking empty. One per stream, so a feed that
+  /// loads never clears another's failure; read inside an Obx.
+  final RxnString _stockItemsError = RxnString();
+  final RxnString _locationsError = RxnString();
+  final RxnString _requisitionsError = RxnString();
+  final RxnString _dispositionsError = RxnString();
+  final RxnString _recentError = RxnString();
+
+  /// The stock tab's feeds: the batches and the places they can be.
+  String? get stockError => _stockItemsError.value ?? _locationsError.value;
+  String? get requisitionsError => _requisitionsError.value;
+
+  /// The discharges tab's feeds: who is going home, and what they took.
+  String? get dischargesError => _dispositionsError.value ?? _recentError.value;
+
+  /// The dispensing log's day, and the consumption report's period.
+  final RxnString logError = RxnString();
+  final RxnString reportError = RxnString();
+
   /// The day the dispensing log shows, and what was dispensed on it.
   final Rx<DateTime> logDay = _dayOf(DateTime.now()).obs;
   final RxList<DispenseEvent> dayEvents = <DispenseEvent>[].obs;
@@ -173,15 +193,30 @@ class PharmacyController extends GetxController {
         loaded.value = true;
       },
     );
-    _stockSub = _db.getStockItemsStream().listen(stockItems.assignAll, onError: (Object _) {});
-    _locationSub = _db.getStockLocationsStream().listen(locations.assignAll, onError: (Object _) {});
-    _requisitionSub = _db.getStockRequisitionsStream().listen(requisitions.assignAll, onError: (Object _) {});
-    _dispositionSub = _db.getDispositionOrdersStream().listen(dispositions.assignAll, onError: (Object _) {});
+    _stockSub =
+        _db.getStockItemsStream().listen(_into(stockItems, _stockItemsError), onError: _failed(_stockItemsError));
+    _locationSub =
+        _db.getStockLocationsStream().listen(_into(locations, _locationsError), onError: _failed(_locationsError));
+    _requisitionSub = _db
+        .getStockRequisitionsStream()
+        .listen(_into(requisitions, _requisitionsError), onError: _failed(_requisitionsError));
+    _dispositionSub = _db
+        .getDispositionOrdersStream()
+        .listen(_into(dispositions, _dispositionsError), onError: _failed(_dispositionsError));
     _recentSub = _db
         .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
-        .listen(recentEvents.assignAll, onError: (Object _) {});
+        .listen(_into(recentEvents, _recentError), onError: _failed(_recentError));
     showLogFor(logDay.value);
   }
+
+  /// A listener that fills [list] and clears [error].
+  static void Function(List<T>) _into<T>(RxList<T> list, RxnString error) => (rows) {
+        list.assignAll(rows);
+        error.value = null;
+      };
+
+  /// An error handler that records why a feed failed in [error].
+  static void Function(Object) _failed(RxnString error) => (e) => error.value = '$e';
 
   /// Points the dispensing log at [day].
   void showLogFor(DateTime day) {
@@ -189,10 +224,17 @@ class PharmacyController extends GetxController {
     final end = start.add(const Duration(days: 1));
     logDay.value = start;
     dayEvents.clear();
+    logError.value = null;
     _eventsSub?.cancel();
     _eventsSub = _db.getDispenseEventsSinceStream(start).listen(
-          (events) => dayEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(end))),
-          onError: (Object _) => dayEvents.clear(),
+          (events) {
+            dayEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(end)));
+            logError.value = null;
+          },
+          onError: (Object e) {
+            dayEvents.clear();
+            logError.value = '$e';
+          },
         );
   }
 
@@ -205,15 +247,16 @@ class PharmacyController extends GetxController {
     reportTo.value = to;
     reportEvents.clear();
     reportMovements.clear();
+    reportError.value = null;
     _reportEventsSub?.cancel();
     _reportMovementsSub?.cancel();
     _reportEventsSub = _db.getDispenseEventsSinceStream(from).listen(
           (events) => reportEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(to))),
-          onError: (Object _) {},
+          onError: _failed(reportError),
         );
     _reportMovementsSub = _db.getStockMovementsSinceStream(from).listen(
           (moves) => reportMovements.assignAll(moves.where((m) => m.performedAt.isBefore(to))),
-          onError: (Object _) {},
+          onError: _failed(reportError),
         );
   }
 

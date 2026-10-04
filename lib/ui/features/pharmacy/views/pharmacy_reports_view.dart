@@ -47,6 +47,8 @@ class _PharmacyReportsViewState extends State<PharmacyReportsView> {
     final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600);
 
     return Obx(() {
+      final failed = _ctrl.reportError.value;
+      if (failed != null) return AppErrorState(title: 'The report could not be loaded', message: failed);
       final report = ConsumptionReport.build(
         from: _ctrl.reportFrom.value,
         to: _ctrl.reportTo.value,

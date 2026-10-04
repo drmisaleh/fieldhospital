@@ -28,7 +28,7 @@ void main() {
     'patient/widgets/opd/opd_vitals_intake_bar.dart': 1, // SpO2
     'patient/widgets/smart_tools/clinical_note_help_dialog.dart': 3, // help cards
     'patient/widgets/structured_note_body.dart': 1, // examination section
-    'pharmacy/views/pharmacy_portal_view.dart': 3, // to return, changed, returned
+    'pharmacy/views/pharmacy_portal_view.dart': 1, // dispensing log: returned
     'pharmacy/views/pharmacy_requisitions_view.dart': 1, // approved
     'surgery/views/surgery_calendar_view.dart': 4, // called, male
   };
@@ -73,7 +73,7 @@ void main() {
     'patient/widgets/encounter/timeline/encounter_surgical_card.dart': 5, // scheduled
     'patient/widgets/encounter/timeline/encounter_timeline_tab.dart': 1, // encounter started
     'patient/widgets/medication_action_trail_widget.dart': 1, // version chip
-    'pharmacy/views/pharmacy_portal_view.dart': 7, // returns
+    'pharmacy/views/pharmacy_portal_view.dart': 3, // dispensing log: returns
     'surgery/views/surgery_calendar_view.dart': 9, // scheduled, queue
     'surgery/views/surgical_dossier_view.dart': 3, // surgeon, scheduled
     'surgery/widgets/surgical_dossier_dashboard_tab.dart': 1, // surgeon
