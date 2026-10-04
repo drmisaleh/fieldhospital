@@ -16,6 +16,7 @@ import '../../../../data/models/labour_record.dart';
 import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_note_type.dart';
+import '../../../../data/models/checkpoint_form.dart';
 import '../../../../data/repositories/patient_repository.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
@@ -96,6 +97,8 @@ class PatientController extends GetxController {
       session.selectedEncounterVitals;
   RxList<FluidRecord> get selectedEncounterFluidRecords =>
       session.selectedEncounterFluidRecords;
+  RxList<CheckpointFormResponse> get selectedEncounterCheckpointResponses =>
+      session.selectedEncounterCheckpointResponses;
 
   final RxBool isLoading = false.obs;
   final RxList<Ward> wards = <Ward>[].obs;
@@ -313,6 +316,9 @@ class PatientController extends GetxController {
   final RxList<ClinicalNoteTypeDefinition> noteTypes =
       <ClinicalNoteTypeDefinition>[].obs;
 
+  /// The checkpoint-form catalogue, inactive forms included.
+  final RxList<CheckpointForm> checkpointForms = <CheckpointForm>[].obs;
+
   /// The drug formulary: every product, archived ones included. Prescribing
   /// searches its active ones; an order that names an archived product still
   /// finds it here.
@@ -432,6 +438,7 @@ class PatientController extends GetxController {
     erRooms.bindStream(_patientRepo.getErRoomsStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
+    checkpointForms.bindStream(_patientRepo.getCheckpointFormsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
     drugs.bindStream(_patientRepo.getDrugsStream());
     allergens.bindStream(_patientRepo.getAllergensStream());
@@ -2182,6 +2189,10 @@ class PatientController extends GetxController {
   // Fluid Balance
   void bindEncounterFluidRecords(String encounterId) =>
       session.bindEncounterFluidRecords(encounterId);
+
+  // Checkpoint forms
+  void bindEncounterCheckpointResponses(String encounterId) =>
+      session.bindEncounterCheckpointResponses(encounterId);
 
   Future<String?> addFluidRecord(FluidRecord record) async {
     try {

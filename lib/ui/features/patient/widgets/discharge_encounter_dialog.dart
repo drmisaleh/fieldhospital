@@ -23,6 +23,9 @@ import 'follow_up_decisions.dart';
 import '../../../../data/models/care_unit_routing.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../data/models/checkpoint_form.dart';
+import '../../../design_system/design_system.dart' show AppSpacing;
+import 'checkpoint_forms/checkpoint_forms_hold_banner.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
 /// out a disposition order here - home, admission, internal transfer,
@@ -166,6 +169,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   final _followUpDecisions = FollowUpDecisionsController();
   List<FollowUpActionOrder> _openFollowUps = const [];
   bool _followUpsLoaded = false;
+
+  /// The checkpoint forms this encounter owes; those that hold discharge
+  /// are named above the order, and the discharge waits for them.
+  List<CheckpointFormDue> _formsDue = const [];
+  bool get _formsHold =>
+      _selectedDisposition != EncounterDisposition.internalTransfer &&
+      _formsDue.any((d) => d.holdsDischarge);
   StreamSubscription<List<FollowUpActionOrder>>? _followUpsSub;
 
   /// An internal transfer leaves the encounter open, and its follow-ups too.
@@ -176,6 +186,14 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   void initState() {
     super.initState();
     _initFromExisting();
+    Get.find<PatientController>()
+        .patientRepo
+        .getCheckpointFormsDue(widget.encounter.id)
+        .then((due) {
+      if (mounted) setState(() => _formsDue = due);
+    }, onError: (_) {
+      // The server holds the discharge anyway, and names the forms.
+    });
     _followUpsSub = Get.find<PatientController>()
         .patientRepo
         .db
@@ -280,6 +298,11 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                     children: [
                       // The order being carried out
                       _buildDoctorOrderBanner(theme, authCtrl),
+
+                      if (_formsHold) ...[
+                        CheckpointFormsHoldBanner(due: _formsDue),
+                        const SizedBox(height: AppSpacing.lg),
+                      ],
 
                       // Disposition, as ordered
                       _buildSectionTitle(theme, 'Disposition', LucideIcons.checkCircle),
@@ -1100,7 +1123,9 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                 : (_selectedDisposition == EncounterDisposition.internalTransfer
                     ? 'Execute Transfer'
                     : 'Finalize & Discharge')),
-            onPressed: _isExecuting ? null : () => _executeDischarge(authCtrl),
+            onPressed: _isExecuting || _formsHold
+                ? null
+                : () => _executeDischarge(authCtrl),
           ),
         ],
       ),

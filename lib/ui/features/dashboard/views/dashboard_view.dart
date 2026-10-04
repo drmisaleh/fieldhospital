@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
+import '../widgets/checkpoint_form_catalog_panel.dart';
 import '../widgets/note_type_catalog_panel.dart';
 import '../widgets/clinical_plan_templates_panel.dart';
 import '../widgets/shared_dictionary_panel.dart';
@@ -626,6 +627,8 @@ class _SettingsTabState extends State<_SettingsTab> {
             const ClinicalModulesConfigPanel(),
             const SizedBox(height: 24),
             const NoteTypeCatalogPanel(),
+            const SizedBox(height: 24),
+            const CheckpointFormCatalogPanel(),
             const SizedBox(height: 24),
             const ClinicalPlanTemplatesPanel(),
             const SizedBox(height: 24),

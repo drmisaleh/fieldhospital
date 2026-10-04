@@ -28,6 +28,7 @@ import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_note_type.dart';
+import '../models/checkpoint_form.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
@@ -654,6 +655,48 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) =>
       _sp.db.updateClinicalNoteType(type);
+
+  @override
+  Stream<List<CheckpointForm>> getCheckpointFormsStream() =>
+      _sp.db.getCheckpointFormsStream();
+
+  @override
+  Future<String> addCheckpointForm(CheckpointForm form) =>
+      _sp.db.addCheckpointForm(form);
+
+  @override
+  Future<void> updateCheckpointForm(CheckpointForm form) =>
+      _sp.db.updateCheckpointForm(form);
+
+  @override
+  Future<bool> checkpointFormHasResponses(String formId) =>
+      _sp.db.checkpointFormHasResponses(formId);
+
+  @override
+  Stream<List<CheckpointFormResponse>> getCheckpointFormResponsesStream(
+    String encounterId,
+  ) => _sp.db.getCheckpointFormResponsesStream(encounterId);
+
+  @override
+  Future<List<CheckpointFormDue>> getCheckpointFormsDue(String encounterId) =>
+      _sp.db.getCheckpointFormsDue(encounterId);
+
+  @override
+  Future<String> saveCheckpointFormResponse({
+    required String formId,
+    required String encounterId,
+    required Map<String, dynamic> values,
+    bool sign = false,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+  }) => _sp.db.saveCheckpointFormResponse(
+    formId: formId,
+    encounterId: encounterId,
+    values: values,
+    sign: sign,
+    sourceType: sourceType,
+    sourceId: sourceId,
+  );
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() => _sp.db.getDrugProductsStream();

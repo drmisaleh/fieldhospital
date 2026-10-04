@@ -13,6 +13,7 @@ import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_note_type.dart';
+import '../models/checkpoint_form.dart';
 import '../models/clinical_action_models.dart';
 import '../services/database_service.dart';
 import '../models/fluid_record.dart';
@@ -309,6 +310,41 @@ class PatientRepository {
 
   Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) =>
       _db.updateClinicalNoteType(type);
+
+  Stream<List<CheckpointForm>> getCheckpointFormsStream() =>
+      _db.getCheckpointFormsStream();
+
+  Future<String> addCheckpointForm(CheckpointForm form) =>
+      _db.addCheckpointForm(form);
+
+  Future<void> updateCheckpointForm(CheckpointForm form) =>
+      _db.updateCheckpointForm(form);
+
+  Future<bool> checkpointFormHasResponses(String formId) =>
+      _db.checkpointFormHasResponses(formId);
+
+  Stream<List<CheckpointFormResponse>> getCheckpointFormResponsesStream(
+    String encounterId,
+  ) => _db.getCheckpointFormResponsesStream(encounterId);
+
+  Future<List<CheckpointFormDue>> getCheckpointFormsDue(String encounterId) =>
+      _db.getCheckpointFormsDue(encounterId);
+
+  Future<String> saveCheckpointFormResponse({
+    required String formId,
+    required String encounterId,
+    required Map<String, dynamic> values,
+    bool sign = false,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+  }) => _db.saveCheckpointFormResponse(
+    formId: formId,
+    encounterId: encounterId,
+    values: values,
+    sign: sign,
+    sourceType: sourceType,
+    sourceId: sourceId,
+  );
 
   Stream<List<DrugProduct>> getDrugProductsStream() => _db.getDrugProductsStream();
 

@@ -62,6 +62,17 @@ void main() {
     );
   });
 
+  test('building checkpoint forms is its own permission', () {
+    final codes = AppPermissions.all.map((p) => p.code).toSet();
+    expect(codes, contains(AppPermissions.manageCheckpointForms));
+    // A required form can stop a patient going home: not something that
+    // comes with managing wards and beds.
+    expect(
+      AppPermissions.manageCheckpointForms,
+      isNot(AppPermissions.configureFacility),
+    );
+  });
+
   test('maintaining the test catalog is its own permission', () {
     final codes = AppPermissions.all.map((p) => p.code).toSet();
     expect(codes, contains(AppPermissions.manageLabCatalog));

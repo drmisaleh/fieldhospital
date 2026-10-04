@@ -24,6 +24,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
 import '../../../design_system/design_system.dart';
+import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 
@@ -105,6 +106,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 
       session.bindEncounterVitals(targetId);
       session.bindEncounterClinicalEntries(targetId);
+      session.bindEncounterCheckpointResponses(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -248,6 +250,10 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                                 patient: activePatient,
                                 margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                               ),
+                              EncounterCheckpointForms(
+                                encounter: encounter,
+                                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                              ),
                               OpdSoapNoteSection(
                                 encounter: encounter,
                                 patient: activePatient,
@@ -292,6 +298,10 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                                     PatientOpenFollowUps(
                                       encounter: encounter,
                                       patient: activePatient,
+                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                    ),
+                                    EncounterCheckpointForms(
+                                      encounter: encounter,
                                       margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                                     ),
                                     OpdSoapNoteSection(

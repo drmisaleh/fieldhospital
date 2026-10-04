@@ -17,6 +17,7 @@ import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_note_type.dart';
+import '../models/checkpoint_form.dart';
 import '../models/clinical_authorship.dart';
 import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
@@ -1664,6 +1665,131 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.from('clinical_note_types').update(row).eq('id', type.id);
     } on PostgrestException catch (e) {
       throw _noteTypeError(e, type);
+    }
+  }
+
+  @override
+  Stream<List<CheckpointForm>> getCheckpointFormsStream() {
+    return _db
+        .from('checkpoint_forms')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              CheckpointForm.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(CheckpointForm.compare),
+        );
+  }
+
+  // checkpoint_forms_guard and the field checks raise 22023 with a sentence
+  // an administrator can act on; the unique code is the one constraint
+  // that needs words.
+  StateError _checkpointFormError(PostgrestException e, CheckpointForm form) =>
+      StateError(
+        e.code == '23505'
+            ? 'A form with the code "${form.code}" already exists.'
+            : e.message,
+      );
+
+  @override
+  Future<String> addCheckpointForm(CheckpointForm form) async {
+    final row = _toRow(form.toMap(), drop: {'id'});
+    try {
+      final inserted = await _db
+          .from('checkpoint_forms')
+          .insert(row)
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _checkpointFormError(e, form);
+    }
+  }
+
+  @override
+  Future<void> updateCheckpointForm(CheckpointForm form) async {
+    // The code is what responses are filed under; the guard bumps the
+    // version and stamps updated_at.
+    final row = _toRow(form.toMap(), drop: {'id', 'code'});
+    try {
+      await _db.from('checkpoint_forms').update(row).eq('id', form.id);
+    } on PostgrestException catch (e) {
+      throw _checkpointFormError(e, form);
+    }
+  }
+
+  @override
+  Future<bool> checkpointFormHasResponses(String formId) async {
+    // Read under the caller's policy: an administrator without the chart
+    // permission sees no responses, and the guard still refuses the edit,
+    // with a message that says why.
+    final rows = await _db
+        .from('checkpoint_form_responses')
+        .select('id')
+        .eq('form_id', formId)
+        .limit(1);
+    return (rows as List).isNotEmpty;
+  }
+
+  @override
+  Stream<List<CheckpointFormResponse>> getCheckpointFormResponsesStream(
+    String encounterId,
+  ) {
+    return _db
+        .from('checkpoint_form_responses')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map(
+          (rows) => [
+            for (final r in rows)
+              CheckpointFormResponse.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+          ]..sort((a, b) => (a.enteredAt ?? DateTime(0))
+              .compareTo(b.enteredAt ?? DateTime(0))),
+        );
+  }
+
+  @override
+  Future<List<CheckpointFormDue>> getCheckpointFormsDue(
+    String encounterId,
+  ) async {
+    // Worked out by the server from the encounter, its orders, operations
+    // and pathways (20261115100000); the same answer holds discharge.
+    final rows = await _db.rpc(
+      'checkpoint_forms_due',
+      params: {'p_encounter_id': encounterId},
+    );
+    return [
+      for (final r in rows as List)
+        CheckpointFormDue.fromMap(Map<String, dynamic>.from(r as Map)),
+    ];
+  }
+
+  @override
+  Future<String> saveCheckpointFormResponse({
+    required String formId,
+    required String encounterId,
+    required Map<String, dynamic> values,
+    bool sign = false,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+  }) async {
+    // The only way in (20261114100000): the function checks each value
+    // against its field and stamps who and when.
+    try {
+      final id = await _db.rpc('save_checkpoint_form_response', params: {
+        'p_form_id': formId,
+        'p_encounter_id': encounterId,
+        'p_values': values,
+        'p_sign': sign,
+        'p_source_type': sourceType.name,
+        'p_source_id': sourceId,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
   }
 

@@ -196,6 +196,13 @@ class AppPermissions {
   static const manageRoles = 'manage_roles';
   static const viewAuditLogs = 'view_audit_logs';
   static const configureFacility = 'configure_facility';
+
+  /// Build the checkpoint forms an encounter is asked to fill in: their
+  /// fields, field types and options, when each falls due, and whether it
+  /// holds discharge. Not [configureFacility]: the questions a department
+  /// asks at admission or after an operation are clinical content, and a
+  /// required form can stop a patient going home.
+  static const manageCheckpointForms = 'manage_checkpoint_forms';
   static const deleteRecords = 'delete_records';
 
   static const List<AppPermissionItem> all = [
@@ -590,6 +597,14 @@ class AppPermissions {
       label: 'Configure Facility & Settings',
       category: 'Administration & Safety',
       description: 'Manage wards, beds, clinics, theaters, and system config',
+    ),
+    AppPermissionItem(
+      code: manageCheckpointForms,
+      label: 'Build Checkpoint Forms',
+      category: 'Administration & Safety',
+      description:
+          'Add and edit the forms filled in at encounter checkpoints: their '
+          'fields, when they fall due, and whether they hold discharge',
     ),
     AppPermissionItem(
       code: deleteRecords,

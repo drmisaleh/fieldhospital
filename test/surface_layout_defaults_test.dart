@@ -27,7 +27,8 @@ void main() {
   test('the universal default is the order the tab had before it was a surface',
       () {
     // Open follow-ups joined it after (20261109100000): a follow-up from an
-    // earlier visit, under what is still open on this one.
+    // earlier visit, under what is still open on this one. Checkpoint forms
+    // after that (20261114100000): what this encounter still has to record.
     expect(registry.universalDefault.map((p) => p.widgetId), [
       'clinical_status',
       'specialty_lenses',
@@ -36,6 +37,7 @@ void main() {
       'recent_activity',
       'pending_actions',
       'open_follow_ups',
+      'checkpoint_forms',
       'discharge_summary',
     ]);
     // Activity and actions shared a row before, and still do.
@@ -85,7 +87,12 @@ void main() {
   test('every default includes every non-removable widget', () {
     final required = registry.nonRemovableMetas.map((m) => m.id).toSet();
 
-    expect(required, {'clinical_status', 'pending_actions', 'open_follow_ups'});
+    expect(required, {
+      'clinical_status',
+      'pending_actions',
+      'open_follow_ups',
+      'checkpoint_forms',
+    });
     allDefaults().forEach((name, placements) {
       final placed = placements.map((p) => p.widgetId).toSet();
       expect(placed, containsAll(required),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
+import '../../../../data/models/checkpoint_form.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -135,6 +136,10 @@ class PatientSessionController extends GetxController {
   final RxList<VitalEntry> selectedEncounterVitals = <VitalEntry>[].obs;
   final RxList<FluidRecord> selectedEncounterFluidRecords = <FluidRecord>[].obs;
 
+  /// The checkpoint forms filled in on the bound encounter, drafts included.
+  final RxList<CheckpointFormResponse> selectedEncounterCheckpointResponses =
+      <CheckpointFormResponse>[].obs;
+
   /// In-progress form input for this chart, kept across tab switches and
   /// discarded with the chart. See [FormDraftStore].
   ///
@@ -213,6 +218,8 @@ class PatientSessionController extends GetxController {
       _boundEncounterIds['anthropometrics'];
   String? get boundFluidRecordsEncounterId =>
       _boundEncounterIds['fluidRecords'];
+  String? get boundCheckpointResponsesEncounterId =>
+      _boundEncounterIds['checkpointResponses'];
 
   // --- encounter binding -----------------------------------------------
 
@@ -242,6 +249,13 @@ class PatientSessionController extends GetxController {
     encounterId,
     _repo.getFluidRecordsForEncounter,
     selectedEncounterFluidRecords,
+  );
+
+  void bindEncounterCheckpointResponses(String encounterId) => _bindEncounter(
+    'checkpointResponses',
+    encounterId,
+    _repo.getCheckpointFormResponsesStream,
+    selectedEncounterCheckpointResponses,
   );
 
   void _bindEncounter<T>(

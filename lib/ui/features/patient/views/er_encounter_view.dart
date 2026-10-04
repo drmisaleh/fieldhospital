@@ -30,6 +30,7 @@ import '../controllers/patient_session_controller.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
+import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 
@@ -120,6 +121,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
       session.bindEncounterVitals(targetId);
       session.bindEncounterClinicalEntries(targetId);
+      session.bindEncounterCheckpointResponses(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -301,6 +303,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                     patient: activePatient,
                                     margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                                   ),
+                                  EncounterCheckpointForms(
+                                    encounter: encounter,
+                                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                  ),
                                   _buildBedsideVitalsCard(
                                     context,
                                     encounter,
@@ -353,6 +359,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                         PatientOpenFollowUps(
                                           encounter: encounter,
                                           patient: activePatient,
+                                          margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                        ),
+                                        EncounterCheckpointForms(
+                                          encounter: encounter,
                                           margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                                         ),
                                         _buildBedsideVitalsCard(

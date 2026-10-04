@@ -1,0 +1,491 @@
+// Which checkpoint forms an encounter owes, worked out as
+// checkpoint_forms_due_for works it out (20261115100000), and a discharge
+// held until the required ones are signed.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/checkpoint_form.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/checkpoint_forms/checkpoint_forms_hold_banner.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
+
+const _field = CheckpointFormField(
+  key: 'note',
+  label: 'Note',
+  type: CheckpointFieldType.text,
+  required: true,
+);
+
+CheckpointForm _form(
+  String code,
+  List<CheckpointTrigger> triggers, {
+  bool holds = true,
+  bool active = true,
+}) => CheckpointForm(
+  id: 'f_$code',
+  code: code,
+  name: code,
+  fields: const [_field],
+  triggers: triggers,
+  requiredForDischarge: holds,
+  active: active,
+);
+
+final _admission = ClinicalService(
+  id: 'e1',
+  patientId: 'p1',
+  type: ServiceType.admission,
+  timestamp: DateTime.utc(2026, 10, 1),
+  serviceLineId: 'sl-surgery',
+);
+
+const _laparotomy = CheckpointActionFact(
+  id: 'op1',
+  category: ActionCategory.surgery,
+  status: 'completed',
+  title: 'Laparotomy, loop colostomy',
+  procedures: [
+    (name: 'Loop colostomy', region: 'abdomen', specialty: 'General Surgery'),
+  ],
+);
+
+const _amputation = CheckpointActionFact(
+  id: 'op2',
+  category: ActionCategory.surgery,
+  status: 'completed',
+  title: 'Below-knee amputation',
+  procedures: [
+    (
+      name: 'Below-knee amputation',
+      region: 'lower_extremity_left',
+      specialty: 'Orthopedics',
+    ),
+  ],
+);
+
+void main() {
+  group('CheckpointFormDue.evaluate', () {
+    List<CheckpointFormDue> due(
+      List<CheckpointForm> forms, {
+      List<CheckpointActionFact> actions = const [],
+      List<CheckpointFormResponse> responses = const [],
+    }) => CheckpointFormDue.evaluate(
+      encounter: _admission,
+      forms: forms,
+      responses: responses,
+      actions: actions,
+    );
+
+    test('encounter events, narrowed by type and service line', () {
+      final result = due([
+        _form('arrival', const [
+          CheckpointTrigger(event: CheckpointEvent.arrival),
+        ]),
+        _form('er_arrival', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.arrival,
+            serviceTypes: [ServiceType.er],
+          ),
+        ]),
+        _form('admitted', const [
+          CheckpointTrigger(event: CheckpointEvent.admission),
+        ]),
+        _form('surgery_line', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.joinedServiceLine,
+            serviceLineIds: ['sl-surgery'],
+          ),
+        ]),
+        _form('burns_line', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.joinedServiceLine,
+            serviceLineIds: ['sl-burns'],
+          ),
+        ]),
+        _form('triaged', const [
+          CheckpointTrigger(event: CheckpointEvent.triage),
+        ]),
+        _form('by_hand', const [
+          CheckpointTrigger(event: CheckpointEvent.manual),
+        ]),
+        _form('off', const [
+          CheckpointTrigger(event: CheckpointEvent.arrival),
+        ], active: false),
+      ]);
+      expect(result.map((d) => d.formCode).toSet(), {
+        'arrival',
+        'admitted',
+        'surgery_line',
+      });
+      expect(
+        result.every((d) => d.sourceType == CheckpointSourceType.encounter),
+        isTrue,
+      );
+    });
+
+    test('an operation, once each, matched on its procedures', () {
+      final result = due(
+        [
+          _form('abdomen', const [
+            CheckpointTrigger(
+              event: CheckpointEvent.operationSigned,
+              regions: [AnatomicalRegion.abdomen],
+            ),
+          ]),
+          _form('any_op', const [
+            CheckpointTrigger(event: CheckpointEvent.operationSigned),
+          ]),
+          _form('ortho', const [
+            CheckpointTrigger(
+              event: CheckpointEvent.operationSigned,
+              specialties: ['orthopedics'],
+            ),
+          ]),
+        ],
+        actions: const [_laparotomy, _amputation],
+      );
+      Set<String> of(String code) => {
+        for (final d in result)
+          if (d.formCode == code) d.sourceId!,
+      };
+      expect(of('abdomen'), {'op1'});
+      expect(of('ortho'), {'op2'});
+      expect(of('any_op'), {'op1', 'op2'});
+      expect(
+        result.firstWhere((d) => d.formCode == 'abdomen').title,
+        'abdomen (Laparotomy, loop colostomy)',
+      );
+    });
+
+    test('a keyword suggests and never holds discharge', () {
+      final result = due(
+        [
+          _form('colostomy', const [
+            CheckpointTrigger(
+              event: CheckpointEvent.operationSigned,
+              keywords: ['Colostomy'],
+            ),
+          ]),
+          // Suggested by one rule, obliged by another: obliged.
+          _form('both', const [
+            CheckpointTrigger(
+              event: CheckpointEvent.operationSigned,
+              keywords: ['colostomy'],
+            ),
+            CheckpointTrigger(
+              event: CheckpointEvent.operationSigned,
+              regions: [AnatomicalRegion.abdomen],
+            ),
+          ]),
+        ],
+        actions: const [_laparotomy, _amputation],
+      );
+      final colostomy = result.singleWhere((d) => d.formCode == 'colostomy');
+      expect(colostomy.sourceId, 'op1');
+      expect(colostomy.suggested, isTrue);
+      expect(colostomy.holdsDischarge, isFalse);
+      final both = result.singleWhere((d) => d.formCode == 'both');
+      expect(both.suggested, isFalse);
+      expect(both.holdsDischarge, isTrue);
+    });
+
+    test('orders by category and status; a disposition plans discharge', () {
+      final forms = [
+        _form('consult_done', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.actionCompleted,
+            actionCategories: [ActionCategory.consultation],
+          ),
+        ]),
+        _form('consult_asked', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.actionOrdered,
+            actionCategories: [ActionCategory.consultation],
+          ),
+        ]),
+        _form('leaving', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ]),
+      ];
+      const asked = CheckpointActionFact(
+        id: 'c1',
+        category: ActionCategory.consultation,
+        status: 'requested',
+        title: 'Ortho opinion',
+      );
+      expect(due(forms, actions: [asked]).map((d) => d.formCode), [
+        'consult_asked',
+      ]);
+      const withdrawn = CheckpointActionFact(
+        id: 'c1',
+        category: ActionCategory.consultation,
+        status: 'cancelled',
+        title: 'Ortho opinion',
+      );
+      expect(due(forms, actions: [withdrawn]), isEmpty);
+      const leaving = CheckpointActionFact(
+        id: 'd1',
+        category: ActionCategory.disposition,
+        status: 'ordered',
+        title: 'Discharge home',
+      );
+      expect(due(forms, actions: [leaving]).single.formCode, 'leaving');
+    });
+
+    test('a signed response clears the hold; a draft does not', () {
+      final forms = [
+        _form('admitted', const [
+          CheckpointTrigger(event: CheckpointEvent.admission),
+        ]),
+      ];
+      CheckpointFormResponse response(CheckpointResponseStatus status) =>
+          CheckpointFormResponse(
+            id: 'r1',
+            formId: 'f_admitted',
+            formVersion: 1,
+            encounterId: 'e1',
+            patientId: 'p1',
+            snapshotName: 'admitted',
+            status: status,
+          );
+      expect(due(forms).single.holdsDischarge, isTrue);
+      final draft = due(
+        forms,
+        responses: [response(CheckpointResponseStatus.draft)],
+      ).single;
+      expect(draft.responseId, 'r1');
+      expect(draft.holdsDischarge, isTrue);
+      expect(
+        due(
+          forms,
+          responses: [response(CheckpointResponseStatus.signed)],
+        ).single.holdsDischarge,
+        isFalse,
+      );
+    });
+
+    test('reads a row of checkpoint_forms_due', () {
+      final d = CheckpointFormDue.fromMap({
+        'form_id': 'f1',
+        'form_code': 'post_op',
+        'form_name': 'Post-op',
+        'required_for_discharge': true,
+        'suggested': false,
+        'source_type': 'action',
+        'source_id': 'op1',
+        'source_label': 'Laparotomy',
+        'response_id': null,
+        'response_status': null,
+      });
+      expect(d.sourceType, CheckpointSourceType.action);
+      expect(d.title, 'Post-op (Laparotomy)');
+      expect(d.holdsDischarge, isTrue);
+    });
+  });
+
+  group('the mock holds discharge as the server does', () {
+    late MockDatabaseService db;
+
+    setUp(() async {
+      Get.reset();
+      db = MockDatabaseService();
+      await db.addEncounter(_admission);
+      await db.createClinicalPlanWithActions(
+        plan: ClinicalPlan(
+          id: 'plan_d1',
+          patientId: 'p1',
+          encounterId: 'e1',
+          title: 'Disposition Plan',
+          planType: PlanType.dispositionPlan,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+        actions: [
+          DispositionActionOrder(
+            id: 'd1',
+            patientId: 'p1',
+            encounterId: 'e1',
+            planId: 'plan_d1',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+            disposition: EncounterDisposition.dischargeHome,
+          ),
+        ],
+      );
+    });
+
+    Future<void> discharge() => db.executeEncounterDischarge(
+      encounterId: 'e1',
+      patientId: 'p1',
+      dispositionOrderId: 'd1',
+      disposition: EncounterDisposition.dischargeHome,
+      executedById: 'nurse_1',
+    );
+
+    Future<ClinicalService> encounter() async =>
+        (await db.getAllEncountersStream().first).firstWhere(
+          (e) => e.id == 'e1',
+        );
+
+    test('until the required form is signed', () async {
+      final formId = await db.addCheckpointForm(
+        _form('leaving', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ]),
+      );
+      final owed = await db.getCheckpointFormsDue('e1');
+      expect(owed.single.formCode, 'leaving');
+
+      await expectLater(
+        discharge(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Sign the required checkpoint forms first: leaving'),
+          ),
+        ),
+      );
+      expect((await encounter()).dischargeDateTime, isNull);
+
+      await db.saveCheckpointFormResponse(
+        formId: formId,
+        encounterId: 'e1',
+        values: {'note': 'Home with family'},
+        sign: true,
+      );
+      await discharge();
+      expect((await encounter()).dischargeDateTime, isNotNull);
+    });
+
+    test('a form that does not hold discharge does not', () async {
+      await db.addCheckpointForm(
+        _form('optional', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ], holds: false),
+      );
+      await discharge();
+      expect((await encounter()).dischargeDateTime, isNotNull);
+    });
+  });
+
+  group('on screen', () {
+    const holding = CheckpointFormDue(
+      formId: 'f1',
+      formCode: 'post_op',
+      formName: 'Post-operative record',
+      requiredForDischarge: true,
+      sourceType: CheckpointSourceType.action,
+      sourceId: 'op1',
+      sourceLabel: 'Laparotomy',
+    );
+    const suggested = CheckpointFormDue(
+      formId: 'f2',
+      formCode: 'colostomy',
+      formName: 'Colostomy details',
+      requiredForDischarge: true,
+      suggested: true,
+      sourceType: CheckpointSourceType.action,
+      sourceId: 'op1',
+      sourceLabel: 'Laparotomy',
+    );
+
+    Widget app(Widget child, {double scale = 1.0}) => MaterialApp(
+      theme: AppTheme.lightTheme,
+      builder: (context, routes) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(scale)),
+        child: routes!,
+      ),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: child,
+        ),
+      ),
+    );
+
+    testWidgets('the card lists what is due, and what it is for', (
+      tester,
+    ) async {
+      CheckpointFormDue? opened;
+      await tester.pumpWidget(
+        app(
+          CheckpointFormsCard(
+            encounter: _admission,
+            forms: [
+              _form('post_op', const []).copyWith(id: 'f1'),
+              _form('colostomy', const []).copyWith(id: 'f2'),
+            ],
+            responses: const [],
+            due: const [holding, suggested],
+            canFill: true,
+            onOpen: (_, _, due) => opened = due,
+          ),
+        ),
+      );
+      expect(find.text('2 to fill in'), findsOneWidget);
+      expect(find.text('1 form holds discharge'), findsOneWidget);
+      expect(find.text('Post-operative record (Laparotomy)'), findsOneWidget);
+      expect(find.text('Suggested'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const Key('checkpoint-fill-due-post_op-op1')),
+      );
+      expect(opened, holding);
+    });
+
+    testWidgets('the discharge banner names what holds it, at 200%', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        app(
+          const CheckpointFormsHoldBanner(
+            due: [
+              holding,
+              suggested,
+              CheckpointFormDue(
+                formId: 'f3',
+                formCode: 'leaving',
+                formName: 'Discharge checklist',
+                requiredForDischarge: true,
+                responseId: 'r3',
+                responseStatus: CheckpointResponseStatus.draft,
+              ),
+            ],
+          ),
+          scale: 2.0,
+        ),
+      );
+      expect(
+        find.text('Sign these checkpoint forms before discharge'),
+        findsOneWidget,
+      );
+      expect(find.text('Post-operative record (Laparotomy)'), findsOneWidget);
+      expect(
+        find.text('Discharge checklist - draft, not signed'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Colostomy'), findsNothing);
+    });
+
+    testWidgets('no banner when nothing holds discharge', (tester) async {
+      await tester.pumpWidget(
+        app(const CheckpointFormsHoldBanner(due: [suggested])),
+      );
+      expect(
+        find.byKey(const Key('checkpoint-forms-hold-banner')),
+        findsNothing,
+      );
+    });
+  });
+}

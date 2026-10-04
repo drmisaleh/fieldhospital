@@ -17,6 +17,7 @@ import 'encounter_pending_actions_card.dart';
 import 'encounter_recent_activity_card.dart';
 import 'encounter_specialty_lenses_section.dart';
 import 'encounter_visit_metadata_card.dart';
+import '../../checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../../open_follow_ups_card.dart';
 
 /// What every widget on the Overview surface is handed.
@@ -208,6 +209,20 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       ),
     ),
 
+    // Not removable: a form that holds discharge has to stay in sight, or
+    // the first anyone hears of it is a refused discharge.
+    SurfaceWidget<EncounterOverviewArgs>(
+      id: 'checkpoint_forms',
+      title: 'Checkpoint forms',
+      subtitle: 'Forms filled in on this encounter, and those still to fill',
+      icon: LucideIcons.clipboardList,
+      removable: false,
+      minColSpan: 4,
+      defaultRowSpan: 3,
+      build: (context, a) =>
+          EncounterCheckpointForms(encounter: a.encounter, showWhenEmpty: true),
+    ),
+
     SurfaceWidget<EncounterOverviewArgs>(
       id: 'discharge_summary',
       title: 'Discharge & disposition',
@@ -241,6 +256,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 4),
     SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 4),
     SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+    SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
   ];
 
@@ -262,6 +278,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'vitals', colSpan: 8, rowSpan: 6),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 4, rowSpan: 6),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 12, rowSpan: 4),
@@ -275,6 +292,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'vitals', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
@@ -287,6 +305,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
