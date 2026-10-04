@@ -43,6 +43,16 @@
         "build/web"
       ],
       "port": 8099
+    },
+    {
+      "name": "web-lan",
+      "runtimeExecutable": "/usr/bin/python3",
+      "runtimeArgs": [
+        "tool/serve_web.py",
+        "8098",
+        "0.0.0.0"
+      ],
+      "port": 8098
     }
   ]
 }
