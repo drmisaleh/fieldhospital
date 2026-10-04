@@ -79,4 +79,18 @@ class SupabaseStorageService implements StorageService {
     final (bucket, path) = _splitDestination(rest);
     await _db.storage.from(bucket).remove([path]);
   }
+
+  static const _buckets = {'attachments', 'profiles'};
+
+  @override
+  StoredObject? storedObject(String url) =>
+      StoredObject.tryParse(url, buckets: _buckets);
+
+  @override
+  String publicUrl(StoredObject object) =>
+      '${_db.storage.url}/object/public/${object.bucket}/${object.path}';
+
+  @override
+  Future<Uint8List> downloadData(StoredObject object) =>
+      _db.storage.from(object.bucket).download(object.path);
 }

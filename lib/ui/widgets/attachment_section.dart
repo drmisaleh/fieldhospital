@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/foundation.dart';
 import '../../app/utils/isolate_helper.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +8,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../data/services/service_provider.dart';
 import '../../data/services/storage_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../design_system/design_system.dart';
 
 class AttachmentSection extends StatefulWidget {
   final List<String> attachments;
@@ -175,7 +176,11 @@ class AttachmentSection extends StatefulWidget {
                 child: InteractiveViewer(
                   maxScale: 4.0,
                   minScale: 0.5,
-                  child: AppAttachmentImage(url: url, fit: BoxFit.contain),
+                  child: AppAttachmentImage(
+                    url: url,
+                    fit: BoxFit.contain,
+                    explainFailure: true,
+                  ),
                 ),
               ),
               Positioned(
@@ -747,23 +752,47 @@ class AppAttachmentImage extends StatefulWidget {
   final double? width;
   final double? height;
 
+  /// When a web build cannot show the image, say why in a card and, for an
+  /// image on another site, offer to open it in a new tab. For the full-size
+  /// preview; thumbnails and avatars keep the quiet placeholder.
+  final bool explainFailure;
+
   const AppAttachmentImage({
     super.key,
     required this.url,
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.explainFailure = false,
   });
+
+  /// Stands in for [kIsWeb] in tests, which never run as web.
+  @visibleForTesting
+  static bool? debugIsWebOverride;
 
   @override
   State<AppAttachmentImage> createState() => _AppAttachmentImageState();
 }
 
 class _AppAttachmentImageState extends State<AppAttachmentImage> {
-  bool _useCorsProxy = false;
   bool _failedAll = false;
   Uint8List? _decodedBytes;
   bool _isDecoding = false;
+
+  /// On web, an image in our own storage. The browser loads it from this
+  /// deployment's storage server, which sends the CORS headers that a
+  /// CanvasKit/Wasm build needs to read the pixels.
+  StoredObject? _storedObject;
+
+  static bool get _isWeb => AppAttachmentImage.debugIsWebOverride ?? kIsWeb;
+
+  StorageService get _storage {
+    try {
+      return Get.find<ServiceProvider>().storage;
+    } catch (_) {
+      return MockStorageService();
+    }
+  }
 
   @override
   void initState() {
@@ -775,9 +804,9 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
   void didUpdateWidget(AppAttachmentImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
-      _useCorsProxy = false;
       _failedAll = false;
       _decodedBytes = null;
+      _storedObject = null;
       _processUrl();
     }
   }
@@ -808,6 +837,32 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
           });
         }
       }
+      return;
+    }
+
+    if (!_isWeb) return;
+    final storage = _storage;
+    final object = storage.storedObject(cleanUrl);
+    if (object == null) return;
+    _storedObject = object;
+    if (object.isPublic) return;
+
+    // Not public: fetch the bytes with the user's session, through the
+    // storage client, rather than handing the browser a URL it cannot use.
+    if (mounted) setState(() => _isDecoding = true);
+    try {
+      final bytes = await storage.downloadData(object);
+      if (!mounted || widget.url.trim() != cleanUrl) return;
+      setState(() {
+        _decodedBytes = bytes;
+        _isDecoding = false;
+      });
+    } catch (_) {
+      if (!mounted || widget.url.trim() != cleanUrl) return;
+      setState(() {
+        _failedAll = true;
+        _isDecoding = false;
+      });
     }
   }
 
@@ -816,18 +871,18 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
     final cleanUrl = widget.url.trim();
 
     if (_failedAll || cleanUrl.isEmpty) {
-      return _buildPlaceholder();
+      return _buildFailure(cleanUrl);
     }
 
     if (_isDecoding) {
       return Container(
         width: widget.width,
         height: widget.height,
-        color: Colors.grey.withValues(alpha: 0.08),
+        color: context.colors.fill,
         child: const Center(
           child: SizedBox(
-            width: 14,
-            height: 14,
+            width: AppDimensions.iconXs,
+            height: AppDimensions.iconXs,
             child: CircularProgressIndicator(strokeWidth: 1.5),
           ),
         ),
@@ -840,7 +895,7 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
         fit: widget.fit,
         width: widget.width,
         height: widget.height,
-        errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
+        errorBuilder: (context, error, stackTrace) => _buildFailure(cleanUrl),
       );
     }
 
@@ -849,11 +904,14 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
       return _buildPlaceholder();
     }
 
-    // Case 3: Network URLs (http:// or https://)
+    // Case 3: Network URLs (http:// or https://). On web an image from
+    // another site only shows if that site allows it (CORS); when it does
+    // not, the preview says so and offers the link instead. The URL is never
+    // handed to a third party to fetch on our behalf.
     if (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://')) {
-      final targetUrl = _useCorsProxy
-          ? 'https://corsproxy.io/?${Uri.encodeComponent(cleanUrl)}'
-          : cleanUrl;
+      final object = _storedObject;
+      final targetUrl =
+          object != null ? _storage.publicUrl(object) : cleanUrl;
 
       return RepaintBoundary(
         child: Image.network(
@@ -861,31 +919,8 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
           fit: widget.fit,
           width: widget.width,
           height: widget.height,
-          errorBuilder: (context, error, stackTrace) {
-            if (!_useCorsProxy && kIsWeb) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) {
-                  setState(() {
-                    _useCorsProxy = true;
-                  });
-                }
-              });
-              return Container(
-                width: widget.width,
-                height: widget.height,
-                color: Colors.grey.withValues(alpha: 0.08),
-                child: const Center(
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 1.5),
-                  ),
-                ),
-              );
-            } else {
-              return _buildPlaceholder();
-            }
-          },
+          errorBuilder: (context, error, stackTrace) =>
+              _isWeb ? _buildFailure(cleanUrl) : _buildPlaceholder(),
         ),
       );
     }
@@ -893,13 +928,50 @@ class _AppAttachmentImageState extends State<AppAttachmentImage> {
     return _buildPlaceholder();
   }
 
+  /// What a web build shows when it cannot display the image: the
+  /// placeholder, or with [AppAttachmentImage.explainFailure] a card saying
+  /// why, with the link for an image on another site.
+  Widget _buildFailure(String url) {
+    if (!_isWeb || !widget.explainFailure) return _buildPlaceholder();
+    final external =
+        _storedObject == null &&
+        (url.startsWith('http://') || url.startsWith('https://'));
+    final host = external ? Uri.tryParse(url)?.host ?? '' : '';
+    return AppEmptyState.card(
+      icon: LucideIcons.imageOff,
+      title: external
+          ? "Can't preview this image here"
+          : "Couldn't load this image",
+      message: external
+          ? '${host.isEmpty ? 'The site it is on' : host} does not allow '
+                'the app to show it. Open the link to view it in a new tab.'
+          : 'It may have been removed, or the hospital server could not '
+                'be reached. Check the connection and try again.',
+      action: external
+          ? FilledButton.icon(
+              onPressed: () => launchUrl(
+                Uri.parse(url),
+                webOnlyWindowName: '_blank',
+              ),
+              icon: const Icon(LucideIcons.externalLink),
+              label: const Text('Open link'),
+            )
+          : null,
+    );
+  }
+
   Widget _buildPlaceholder() {
+    final colors = context.colors;
     return Container(
       width: widget.width,
       height: widget.height,
-      color: Colors.grey.withValues(alpha: 0.12),
-      child: const Center(
-        child: Icon(LucideIcons.image, size: 24, color: Colors.grey),
+      color: colors.fill,
+      child: Center(
+        child: Icon(
+          LucideIcons.image,
+          size: AppDimensions.iconXl,
+          color: colors.iconFaint,
+        ),
       ),
     );
   }

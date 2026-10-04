@@ -56,6 +56,9 @@ dependencies:
   markdown: ^7.3.1
   printing: ^5.15.0
   flutter_secure_storage: ^10.3.4
+  # Opens an attachment's link in a new tab when the browser cannot show it
+  # inside the app. Already in the tree through supabase_flutter.
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

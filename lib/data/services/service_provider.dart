@@ -2201,6 +2201,16 @@ class DelegatingStorageService implements StorageService {
 
   @override
   Future<void> deleteFile(String url) => _sp.storage.deleteFile(url);
+
+  @override
+  StoredObject? storedObject(String url) => _sp.storage.storedObject(url);
+
+  @override
+  String publicUrl(StoredObject object) => _sp.storage.publicUrl(object);
+
+  @override
+  Future<Uint8List> downloadData(StoredObject object) =>
+      _sp.storage.downloadData(object);
 }
 
 class DelegatingNotificationService implements NotificationService {
