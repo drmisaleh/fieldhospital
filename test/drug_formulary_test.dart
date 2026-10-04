@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/drug.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/master_data_audit_event.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/drug_formulary_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
@@ -36,7 +38,16 @@ const tranexamic = DrugProduct(
   id: 'dp_txa', genericName: 'Tranexamic acid', form: DrugForm.injection, strength: '100 mg/mL (10 mL)',
   doseUnit: 'g', routes: ['IV'], dispensingUnit: 'ampoule', sortOrder: 500,
 );
-const formulary = [ceftriaxone, cefazolin, cefuroximeArchived, paracetamol, morphine, tranexamic];
+const paracetamolInfusion = DrugProduct(
+  id: 'dp_pci', genericName: 'Paracetamol', form: DrugForm.infusion, strength: '1 g/100 mL',
+  doseUnit: 'g', routes: ['IV'], dispensingUnit: 'bottle', maxDailyDose: 4, sortOrder: 210,
+);
+const formulary = [ceftriaxone, cefazolin, cefuroximeArchived, paracetamol, paracetamolInfusion, morphine, tranexamic];
+const paracetamolDrug = Drug(
+  id: 'drug_pct', name: 'Paracetamol', therapeuticClass: TherapeuticClass.analgesic,
+  maxDailyDose: 4000, maxDailyDoseUnit: 'mg', indications: 'Pain and fever.',
+  cautions: 'Hepatic impairment; under 50 kg.',
+);
 
 void main() {
   setUp(Get.reset);
@@ -110,7 +121,7 @@ void main() {
 
     test('finds generic names that start with the query, in formulary order', () {
       expect(ids('cef'), ['dp_cef', 'dp_cez']);
-      expect(ids('  PARA '), ['dp_pct']);
+      expect(ids('  PARA '), ['dp_pct', 'dp_pci']);
     });
 
     test('never offers an archived product', () {
@@ -121,7 +132,7 @@ void main() {
       expect(ids('morphaj'), ['dp_mor']);
       expect(ids('dinjmorp1a'), ['dp_mor']);
       expect(ids('acid'), ['dp_txa']);
-      expect(ids('500 mg'), ['dp_pct']);
+      expect(ids('500 mg'), ['dp_pct'], reason: 'a strength finds that form, not its siblings');
     });
 
     test('offers nothing for an empty query, and respects the limit', () {
@@ -220,6 +231,257 @@ void main() {
         genericName: 'Cefazolin', form: DrugForm.injection, strength: '2 g',
         doseUnit: 'g', routes: ['IV'], dispensingUnit: 'vial',
       ));
+    });
+  });
+
+  group('Drug', () {
+    test('survives a round trip through its map, reference text included', () {
+      final back = Drug.fromMap(paracetamolDrug.toMap());
+      expect(back.name, 'Paracetamol');
+      expect(back.therapeuticClass, TherapeuticClass.analgesic);
+      expect(back.maxDailyDose, 4000);
+      expect(back.maxDailyDoseUnit, 'mg');
+      expect(back.info, [('Indications', 'Pain and fever.'), ('Cautions', 'Hepatic impairment; under 50 kg.')]);
+    });
+
+    test('says its ceiling in the plainest unit, and has none without one', () {
+      expect(paracetamolDrug.maxDailyLabel, '4 g in 24 h');
+      expect(const Drug(name: 'X', maxDailyDose: 2.5, maxDailyDoseUnit: 'mg').maxDailyLabel, '2.5 mg in 24 h');
+      expect(const Drug(name: 'X').maxDailyLabel, isNull);
+      expect(const Drug(name: 'X').toMap()['maxDailyDoseUnit'], isNull);
+      expect(const Drug(name: 'X', indications: '  ').hasInfo, isFalse);
+    });
+
+    test('changesFrom lists what an edit changed', () {
+      final edit = Drug(
+        id: paracetamolDrug.id, name: 'Paracetamol', therapeuticClass: TherapeuticClass.antipyretic,
+        maxDailyDose: 4, maxDailyDoseUnit: 'g', indications: 'Pain and fever.',
+      );
+      expect(edit.changesFrom(paracetamolDrug).keys,
+          ['therapeuticClass', 'maxDailyDose', 'maxDailyDoseUnit', 'cautions']);
+    });
+  });
+
+  group('DrugFormulary by drug', () {
+    test('a drug found by name offers every form together, the chosen route first', () {
+      expect([for (final p in DrugFormulary.search('para', formulary, preferredRoute: 'IV')) p.id], ['dp_pci', 'dp_pct']);
+      expect([for (final p in DrugFormulary.search('1 g/100', formulary)) p.id], ['dp_pci']);
+    });
+
+    test('groups products under their drugs, in formulary order', () {
+      final groups = DrugFormulary.groups(formulary, drugs: const [paracetamolDrug, Drug(name: 'Artesunate')]);
+      expect(groups.map((g) => g.name), ['Ceftriaxone', 'Cefazolin', 'Paracetamol', 'Morphine', 'Tranexamic acid', 'Artesunate']);
+      final pct = groups.firstWhere((g) => g.name == 'Paracetamol');
+      expect(pct.drug, paracetamolDrug);
+      expect(pct.products.map((p) => p.id), ['dp_pct', 'dp_pci']);
+      expect(groups.last.products, isEmpty, reason: 'a drug with no forms yet still shows, last');
+      expect(groups.firstWhere((g) => g.name == 'Morphine').isControlled, isTrue);
+      expect(DrugFormulary.groups(formulary, includeArchived: true).map((g) => g.name), contains('Cefuroxime'));
+      expect(DrugFormulary.groups(formulary).map((g) => g.name), isNot(contains('Cefuroxime')));
+    });
+
+    test("an order's ceiling is the drug's, in the form's own unit", () {
+      expect(DrugFormulary.maxDailyFor(paracetamol, paracetamolDrug), 4000);
+      expect(DrugFormulary.maxDailyFor(paracetamolInfusion, paracetamolDrug), 4);
+      const inUnits = Drug(name: 'Paracetamol', maxDailyDose: 8, maxDailyDoseUnit: 'tablets');
+      expect(DrugFormulary.maxDailyFor(paracetamolInfusion, inUnits), 4, reason: "tablets don't convert: the form's own");
+      expect(DrugFormulary.maxDailyFor(morphine, null), isNull);
+    });
+
+    test('finds a product\'s drug by id, or else by name', () {
+      expect(DrugFormulary.drugOf(paracetamol, const [paracetamolDrug]), paracetamolDrug);
+      expect(DrugFormulary.drugOf(paracetamol.copyWith(drugId: 'drug_pct'), const [Drug(id: 'drug_pct', name: 'Renamed')])!.name,
+          'Renamed');
+      expect(DrugFormulary.drugOf(morphine, const [paracetamolDrug]), isNull);
+    });
+  });
+
+  group('MockDatabaseService drugs', () {
+    test('every seeded product has its drug, and a drug its ceiling', () async {
+      final db = MockDatabaseService();
+      final products = await db.getDrugProductsStream().first;
+      final drugs = await db.getDrugsStream().first;
+      expect(products.every((p) => drugs.any((d) => d.id == p.drugId)), isTrue);
+      final pct = drugs.singleWhere((d) => d.name == 'Paracetamol');
+      expect(products.where((p) => p.drugId == pct.id), hasLength(2));
+      expect(pct.maxDailyLabel, '4 g in 24 h');
+    });
+
+    test('a product saved by name joins its drug, or makes one', () async {
+      final db = MockDatabaseService();
+      final syrupId = await db.addDrugProduct(const DrugProduct(
+        genericName: 'paracetamol', form: DrugForm.oralLiquid, strength: '120 mg/5 mL',
+        doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'bottle',
+      ));
+      final artId = await db.addDrugProduct(const DrugProduct(
+        genericName: 'Artesunate', form: DrugForm.injection, strength: '60 mg',
+        doseUnit: 'mg', routes: ['IV'], dispensingUnit: 'vial',
+      ));
+      final products = await db.getDrugProductsStream().first;
+      final drugs = await db.getDrugsStream().first;
+      final syrup = products.firstWhere((p) => p.id == syrupId);
+      expect(syrup.genericName, 'Paracetamol');
+      expect(syrup.drugId, drugs.singleWhere((d) => d.name == 'Paracetamol').id);
+      expect(drugs.where((d) => d.name == 'Artesunate'), hasLength(1));
+      expect(products.firstWhere((p) => p.id == artId).drugId, drugs.singleWhere((d) => d.name == 'Artesunate').id);
+    });
+
+    test('renaming a drug renames its forms, and a name may be used once', () async {
+      final db = MockDatabaseService();
+      final pct = (await db.getDrugsStream().first).singleWhere((d) => d.name == 'Paracetamol');
+      await db.updateDrug(pct.copyWith(name: 'Acetaminophen', therapeuticClass: TherapeuticClass.antipyretic));
+      final forms = (await db.getDrugProductsStream().first).where((p) => p.drugId == pct.id);
+      expect(forms.map((p) => p.genericName).toSet(), {'Acetaminophen'});
+      expect(forms.map((p) => p.therapeuticClass).toSet(), {TherapeuticClass.antipyretic});
+      await expectLater(db.addDrug(const Drug(name: 'ACETAMINOPHEN')), throwsStateError);
+    });
+  });
+
+  group('DrugDialog', () {
+    Future<List<DrugEdit?>> pumpDialog(WidgetTester tester, {Drug? existing, Set<String> taken = const {}}) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final results = <DrugEdit?>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                results.add(await showDialog<DrugEdit>(
+                  context: context,
+                  builder: (_) => DrugDialog(existing: existing, takenNames: taken),
+                ));
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return results;
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(const Key('drug-save')));
+      await tester.tap(find.byKey(const Key('drug-save')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('adds a drug with its ceiling and what to know about it', (tester) async {
+      final results = await pumpDialog(tester, taken: {'paracetamol'});
+      await tester.enterText(find.byKey(const Key('drug-name')), 'Paracetamol');
+      await save(tester);
+      expect(find.text('Paracetamol is already in the formulary.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('drug-name')), 'Ibuprofen');
+      await tester.enterText(find.byKey(const Key('drug-max-daily')), '2.4');
+      await tester.tap(find.byKey(const Key('drug-max-unit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('g').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('drug-contraindications')), 'Active GI bleeding.');
+      await save(tester);
+
+      final drug = results.single!.drug;
+      expect(drug.name, 'Ibuprofen');
+      expect(drug.maxDailyDose, 2.4);
+      expect(drug.maxDailyDoseUnit, 'g');
+      expect(drug.info, [('Contraindications', 'Active GI bleeding.')]);
+      expect(results.single!.reason, isNull);
+    });
+
+    testWidgets('an edit needs a reason', (tester) async {
+      final results = await pumpDialog(tester, existing: paracetamolDrug);
+      await tester.enterText(find.byKey(const Key('drug-interactions')), 'Warfarin: INR rises with regular use.');
+      await save(tester);
+      expect(find.text('Give a reason for the change.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('drug-reason')), 'Pharmacy note');
+      await save(tester);
+      expect(results.single!.drug.id, 'drug_pct');
+      expect(results.single!.drug.changesFrom(paracetamolDrug).keys, ['interactions']);
+    });
+  });
+
+  group('DrugProductDialog for a drug', () {
+    testWidgets('a form of a drug takes its name and leaves the class and ceiling to it', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      DrugProductEdit? result;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => result = await showDialog<DrugProductEdit>(
+                context: context,
+                builder: (_) => const DrugProductDialog(drug: paracetamolDrug),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a form of Paracetamol'), findsOneWidget);
+      expect(find.byKey(const Key('dp-generic')), findsNothing);
+      expect(find.byKey(const Key('dp-max-daily')), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('dp-strength')), '120 mg/5 mL');
+      await tester.enterText(find.byKey(const Key('dp-dispensing-unit')), 'bottle');
+      await tester.tap(find.byKey(const Key('dp-route-PO')));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(result!.product.drugId, 'drug_pct');
+      expect(result!.product.genericName, 'Paracetamol');
+      expect(result!.product.therapeuticClass, TherapeuticClass.analgesic);
+    });
+  });
+
+  group('DrugFormularyPanel', () {
+    testWidgets('lists each drug once with its forms, its notes, and filters by form', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      // The mock database waits on real timers, which a widget test's clock
+      // does not run.
+      await tester.runAsync(() async {
+        final pct = (await db.getDrugsStream().first).singleWhere((d) => d.name == 'Paracetamol');
+        await db.updateDrug(Drug(
+          id: pct.id, name: pct.name, therapeuticClass: TherapeuticClass.analgesic,
+          maxDailyDose: pct.maxDailyDose, maxDailyDoseUnit: pct.maxDailyDoseUnit,
+          indications: 'Mild to moderate pain; fever.', createdAt: pct.createdAt,
+        ));
+      });
+      Get.put(PatientController(PatientRepository(db)));
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DrugFormularyPanel()))));
+      await tester.pumpAndSettle();
+
+      final group = find.byKey(const ValueKey('drug-group-paracetamol'));
+      expect(group, findsOneWidget);
+      expect(find.descendant(of: group, matching: find.text('500 mg tablet')), findsOneWidget);
+      expect(find.descendant(of: group, matching: find.text('1 g/100 mL infusion')), findsOneWidget);
+      expect(find.textContaining('max 4 g in 24 h (all forms)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('drug-info-paracetamol')));
+      await tester.pumpAndSettle();
+      expect(find.text('Mild to moderate pain; fever.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('drug-filter')), 'infusion');
+      await tester.pumpAndSettle();
+      expect(find.text('500 mg tablet'), findsNothing);
+      expect(find.text('1 g/100 mL infusion'), findsOneWidget);
+      expect(find.byKey(const ValueKey('drug-group-ceftriaxone')), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('drug-filter')), '');
+      await tester.tap(find.byKey(const Key('drug-class-analgesic')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drug-group-ceftriaxone')), findsNothing);
+      expect(group, findsOneWidget);
     });
   });
 
@@ -422,6 +684,27 @@ void main() {
       await activate(tester);
       expect(submitted.single.medicationName, 'Omeprazole');
       expect(submitted.single.drugProductId, isNull);
+    });
+
+    testWidgets("the options show each drug once, and the picked drug's forms switch in place", (tester) async {
+      final submitted = await pumpForm(tester);
+      await tester.enterText(find.byKey(const Key('med-name')), 'para');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drug-option-heading-paracetamol')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drug-option-dp_pct')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drug-option-dp_pci')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drug-option-dp_pct')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('drug-form-dp_pct')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drug-form-dp_pci')));
+      await tester.pumpAndSettle();
+      expect(find.text('From the formulary: 1 g/100 mL infusion'), findsOneWidget);
+
+      await activate(tester);
+      expect(submitted.single.drugProductId, 'dp_pci');
+      expect(submitted.single.route, 'IV');
+      expect(submitted.single.unit, 'g');
     });
 
     testWidgets('picking a simple product auto-fills dose from strength', (tester) async {

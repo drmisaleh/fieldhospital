@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../../app/utils/isolate_helper.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import '../../../../data/models/drug.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/allergen_catalog.dart';
 import 'package:get/get.dart';
@@ -317,6 +318,10 @@ class PatientController extends GetxController {
   /// finds it here.
   final RxList<DrugProduct> drugProducts = <DrugProduct>[].obs;
 
+  /// The drugs those products are forms of: the name, class, 24-hour
+  /// ceiling and reference text they share.
+  final RxList<Drug> drugs = <Drug>[].obs;
+
   /// The allergen catalog (docs/allergy-design.md), its cross-reactions,
   /// and each formulary product's allergen tags.
   final RxList<Allergen> allergens = <Allergen>[].obs;
@@ -419,6 +424,7 @@ class PatientController extends GetxController {
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
+    drugs.bindStream(_patientRepo.getDrugsStream());
     allergens.bindStream(_patientRepo.getAllergensStream());
     allergenCrossRules.bindStream(_patientRepo.getAllergenCrossReactivityStream());
     drugProductAllergens.bindStream(_patientRepo.getDrugProductAllergensStream());
@@ -1567,6 +1573,37 @@ class PatientController extends GetxController {
         'Error',
         'Failed to save ${test.name}: ${e is StateError ? e.message : e}',
       );
+      return false;
+    }
+  }
+
+  /// Adds [drug] to the formulary. Returns its id, or null when it was not
+  /// saved.
+  Future<String?> addDrug(Drug drug) async {
+    try {
+      final id = await _patientRepo.addDrug(drug.copyWith(
+        history: [_fluidProductAudit('create', 'Added to the drug formulary')],
+      ));
+      _showNotification('Drug Added', '${drug.name.trim()} is in the formulary; add the forms you stock.');
+      return id;
+    } catch (e) {
+      _showNotification('Error', 'Failed to add ${drug.name.trim()}: ${e is StateError ? e.message : e}');
+      return null;
+    }
+  }
+
+  /// Saves an edit to a drug, recording what changed and why. A new name or
+  /// class reaches its products too.
+  Future<bool> updateDrug(Drug drug, {required String reason}) async {
+    final before = drugs.firstWhereOrNull((d) => d.id == drug.id);
+    try {
+      await _patientRepo.updateDrug(drug.copyWith(history: [
+        _fluidProductAudit('update', reason, before == null ? null : drug.changesFrom(before)),
+      ]));
+      _showNotification('Drug Updated', '${drug.name.trim()} updated.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update ${drug.name.trim()}: ${e is StateError ? e.message : e}');
       return false;
     }
   }

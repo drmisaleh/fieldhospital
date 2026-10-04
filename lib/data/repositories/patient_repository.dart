@@ -1,4 +1,5 @@
 import '../models/patient.dart';
+import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
@@ -314,6 +315,12 @@ class PatientRepository {
   Future<String> addDrugProduct(DrugProduct product) => _db.addDrugProduct(product);
 
   Future<void> updateDrugProduct(DrugProduct product) => _db.updateDrugProduct(product);
+
+  Stream<List<Drug>> getDrugsStream() => _db.getDrugsStream();
+
+  Future<String> addDrug(Drug drug) => _db.addDrug(drug);
+
+  Future<void> updateDrug(Drug drug) => _db.updateDrug(drug);
 
   Stream<List<Allergen>> getAllergensStream() => _db.getAllergensStream();
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
@@ -1715,6 +1716,40 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.from('drug_products').update(row).eq('id', product.id);
     } on PostgrestException catch (e) {
       throw _drugProductError(e, product);
+    }
+  }
+
+  @override
+  Stream<List<Drug>> getDrugsStream() {
+    return _db.from('drugs').stream(primaryKey: ['id']).map(
+          (rows) => [
+            for (final r in rows) Drug.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort((a, b) => a.key.compareTo(b.key)),
+        );
+  }
+
+  StateError _drugError(PostgrestException e, Drug drug) => StateError(
+        e.code == '23505' ? '${drug.name.trim()} is already in the formulary.' : e.message,
+      );
+
+  @override
+  Future<String> addDrug(Drug drug) async {
+    final row = _toRow(drug.toMap(), drop: {'id', 'createdAt'});
+    try {
+      final inserted = await _db.from('drugs').insert(row).select('id').single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _drugError(e, drug);
+    }
+  }
+
+  @override
+  Future<void> updateDrug(Drug drug) async {
+    final row = _toRow(drug.toMap(), drop: {'id', 'createdAt'});
+    try {
+      await _db.from('drugs').update(row).eq('id', drug.id);
+    } on PostgrestException catch (e) {
+      throw _drugError(e, drug);
     }
   }
 

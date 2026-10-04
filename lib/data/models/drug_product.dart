@@ -1,4 +1,5 @@
 import '../../app/utils/app_datetime_utils.dart';
+import 'drug.dart';
 import 'master_data_audit_event.dart';
 
 // The drug formulary (docs/pharmacy-portal-design.md §3.1): the products the
@@ -79,7 +80,6 @@ enum DrugStorage {
   }
 }
 
-/// One product in the drug formulary: a generic name in one form and
 /// Structured result of parsing a [DrugProduct.strength] string into a
 /// dose amount, unit, and optional diluent volume. Returned by
 /// [DrugProduct.parseStrength] so the prescribing form can pre-fill these
@@ -102,10 +102,17 @@ class StrengthParseResult {
   });
 }
 
-/// strength. The same drug in a second strength is a second product.
+/// One product in the drug formulary: a drug in one form and strength. The
+/// same drug in a second strength is a second product.
 class DrugProduct {
   final String id;
   final String? code; // ICRC or supplier item code
+
+  /// The [Drug] this is a form of. The database links a product saved
+  /// without one by its name (20261112100000).
+  final String? drugId;
+
+  /// The drug's name; the database keeps it equal to the drug's.
   final String genericName;
   final String? brandName;
   final DrugForm form;
@@ -134,6 +141,7 @@ class DrugProduct {
   const DrugProduct({
     this.id = '',
     this.code,
+    this.drugId,
     required this.genericName,
     this.brandName,
     required this.form,
@@ -163,6 +171,10 @@ class DrugProduct {
   String get formulation => [strength.trim(), form.noun].where((s) => s.isNotEmpty).join(' ');
 
   String? get defaultRoute => routes.isEmpty ? null : routes.first;
+
+  /// Which drug the formulary lists it under: its drug's [Drug.key], which
+  /// the database keeps equal to the lower-cased generic name.
+  String get drugKey => genericName.trim().toLowerCase();
 
   /// What makes two products the same product: the unique index on
   /// drug_products, lower-cased.
@@ -310,6 +322,7 @@ class DrugProduct {
     return {
       'id': id,
       'code': code,
+      'drugId': drugId,
       'genericName': genericName,
       'brandName': brandName,
       'form': form.name,
@@ -341,6 +354,7 @@ class DrugProduct {
     return DrugProduct(
       id: docId ?? map['id']?.toString() ?? '',
       code: text(map['code']),
+      drugId: text(map['drugId']),
       genericName: map['genericName']?.toString() ?? '',
       brandName: text(map['brandName']),
       form: DrugForm.fromString(map['form']?.toString()),
@@ -369,6 +383,9 @@ class DrugProduct {
 
   DrugProduct copyWith({
     String? id,
+    String? drugId,
+    String? genericName,
+    TherapeuticClass? therapeuticClass,
     bool? isActive,
     int? sortOrder,
     DateTime? createdAt,
@@ -378,7 +395,8 @@ class DrugProduct {
     return DrugProduct(
       id: id ?? this.id,
       code: code,
-      genericName: genericName,
+      drugId: drugId ?? this.drugId,
+      genericName: genericName ?? this.genericName,
       brandName: brandName,
       form: form,
       strength: strength,
@@ -389,7 +407,7 @@ class DrugProduct {
       isControlled: isControlled,
       isHighAlert: isHighAlert,
       storage: storage,
-      therapeuticClass: therapeuticClass,
+      therapeuticClass: therapeuticClass ?? this.therapeuticClass,
       maxDailyDose: maxDailyDose,
       reorderLevel: identical(reorderLevel, _keep) ? this.reorderLevel : (reorderLevel as num?)?.toDouble(),
       isActive: isActive ?? this.isActive,
@@ -407,6 +425,7 @@ class DrugProduct {
     }
 
     compare('code', before.code, code);
+    compare('drugId', before.drugId, drugId);
     compare('genericName', before.genericName, genericName);
     compare('brandName', before.brandName, brandName);
     compare('form', before.form.name, form.name);
@@ -452,44 +471,122 @@ class DrugFormulary {
     return null;
   }
 
-  /// The active products matching what the prescriber has typed, best
-  /// first: generic names that start with it, then brand names or an exact
-  /// item code, then a word inside the generic name ("acid" finds
-  /// tranexamic acid), then anything else in the label (a strength).
-  /// Nothing for an empty query.
-  /// When [preferredRoute] is given, products supporting that route sort ahead
-  /// of others at the same text-match rank — so typing "morph" with IV already
-  /// selected puts Morphine IV above Morphine tablet.
+  /// The active products matching what the prescriber has typed, a drug's
+  /// forms together, best drug first: generic names that start with it,
+  /// then brand names or an exact item code, then a word inside the generic
+  /// name ("acid" finds tranexamic acid), then anything else in the label
+  /// (a strength). A drug found by its name offers all its forms; one found
+  /// by a brand, code or strength offers the forms that matched. Nothing for
+  /// an empty query; at most [limit] products.
+  /// When [preferredRoute] is given, a drug's forms by that route come
+  /// first, and so does a drug that has one among equally good matches - so
+  /// typing "morph" with IV already selected puts Morphine IV above Morphine
+  /// tablet.
   static List<DrugProduct> search(String query, Iterable<DrugProduct> products,
       {int limit = 8, String? preferredRoute}) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
     final wordStart = RegExp('(^|[^a-z0-9])${RegExp.escape(q)}');
-    int? rank(DrugProduct p) {
+    int? nameRank(DrugProduct p) {
       final generic = p.genericName.toLowerCase();
       if (generic.startsWith(q)) return 0;
-      if ((p.brandName?.toLowerCase().startsWith(q) ?? false) || p.code?.toLowerCase() == q) return 1;
       if (wordStart.hasMatch(generic)) return 2;
+      return null;
+    }
+
+    int? productRank(DrugProduct p) {
+      if ((p.brandName?.toLowerCase().startsWith(q) ?? false) || p.code?.toLowerCase() == q) return 1;
       if (p.label.toLowerCase().contains(q) || (p.brandName?.toLowerCase().contains(q) ?? false)) return 3;
       return null;
     }
 
-    final ranked = <MapEntry<DrugProduct, int>>[];
-    for (final p in products) {
-      if (!p.isActive) continue;
-      final r = rank(p);
-      if (r != null) ranked.add(MapEntry(p, r));
-    }
     final route = preferredRoute?.toUpperCase();
-    ranked.sort((a, b) {
-      if (a.value != b.value) return a.value.compareTo(b.value);
+    int byRoute(DrugProduct a, DrugProduct b) {
       if (route != null) {
-        final aMatch = a.key.routes.contains(route) ? 0 : 1;
-        final bMatch = b.key.routes.contains(route) ? 0 : 1;
+        final aMatch = a.routes.contains(route) ? 0 : 1;
+        final bMatch = b.routes.contains(route) ? 0 : 1;
         if (aMatch != bMatch) return aMatch.compareTo(bMatch);
       }
-      return DrugProduct.compare(a.key, b.key);
+      return DrugProduct.compare(a, b);
+    }
+
+    final byDrug = <String, List<DrugProduct>>{};
+    for (final p in products) {
+      if (p.isActive) (byDrug[p.drugKey] ??= []).add(p);
+    }
+    final found = <(int, List<DrugProduct>)>[];
+    for (final forms in byDrug.values) {
+      final byName = nameRank(forms.first);
+      if (byName != null) {
+        found.add((byName, forms..sort(byRoute)));
+        continue;
+      }
+      final matched = [for (final p in forms) if (productRank(p) != null) p]..sort(byRoute);
+      if (matched.isEmpty) continue;
+      found.add((matched.map((p) => productRank(p)!).reduce((a, b) => a < b ? a : b), matched));
+    }
+    found.sort((a, b) {
+      if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
+      return byRoute(a.$2.first, b.$2.first);
     });
-    return [for (final e in ranked.take(limit)) e.key];
+    return [for (final (_, forms) in found) ...forms].take(limit).toList();
+  }
+
+  /// [products] under their drugs, in formulary order: a drug by its first
+  /// product, and a drug with none yet after those that have some. Archived
+  /// products only with [includeArchived]; a drug none of whose products are
+  /// shown is left out, unless it has no products at all.
+  static List<DrugGroup> groups(
+    Iterable<DrugProduct> products, {
+    Iterable<Drug> drugs = const [],
+    bool includeArchived = false,
+  }) {
+    final drugByKey = {for (final d in drugs) d.key: d};
+    final byKey = <String, List<DrugProduct>>{};
+    final allKeys = <String>{};
+    for (final p in products) {
+      allKeys.add(p.drugKey);
+      if (p.isActive || includeArchived) (byKey[p.drugKey] ??= []).add(p);
+    }
+    final groups = [
+      for (final e in byKey.entries)
+        DrugGroup(
+          name: drugByKey[e.key]?.name ?? e.value.first.genericName.trim(),
+          drug: drugByKey[e.key],
+          products: e.value..sort(DrugProduct.compare),
+        ),
+    ]..sort((a, b) => DrugProduct.compare(a.products.first, b.products.first));
+    final empty = [
+      for (final d in drugByKey.values)
+        if (!allKeys.contains(d.key)) DrugGroup(name: d.name, drug: d, products: const []),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return [...groups, ...empty];
+  }
+
+  /// The drug of [product], by id or else by name; null while the drugs
+  /// have not loaded.
+  static Drug? drugOf(DrugProduct product, Iterable<Drug> drugs) {
+    Drug? byName;
+    for (final d in drugs) {
+      if (product.drugId != null && d.id == product.drugId) return d;
+      if (d.key == product.drugKey) byName = d;
+    }
+    return byName;
+  }
+
+  static const _perMg = {'mcg': 0.001, 'mg': 1.0, 'g': 1000.0};
+
+  /// The 24-hour ceiling for an order of [product], in its dose unit: its
+  /// drug's ceiling across every form, converted when it is a weight (4 g
+  /// for a 500 mg tablet is 4000 mg), else the product's own.
+  static double? maxDailyFor(DrugProduct product, Drug? drug) {
+    final max = drug?.maxDailyDose;
+    final from = drug?.maxDailyDoseUnit;
+    if (max != null && from != null) {
+      if (from == product.doseUnit) return max;
+      final a = _perMg[from], b = _perMg[product.doseUnit];
+      if (a != null && b != null) return max * a / b;
+    }
+    return product.maxDailyDose;
   }
 }

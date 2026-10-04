@@ -42,6 +42,7 @@ import '../models/roster_board.dart';
 import '../models/master_data_audit_event.dart';
 import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
+import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
@@ -402,6 +403,14 @@ abstract class DatabaseService {
   Stream<List<DrugProduct>> getDrugProductsStream();
   Future<String> addDrugProduct(DrugProduct product);
   Future<void> updateDrugProduct(DrugProduct product);
+
+  /// The drugs the formulary's products are forms of (20261112100000), by
+  /// name. A name may appear once (ignoring case); a second one throws
+  /// [StateError]. Renaming or reclassing a drug renames and reclasses its
+  /// products.
+  Stream<List<Drug>> getDrugsStream();
+  Future<String> addDrug(Drug drug);
+  Future<void> updateDrug(Drug drug);
 
   /// The allergen catalog (docs/allergy-design.md): every allergen,
   /// inactive ones included, in catalog order.
@@ -1474,6 +1483,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ClinicalNoteTypeDefinition> _noteTypes =
       ClinicalNoteTypeDefinition.seeded().obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
+  final RxList<Drug> _drugs = <Drug>[].obs;
   final RxList<Allergen> _allergens = <Allergen>[...kAllergenSeed].obs;
   final RxList<AllergenCrossReactivity> _allergenCrossRules =
       <AllergenCrossReactivity>[...kCrossReactivitySeed].obs;
@@ -1539,6 +1549,22 @@ class MockDatabaseService implements DatabaseService {
       DrugProduct(id: 'dp_5', genericName: 'Tranexamic acid', form: DrugForm.injection,
           strength: '100 mg/mL (10 mL)', doseUnit: 'g', routes: const ['IV'], dispensingUnit: 'ampoule',
           storage: DrugStorage.room, sortOrder: 500, createdAt: DateTime(2026, 1, 1)),
+    ]);
+    // A drug for each generic name, as 20261112100000 backfills them, its
+    // ceiling from its first product that has one.
+    for (final p in [..._drugProducts]..sort((a, b) => (a.maxDailyDose == null ? 1 : 0) - (b.maxDailyDose == null ? 1 : 0))) {
+      if (_drugs.any((d) => d.key == p.drugKey)) continue;
+      _drugs.add(Drug(
+        id: 'drug_${p.drugKey.replaceAll(' ', '_')}',
+        name: p.genericName.trim(),
+        therapeuticClass: p.therapeuticClass,
+        maxDailyDose: p.maxDailyDose,
+        maxDailyDoseUnit: p.maxDailyDose == null ? null : p.doseUnit,
+        createdAt: DateTime(2026, 1, 1),
+      ));
+    }
+    _drugProducts.assignAll([
+      for (final p in _drugProducts) p.copyWith(drugId: _drugs.firstWhere((d) => d.key == p.drugKey).id),
     ]);
     // Tagged as 20260927200000 tags them, by generic name.
     _drugProductAllergens.assignAll([
@@ -3733,12 +3759,32 @@ class MockDatabaseService implements DatabaseService {
     }
   }
 
+  /// [product] with its drug's id, name and class, as
+  /// drug_products_link_drug saves it: one saved by name is linked to the
+  /// drug of that name, made if there is none.
+  DrugProduct _linkedToDrug(DrugProduct product) {
+    var drug = product.drugId == null
+        ? _drugs.firstWhereOrNull((d) => d.key == product.drugKey)
+        : _drugs.firstWhereOrNull((d) => d.id == product.drugId);
+    if (drug == null) {
+      if (product.drugId != null) throw StateError('Drug ${product.drugId} is not in the formulary.');
+      drug = Drug(
+        id: 'drug_${DateTime.now().microsecondsSinceEpoch}',
+        name: product.genericName.trim(),
+        therapeuticClass: product.therapeuticClass,
+        createdAt: DateTime.now(),
+      );
+      _drugs.add(drug);
+    }
+    return product.copyWith(drugId: drug.id, genericName: drug.name, therapeuticClass: drug.therapeuticClass);
+  }
+
   @override
   Future<String> addDrugProduct(DrugProduct product) async {
     await Future.delayed(const Duration(milliseconds: 100));
     _checkDrugIdentityFree(product);
     final id = product.id.isEmpty ? 'dp_${DateTime.now().microsecondsSinceEpoch}' : product.id;
-    _drugProducts.add(product.copyWith(id: id, createdAt: product.createdAt ?? DateTime.now()));
+    _drugProducts.add(_linkedToDrug(product).copyWith(id: id, createdAt: product.createdAt ?? DateTime.now()));
     return id;
   }
 
@@ -3748,7 +3794,44 @@ class MockDatabaseService implements DatabaseService {
     _checkDrugIdentityFree(product);
     final idx = _drugProducts.indexWhere((p) => p.id == product.id);
     if (idx == -1) throw StateError('Product ${product.id} is not in the formulary.');
-    _drugProducts[idx] = product;
+    _drugProducts[idx] = _linkedToDrug(product);
+  }
+
+  @override
+  Stream<List<Drug>> getDrugsStream() => _createMockStream(
+        _drugs,
+        (list) => [...list]..sort((a, b) => a.key.compareTo(b.key)),
+      );
+
+  void _checkDrugNameFree(Drug drug) {
+    if (_drugs.any((d) => d.id != drug.id && d.key == drug.key)) {
+      throw StateError('${drug.name.trim()} is already in the formulary.');
+    }
+  }
+
+  @override
+  Future<String> addDrug(Drug drug) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkDrugNameFree(drug);
+    final id = drug.id.isEmpty ? 'drug_${DateTime.now().microsecondsSinceEpoch}' : drug.id;
+    _drugs.add(drug.copyWith(id: id, name: drug.name.trim(), createdAt: drug.createdAt ?? DateTime.now()));
+    return id;
+  }
+
+  @override
+  Future<void> updateDrug(Drug drug) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkDrugNameFree(drug);
+    final idx = _drugs.indexWhere((d) => d.id == drug.id);
+    if (idx == -1) throw StateError('Drug ${drug.id} is not in the formulary.');
+    _drugs[idx] = drug.copyWith(name: drug.name.trim());
+    // drugs_cascade_to_products: its products follow its name and class.
+    for (var i = 0; i < _drugProducts.length; i++) {
+      final p = _drugProducts[i];
+      if (p.drugId == drug.id) {
+        _drugProducts[i] = p.copyWith(genericName: drug.name.trim(), therapeuticClass: drug.therapeuticClass);
+      }
+    }
   }
 
   @override

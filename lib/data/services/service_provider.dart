@@ -40,6 +40,7 @@ import '../models/transfusion.dart';
 import '../models/roster_models.dart';
 import '../models/roster_board.dart';
 import '../models/fluid_calculators.dart';
+import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
@@ -662,6 +663,15 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateDrugProduct(DrugProduct product) => _sp.db.updateDrugProduct(product);
+
+  @override
+  Stream<List<Drug>> getDrugsStream() => _sp.db.getDrugsStream();
+
+  @override
+  Future<String> addDrug(Drug drug) => _sp.db.addDrug(drug);
+
+  @override
+  Future<void> updateDrug(Drug drug) => _sp.db.updateDrug(drug);
 
   @override
   Stream<List<Allergen>> getAllergensStream() => _sp.db.getAllergensStream();

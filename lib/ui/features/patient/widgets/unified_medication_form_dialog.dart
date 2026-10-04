@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../data/models/drug.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
 import 'allergy_override_dialog.dart';
@@ -16,6 +17,7 @@ import '../../../../data/models/burn_tbsa.dart';
 import '../../../../data/models/mci_intake.dart';
 import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
+import 'formulary_options_list.dart';
 import '../controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
@@ -714,11 +716,16 @@ class _UnifiedMedicationFormDialogState
           ? Get.find<PatientController>().drugProducts.toList()
           : const <DrugProduct>[]);
 
+  /// The drugs the products are forms of: their 24-hour ceilings across
+  /// every form.
+  List<Drug> _allDrugs() =>
+      Get.isRegistered<PatientController>() ? Get.find<PatientController>().drugs.toList() : const <Drug>[];
+
   static String _fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
   /// Prescribes [p]: its generic name as the name, its dose unit, default route,
-  /// a dose parsed from strength when unambiguous, and its daily ceiling
-  /// as the PRN limit. Infusion-concentration strengths also set the
+  /// a dose parsed from strength when unambiguous, and its drug's daily
+  /// ceiling (in its dose unit) as the PRN limit. Infusion-concentration strengths also set the
   /// diluent volume. A different drug, so the last one's ceiling and
   /// infusion guardrails go, as in [_applyCatalogItem].
   void _applyDrugProduct(DrugProduct p) {
@@ -740,7 +747,8 @@ class _UnifiedMedicationFormDialogState
         if (!_routes.contains(route)) _routes.add(route);
         _selectedRoute = route;
       }
-      _maxDoseAmountController.text = p.maxDailyDose == null ? '' : _fmtNum(p.maxDailyDose!);
+      final ceiling = DrugFormulary.maxDailyFor(p, DrugFormulary.drugOf(p, _allDrugs()));
+      _maxDoseAmountController.text = ceiling == null ? '' : _fmtNum(ceiling);
       _titrationTargetController.text = '';
       _minRateController.text = '';
       _maxRateController.text = '';
@@ -793,7 +801,11 @@ class _UnifiedMedicationFormDialogState
     } else if (products.isNotEmpty && _medNameController.text.trim().isNotEmpty) {
       helper = 'Not in the formulary: the pharmacy will see the name as typed';
     }
-    return RawAutocomplete<DrugProduct>(
+    // The picked drug's other forms, to switch between without searching.
+    final forms = drug == null || isAdjust
+        ? const <DrugProduct>[]
+        : (products.where((p) => p.isActive && p.drugKey == drug.drugKey).toList()..sort(DrugProduct.compare));
+    final field = RawAutocomplete<DrugProduct>(
       textEditingController: _medNameController,
       focusNode: _medNameFocus,
       displayStringForOption: (p) => p.genericName.trim(),
@@ -819,35 +831,29 @@ class _UnifiedMedicationFormDialogState
           helperMaxLines: 2,
         ),
       ),
-      optionsViewBuilder: (context, onSelected, options) => Align(
-        alignment: Alignment.topLeft,
-        child: Material(
-          elevation: 4,
-          borderRadius: BorderRadius.circular(8),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 320, maxWidth: 480),
-            child: ListView(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              children: [
-                for (final p in options)
-                  ListTile(
-                    key: ValueKey('drug-option-${p.id}'),
-                    dense: true,
-                    title: Text(p.label),
-                    subtitle: Text([
-                      p.routes.join(', '),
-                      if (p.isControlled) 'Controlled',
-                      if (p.isHighAlert) 'High alert',
-                      if (p.brandName != null) p.brandName!,
-                    ].join(' · ')),
-                    onTap: () => onSelected(p),
-                  ),
-              ],
-            ),
-          ),
+      optionsViewBuilder: (context, onSelected, options) =>
+          FormularyOptionsList(options: options, onSelected: onSelected),
+    );
+    if (forms.length < 2) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        field,
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xsPlus,
+          children: [
+            for (final p in forms)
+              ChoiceChip(
+                key: ValueKey('drug-form-${p.id}'),
+                label: Text(p.formulation.isEmpty ? p.label : '${p.formulation} · ${p.routes.join(', ')}'),
+                selected: p.id == drug!.id,
+                onSelected: (_) => _applyDrugProduct(p),
+              ),
+          ],
         ),
-      ),
+      ],
     );
   }
 

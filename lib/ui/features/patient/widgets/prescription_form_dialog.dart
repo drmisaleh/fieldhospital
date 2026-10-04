@@ -10,6 +10,7 @@ import '../../../design_system/design_system.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/patient_controller.dart';
 import 'allergy_override_dialog.dart';
+import 'formulary_options_list.dart';
 import 'drug_allergy_banner.dart';
 
 /// A prescription: a medicine the patient takes at home, from an OPD visit
@@ -507,33 +508,10 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
           helperMaxLines: 2,
         ),
       ),
-      optionsViewBuilder: (context, onSelected, options) => Align(
-        alignment: Alignment.topLeft,
-        child: Material(
-          elevation: 4,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 320, maxWidth: AppDimensions.dialogMedium),
-            child: ListView(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              children: [
-                for (final p in options)
-                  ListTile(
-                    key: ValueKey('drug-option-${p.id}'),
-                    dense: true,
-                    title: Text(p.label),
-                    subtitle: Text([
-                      Prescriptions.homeRoutesOf(p).join(', '),
-                      if (p.isControlled) 'Controlled',
-                      if (p.brandName != null) p.brandName!,
-                    ].join(' · ')),
-                    onTap: () => onSelected(p),
-                  ),
-              ],
-            ),
-          ),
-        ),
+      optionsViewBuilder: (context, onSelected, options) => FormularyOptionsList(
+        options: options,
+        onSelected: onSelected,
+        routesOf: Prescriptions.homeRoutesOf,
       ),
     );
   }

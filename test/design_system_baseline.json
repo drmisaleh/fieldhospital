@@ -179,9 +179,8 @@
     "radii": 3
   },
   "lib/ui/features/dashboard/widgets/drug_formulary_panel.dart": {
-    "colours": 16,
-    "fontSizes": 14,
-    "radii": 1
+    "colours": 2,
+    "fontSizes": 6
   },
   "lib/ui/features/dashboard/widgets/er_visit_card.dart": {
     "colours": 49,
@@ -927,7 +926,7 @@
   "lib/ui/features/patient/widgets/unified_medication_form_dialog.dart": {
     "colours": 35,
     "fontSizes": 22,
-    "radii": 13
+    "radii": 12
   },
   "lib/ui/features/pharmacy/views/pharmacy_discharges_view.dart": {
     "colours": 16,
@@ -935,9 +934,9 @@
     "radii": 5
   },
   "lib/ui/features/pharmacy/views/pharmacy_portal_view.dart": {
-    "colours": 122,
-    "fontSizes": 22,
-    "radii": 23
+    "colours": 33,
+    "fontSizes": 9,
+    "radii": 9
   },
   "lib/ui/features/pharmacy/views/pharmacy_prescriptions_view.dart": {
     "colours": 14,
