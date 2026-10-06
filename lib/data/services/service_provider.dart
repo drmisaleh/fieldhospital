@@ -417,6 +417,7 @@ class DelegatingDatabaseService implements DatabaseService {
     String? opdReason,
     DispositionExecution? execution,
     required String executedById,
+    List<ClinicalAction> nextVisitOrders = const [],
   }) => _sp.db.signOffOpdVisit(
         encounterId: encounterId,
         patientId: patientId,
@@ -429,6 +430,7 @@ class DelegatingDatabaseService implements DatabaseService {
         opdReason: opdReason,
         execution: execution,
         executedById: executedById,
+        nextVisitOrders: nextVisitOrders,
       );
 
   @override

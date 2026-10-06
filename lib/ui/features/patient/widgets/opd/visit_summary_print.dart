@@ -63,6 +63,14 @@ Future<VisitSummarySheet> loadOpdVisitSummary({
           _ => null,
         };
 
+  // The tests ordered for the return visit, held until it is checked in.
+  final nextVisitTests = followUp == null
+      ? const <String>[]
+      : [
+          for (final a in await db.getActionsForEncounterStream(followUp.id).first)
+            if (a.isHeld && a.releaseOn == 'arrival') '${a.title} (at your next visit)',
+        ];
+
   final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
   final attending = visit?.attendingId == null
       ? null
@@ -87,6 +95,7 @@ Future<VisitSummarySheet> loadOpdVisitSummary({
     tests: [
       for (final a in actions)
         if (a is LabActionOrder || a is RadiologyActionOrder) a.title,
+      ...nextVisitTests,
     ],
     instructions: disposition?.execution?.instructions ?? disposition?.instructions,
     nextVisit: nextVisit,

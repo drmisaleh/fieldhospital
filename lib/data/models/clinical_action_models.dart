@@ -283,9 +283,16 @@ abstract class ClinicalAction {
   /// What every order carries in its details beside its own fields - its
   /// hold - which no category's toMap writes. Saved with them
   /// (SupabaseDatabaseService._actionToRow).
+  /// What releases a held order on its own: 'arrival' for one written at
+  /// sign-off for the next visit, released as that visit is checked in
+  /// (20261127100000). Null for one released by hand.
+  String? get releaseOn => _releaseOn;
+  String? _releaseOn;
+
   Map<String, dynamic> get carriedDetails => {
         'releaseStatus': ?_releaseStatus,
         'holdUntil': ?_holdUntil,
+        'releaseOn': ?_releaseOn,
       };
 
   /// When a held order was released, from which it is in force.
@@ -3494,6 +3501,7 @@ ClinicalAction parseClinicalActionFromMap(
   action._acknowledgement = OrderAcknowledgement.fromMap(map);
   action._holdUntil = map['holdUntil']?.toString();
   action._releaseStatus = map['releaseStatus']?.toString();
+  action._releaseOn = map['releaseOn']?.toString();
   action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
   action._dueFrom = AppDateTimeUtils.parseToLocal(map['dueFrom']);
   action._verbal = VerbalOrder.fromMap(map);

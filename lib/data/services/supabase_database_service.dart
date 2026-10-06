@@ -5055,6 +5055,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? opdReason,
     DispositionExecution? execution,
     required String executedById,
+    List<ClinicalAction> nextVisitOrders = const [],
   }) async {
     // sign_off_opd_visit: the order as place_orders takes it, then the
     // discharge, in one transaction.
@@ -5062,6 +5063,7 @@ class SupabaseDatabaseService implements DatabaseService {
         ? Get.find<AuthService>().currentUser
         : null;
     final (actionRows, _) = _planItemRows([order], user);
+    final (nextRows, _) = _planItemRows(nextVisitOrders, user);
     try {
       await _db.rpc(
         'sign_off_opd_visit',
@@ -5076,6 +5078,7 @@ class SupabaseDatabaseService implements DatabaseService {
           'p_clinic_name': clinicName,
           'p_opd_follow_up_at': AppDateTimeUtils.toUtcIso(opdFollowUpDate),
           'p_opd_reason': opdReason,
+          'p_next_visit_orders': nextRows,
         },
       );
     } on PostgrestException catch (e) {

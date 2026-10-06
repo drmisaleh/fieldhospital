@@ -8,7 +8,9 @@
 // database, and the mock mirrors set_opd_visit_state (20261121100000).
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
+import 'package:icrc_fieldhospital/data/models/order_repeat.dart' show heldUntil;
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
@@ -467,6 +469,62 @@ void main() {
       await complaint('Fever and cough', _at.add(const Duration(minutes: 10)));
       await complaint('  ', _at.add(const Duration(minutes: 20)));
       expect(await db.getOpdVisitReasons([v.id, 'none']), {v.id: 'Fever and cough'});
+    });
+
+    group('tests for the next visit', () {
+      Future<String> signOffWithCbc() async {
+        final v = await add(_visit(''));
+        await db.setOpdVisitState(v.id, OpdVisitState.inConsultation);
+        await db.signOffOpdVisit(
+          encounterId: v.id,
+          patientId: 'p1',
+          order: DispositionActionOrder(
+            id: '',
+            patientId: 'p1',
+            encounterId: v.id,
+            planId: '',
+            createdAt: _at,
+            updatedAt: _at,
+            disposition: EncounterDisposition.scheduleOpd,
+            followUpDate: _at.add(const Duration(days: 14)),
+          ),
+          opdFollowUpDate: _at.add(const Duration(days: 14)),
+          executedById: 'dr1',
+          nextVisitOrders: heldUntil([
+            LabActionOrder(
+              id: '',
+              patientId: 'p1',
+              encounterId: v.id,
+              planId: '',
+              createdAt: _at,
+              updatedAt: _at,
+              tests: const ['CBC'],
+            ),
+          ], 'Arrival for the next visit'),
+        );
+        return (await reload(v.id)).followUpEncounterId!;
+      }
+
+      Future<List<LabActionOrder>> labsOn(String encounterId) async =>
+          (await db.getActionsForEncounterStream(encounterId).first).whereType<LabActionOrder>().toList();
+
+      test('are held on the return visit, and start as it is checked in', () async {
+        final returnVisit = await signOffWithCbc();
+        var cbc = (await labsOn(returnVisit)).single;
+        expect(cbc.isHeld, isTrue);
+        expect(cbc.releaseOn, 'arrival');
+
+        await db.setOpdVisitState(returnVisit, OpdVisitState.waiting);
+        cbc = (await labsOn(returnVisit)).single;
+        expect(cbc.isHeld, isFalse);
+        expect(cbc.status, 'requested');
+      });
+
+      test('go with the return visit when it is cancelled', () async {
+        final returnVisit = await signOffWithCbc();
+        await db.setOpdVisitState(returnVisit, OpdVisitState.cancelled, reason: 'Patient cancelled');
+        expect((await labsOn(returnVisit)).single.status, 'cancelled');
+      });
     });
 
     test('a signed-off visit and a non-OPD encounter are not moved', () async {

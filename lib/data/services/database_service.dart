@@ -164,6 +164,7 @@ abstract class DatabaseService {
     String? opdReason,
     DispositionExecution? execution,
     required String executedById,
+    List<ClinicalAction> nextVisitOrders = const [],
   });
 
   Future<void> executeEncounterDischarge({
@@ -2806,6 +2807,29 @@ class MockDatabaseService implements DatabaseService {
     }
     _encounters[idx] = next;
     _encounters.refresh();
+    // As release_orders_on_arrival and cancel_orders_held_for_arrival
+    // (20261127100000): what was held for this visit starts as it arrives,
+    // and goes when it is cancelled.
+    final arrived = arriving &&
+        {OpdVisitState.waiting, OpdVisitState.ready, OpdVisitState.inConsultation}.contains(state);
+    if (arrived || state == OpdVisitState.cancelled) {
+      for (var i = 0; i < _clinicalActions.length; i++) {
+        final a = _clinicalActions[i];
+        if (a.encounterId != encounterId || !a.isHeld || a.releaseOn != 'arrival') continue;
+        _clinicalActions[i] = parseClinicalActionFromMap({
+          ...a.toMap(),
+          ...a.carriedDetails,
+          if (arrived) ...{
+            'status': a.releaseStatus ?? 'requested',
+            'releasedAt': now.toUtc().toIso8601String(),
+          } else ...{
+            'status': 'cancelled',
+            'discontinueReason': 'Visit cancelled: ${reason?.trim() ?? ''}',
+          },
+        });
+      }
+      _clinicalActions.refresh();
+    }
     return next.opdState;
   }
 
@@ -8184,7 +8208,9 @@ class MockDatabaseService implements DatabaseService {
       final actId = act.id.isEmpty
           ? 'act_${now.millisecondsSinceEpoch}_$i'
           : act.id;
-      final map = act.toMap();
+      // With what every order carries beside its own fields - its hold - as
+      // SupabaseDatabaseService._actionToRow saves it.
+      final map = {...act.toMap(), ...act.carriedDetails};
       map['id'] = actId;
       map['planId'] = planId;
       map['requestedBy'] = act.requestedBy.isNotEmpty
@@ -8400,6 +8426,7 @@ class MockDatabaseService implements DatabaseService {
     String? opdReason,
     DispositionExecution? execution,
     required String executedById,
+    List<ClinicalAction> nextVisitOrders = const [],
   }) async {
     // As sign_off_opd_visit: the order placed, then carried out; when that
     // is refused, the order goes too, as the transaction would take it.
@@ -8434,6 +8461,33 @@ class MockDatabaseService implements DatabaseService {
       _clinicalActions.refresh();
       rethrow;
     }
+    // The next visit's tests, held on the return visit until it arrives.
+    final next = [
+      for (final a in nextVisitOrders)
+        if (a.actionCategory == ActionCategory.laboratory ||
+            a.actionCategory == ActionCategory.radiology)
+          a,
+    ];
+    if (next.isEmpty) return;
+    final followUpId = _encounters.firstWhereOrNull((e) => e.id == encounterId)?.followUpEncounterId;
+    if (followUpId == null) {
+      throw StateError('Orders for the next visit need a return visit; choose when the patient comes back.');
+    }
+    await placeOrders(
+      patientId: patientId,
+      encounterId: followUpId,
+      actions: [
+        for (final a in next)
+          parseClinicalActionFromMap({
+            ...a.toMap(),
+            'encounterId': followUpId,
+            'status': 'held',
+            'releaseStatus': a.releaseStatus ?? (a.isHeld ? 'requested' : a.status),
+            'holdUntil': a.holdUntil ?? 'Arrival for the next visit',
+            'releaseOn': 'arrival',
+          }),
+      ],
+    );
   }
 
   @override

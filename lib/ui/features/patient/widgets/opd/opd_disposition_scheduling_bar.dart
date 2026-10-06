@@ -11,6 +11,8 @@ import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../follow_up_decisions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
+import 'package:icrc_fieldhospital/data/models/order_repeat.dart' show heldUntil;
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../discharge_encounter_dialog.dart';
@@ -74,6 +76,9 @@ class _OpdDispositionSchedulingBarState
   OpdFollowUpInterval? _selectedInterval;
   DateTime? _customFollowUpDate;
   final TextEditingController _followUpNotesCtrl = TextEditingController();
+
+  /// The clinic's quick orders chosen for the next visit, by id.
+  final Set<String> _nextVisit = {};
   bool _isSubmitting = false;
 
   @override
@@ -89,6 +94,85 @@ class _OpdDispositionSchedulingBarState
     return Get.find<PatientController>()
         .outpatientClinics
         .firstWhereOrNull((c) => c.id == id);
+  }
+
+  /// The clinic's tests and imaging that can be ordered for the return
+  /// visit, there once a return is chosen.
+  List<OpdQuickOrder> get _nextVisitOptions {
+    final interval = _selectedInterval;
+    if (interval == null || interval.days == null || _customFollowUpDate == null) return const [];
+    return [
+      for (final q in _clinic?.quickOrders ?? const <OpdQuickOrder>[])
+        if (q.kind != OpdQuickOrderKind.medication) q,
+    ];
+  }
+
+  /// "For the next visit": tests to have done when the patient comes back,
+  /// held on the return visit and started as it is checked in.
+  Widget _nextVisitChoices(BuildContext context) {
+    final options = _nextVisitOptions;
+    if (options.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Wrap(
+        key: const Key('opd-next-visit-orders'),
+        spacing: AppSpacing.xsPlus,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('For the next visit:', style: context.text.label),
+          for (final q in options)
+            FilterChip(
+              key: Key('opd-next-visit-${q.id}'),
+              label: Text(q.label),
+              selected: _nextVisit.contains(q.id),
+              onSelected: (on) => setState(() => on ? _nextVisit.add(q.id) : _nextVisit.remove(q.id)),
+              visualDensity: VisualDensity.compact,
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The chosen next-visit tests as orders held for the visit's arrival.
+  List<ClinicalAction> _nextVisitOrders(DateTime? returnDate, String uid, String name) {
+    if (returnDate == null) return const [];
+    final now = DateTime.now();
+    final chosen = [
+      for (final q in _nextVisitOptions)
+        if (_nextVisit.contains(q.id)) q,
+    ];
+    final orders = <ClinicalAction>[
+      for (final q in chosen)
+        if (q.kind == OpdQuickOrderKind.laboratory)
+          LabActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            planId: '',
+            requestedBy: name,
+            requestedById: uid,
+            createdAt: now,
+            updatedAt: now,
+            tests: q.tests.isEmpty ? [q.label] : List.of(q.tests),
+            clinicalNotes: q.detail.trim().isEmpty ? null : q.detail.trim(),
+          )
+        else
+          RadiologyActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            planId: '',
+            requestedBy: name,
+            requestedById: uid,
+            createdAt: now,
+            updatedAt: now,
+            modality: q.modality ?? 'Radiology',
+            bodySite: q.bodySite ?? q.label,
+            clinicalIndication: q.detail.trim().isEmpty ? null : q.detail.trim(),
+          ),
+    ];
+    return heldUntil(orders, 'Arrival for the visit on ${DateFormat('EEE d MMM').format(returnDate)}');
   }
 
   /// A warning when the clinic is already full on the return day, with the
@@ -426,6 +510,9 @@ class _OpdDispositionSchedulingBarState
           followUpDecisions: decisionList,
         ),
         executedById: currentUid,
+        nextVisitOrders: goesHome
+            ? const []
+            : _nextVisitOrders(returnDate, currentUid, user?.name ?? 'Clinician'),
       );
 
       AppToast.success(
@@ -620,6 +707,7 @@ class _OpdDispositionSchedulingBarState
               ],
             ),
             _returnDayLoad(context),
+            _nextVisitChoices(context),
             const SizedBox(height: AppSpacing.smPlus),
 
             // Instructions, escalation and sign-off.
