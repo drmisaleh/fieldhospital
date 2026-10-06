@@ -128,6 +128,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
           : Get.put(DashboardController(), permanent: true);
+      dashCtrl.requireEncounter(targetId);
       final foundEnc =
           dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ??
           staticEnc;

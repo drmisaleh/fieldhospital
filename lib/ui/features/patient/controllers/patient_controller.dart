@@ -461,7 +461,8 @@ class PatientController extends GetxController {
     // Note: allEncounters delegates to DashboardController to avoid a duplicate
     // Realtime channel streaming every encounter twice.
     if (!Get.isRegistered<DashboardController>()) {
-      _localEncounters.bindStream(_patientRepo.getAllEncounters());
+      _localEncounters.bindStream(_patientRepo.getWorkingEncounters(
+          DateTime.now().subtract(DashboardController.workingWindow)));
     }
     _syncReaderStreams();
     wards.bindStream(_patientRepo.getWardsStream());

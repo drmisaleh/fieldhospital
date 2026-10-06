@@ -15,7 +15,29 @@ class DashboardController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
   bool _streamsBound = false;
 
+  /// The encounters the app works with: the working set - every one still
+  /// open, and those closed within [workingWindow] - with every encounter of
+  /// the patients whose charts are open ([pinPatient]) and of any older
+  /// encounter opened by id ([requireEncounter]). It used to be every
+  /// encounter the hospital had ever had, on every device.
   final RxList<ClinicalService> allEncounters = <ClinicalService>[].obs;
+
+  /// How long a closed encounter stays in the working set: past every count
+  /// the dashboard keeps (a month) and the OPD reports (a week).
+  static const workingWindow = Duration(days: 90);
+
+  /// At most this many patients' full histories are kept besides the
+  /// working set; the one opened longest ago is let go first.
+  static const maxPinnedPatients = 20;
+
+  List<ClinicalService> _working = const [];
+  final Map<String, List<ClinicalService>> _pinned = {};
+
+  /// Histories an open chart hands over from the stream it already keeps
+  /// ([offerPatientEncounters]), so a chart costs no second subscription.
+  final Map<String, List<ClinicalService>> _offered = {};
+  final Map<String, StreamSubscription<List<ClinicalService>>> _pinSubs = {};
+  final Set<String> _requested = {};
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> allRadiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -111,10 +133,12 @@ class DashboardController extends GetxController {
     _unbindDataStreams();
     _streamsBound = true;
 
-    _encountersSub = _db.getAllEncountersStream().listen(
+    _encountersSub = _db
+        .getWorkingEncountersStream(DateTime.now().subtract(workingWindow))
+        .listen(
       (encs) {
-        allEncounters.assignAll(encs);
-        _recalculateStats();
+        _working = encs;
+        _publishEncounters();
       },
       onError: (Object e, StackTrace s) {
         debugPrint('DashboardController: encounters stream error: $e');
@@ -136,7 +160,94 @@ class DashboardController extends GetxController {
     );
   }
 
+  /// [allEncounters] as the working set and the pinned histories make it,
+  /// each encounter once.
+  void _publishEncounters() {
+    final byId = <String, ClinicalService>{
+      for (final list in _pinned.values)
+        for (final e in list) e.id: e,
+      for (final list in _offered.values)
+        for (final e in list) e.id: e,
+      // The working set is the live one; it wins.
+      for (final e in _working) e.id: e,
+    };
+    allEncounters.assignAll(byId.values);
+    _recalculateStats();
+  }
+
+  /// Every encounter of [patientId], as their open chart streams them
+  /// (PatientSessionController): kept in [allEncounters] until the chart
+  /// closes ([releasePatientEncounters]), as a chart lists the visits of
+  /// years ago too.
+  void offerPatientEncounters(String patientId, List<ClinicalService> encounters) {
+    if (patientId.isEmpty || !_streamsBound) return;
+    _offered[patientId] = encounters;
+    _publishEncounters();
+  }
+
+  /// The chart of [patientId] has closed: its history goes, unless the
+  /// working set or a pin keeps it.
+  void releasePatientEncounters(String patientId) {
+    if (_offered.remove(patientId) != null) _publishEncounters();
+  }
+
+  /// Keeps every encounter of [patientId] in [allEncounters], live, with a
+  /// subscription of its own: for an encounter opened with no chart behind
+  /// it ([requireEncounter]).
+  void pinPatient(String patientId) {
+    if (patientId.isEmpty || !_streamsBound) return;
+    if (_pinSubs.containsKey(patientId)) {
+      // Most recently opened last, so the oldest is let go first.
+      _pinSubs[patientId] = _pinSubs.remove(patientId)!;
+      return;
+    }
+    while (_pinSubs.length >= maxPinnedPatients) {
+      final oldest = _pinSubs.keys.first;
+      _pinSubs.remove(oldest)?.cancel();
+      _pinned.remove(oldest);
+    }
+    _pinSubs[patientId] = _db.getEncountersStream(patientId).listen(
+      (encs) {
+        _pinned[patientId] = encs;
+        _publishEncounters();
+      },
+      onError: (Object e, StackTrace s) {
+        debugPrint('DashboardController: encounters of $patientId: $e');
+      },
+    );
+  }
+
+  /// Makes sure encounter [encounterId] is in [allEncounters]: one older
+  /// than the working set, opened from a chart, a link or a tab, is fetched
+  /// and its patient pinned. Asked once per encounter; call it outside a
+  /// build (initState, didChangeDependencies, a route builder).
+  Future<void> requireEncounter(String? encounterId) async {
+    if (encounterId == null || encounterId.isEmpty || !_streamsBound) return;
+    if (_requested.contains(encounterId) ||
+        allEncounters.any((e) => e.id == encounterId)) {
+      return;
+    }
+    _requested.add(encounterId);
+    try {
+      final enc = await _db.getEncounterById(encounterId);
+      // An open chart already hands its patient's encounters over.
+      if (enc != null && !_offered.containsKey(enc.patientId)) pinPatient(enc.patientId);
+    } catch (e) {
+      // It may be asked again on the next opening.
+      _requested.remove(encounterId);
+      debugPrint('DashboardController: encounter $encounterId: $e');
+    }
+  }
+
   void _unbindDataStreams() {
+    for (final sub in _pinSubs.values) {
+      sub.cancel();
+    }
+    _pinSubs.clear();
+    _pinned.clear();
+    _offered.clear();
+    _requested.clear();
+    _working = const [];
     _encountersSub?.cancel();
     _labSub?.cancel();
     _radiologySub?.cancel();

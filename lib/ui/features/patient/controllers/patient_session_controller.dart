@@ -18,6 +18,7 @@ import 'encounter_draft_workspace.dart';
 import 'form_draft.dart';
 import 'medication_controller.dart';
 import 'patient_controller.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
 
 /// One open patient chart: everything that used to be the single-slot
 /// `selected*` state on [PatientController], scoped to one patient.
@@ -211,6 +212,10 @@ class PatientSessionController extends GetxController {
     }
     _patientSubs.clear();
     _encounterSubs.clear();
+    final id = patientId;
+    if (id != null && Get.isRegistered<DashboardController>()) {
+      Get.find<DashboardController>().releasePatientEncounters(id);
+    }
     super.onClose();
   }
 
@@ -295,7 +300,14 @@ class PatientSessionController extends GetxController {
   void _bindPatientStreams() {
     final id = patientId!;
     _patientSubs.addAll([
-      _repo.getEncounters(id).listen(selectedPatientEncounters.assignAll),
+      _repo.getEncounters(id).listen((encs) {
+        selectedPatientEncounters.assignAll(encs);
+        // The app-wide list holds only recent encounters; this chart's
+        // patient has all of theirs in it while the chart is open.
+        if (Get.isRegistered<DashboardController>()) {
+          Get.find<DashboardController>().offerPatientEncounters(id, encs);
+        }
+      }),
       _repo
           .getAnthropometricsStream(id)
           .listen(selectedPatientAnthropometrics.assignAll),

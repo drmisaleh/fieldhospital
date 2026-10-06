@@ -63,8 +63,9 @@ class PatientRepository {
     return _db.getEncountersStream(patientId);
   }
 
-  Stream<List<ClinicalService>> getAllEncounters() {
-    return _db.getAllEncountersStream();
+  /// The encounters the app works with: open, or closed since [since].
+  Stream<List<ClinicalService>> getWorkingEncounters(DateTime since) {
+    return _db.getWorkingEncountersStream(since);
   }
 
   Future<String> addEncounter(ClinicalService encounter) {

@@ -543,9 +543,15 @@ class TabsController extends GetxController {
   /// Patient behind [encounterId], if the shared encounter list knows it.
   String? _patientForEncounter(String encounterId) {
     if (!Get.isRegistered<PatientController>()) return null;
-    return Get.find<PatientController>().allEncounters
+    final found = Get.find<PatientController>().allEncounters
         .firstWhereOrNull((e) => e.id == encounterId)
         ?.patientId;
+    // One older than the working set is fetched; the list then changes and
+    // the owners are resolved again.
+    if (found == null && Get.isRegistered<DashboardController>()) {
+      Get.find<DashboardController>().requireEncounter(encounterId);
+    }
+    return found;
   }
 
   /// Fill in the patient behind a tab opened on an encounter or a record, once

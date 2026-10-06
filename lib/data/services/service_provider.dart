@@ -707,6 +707,14 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getAllEncountersStream();
 
   @override
+  Stream<List<ClinicalService>> getWorkingEncountersStream(DateTime since) =>
+      _sp.db.getWorkingEncountersStream(since);
+
+  @override
+  Future<ClinicalService?> getEncounterById(String encounterId) =>
+      _sp.db.getEncounterById(encounterId);
+
+  @override
   Stream<List<Ward>> getWardsStream() => _sp.db.getWardsStream();
 
   @override

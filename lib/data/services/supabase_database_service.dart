@@ -821,6 +821,32 @@ class SupabaseDatabaseService implements DatabaseService {
         );
   }
 
+  @override
+  Stream<List<ClinicalService>> getWorkingEncountersStream(DateTime since) {
+    return _db
+        .from('encounters')
+        .stream(primaryKey: ['id'])
+        .gte('active_until', since.toUtc().toIso8601String())
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ClinicalService.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
+  }
+
+  @override
+  Future<ClinicalService?> getEncounterById(String encounterId) async {
+    final row = await _db.from('encounters').select().eq('id', encounterId).maybeSingle();
+    return row == null
+        ? null
+        : ClinicalService.fromMap(_toModelMap(row), docId: row['id'] as String);
+  }
+
   // ===========================================================================
   // Clinical entries
   // ===========================================================================

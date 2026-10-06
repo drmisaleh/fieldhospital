@@ -333,7 +333,18 @@ abstract class DatabaseService {
   Future<void> savePerioperativeNurseRecord(PerioperativeNurseRecord record);
   Stream<PacuRecoveryRecord?> getPacuRecoveryRecordStream(String surgeryId);
   Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record);
+  /// Every encounter there is. For tools and tests: the app streams the
+  /// working set ([getWorkingEncountersStream]) and fetches older ones as
+  /// they are opened.
   Stream<List<ClinicalService>> getAllEncountersStream();
+
+  /// The encounters the app works with (encounters.active_until >= [since],
+  /// 20261201100000): every one still open, and those closed since [since].
+  Stream<List<ClinicalService>> getWorkingEncountersStream(DateTime since);
+
+  /// One encounter, wherever it is: one older than the working set, opened
+  /// from a chart or a link. Null when there is none, or it may not be read.
+  Future<ClinicalService?> getEncounterById(String encounterId);
 
   Stream<List<Ward>> getWardsStream();
   Future<String> addWard(Ward ward);
@@ -3862,6 +3873,21 @@ class MockDatabaseService implements DatabaseService {
       yield _encounters;
     }
   }
+
+  @override
+  Stream<List<ClinicalService>> getWorkingEncountersStream(DateTime since) async* {
+    // As active_until >= since.
+    List<ClinicalService> working() =>
+        _encounters.where((e) => !e.activeUntil.isBefore(since)).toList();
+    yield working();
+    await for (final _ in _encounters.stream) {
+      yield working();
+    }
+  }
+
+  @override
+  Future<ClinicalService?> getEncounterById(String encounterId) async =>
+      _encounters.firstWhereOrNull((e) => e.id == encounterId);
 
   @override
   Stream<List<Ward>> getWardsStream() async* {

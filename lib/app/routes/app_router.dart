@@ -849,6 +849,8 @@ class EncounterChartDispatcher extends StatelessWidget {
     final dashCtrl = Get.isRegistered<DashboardController>()
         ? Get.find<DashboardController>()
         : Get.put(DashboardController(), permanent: true);
+    // An encounter older than the working set is fetched as it is opened.
+    dashCtrl.requireEncounter(encounterId);
 
     return Obx(() {
       final enc = (encounterId != null

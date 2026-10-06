@@ -395,6 +395,18 @@ class ClinicalService {
   bool get isOpen =>
       dischargeDateTime == null && cancelledAt == null && isNoShow != true;
 
+  /// How long the encounter stays in the app's working set (active_until,
+  /// 20261201100000): far in the future while it is open, else the latest
+  /// of its times. As encounter_active_until computes it.
+  DateTime get activeUntil {
+    if (dischargeDateTime == null && cancelledAt == null && isNoShow != true) {
+      return DateTime.utc(9999, 12, 31);
+    }
+    return [timestamp, admissionDateTime, dischargeDateTime, cancelledAt]
+        .whereType<DateTime>()
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+  }
+
   /// What the visit is or was booked for, when it was booked at all. A
   /// booked visit's [timestamp] is its booking; once the patient arrives it
   /// is their arrival, and the booking moves to [admissionDateTime].

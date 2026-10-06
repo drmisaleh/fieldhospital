@@ -41,9 +41,9 @@ class _CountingDatabase extends MockDatabaseService {
   }
 
   @override
-  Stream<List<ClinicalService>> getAllEncountersStream() {
+  Stream<List<ClinicalService>> getWorkingEncountersStream(DateTime since) {
     encounterOpens++;
-    return super.getAllEncountersStream();
+    return super.getWorkingEncountersStream(since);
   }
 
   @override
