@@ -418,9 +418,23 @@ group of their own:
 strip alike. The dashboard, patient directory, results inbox, roster, settings
 and user management stay untabbed sections.
 
-Switching to a portal tab re-navigates to its location, so a portal keeps what
-it writes to the URL (date, clinic, search, grouping) and loses only what lives
-in widget state.
+Switching to a portal tab re-navigates to its location, so the portal's screen
+is rebuilt each time it comes to the front. What it shows comes back from two
+places:
+
+- **The URL** carries the filters: date, clinic, grouping, triage, the
+  Pathways list and phase, the Physio and MHPSS list, the pharmacy queue
+  filter, the blood bank shelf and donor panel, the OT board. A link, a
+  refresh and a restart land on the same view.
+- **`PortalTabMemory`**, kept per portal tab by `TabsController`, carries the
+  rest: the search box, the scroll position (`RemembersPortalView`
+  .`rememberedScroll`) and groups folded away. The search stays out of the
+  URL on purpose: it is usually a patient's name, and the URL ends up in the
+  browser history of a shared workstation. The memory is never written to the
+  device and goes when its tab closes or is evicted, and at sign-out.
+
+A remembered scroll position waits for rows that arrive over a stream after
+the screen opens, rather than being clamped to the top and recorded there.
 
 ## 6. Open questions
 

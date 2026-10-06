@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/blood_stock.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/models/isbt128.dart';
@@ -11,6 +13,7 @@ import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
 import '../widgets/donor_panel.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the
 /// fridge, by component and group, and every unit behind those numbers.
@@ -21,7 +24,8 @@ class BloodBankPortalTab extends StatefulWidget {
   State<BloodBankPortalTab> createState() => _BloodBankPortalTabState();
 }
 
-class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
+class _BloodBankPortalTabState extends State<BloodBankPortalTab>
+    with RemembersPortalView {
   late final BloodBankController ctrl = Get.isRegistered<BloodBankController>()
       ? Get.find<BloodBankController>()
       : Get.put(BloodBankController());
@@ -32,6 +36,42 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
   bool showingPanel = false;
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+  bool _restored = false;
+
+  /// The shelf filter and the donor panel come from the URL, which [_show]
+  /// keeps up to date; the search box from the tab.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_restored) return;
+    _restored = true;
+    _searchCtrl.text = portalMemory.search;
+    _query = portalMemory.search.trim();
+    try {
+      final params = GoRouterState.of(context).uri.queryParameters;
+      filter = BloodStockFilter.values.firstWhereOrNull(
+            (f) => f.name == params['filter'],
+          ) ??
+          filter;
+      showingPanel = params['view'] == 'donors';
+    } catch (_) {
+      // Mounted without a router, as the widget tests do.
+    }
+  }
+
+  /// Apply [change] to the filter or panel shown, and write both into the URL.
+  void _show(VoidCallback change) {
+    setState(change);
+    if (GoRouter.maybeOf(context) == null) return;
+    final params = {
+      if (filter != BloodStockFilter.available) 'filter': filter.name,
+      if (showingPanel) 'view': 'donors',
+    };
+    context.replace(Uri(
+      path: Routes.BLOOD_BANK,
+      queryParameters: params.isEmpty ? null : params,
+    ).toString());
+  }
 
   @override
   void dispose() {
@@ -53,6 +93,7 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
           BloodStock.apply(units, filter: filter, query: _query, now: now);
 
       return SingleChildScrollView(
+        controller: rememberedScroll('page'),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -104,7 +145,7 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
                   label: 'Donor panel (${ctrl.donors.length})',
                 ),
               ],
-              onSelected: (v) => setState(() => showingPanel = v),
+              onSelected: (v) => _show(() => showingPanel = v),
             ),
             const SizedBox(height: 20),
 
@@ -134,7 +175,10 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
 
             TextField(
               controller: _searchCtrl,
-              onChanged: (v) => setState(() => _query = v.trim()),
+              onChanged: (v) {
+                portalMemory.search = v;
+                setState(() => _query = v.trim());
+              },
               decoration: InputDecoration(
                 hintText: 'Search by donation number, component or group…',
                 prefixIcon:
@@ -178,7 +222,7 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
                               ? const Color(0xFF334155)
                               : const Color(0xFFE2E8F0)),
                     ),
-                    onSelected: (_) => setState(() => filter = f),
+                    onSelected: (_) => _show(() => filter = f),
                   ),
               ],
             ),

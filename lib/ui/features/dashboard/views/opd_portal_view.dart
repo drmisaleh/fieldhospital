@@ -22,6 +22,7 @@ import '../../patient/widgets/opd/opd_visit_actions.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/dashboard_controller.dart';
 import '../widgets/schedule_visit_dialog.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 enum OpdGroupingMode {
   /// One day, a section per clinic: the clinic's queue.
@@ -47,7 +48,8 @@ class OpdPortalTab extends StatefulWidget {
   State<OpdPortalTab> createState() => _OpdPortalTabState();
 }
 
-class _OpdPortalTabState extends State<OpdPortalTab> {
+class _OpdPortalTabState extends State<OpdPortalTab>
+    with RemembersPortalView {
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
@@ -83,6 +85,9 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     super.didChangeDependencies();
     if (!_urlSynced) {
       _urlSynced = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _searchQuery = portalMemory.search.trim();
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
         if (queryParams.containsKey('clinicId')) {
@@ -93,10 +98,6 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
           if (parsed != null) _selectedDate = parsed;
-        }
-        if (queryParams.containsKey('q')) {
-          _searchQuery = queryParams['q']!;
-          _searchCtrl.text = _searchQuery;
         }
         if (queryParams['grouping'] == 'date') {
           _groupingMode = OpdGroupingMode.groupByDate;
@@ -131,7 +132,6 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     }
     if (_lineFilter != null) params['line'] = _lineFilter!;
     params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
-    if (_searchQuery.isNotEmpty) params['q'] = _searchQuery;
     if (_mineOnly) params['mine'] = '1';
     params['grouping'] = switch (_groupingMode) {
       OpdGroupingMode.groupByClinic => 'clinic',
@@ -272,6 +272,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
 
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
+          controller: rememberedScroll('page'),
           padding: AppInsets.pageFor(constraints.maxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -504,8 +505,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             controller: _searchCtrl,
             hintText: 'Search patient name, ICRC ID, clinic or clinician…',
             onChanged: (val) {
+              portalMemory.search = val;
               setState(() => _searchQuery = val.trim());
-              _updateUrl();
             },
           ),
         ],

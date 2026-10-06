@@ -13,6 +13,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 enum PortalViewScope { allPending, singleDay }
 
@@ -25,7 +26,8 @@ class RadiologyPortalTab extends StatefulWidget {
   State<RadiologyPortalTab> createState() => _RadiologyPortalTabState();
 }
 
-class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
+class _RadiologyPortalTabState extends State<RadiologyPortalTab>
+    with RemembersPortalView {
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
@@ -41,6 +43,9 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
     super.didChangeDependencies();
     if (!_urlSynced) {
       _urlSynced = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _searchQuery = portalMemory.search.trim();
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
         if (queryParams.containsKey('scope')) {
@@ -64,10 +69,6 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
           final parsed = DateTime.tryParse(queryParams['date']!);
           if (parsed != null) selectedDate = parsed;
         }
-        if (queryParams.containsKey('q')) {
-          _searchQuery = queryParams['q']!;
-          _searchCtrl.text = _searchQuery;
-        }
       } catch (_) {}
     }
   }
@@ -79,9 +80,6 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
         ? 'pending'
         : (statusFilter == PortalStatusFilter.completed ? 'completed' : 'both');
     params['date'] = DateFormat('yyyy-MM-dd').format(selectedDate);
-    if (_searchQuery.isNotEmpty) {
-      params['q'] = _searchQuery;
-    }
 
     final uri = Uri(path: Routes.RADIOLOGY_PORTAL, queryParameters: params);
     context.replace(uri.toString());
@@ -227,6 +225,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
       }
 
       return SingleChildScrollView(
+        controller: rememberedScroll('page'),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -295,10 +294,10 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
             TextField(
               controller: _searchCtrl,
               onChanged: (val) {
+                portalMemory.search = val;
                 setState(() {
                   _searchQuery = val.trim();
                 });
-                _updateUrl();
               },
               decoration: InputDecoration(
                 hintText: 'Search radiology requests by patient name, ICRC ID, or imaging test...',
@@ -308,10 +307,10 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                         icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
                         onPressed: () {
                           _searchCtrl.clear();
+                          portalMemory.search = '';
                           setState(() {
                             _searchQuery = '';
                           });
-                          _updateUrl();
                         },
                       )
                     : null,

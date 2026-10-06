@@ -56,8 +56,6 @@ class DashboardController extends GetxController {
   // Preserved portal state across navigation
   DateTime erSelectedDate = DateTime.now();
   ErTriageLevel? erSelectedTriageFilter;
-  String erSearchQuery = '';
-  double erScrollOffset = 0.0;
 
   DateTime? otSelectedDay = DateTime.now();
   double otScrollOffset = 0.0;

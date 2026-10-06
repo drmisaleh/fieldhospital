@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart';
 import '../../../../data/models/patient.dart';
@@ -15,6 +16,7 @@ import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/mhpss_episode.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 /// The waiting lists and cohort registries a longitudinal pathway makes possible.
 ///
@@ -48,7 +50,8 @@ enum _MaternityPhaseFilter {
   const _MaternityPhaseFilter(this.displayName);
 }
 
-class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
+class _PathwaysPortalTabState extends State<PathwaysPortalTab>
+    with RemembersPortalView {
   final PatientController patientCtrl = Get.find<PatientController>();
 
   _PathwayList _list = _PathwayList.stoma;
@@ -63,29 +66,68 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
 
   static final _date = DateFormat('d MMM yyyy');
 
+  bool _searchRestored = false;
+
+  /// The list and its phase come from the URL, which [_show] keeps up to
+  /// date, so a tab switch, a refresh or a link lands on the same list. Read
+  /// on every change, since a link may move an open portal to another list.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_searchRestored) {
+      _searchRestored = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _query = portalMemory.search.trim();
+    }
+    final Map<String, String> params;
     try {
-      final listParam = GoRouterState.of(context).uri.queryParameters['list'];
-      if (listParam != null) {
-        if (listParam == 'maternity' && _list != _PathwayList.maternity) {
-          _list = _PathwayList.maternity;
-        } else if (listParam == 'stump' && _list != _PathwayList.stump) {
-          _list = _PathwayList.stump;
-        } else if (listParam == 'stoma' && _list != _PathwayList.stoma) {
-          _list = _PathwayList.stoma;
-        } else if (listParam == 'physio' && _list != _PathwayList.physio) {
-          _list = _PathwayList.physio;
-        } else if (listParam == 'mhpss' && _list != _PathwayList.mhpss) {
-          _list = _PathwayList.mhpss;
-        } else if (listParam == 'fractures' &&
-            _list != _PathwayList.fractures) {
-          _list = _PathwayList.fractures;
-        }
-      }
+      params = GoRouterState.of(context).uri.queryParameters;
     } catch (_) {
       // Safe fallback when mounted without GoRouter (e.g. isolated widget tests).
+      return;
+    }
+    _list = _PathwayList.values
+            .firstWhereOrNull((l) => l.name == params['list']) ??
+        _list;
+    final phase = params['phase'];
+    T? named<T extends Enum>(List<T> values) =>
+        values.firstWhereOrNull((v) => v.name == phase);
+    switch (_list) {
+      case _PathwayList.stoma:
+        _stomaPhase = named(StomaStatus.values);
+      case _PathwayList.stump:
+        _stumpPhase = named(StumpStatus.values);
+      case _PathwayList.fractures:
+        _fracturePhase = named(FractureStatus.values);
+      case _PathwayList.maternity:
+        _maternityPhase =
+            named(_MaternityPhaseFilter.values) ?? _MaternityPhaseFilter.all;
+      case _PathwayList.physio:
+      case _PathwayList.mhpss:
+        break;
+    }
+  }
+
+  /// Apply [change] to the list or phase shown, and write both into the URL.
+  void _show(VoidCallback change) {
+    setState(change);
+    final phase = switch (_list) {
+      _PathwayList.stoma => _stomaPhase?.name,
+      _PathwayList.stump => _stumpPhase?.name,
+      _PathwayList.fractures => _fracturePhase?.name,
+      _PathwayList.maternity => _maternityPhase == _MaternityPhaseFilter.all
+          ? null
+          : _maternityPhase.name,
+      _PathwayList.physio || _PathwayList.mhpss => null,
+    };
+    try {
+      context.replace(Uri(
+        path: Routes.PATHWAYS_PORTAL,
+        queryParameters: {'list': _list.name, 'phase': ?phase},
+      ).toString());
+    } catch (_) {
+      // Without GoRouter (isolated widget tests) there is no URL to keep.
     }
   }
 
@@ -136,6 +178,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
       final fractures = _fractureRows();
 
       return SingleChildScrollView(
+        controller: rememberedScroll('page'),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -154,7 +197,10 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
-              onChanged: (v) => setState(() => _query = v.trim()),
+              onChanged: (v) {
+                portalMemory.search = v;
+                setState(() => _query = v.trim());
+              },
               decoration: InputDecoration(
                 hintText: 'Search by patient name, ID, or clinical notes',
                 prefixIcon: const Icon(LucideIcons.search, size: 18),
@@ -195,7 +241,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           selected: _list == _PathwayList.stoma,
           color: AppChip.fill(context, selected: ClinicalModule.stomaClosure.definition.accent
               .withValues(alpha: 0.18)),
-          onSelected: (_) => setState(() => _list = _PathwayList.stoma),
+          onSelected: (_) => _show(() => _list = _PathwayList.stoma),
         ),
         ChoiceChip(
           avatar: Icon(ClinicalModule.stumpRevision.definition.icon,
@@ -204,7 +250,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           selected: _list == _PathwayList.stump,
           color: AppChip.fill(context, selected: ClinicalModule.stumpRevision.definition.accent
               .withValues(alpha: 0.18)),
-          onSelected: (_) => setState(() => _list = _PathwayList.stump),
+          onSelected: (_) => _show(() => _list = _PathwayList.stump),
         ),
         ChoiceChip(
           avatar: Icon(ClinicalModule.maternity.definition.icon,
@@ -213,7 +259,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           selected: _list == _PathwayList.maternity,
           color: AppChip.fill(context, selected: ClinicalModule.maternity.definition.accent
               .withValues(alpha: 0.18)),
-          onSelected: (_) => setState(() => _list = _PathwayList.maternity),
+          onSelected: (_) => _show(() => _list = _PathwayList.maternity),
         ),
         // Here as well as in its own portal, so a surgeon planning a
         // discharge can see the rehabilitation burden without holding
@@ -225,7 +271,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           selected: _list == _PathwayList.physio,
           color: AppChip.fill(context, selected: ClinicalModule.physiotherapy.definition.accent
               .withValues(alpha: 0.18)),
-          onSelected: (_) => setState(() => _list = _PathwayList.physio),
+          onSelected: (_) => _show(() => _list = _PathwayList.physio),
         ),
         ChoiceChip(
           avatar: Icon(ClinicalModule.mhpss.definition.icon,
@@ -233,7 +279,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           label: Text('MHPSS ($mhpssCount)'),
           selected: _list == _PathwayList.mhpss,
           color: AppChip.fill(context, selected: ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18)),
-          onSelected: (_) => setState(() => _list = _PathwayList.mhpss),
+          onSelected: (_) => _show(() => _list = _PathwayList.mhpss),
         ),
         ChoiceChip(
           key: const Key('pathways-list-fractures'),
@@ -245,7 +291,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           color: AppChip.fill(context,
               selected: AppColors.tint(
                   ClinicalModule.orthopaedics.definition.accent)),
-          onSelected: (_) => setState(() => _list = _PathwayList.fractures),
+          onSelected: (_) => _show(() => _list = _PathwayList.fractures),
         ),
       ],
     );
@@ -322,11 +368,11 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         runSpacing: AppSpacing.sm,
         children: [
           _phaseChip('All', _fracturePhase == null,
-              () => setState(() => _fracturePhase = null), accent),
+              () => _show(() => _fracturePhase = null), accent),
           for (final s in FractureStatus.values)
             if (!s.isEnd)
               _phaseChip(s.label, _fracturePhase == s,
-                  () => setState(() => _fracturePhase = s), accent),
+                  () => _show(() => _fracturePhase = s), accent),
         ],
       ),
       const SizedBox(height: AppSpacing.lg),
@@ -588,11 +634,11 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         runSpacing: 8,
         children: [
           _phaseChip('All phases', _stomaPhase == null,
-              () => setState(() => _stomaPhase = null), accent),
+              () => _show(() => _stomaPhase = null), accent),
           for (final s in StomaStatus.values)
             if (s != StomaStatus.closed)
               _phaseChip(s.displayName, _stomaPhase == s,
-                  () => setState(() => _stomaPhase = s), accent),
+                  () => _show(() => _stomaPhase = s), accent),
         ],
       ),
       const SizedBox(height: 16),
@@ -694,10 +740,10 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         runSpacing: 8,
         children: [
           _phaseChip('All phases', _stumpPhase == null,
-              () => setState(() => _stumpPhase = null), accent),
+              () => _show(() => _stumpPhase = null), accent),
           for (final s in StumpStatus.values)
             _phaseChip(s.displayName, _stumpPhase == s,
-                () => setState(() => _stumpPhase = s), accent),
+                () => _show(() => _stumpPhase = s), accent),
         ],
       ),
       const SizedBox(height: 16),
@@ -843,7 +889,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         children: [
           for (final f in _MaternityPhaseFilter.values)
             _phaseChip(f.displayName, _maternityPhase == f,
-                () => setState(() => _maternityPhase = f), accent),
+                () => _show(() => _maternityPhase = f), accent),
         ],
       ),
       const SizedBox(height: 16),

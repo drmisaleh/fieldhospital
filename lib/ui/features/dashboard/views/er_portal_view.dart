@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 
 import '../controllers/dashboard_controller.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../app/routes/app_routes.dart';
@@ -22,7 +23,8 @@ class ErPortalTab extends StatefulWidget {
   State<ErPortalTab> createState() => _ErPortalTabState();
 }
 
-class _ErPortalTabState extends State<ErPortalTab> {
+class _ErPortalTabState extends State<ErPortalTab>
+    with RemembersPortalView {
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
@@ -36,39 +38,14 @@ class _ErPortalTabState extends State<ErPortalTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
-  late final ScrollController _scrollController;
 
   Timer? _searchDebounce;
-  Timer? _urlDebounce;
 
   @override
   void initState() {
     super.initState();
     selectedDate = dashCtrl.erSelectedDate;
     selectedTriageFilter = dashCtrl.erSelectedTriageFilter;
-    _searchQuery = dashCtrl.erSearchQuery;
-    _searchCtrl.text = _searchQuery;
-
-    _scrollController = ScrollController(
-      initialScrollOffset: dashCtrl.erScrollOffset,
-    );
-    _scrollController.addListener(_onScroll);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients && dashCtrl.erScrollOffset > 0) {
-        final maxScroll = _scrollController.position.maxScrollExtent;
-        final target = dashCtrl.erScrollOffset.clamp(0.0, maxScroll);
-        if ((_scrollController.offset - target).abs() > 1.0) {
-          _scrollController.jumpTo(target);
-        }
-      }
-    });
-  }
-
-  void _onScroll() {
-    if (_scrollController.hasClients) {
-      dashCtrl.erScrollOffset = _scrollController.offset;
-    }
   }
 
   @override
@@ -76,6 +53,9 @@ class _ErPortalTabState extends State<ErPortalTab> {
     super.didChangeDependencies();
     if (!_urlSynced) {
       _urlSynced = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _searchQuery = portalMemory.search.trim();
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
         if (queryParams.containsKey('date')) {
@@ -93,11 +73,6 @@ class _ErPortalTabState extends State<ErPortalTab> {
             dashCtrl.erSelectedTriageFilter = match;
           }
         }
-        if (queryParams.containsKey('q')) {
-          _searchQuery = queryParams['q']!;
-          _searchCtrl.text = _searchQuery;
-          dashCtrl.erSearchQuery = _searchQuery;
-        }
         _roomFilter = queryParams['room'];
         _lineFilter = queryParams['line'];
       } catch (_) {}
@@ -107,9 +82,6 @@ class _ErPortalTabState extends State<ErPortalTab> {
   void _updateUrl() {
     final params = <String, String>{};
     params['date'] = DateFormat('yyyy-MM-dd').format(selectedDate);
-    if (_searchQuery.isNotEmpty) {
-      params['q'] = _searchQuery;
-    }
     if (selectedTriageFilter != null) {
       params['triage'] = selectedTriageFilter!.name;
     }
@@ -120,19 +92,9 @@ class _ErPortalTabState extends State<ErPortalTab> {
     context.replace(uri.toString());
   }
 
-  void _scheduleUpdateUrl() {
-    _urlDebounce?.cancel();
-    _urlDebounce = Timer(const Duration(milliseconds: 250), () {
-      if (mounted) _updateUrl();
-    });
-  }
-
   @override
   void dispose() {
     _searchDebounce?.cancel();
-    _urlDebounce?.cancel();
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -204,7 +166,7 @@ class _ErPortalTabState extends State<ErPortalTab> {
         final isMobileMetrics = constraints.maxWidth < 850;
 
         return SingleChildScrollView(
-          controller: _scrollController,
+          controller: rememberedScroll('page'),
           padding: EdgeInsets.all(isMobile ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -453,15 +415,14 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 child: TextField(
                   controller: _searchCtrl,
                   onChanged: (val) {
+                    portalMemory.search = val;
                     _searchDebounce?.cancel();
                     _searchDebounce = Timer(const Duration(milliseconds: 250), () {
                       final query = val.trim();
                       if (mounted && query != _searchQuery) {
                         setState(() {
                           _searchQuery = query;
-                          dashCtrl.erSearchQuery = query;
                         });
-                        _scheduleUpdateUrl();
                       }
                     });
                   },
@@ -478,9 +439,8 @@ class _ErPortalTabState extends State<ErPortalTab> {
                               _searchCtrl.clear();
                               setState(() {
                                 _searchQuery = '';
-                                dashCtrl.erSearchQuery = '';
+                                portalMemory.search = '';
                               });
-                              _updateUrl();
                             },
                           )
                         : null,
@@ -517,14 +477,13 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 TextButton.icon(
                   onPressed: () {
                     _searchDebounce?.cancel();
-                    _urlDebounce?.cancel();
                     _searchCtrl.clear();
                     setState(() {
                       _searchQuery = '';
                       selectedTriageFilter = null;
                       _roomFilter = null;
                       _lineFilter = null;
-                      dashCtrl.erSearchQuery = '';
+                      portalMemory.search = '';
                       dashCtrl.erSelectedTriageFilter = null;
                     });
                     _updateUrl();

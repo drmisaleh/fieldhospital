@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/data/models/fracture.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
@@ -179,5 +180,42 @@ void main() {
 
     expect(find.text('Malunited'), findsOneWidget);
     expect(find.text('Still Acute'), findsNothing);
+  });
+
+  testWidgets('the list and phase are kept in the URL, and come back from it',
+      (tester) async {
+    await pump(tester);
+    final router = GoRouter(
+      initialLocation: '/pathways-portal',
+      routes: [
+        GoRoute(
+          path: '/pathways-portal',
+          builder: (_, _) => const Scaffold(body: PathwaysPortalTab()),
+        ),
+        GoRoute(path: '/dashboard', builder: (_, _) => const Text('home')),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await openFractures(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Malunion'));
+    await tester.pump();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      '/pathways-portal?list=fractures&phase=malunion',
+    );
+
+    // A tab switch rebuilds the screen from that address.
+    router.go('/dashboard');
+    await tester.pump();
+    router.go('/pathways-portal?list=fractures&phase=malunion');
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final malunion = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Malunion'));
+    expect(malunion.selected, isTrue);
   });
 }

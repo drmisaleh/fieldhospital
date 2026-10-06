@@ -15,6 +15,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../patient/widgets/consents/consent_gate.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
   const SurgeryCalendarView({super.key});
@@ -23,7 +24,8 @@ class SurgeryCalendarView extends StatefulWidget {
   State<SurgeryCalendarView> createState() => _SurgeryCalendarViewState();
 }
 
-class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
+class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
+    with RemembersPortalView {
   final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
   final PatientController _patientCtrl = Get.find<PatientController>();
 
@@ -40,8 +42,14 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     super.didChangeDependencies();
     if (!_urlSynced) {
       _urlSynced = true;
+      // The search lives on the shared SurgeryController, so it outlives this
+      // screen; the box is put back to match it from the tab, whose memory a
+      // sign-out clears.
+      _searchController.text = portalMemory.search;
+      _surgeryCtrl.setSearchQuery(portalMemory.search);
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
+        if (queryParams['board'] == 'matrix') _liveViewMode = 1;
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
           final parsedEnd = queryParams.containsKey('endDate')
@@ -85,6 +93,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
         params['endDate'] = DateFormat('yyyy-MM-dd').format(_selectedEndDay!);
       }
     }
+    if (_liveViewMode == 1) params['board'] = 'matrix';
 
     final uri = Uri(
       path: Routes.OT_PORTAL,
@@ -424,7 +433,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   ),
                   child: TextField(
                     controller: _searchController,
-                    onChanged: (val) => _surgeryCtrl.setSearchQuery(val),
+                    onChanged: (val) {
+                      portalMemory.search = val;
+                      _surgeryCtrl.setSearchQuery(val);
+                    },
                     style: const TextStyle(fontSize: 13),
                     textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
@@ -442,6 +454,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                               icon: const Icon(LucideIcons.x, size: 14),
                               onPressed: () {
                                 _searchController.clear();
+                                portalMemory.search = '';
                                 _surgeryCtrl.setSearchQuery('');
                               },
                             )
@@ -476,7 +489,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final theme = Theme.of(context);
 
     return InkWell(
-      onTap: () => setState(() => _liveViewMode = mode),
+      onTap: () {
+        setState(() => _liveViewMode = mode);
+        _updateUrl();
+      },
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -3318,6 +3334,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final tomorrow = today.add(const Duration(days: 1));
 
     return ListView.builder(
+      controller: rememberedScroll('registry'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       itemCount: sortedDates.length,
       itemBuilder: (context, dateIndex) {

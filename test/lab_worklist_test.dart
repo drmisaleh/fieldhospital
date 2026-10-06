@@ -609,7 +609,7 @@ void main() {
   });
 
   group('the tab\'s url', () {
-    test('round trips, leaving out what is default', () {
+    test('round trips, leaving out what is default and the search', () {
       const q = LabWorklistQuery(
         filter: LabWorklistFilter.overdue,
         bench: LabBenchCategory.hematology,
@@ -617,12 +617,13 @@ void main() {
         query: 'amal',
       );
       final params = q.toParams();
-      expect(params, {'filter': 'overdue', 'bench': 'hematology', 'loc': 'inpatient', 'q': 'amal'});
+      // The search is a patient's name; it stays out of the address.
+      expect(params, {'filter': 'overdue', 'bench': 'hematology', 'loc': 'inpatient'});
       final back = LabWorklistQuery.fromParams(params);
       expect(back.filter, q.filter);
       expect(back.bench, q.bench);
       expect(back.location, q.location);
-      expect(back.query, 'amal');
+      expect(LabWorklistQuery.fromParams(const {'q': 'amal'}).query, isEmpty);
       expect(const LabWorklistQuery().toParams(), isEmpty);
     });
 
@@ -796,7 +797,8 @@ void main() {
       expect(find.byKey(ValueKey(statId)), findsNothing);
       expect(find.text('STAT & urgent · 0'), findsOneWidget);
       expect(find.text('Waiting too long · 0'), findsOneWidget);
-      expect(params(router)['q'], 'Amylase');
+      expect(params(router).containsKey('q'), isFalse,
+          reason: 'the search stays out of the address');
     });
 
     testWidgets('an old link to the blood filter lands on the Blood bank bench',

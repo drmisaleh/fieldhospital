@@ -24,6 +24,7 @@ import '../widgets/lab_quick_result_dialog.dart';
 import '../widgets/lab_reject_specimen_dialog.dart';
 import '../widgets/lab_request_card.dart';
 import '../widgets/lab_requests_toolbar.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 enum LabPortalMode { requests, batchEntry, catalog }
 
@@ -41,7 +42,8 @@ class LabPortalTab extends StatefulWidget {
   State<LabPortalTab> createState() => _LabPortalTabState();
 }
 
-class _LabPortalTabState extends State<LabPortalTab> {
+class _LabPortalTabState extends State<LabPortalTab>
+    with RemembersPortalView {
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
@@ -64,8 +66,11 @@ class _LabPortalTabState extends State<LabPortalTab> {
       'batch' || 'batchEntry' => LabPortalMode.batchEntry,
       _ => LabPortalMode.requests,
     };
-    _q = LabWorklistQuery.fromParams(params);
-    _searchCtrl.text = _q.query;
+    // The search box is not in the URL: it is usually a patient's name.
+    _searchCtrl.text = portalMemory.search;
+    _q = LabWorklistQuery.fromParams(
+      params,
+    ).copyWith(query: portalMemory.search.trim());
     // A bookmark or restored tab from before the open and completed views
     // still lands in the right place; its address is then rewritten so it
     // does not carry a date that no longer means anything.
@@ -94,10 +99,14 @@ class _LabPortalTabState extends State<LabPortalTab> {
     _updateUrl();
   }
 
-  void _onSearch(String value) => _setQuery(_q.copyWith(query: value.trim()));
+  void _onSearch(String value) {
+    portalMemory.search = value;
+    _setQuery(_q.copyWith(query: value.trim()));
+  }
 
   void _clearFilters() {
     _searchCtrl.clear();
+    portalMemory.search = '';
     _setQuery(_q.cleared());
   }
 
@@ -200,6 +209,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
 
       final requests = currentMode == LabPortalMode.requests;
       return SingleChildScrollView(
+        controller: rememberedScroll('page'),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

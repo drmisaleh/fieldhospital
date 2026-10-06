@@ -11,6 +11,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
 import '../../surgery/controllers/surgery_controller.dart';
+import '../models/portal_tab_memory.dart';
 import '../models/workspace_portal.dart';
 import '../models/workspace_tab.dart';
 import 'workspace_tab_memory.dart';
@@ -126,6 +127,16 @@ class TabsController extends GetxController {
   /// Charts and records, after the portals.
   Iterable<WorkspaceTab> get recordTabs =>
       tabs.where((t) => t.kind != TabKind.portal);
+
+  /// Search text and scroll positions per portal tab, by portal key. Kept
+  /// in memory only and dropped with the tab; see [PortalTabMemory].
+  final Map<String, PortalTabMemory> _portalMemory = {};
+
+  /// The memory of the portal tab keyed [key] ([WorkspacePortal.keyFor]).
+  /// Made on first ask: the portal's screen builds a frame before its tab
+  /// is created.
+  PortalTabMemory portalMemory(String key) =>
+      _portalMemory.putIfAbsent(key, PortalTabMemory.new);
 
   WorkspaceTab? get active =>
       tabs.firstWhereOrNull((t) => t.id == activeId.value);
@@ -338,6 +349,10 @@ class TabsController extends GetxController {
   /// the live list here is what stops the next tab change from writing the old
   /// set straight back under the new user.
   void clearForSignOut() {
+    // First, and whatever the strip holds: a portal shown without a tab (the
+    // portal cap full of pinned tabs) still has a memory, and its search box
+    // is the outgoing user's.
+    _portalMemory.clear();
     if (tabs.isEmpty && activeId.value == null) return;
     final removed = tabs.toList();
     tabs.clear();
@@ -456,9 +471,11 @@ class TabsController extends GetxController {
     return tabs.isEmpty ? null : tabs.last.location;
   }
 
-  /// Release the chart session a closed tab owned, cancelling its Supabase
-  /// subscriptions. Skipped when another tab still shows the same patient.
+  /// Release what a closed tab owned: a portal's memory, or the chart session
+  /// and its Supabase subscriptions. The session is kept while another tab
+  /// still shows the same patient.
   void _dispose(WorkspaceTab tab) {
+    if (tab.kind == TabKind.portal) _portalMemory.remove(tab.recordId);
     final patientId = tab.patientId;
     if (patientId == null) return;
     if (tabs.any((t) => t.patientId == patientId)) return;

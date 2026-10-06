@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_module.dart';
@@ -17,6 +18,7 @@ import '../../../../data/models/therapy_group_session.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 /// The physiotherapist's own screen.
 ///
@@ -38,7 +40,8 @@ class PhysioPortalTab extends StatefulWidget {
 
 enum _PhysioList { referrals, caseload, groups, today }
 
-class _PhysioPortalTabState extends State<PhysioPortalTab> {
+class _PhysioPortalTabState extends State<PhysioPortalTab>
+    with RemembersPortalView {
   final PatientController patientCtrl = Get.find<PatientController>();
 
   _PhysioList _list = _PhysioList.referrals;
@@ -77,9 +80,30 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
             .subtract(const Duration(days: 30)));
   }
 
+  bool _searchRestored = false;
+
+  /// Show [list] and write it into the URL, which the tab returns to.
+  void _showList(_PhysioList list) {
+    setState(() => _list = list);
+    try {
+      context.replace(Uri(
+        path: Routes.PHYSIO_PORTAL,
+        queryParameters: {'list': list.name},
+      ).toString());
+    } catch (_) {
+      // Without GoRouter (isolated widget tests) there is no URL to keep.
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_searchRestored) {
+      _searchRestored = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _query = portalMemory.search.trim();
+    }
     try {
       final param = GoRouterState.of(context).uri.queryParameters['list'];
       final wanted = switch (param) {
@@ -187,6 +211,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
               final groups = (groupSnap.data ?? const []).toList();
 
               return SingleChildScrollView(
+                controller: rememberedScroll('page'),
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,7 +234,10 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _query = v.trim()),
+                      onChanged: (v) {
+                        portalMemory.search = v;
+                        setState(() => _query = v.trim());
+                      },
                       decoration: InputDecoration(
                         hintText: 'Search by patient name, ID or reason',
                         prefixIcon: const Icon(LucideIcons.search, size: 18),
@@ -280,7 +308,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
         label: Text(label),
         selected: _list == list,
         color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.18)),
-        onSelected: (_) => setState(() => _list = list),
+        onSelected: (_) => _showList(list),
       );
 
   // --- Referrals -----------------------------------------------------------

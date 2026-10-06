@@ -29,6 +29,7 @@ import '../../dashboard/widgets/allergen_catalog_panel.dart';
 import '../../../../data/models/prescription.dart';
 import 'pharmacy_prescriptions_view.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
@@ -104,7 +105,8 @@ class PharmacyPortalTab extends StatefulWidget {
   State<PharmacyPortalTab> createState() => _PharmacyPortalTabState();
 }
 
-class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProviderStateMixin {
+class _PharmacyPortalTabState extends State<PharmacyPortalTab>
+    with TickerProviderStateMixin, RemembersPortalView {
   late final PharmacyController _ctrl;
   late final TabController _tabCtrl;
   late final PatientController _patients;
@@ -112,8 +114,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
   final Set<String> _busy = {};
   PharmacyQueueFilter _filter = PharmacyQueueFilter.all;
 
-  /// The places folded away in the queue, by [PharmacyPlace.key].
-  final Set<String> _collapsedPlaces = {};
+  /// The places folded away in the queue, by [PharmacyPlace.key]. Kept by
+  /// the tab, so they stay folded across a tab switch.
+  Set<String> get _collapsedPlaces => portalMemory.folded;
+  bool _restored = false;
   List<StaffRef>? _witnessCache;
 
   bool _can(String permission) =>
@@ -135,22 +139,59 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
       if (!_tabCtrl.indexIsChanging) {
         final next = _PortalView.values[_tabCtrl.index];
         setState(() {});
-        final router = GoRouter.maybeOf(context);
-        if (router != null) {
-          final target = '${Routes.PHARMACY_PORTAL}/${next.slug}';
-          try {
-            final match = router.configuration.findMatch(Uri.parse(target));
-            if (match.isNotEmpty && !match.isError) {
-              context.go(target);
-            }
-          } catch (_) {}
-        }
+        _navigate(_location(next), replace: false);
       }
     });
     _ctrl = Get.isRegistered<PharmacyController>()
         ? Get.find<PharmacyController>()
         : Get.put(PharmacyController());
     _patients = Get.find<PatientController>();
+  }
+
+  /// The queue filter comes from the URL, which [_setFilter] keeps up to
+  /// date; the search box from the tab, since it is usually a patient's name.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_restored) return;
+    _restored = true;
+    _search.text = portalMemory.search;
+    try {
+      final name = GoRouterState.of(context).uri.queryParameters['filter'];
+      _filter = PharmacyQueueFilter.values.firstWhereOrNull(
+            (f) => f.name == name,
+          ) ??
+          _filter;
+    } catch (_) {
+      // Mounted without a router, as the widget tests do.
+    }
+  }
+
+  /// Where [view] lives, carrying the queue filter.
+  String _location(_PortalView view) => Uri(
+    path: '${Routes.PHARMACY_PORTAL}/${view.slug}',
+    queryParameters: _filter == PharmacyQueueFilter.all
+        ? null
+        : {'filter': _filter.name},
+  ).toString();
+
+  void _setFilter(PharmacyQueueFilter filter) {
+    setState(() => _filter = filter);
+    _navigate(_location(_PortalView.values[_tabCtrl.index]), replace: true);
+  }
+
+  /// Go to [target], if the router knows it: one built for a test may hold
+  /// only the bare portal.
+  void _navigate(String target, {required bool replace}) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    try {
+      final match = router.configuration.findMatch(Uri.parse(target));
+      if (match.isEmpty || match.isError) return;
+    } catch (_) {
+      return;
+    }
+    replace ? context.replace(target) : context.go(target);
   }
 
   @override
@@ -262,10 +303,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
         icon: icon,
         color: n > 0 || filter == PharmacyQueueFilter.all ? hue : colors.textMuted,
         padding: AppInsets.card,
-        onTap: () => setState(() {
-          _filter = filter;
+        onTap: () {
+          _setFilter(filter);
           _tabCtrl.animateTo(_PortalView.queue.index);
-        }),
+        },
       );
     }
 
@@ -367,6 +408,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                 controller: _tabCtrl,
                 children: [
                   SingleChildScrollView(
+                    controller: rememberedScroll('queue'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -374,6 +416,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     ),
                   ),
                   SingleChildScrollView(
+                    controller: rememberedScroll('prescriptions'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: PharmacyPrescriptionsView(
                       canDispense: _canDispense,
@@ -381,6 +424,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     ),
                   ),
                   SingleChildScrollView(
+                    controller: rememberedScroll('discharges'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: PharmacyDischargesView(
                       canDispense: _canDispense,
@@ -388,6 +432,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     ),
                   ),
                   SingleChildScrollView(
+                    controller: rememberedScroll('stock'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
                   ),
@@ -400,6 +445,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     child: PharmacyReportsView(),
                   ),
                   SingleChildScrollView(
+                    controller: rememberedScroll('log'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: _log(names, encounters, places, isDark, border),
                   ),
@@ -474,7 +520,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
               key: Key('pharmacy-filter-${f.name}'),
               label: Text('${f.label} (${counts[f]})'),
               selected: _filter == f,
-              onSelected: (_) => setState(() => _filter = f),
+              onSelected: (_) => _setFilter(f),
             ),
         ],
       ),
@@ -483,7 +529,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
         key: const Key('pharmacy-search'),
         controller: _search,
         hintText: 'Search by drug, patient, ward or ICRC ID',
-        onChanged: (_) => setState(() {}),
+        onChanged: (value) {
+          portalMemory.search = value;
+          setState(() {});
+        },
       ),
       const SizedBox(height: AppSpacing.lg),
       if (!_ctrl.loaded.value)

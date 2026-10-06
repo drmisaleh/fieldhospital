@@ -27,6 +27,7 @@ import '../widgets/ward_draws_due.dart';
 import '../widgets/ward_pin_care_due.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart' show pinCareDue;
+import '../../workspace/widgets/remembers_portal_view.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -42,7 +43,8 @@ enum WardStationTab {
   handover,
 }
 
-class _InpatientPortalTabState extends State<InpatientPortalTab> {
+class _InpatientPortalTabState extends State<InpatientPortalTab>
+    with RemembersPortalView {
   final PatientController patientCtrl = Get.find<PatientController>();
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final AuthController authCtrl = Get.find<AuthController>();
@@ -69,6 +71,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     super.didChangeDependencies();
     if (!_urlSynced) {
       _urlSynced = true;
+      // The search box is not in the URL: it is usually a patient's name.
+      _searchCtrl.text = portalMemory.search;
+      _searchQuery = portalMemory.search.trim();
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
         if (queryParams['view'] == 'all') {
@@ -89,10 +94,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
             _currentWardTab = WardStationTab.bedMatrix;
           }
         }
-        if (queryParams.containsKey('q')) {
-          _searchQuery = queryParams['q']!;
-          _searchCtrl.text = _searchQuery;
-        }
         _lineFilter = queryParams['line'];
       } catch (_) {}
     }
@@ -112,9 +113,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         WardStationTab.handover => 'handover',
         WardStationTab.bedMatrix => 'beds',
       };
-    }
-    if (_searchQuery.isNotEmpty) {
-      params['q'] = _searchQuery;
     }
     if (_lineFilter != null) params['line'] = _lineFilter!;
 
@@ -213,6 +211,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
           : <ClinicalService>[];
 
       return SingleChildScrollView(
+        controller: rememberedScroll('page'),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -381,11 +380,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                       ? IconButton(
                           icon: const Icon(LucideIcons.x, size: 16),
                           onPressed: () {
+                            portalMemory.search = '';
                             setState(() {
                               _searchQuery = '';
                               _searchCtrl.clear();
                             });
-                            _updateUrl();
                           },
                         )
                       : null,
@@ -395,10 +394,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                   ),
                 ),
                 onChanged: (val) {
+                  portalMemory.search = val;
                   setState(() {
                     _searchQuery = val.trim();
                   });
-                  _updateUrl();
                 },
               ),
             ),

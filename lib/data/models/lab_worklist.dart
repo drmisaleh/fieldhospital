@@ -712,7 +712,6 @@ class LabWorklistQuery {
           : LabWorklistFilter.fromName(params['filter']),
       bench: bench,
       location: LabLocationFilter.fromName(params['loc']),
-      query: (params['q'] ?? '').trim(),
     );
   }
 
@@ -724,14 +723,15 @@ class LabWorklistQuery {
       params.containsKey('date') ||
       params['filter'] == 'blood';
 
-  /// The non-default parts, as URL parameters.
+  /// The non-default parts, as URL parameters. Not the search: it is usually
+  /// a patient's name, which has no place in the browser history of a shared
+  /// workstation. The portal's tab keeps it instead (PortalTabMemory).
   Map<String, String> toParams() => {
         if (view != LabWorklistView.open) 'view': view.name,
         if (view == LabWorklistView.open && filter != LabWorklistFilter.all)
           'filter': filter.name,
         if (bench != LabBenchCategory.all) 'bench': bench.name,
         if (location != LabLocationFilter.all) 'loc': location.name,
-        if (query.isNotEmpty) 'q': query,
       };
 
   /// A triage chip narrows the open list only, so moving to the completed
