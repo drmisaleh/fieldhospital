@@ -119,6 +119,9 @@ class PrescriptionSheet {
   ];
 
   static String _dateAr(DateTime d) => '${d.day} ${_monthsAr[d.month - 1]}';
+
+  /// "21 سبتمبر 2026".
+  static String dateAr(DateTime d) => '${_dateAr(d)} ${d.year}';
   static String _timesAr(int n) => n == 1 ? 'مرة واحدة يوميا' : (n == 2 ? 'مرتين يوميا' : '$n مرات يوميا');
   static String _hoursAr(int h) => h <= 10 ? 'كل $h ساعات' : 'كل $h ساعة';
   static String _daysAr(int n) => n == 1 ? 'يوم واحد' : (n == 2 ? 'يومين' : (n <= 10 ? '$n أيام' : '$n يوما'));

@@ -12,8 +12,12 @@ final _arabicScript = RegExp(r'[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]');
 
 bool _isArabic(String text) => _arabicScript.hasMatch(text);
 
-/// [sheet] as an A4 PDF, in English and Arabic: the patient, then each
-/// medicine, numbered.
+String _mirrorBrackets(String text) => text.replaceAllMapped(
+      RegExp(r'[()]'),
+      (m) => m[0] == '(' ? ')' : '(',
+    );
+
+/// Type for the papers a patient takes away, in English and Arabic.
 ///
 /// The pdf package joins Arabic letters and orders a line right to left
 /// only when Arabic is the line's own font, not a fallback. So a line with
@@ -21,16 +25,25 @@ bool _isArabic(String text) => _arabicScript.hasMatch(text);
 /// OFL 1.1, so printing works offline), falling back to Helvetica for any
 /// Latin, right to left against the right margin; any other line is set in
 /// Helvetica, falling back to Noto Naskh.
-Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
-  final arabic = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoNaskhArabic-Regular.ttf'));
-  final arabicBold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoNaskhArabic-Bold.ttf'));
-  final latin = pw.Font.helvetica();
-  final latinBold = pw.Font.helveticaBold();
-  final latinItalic = pw.Font.helveticaOblique();
+class BilingualPdf {
+  final pw.Font _arabic;
+  final pw.Font _arabicBold;
+  final pw.Font _latin = pw.Font.helvetica();
+  final pw.Font _latinBold = pw.Font.helveticaBold();
+  final pw.Font _latinItalic = pw.Font.helveticaOblique();
+
+  BilingualPdf._(this._arabic, this._arabicBold);
+
+  static Future<BilingualPdf> load() async => BilingualPdf._(
+        pw.Font.ttf(await rootBundle.load('assets/fonts/NotoNaskhArabic-Regular.ttf')),
+        pw.Font.ttf(await rootBundle.load('assets/fonts/NotoNaskhArabic-Bold.ttf')),
+      );
+
+  static const muted = PdfColors.grey700;
 
   pw.TextStyle style(double size, {required bool rtl, bool bold = false, bool italic = false, PdfColor? color}) {
-    final latinFont = bold ? latinBold : (italic ? latinItalic : latin);
-    final arabicFont = bold ? arabicBold : arabic;
+    final latinFont = bold ? _latinBold : (italic ? _latinItalic : _latin);
+    final arabicFont = bold ? _arabicBold : _arabic;
     return pw.TextStyle(
       font: rtl ? arabicFont : latinFont,
       fontFallback: [if (rtl) latinFont else arabicFont],
@@ -39,21 +52,35 @@ Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
     );
   }
 
+  /// [text] on a line of its own, against the margin its script reads from.
+  ///
+  /// The pdf package lays a right-to-left line out without mirroring its
+  /// brackets, so "(حتى 13 أكتوبر)" printed with them facing outwards; they
+  /// are swapped first. It also sets any Latin in such a line backwards,
+  /// which is why the Arabic lines carry none.
   pw.Widget line(String text, double size, {bool bold = false, bool italic = false, PdfColor? color}) {
     final rtl = _isArabic(text);
     return pw.Container(
       alignment: rtl ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
       child: pw.Text(
-        text,
+        rtl ? _mirrorBrackets(text) : text,
         style: style(size, rtl: rtl, bold: bold, italic: italic, color: color),
         textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
       ),
     );
   }
 
-  const muted = PdfColors.grey700;
+  /// A title in English at the left and in Arabic at the right.
+  pw.Widget heading(String english, String arabic, double size) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(english, style: style(size, rtl: false, bold: true)),
+          pw.Text(arabic, style: style(size, rtl: true, bold: true), textDirection: pw.TextDirection.rtl),
+        ],
+      );
 
-  pw.Widget item(int n, PrescriptionSheetItem item) => pw.Padding(
+  /// Medicine [n] of a sheet: what, how to take it, for how long, from where.
+  pw.Widget medicine(int n, PrescriptionSheetItem item) => pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 6),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -69,6 +96,13 @@ Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
           ],
         ),
       );
+}
+
+/// [sheet] as an A4 PDF, in English and Arabic: the patient, then each
+/// medicine, numbered.
+Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
+  final t = await BilingualPdf.load();
+  const muted = BilingualPdf.muted;
 
   final doc = pw.Document(title: 'Prescription', creator: 'ICRC Field Hospital');
   doc.addPage(
@@ -76,28 +110,18 @@ Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(36),
       build: (_) => [
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text('Prescription', style: style(22, rtl: false, bold: true)),
-            pw.Text(
-              PrescriptionSheet.titleAr,
-              style: style(22, rtl: true, bold: true),
-              textDirection: pw.TextDirection.rtl,
-            ),
-          ],
-        ),
+        t.heading('Prescription', PrescriptionSheet.titleAr, 22),
         pw.SizedBox(height: 6),
-        line(sheet.patientName, 14, bold: true),
-        if (sheet.patientDetails.isNotEmpty) line(sheet.patientDetails, 10, color: muted),
-        if (sheet.visit.isNotEmpty) line(sheet.visit, 10, color: muted),
-        line(sheet.printedLine, 10, color: muted),
+        t.line(sheet.patientName, 14, bold: true),
+        if (sheet.patientDetails.isNotEmpty) t.line(sheet.patientDetails, 10, color: muted),
+        if (sheet.visit.isNotEmpty) t.line(sheet.visit, 10, color: muted),
+        t.line(sheet.printedLine, 10, color: muted),
         pw.Divider(),
         if (sheet.items.isEmpty) ...[
-          line('No medicines are prescribed.', 12),
-          line(PrescriptionSheet.noneAr, 12),
+          t.line('No medicines are prescribed.', 12),
+          t.line(PrescriptionSheet.noneAr, 12),
         ],
-        for (var i = 0; i < sheet.items.length; i++) item(i + 1, sheet.items[i]),
+        for (var i = 0; i < sheet.items.length; i++) t.medicine(i + 1, sheet.items[i]),
       ],
     ),
   );

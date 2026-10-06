@@ -31,6 +31,7 @@ import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
+import '../widgets/opd/visit_summary_print.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -293,7 +294,12 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   ),
                   const SizedBox(height: AppSpacing.md),
                   if (state != OpdVisitState.inConsultation)
-                    _VisitStateBanner(encounter: encounter, canEdit: canEdit),
+                    _VisitStateBanner(
+                      encounter: encounter,
+                      patient: activePatient,
+                      diagnoses: [for (final d in diagnoses) d.diagnosisName],
+                      canEdit: canEdit,
+                    ),
                   OpdVitalsIntakeBar(
                     encounter: encounter,
                     patient: activePatient,
@@ -547,9 +553,16 @@ class _VisitHeader extends StatelessWidget {
 /// sheet, with the step that moves it on.
 class _VisitStateBanner extends StatelessWidget {
   final ClinicalService encounter;
+  final Patient patient;
+  final List<String> diagnoses;
   final bool canEdit;
 
-  const _VisitStateBanner({required this.encounter, required this.canEdit});
+  const _VisitStateBanner({
+    required this.encounter,
+    required this.patient,
+    required this.diagnoses,
+    required this.canEdit,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -667,6 +680,21 @@ class _VisitStateBanner extends StatelessWidget {
               ],
             ),
             if (canEdit) ...steps,
+            // Anyone who can see a finished visit can print the patient's
+            // paper again.
+            if (state == OpdVisitState.done)
+              OutlinedButton.icon(
+                key: const Key('opd-reprint-visit-summary'),
+                onPressed: () => printOpdVisitSummary(
+                  patient: patient,
+                  encounterId: encounter.id,
+                  diagnoses: diagnoses,
+                ).catchError((Object e) {
+                  AppToast.error('Not Printed', '$e'.replaceFirst('Bad state: ', ''));
+                }),
+                icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                label: const Text('Print Visit Summary'),
+              ),
           ],
         ),
       ),

@@ -293,6 +293,10 @@ void main() {
     await tester.tap(find.byKey(const Key('opd-sign-off-confirm')));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 4));
+    // The visit summary is offered for the patient; not this time.
+    expect(find.byKey(const Key('opd-print-visit-summary')), findsOneWidget);
+    await tester.tap(find.text('Not Now'));
+    await tester.pumpAndSettle();
 
     final order = db.placed.single as DispositionActionOrder;
     expect(order.disposition, EncounterDisposition.scheduleOpd, reason: 'two weeks, as chosen');
@@ -383,6 +387,8 @@ void main() {
       await tester.tap(find.byKey(const Key('opd-sign-off-confirm')));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 4));
+      await tester.tap(find.text('Not Now'));
+      await tester.pumpAndSettle();
       expect((db.placed.single as DispositionActionOrder).disposition,
           EncounterDisposition.dischargeHome);
       expect(db.executedReason, isNull, reason: 'nobody comes back');

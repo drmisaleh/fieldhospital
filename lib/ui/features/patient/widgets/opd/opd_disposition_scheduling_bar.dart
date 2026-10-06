@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../discharge_encounter_dialog.dart';
+import 'visit_summary_print.dart';
 
 /// Preset outpatient follow-up intervals
 enum OpdFollowUpInterval {
@@ -317,6 +318,10 @@ class _OpdDispositionSchedulingBarState
       ),
     );
     if (decisionList == null || !mounted) return;
+    // This bar goes once the visit is signed off, possibly before the
+    // summary is offered; the navigator stays.
+    final host = Navigator.of(context).context;
+    var signedOff = false;
     setState(() => _isSubmitting = true);
     try {
       final disp = goesHome
@@ -383,14 +388,59 @@ class _OpdDispositionSchedulingBarState
         'Consultation Complete',
         'Consultation signed off successfully',
       );
-      // Leaving the screen is the caller's: popping here as well took the
-      // clinician back two screens.
-      widget.onConsultationCompleted?.call();
+      signedOff = true;
     } catch (e) {
       // The server's words: an undecided follow-up, a missing permission.
       AppToast.error('Sign-Off Error', '$e'.replaceFirst('Bad state: ', ''));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
+    }
+    if (!signedOff) return;
+    // The patient leaves with the paper: offered while they are still in
+    // the room, before the screen closes.
+    if (host.mounted) await _offerVisitSummary(host);
+    // Leaving the screen is the caller's: popping here as well took the
+    // clinician back two screens.
+    widget.onConsultationCompleted?.call();
+  }
+
+  /// Asks whether to print the visit summary for the patient, and prints it.
+  Future<void> _offerVisitSummary(BuildContext host) async {
+    final print = await showAppDialog<bool>(
+      context: host,
+      builder: (ctx) => AppDialog(
+        title: 'Visit Summary',
+        subtitle: 'The return visit, allergies, diagnoses, medicines with how '
+            'to take them, tests and instructions, in English and Arabic.',
+        icon: LucideIcons.printer,
+        maxWidth: AppDimensions.dialogSmall,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not Now'),
+          ),
+          FilledButton.icon(
+            key: const Key('opd-print-visit-summary'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+            label: const Text('Print for the Patient'),
+          ),
+        ],
+        child: Text(
+          'It can be printed again from the visit later.',
+          style: ctx.text.caption,
+        ),
+      ),
+    );
+    if (print != true) return;
+    try {
+      await printOpdVisitSummary(
+        patient: widget.patient,
+        encounterId: widget.encounter.id,
+        diagnoses: widget.diagnoses,
+      );
+    } catch (e) {
+      AppToast.error('Not Printed', '$e'.replaceFirst('Bad state: ', ''));
     }
   }
 
