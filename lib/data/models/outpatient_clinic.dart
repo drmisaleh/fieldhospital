@@ -1,8 +1,34 @@
 import 'dart:convert';
 import 'clinical_service.dart';
+import 'immunisation.dart';
 import 'master_data_audit_event.dart';
 import 'opd_quick_order.dart';
 import '../../app/utils/app_datetime_utils.dart';
+
+/// When the board colours a wait: amber once it is long, red once it is too
+/// long; the waiting room and ready-for-the-doctor apart, the second the
+/// shorter as the next step is the doctor's.
+class OpdWaitLimits {
+  final Duration waitLong;
+  final Duration waitTooLong;
+  final Duration readyLong;
+  final Duration readyTooLong;
+
+  const OpdWaitLimits({
+    required this.waitLong,
+    required this.waitTooLong,
+    required this.readyLong,
+    required this.readyTooLong,
+  });
+
+  /// A clinic that sets none: 30 and 60 minutes waiting, 10 and 20 ready.
+  static const standard = OpdWaitLimits(
+    waitLong: Duration(minutes: 30),
+    waitTooLong: Duration(minutes: 60),
+    readyLong: Duration(minutes: 10),
+    readyTooLong: Duration(minutes: 20),
+  );
+}
 
 class OutpatientClinic {
   final String id;
@@ -29,6 +55,16 @@ class OutpatientClinic {
   /// no limit. Booking past it is warned about, not refused.
   final int? dailyCapacity;
 
+  /// Its own wait limits in minutes (wait_long_minutes ...); null for
+  /// [OpdWaitLimits.standard]'s.
+  final int? waitLongMinutes;
+  final int? waitTooLongMinutes;
+  final int? readyLongMinutes;
+  final int? readyTooLongMinutes;
+
+  /// Its own childhood schedule (vaccine_schedule); null for [epiSchedule].
+  final List<EpiDose>? vaccineSchedule;
+
   OutpatientClinic({
     required this.id,
     required this.name,
@@ -44,7 +80,28 @@ class OutpatientClinic {
     this.serviceLineId,
     this.quickOrders = const [],
     this.dailyCapacity,
+    this.waitLongMinutes,
+    this.waitTooLongMinutes,
+    this.readyLongMinutes,
+    this.readyTooLongMinutes,
+    this.vaccineSchedule,
   });
+
+  /// The limits its board colours waits by.
+  OpdWaitLimits get waitLimits {
+    const d = OpdWaitLimits.standard;
+    Duration m(int? minutes, Duration fallback) =>
+        minutes == null ? fallback : Duration(minutes: minutes);
+    return OpdWaitLimits(
+      waitLong: m(waitLongMinutes, d.waitLong),
+      waitTooLong: m(waitTooLongMinutes, d.waitTooLong),
+      readyLong: m(readyLongMinutes, d.readyLong),
+      readyTooLong: m(readyTooLongMinutes, d.readyTooLong),
+    );
+  }
+
+  /// The doses its care gaps check a child against.
+  List<EpiDose> get schedule => vaccineSchedule ?? epiSchedule;
 
   static const List<String> dayNames = [
     'Monday',
@@ -163,6 +220,13 @@ class OutpatientClinic {
     List<OpdQuickOrder>? quickOrders,
     int? dailyCapacity,
     bool clearDailyCapacity = false,
+    int? waitLongMinutes,
+    int? waitTooLongMinutes,
+    int? readyLongMinutes,
+    int? readyTooLongMinutes,
+    bool clearWaitLimits = false,
+    List<EpiDose>? vaccineSchedule,
+    bool clearVaccineSchedule = false,
   }) {
     return OutpatientClinic(
       id: id ?? this.id,
@@ -179,6 +243,12 @@ class OutpatientClinic {
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       quickOrders: quickOrders ?? this.quickOrders,
       dailyCapacity: clearDailyCapacity ? null : (dailyCapacity ?? this.dailyCapacity),
+      // Cleared together, then set: the editor writes all four.
+      waitLongMinutes: waitLongMinutes ?? (clearWaitLimits ? null : this.waitLongMinutes),
+      waitTooLongMinutes: waitTooLongMinutes ?? (clearWaitLimits ? null : this.waitTooLongMinutes),
+      readyLongMinutes: readyLongMinutes ?? (clearWaitLimits ? null : this.readyLongMinutes),
+      readyTooLongMinutes: readyTooLongMinutes ?? (clearWaitLimits ? null : this.readyTooLongMinutes),
+      vaccineSchedule: clearVaccineSchedule ? null : (vaccineSchedule ?? this.vaccineSchedule),
     );
   }
 
@@ -198,6 +268,11 @@ class OutpatientClinic {
       'serviceLineId': serviceLineId,
       'quickOrders': quickOrders.map((q) => q.toMap()).toList(),
       'dailyCapacity': dailyCapacity,
+      'waitLongMinutes': waitLongMinutes,
+      'waitTooLongMinutes': waitTooLongMinutes,
+      'readyLongMinutes': readyLongMinutes,
+      'readyTooLongMinutes': readyTooLongMinutes,
+      'vaccineSchedule': vaccineSchedule?.map((d) => d.toMap()).toList(),
     };
   }
 
@@ -234,8 +309,15 @@ class OutpatientClinic {
       dailyCapacity: (map['dailyCapacity'] ?? map['daily_capacity'] as Object?) is num
           ? ((map['dailyCapacity'] ?? map['daily_capacity']) as num).toInt()
           : null,
+      waitLongMinutes: _int(map['waitLongMinutes'] ?? map['wait_long_minutes']),
+      waitTooLongMinutes: _int(map['waitTooLongMinutes'] ?? map['wait_too_long_minutes']),
+      readyLongMinutes: _int(map['readyLongMinutes'] ?? map['ready_long_minutes']),
+      readyTooLongMinutes: _int(map['readyTooLongMinutes'] ?? map['ready_too_long_minutes']),
+      vaccineSchedule: EpiDose.listFrom(map['vaccineSchedule'] ?? map['vaccine_schedule']),
     );
   }
+
+  static int? _int(Object? v) => v is num ? v.toInt() : null;
 
   String toJson() => json.encode(toMap());
 

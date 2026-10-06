@@ -11,6 +11,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/checkpoint_form_catalog_panel.dart';
 import '../widgets/clinic_quick_orders_dialog.dart';
+import '../widgets/clinic_vaccine_schedule_dialog.dart';
 import '../widgets/note_type_catalog_panel.dart';
 import '../widgets/clinical_plan_templates_panel.dart';
 import '../widgets/shared_dictionary_panel.dart';
@@ -2196,6 +2197,27 @@ class _SettingsTabState extends State<_SettingsTab> {
                                         ),
                                       ),
                                     ),
+                                  // The childhood doses its care gaps check.
+                                  if (isAdmin)
+                                    TextButton.icon(
+                                      key: Key(
+                                        'clinic-vaccine-schedule-${clinic.id}',
+                                      ),
+                                      icon: const Icon(
+                                        LucideIcons.syringe,
+                                        size: AppDimensions.iconSm,
+                                      ),
+                                      label: Text(
+                                        clinic.vaccineSchedule == null
+                                            ? 'Vaccine schedule (WHO EPI)'
+                                            : 'Vaccine schedule (own, ${clinic.vaccineSchedule!.length} doses)',
+                                      ),
+                                      onPressed: () =>
+                                          ClinicVaccineScheduleDialog.show(
+                                        context,
+                                        clinic,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -2271,6 +2293,74 @@ class _SettingsTabState extends State<_SettingsTab> {
     });
   }
 
+  /// When the board turns this clinic's waits amber and red, in minutes;
+  /// blank keeps the standard (OpdWaitLimits.standard).
+  Widget _waitLimitFields(
+    BuildContext context,
+    TextEditingController waitLong,
+    TextEditingController waitTooLong,
+    TextEditingController readyLong,
+    TextEditingController readyTooLong,
+  ) {
+    const standard = OpdWaitLimits.standard;
+    String? whole(String? v) {
+      final t = v?.trim() ?? '';
+      if (t.isEmpty) return null;
+      final n = int.tryParse(t);
+      return n == null || n < 1 ? 'Whole minutes, or blank' : null;
+    }
+
+    String? after(String? v, TextEditingController amber, Duration fallback) {
+      final own = whole(v);
+      if (own != null) return own;
+      final red = int.tryParse(v?.trim() ?? '');
+      if (red == null) return null;
+      final from = int.tryParse(amber.text.trim()) ?? fallback.inMinutes;
+      return red <= from ? 'After amber ($from min)' : null;
+    }
+
+    Widget field(String key, TextEditingController c, String label, Duration fallback,
+            {String? Function(String?)? validator}) =>
+        TextFormField(
+          key: Key('clinic-$key'),
+          controller: c,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: label, hintText: '${fallback.inMinutes}'),
+          validator: validator ?? whole,
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Wait colours on the board (minutes; blank for the standard)', style: context.text.label),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: field('wait-long', waitLong, 'Waiting: amber after', standard.waitLong)),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: field('wait-too-long', waitTooLong, 'red after', standard.waitTooLong,
+                  validator: (v) => after(v, waitLong, standard.waitLong)),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: field('ready-long', readyLong, 'Ready: amber after', standard.readyLong)),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: field('ready-too-long', readyTooLong, 'red after', standard.readyTooLong,
+                  validator: (v) => after(v, readyLong, standard.readyLong)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   void _showClinicDialog(
     BuildContext context,
     PatientController patientCtrl, {
@@ -2293,6 +2383,12 @@ class _SettingsTabState extends State<_SettingsTab> {
     final capacityCtrl = TextEditingController(
       text: existingClinic?.dailyCapacity?.toString() ?? '',
     );
+    // Its wait limits in minutes; blank keeps the standard ones.
+    TextEditingController minutes(int? v) => TextEditingController(text: v?.toString() ?? '');
+    final waitLongCtrl = minutes(existingClinic?.waitLongMinutes);
+    final waitTooLongCtrl = minutes(existingClinic?.waitTooLongMinutes);
+    final readyLongCtrl = minutes(existingClinic?.readyLongMinutes);
+    final readyTooLongCtrl = minutes(existingClinic?.readyTooLongMinutes);
 
     final selectedDays = List<int>.from(
       existingClinic?.availableDays ?? [1, 2, 3, 4, 5],
@@ -2478,6 +2574,14 @@ class _SettingsTabState extends State<_SettingsTab> {
                           },
                         ),
                         const SizedBox(height: 16),
+                        _waitLimitFields(
+                          context,
+                          waitLongCtrl,
+                          waitTooLongCtrl,
+                          readyLongCtrl,
+                          readyTooLongCtrl,
+                        ),
+                        const SizedBox(height: 16),
                         ServiceLineDropdown(
                           lines: patientCtrl.serviceLines,
                           value: serviceLineId,
@@ -2526,6 +2630,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   ? locationCtrl.text.trim()
                                   : null;
                               final capacity = int.tryParse(capacityCtrl.text.trim());
+                              int? m(TextEditingController c) => int.tryParse(c.text.trim());
 
                               if (existingClinic == null) {
                                 final newClinic = OutpatientClinic(
@@ -2540,6 +2645,10 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   createdAt: DateTime.now(),
                                   serviceLineId: serviceLineId,
                                   dailyCapacity: capacity,
+                                  waitLongMinutes: m(waitLongCtrl),
+                                  waitTooLongMinutes: m(waitTooLongCtrl),
+                                  readyLongMinutes: m(readyLongCtrl),
+                                  readyTooLongMinutes: m(readyTooLongCtrl),
                                 );
                                 await patientCtrl.addOutpatientClinic(
                                   newClinic,
@@ -2557,6 +2666,11 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   clearServiceLineId: serviceLineId == null,
                                   dailyCapacity: capacity,
                                   clearDailyCapacity: capacity == null,
+                                  clearWaitLimits: true,
+                                  waitLongMinutes: m(waitLongCtrl),
+                                  waitTooLongMinutes: m(waitTooLongCtrl),
+                                  readyLongMinutes: m(readyLongCtrl),
+                                  readyTooLongMinutes: m(readyTooLongCtrl),
                                 );
                                 await patientCtrl.updateOutpatientClinic(
                                   updatedClinic,

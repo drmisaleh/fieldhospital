@@ -942,6 +942,11 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   visit: visit,
                   patient: patientsById[visit.patientId],
                   reason: _reasons[visit.id],
+                  // The visit's own clinic's limits, in a section of many.
+                  waitLimits: patientCtrl.outpatientClinics
+                          .firstWhereOrNull((c) => c.id == visit.clinicId)
+                          ?.waitLimits ??
+                      OpdWaitLimits.standard,
                   showClinic: showClinic,
                   canEdit: canEdit,
                   writesPlans: Get.find<AuthController>().can(
@@ -967,6 +972,9 @@ class _VisitCard extends StatelessWidget {
 
   /// Why the patient came, when the visit says (opd_visit_reasons).
   final String? reason;
+
+  /// When its wait turns amber and red: its clinic's.
+  final OpdWaitLimits waitLimits;
   final bool showClinic;
   final bool canEdit;
 
@@ -980,6 +988,7 @@ class _VisitCard extends StatelessWidget {
     required this.visit,
     required this.patient,
     this.reason,
+    this.waitLimits = OpdWaitLimits.standard,
     required this.showClinic,
     required this.canEdit,
     this.writesPlans = true,
@@ -1153,7 +1162,7 @@ extension on _VisitCard {
   /// long (opdWaitLevel), with a clock so it is not read by colour alone.
   Widget _timeLine(BuildContext context) {
     final colors = context.colors;
-    final level = opdWaitLevel(visit);
+    final level = opdWaitLevel(visit, limits: waitLimits);
     final hue = switch (level) {
       OpdWaitLevel.ok => null,
       OpdWaitLevel.long => colors.warningStrong,

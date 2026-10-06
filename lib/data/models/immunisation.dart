@@ -96,6 +96,38 @@ class EpiDose {
   final String dueAtLabel;
 
   const EpiDose(this.vaccine, this.dose, this.label, this.dueAtDays, this.dueAtLabel);
+
+  /// As a clinic's vaccine_schedule keeps it.
+  Map<String, dynamic> toMap() => {
+        'vaccine': vaccine,
+        'dose': dose,
+        'label': label,
+        'dueAtDays': dueAtDays,
+        'dueAtLabel': dueAtLabel,
+      };
+
+  /// Null for an entry that names no vaccine or no age.
+  static EpiDose? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final vaccine = raw['vaccine']?.toString().trim() ?? '';
+    final days = raw['dueAtDays'];
+    if (vaccine.isEmpty || days is! num) return null;
+    final dose = raw['dose'] is num ? (raw['dose'] as num).toInt() : 1;
+    return EpiDose(
+      vaccine,
+      dose,
+      (raw['label']?.toString().trim().isNotEmpty ?? false) ? raw['label'].toString().trim() : '$vaccine $dose',
+      days.toInt(),
+      raw['dueAtLabel']?.toString() ?? '${days.toInt()} days',
+    );
+  }
+
+  /// A clinic's schedule from its jsonb; null when it keeps none (the
+  /// baseline), and unreadable entries left out.
+  static List<EpiDose>? listFrom(Object? raw) {
+    if (raw is! List) return null;
+    return [for (final e in raw) ?fromMap(e)]..sort((a, b) => a.dueAtDays.compareTo(b.dueAtDays));
+  }
 }
 
 /// The childhood schedule doses are checked against: the WHO EPI baseline

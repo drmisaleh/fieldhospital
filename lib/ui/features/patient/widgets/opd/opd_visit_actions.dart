@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
@@ -105,19 +106,18 @@ List<ClinicalService> missedOpdVisits(
 /// How a wait stands against the clinic's limits.
 enum OpdWaitLevel { ok, long, tooLong }
 
-/// Waiting since arrival: long from [waitLong], too long from [waitTooLong].
-/// Ready for the doctor - roomed, the next step the doctor's - is held to
-/// the shorter [readyLong] and [readyTooLong]. Anything else is not waiting.
-const waitLong = Duration(minutes: 30);
-const waitTooLong = Duration(minutes: 60);
-const readyLong = Duration(minutes: 10);
-const readyTooLong = Duration(minutes: 20);
-
-OpdWaitLevel opdWaitLevel(ClinicalService visit, {DateTime? now}) {
+/// How [visit]'s wait stands against its clinic's [limits]: waiting since
+/// arrival, or ready for the doctor since roomed. Anything else is not
+/// waiting.
+OpdWaitLevel opdWaitLevel(
+  ClinicalService visit, {
+  DateTime? now,
+  OpdWaitLimits limits = OpdWaitLimits.standard,
+}) {
   final at = now ?? DateTime.now();
   final (since, long, tooLong) = switch (visit.opdState) {
-    OpdVisitState.waiting => (visit.timestamp, waitLong, waitTooLong),
-    OpdVisitState.ready => (visit.readyAt!, readyLong, readyTooLong),
+    OpdVisitState.waiting => (visit.timestamp, limits.waitLong, limits.waitTooLong),
+    OpdVisitState.ready => (visit.readyAt!, limits.readyLong, limits.readyTooLong),
     _ => (at, Duration.zero, Duration.zero),
   };
   if (long == Duration.zero) return OpdWaitLevel.ok;

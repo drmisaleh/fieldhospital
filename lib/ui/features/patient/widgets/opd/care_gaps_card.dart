@@ -23,7 +23,16 @@ class CareGapsCard extends StatefulWidget {
   /// The visit a dose given here is recorded on.
   final String? encounterId;
 
-  const CareGapsCard({super.key, required this.patient, this.encounterId});
+  /// The childhood schedule to check against: the visit's clinic's, else
+  /// the WHO EPI baseline.
+  final List<EpiDose> schedule;
+
+  const CareGapsCard({
+    super.key,
+    required this.patient,
+    this.encounterId,
+    this.schedule = epiSchedule,
+  });
 
   @override
   State<CareGapsCard> createState() => _CareGapsCardState();
@@ -81,6 +90,7 @@ class _CareGapsCardState extends State<CareGapsCard> {
                     widget.patient.dateOfBirth,
                     doseSnap.data ?? const [],
                     now,
+                    schedule: widget.schedule,
                   ),
                 if (pregnancy != null)
                   ...antenatalGaps(pregnancy, visitSnap.data ?? const [], now),

@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/immunisation.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -324,7 +325,14 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   ),
                   // What the patient is due for: a child's vaccinations, a
                   // pregnancy's antenatal care. Nothing for anyone else.
-                  CareGapsCard(patient: activePatient, encounterId: encounter.id),
+                  CareGapsCard(
+                    patient: activePatient,
+                    encounterId: encounter.id,
+                    schedule: patientCtrl.outpatientClinics
+                            .firstWhereOrNull((c) => c.id == encounter.clinicId)
+                            ?.schedule ??
+                        epiSchedule,
+                  ),
                   OpdHistoryCard(
                     encounter: encounter,
                     problems: problems,

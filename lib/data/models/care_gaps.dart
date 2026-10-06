@@ -44,20 +44,22 @@ const _overdueAfter = Duration(days: 28);
 /// not offered it.
 const _catchUpUntilDays = {'BCG': 365, 'Rota': 730};
 
-/// The doses of [epiSchedule] a child born on [dob] is due for by [today]
-/// and has not had, oldest first. Only under five.
+/// The doses of [schedule] - the clinic's, else [epiSchedule] - a child
+/// born on [dob] is due for by [today] and has not had, oldest first. Only
+/// under five.
 List<CareGap> childImmunisationGaps(
   DateTime dob,
   Iterable<Immunisation> given,
-  DateTime today,
-) {
+  DateTime today, {
+  List<EpiDose> schedule = epiSchedule,
+}) {
   final day = _date(today);
   final born = _date(dob);
   final ageDays = day.difference(born).inDays;
   if (ageDays < 0 || ageDays >= 5 * 365) return const [];
   final had = {for (final i in given) '${i.vaccine}#${i.dose}'};
   return [
-    for (final d in epiSchedule)
+    for (final d in schedule)
       if (!had.contains('${d.vaccine}#${d.dose}') &&
           ageDays >= d.dueAtDays &&
           ageDays <= (_catchUpUntilDays[d.vaccine] ?? 5 * 365))
