@@ -210,6 +210,29 @@ enum ServiceType {
   }
 }
 
+/// Where an outpatient visit stands (opd_visit_state on the server).
+enum OpdVisitState {
+  booked('booked', 'Booked'),
+  waiting('waiting', 'Waiting'),
+  inConsultation('inConsultation', 'In consultation'),
+  done('done', 'Completed'),
+  noShow('noShow', 'No-show'),
+  cancelled('cancelled', 'Cancelled');
+
+  const OpdVisitState(this.wire, this.label);
+
+  /// What set_opd_visit_state takes and returns.
+  final String wire;
+  final String label;
+
+  static OpdVisitState? fromWire(String? wire) {
+    for (final s in values) {
+      if (s.wire == wire) return s;
+    }
+    return null;
+  }
+}
+
 class ClinicalService {
   final String id;
   final String patientId;
@@ -291,6 +314,15 @@ class ClinicalService {
   /// survive a finding containing ';' or ':'.
   final List<AnatomicalInjury>? anatomicalInjuries;
 
+  /// OPD: when a clinician called the patient in; null while they wait.
+  /// Set only by set_opd_visit_state, never written through an update.
+  final DateTime? consultStartedAt;
+
+  /// OPD: when the visit was cancelled - a booking withdrawn, or a patient
+  /// who left without being seen - and why. Set only by set_opd_visit_state.
+  final DateTime? cancelledAt;
+  final String? cancelReason;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -327,7 +359,33 @@ class ClinicalService {
     this.mciEventId,
     this.casualtyTag,
     this.anatomicalInjuries,
+    this.consultStartedAt,
+    this.cancelledAt,
+    this.cancelReason,
   });
+
+  /// Where an outpatient visit stands, read off the row exactly as the
+  /// database's opd_visit_state reads it. Meaningful for OPD visits only.
+  OpdVisitState get opdState {
+    if (dischargeDateTime != null) return OpdVisitState.done;
+    if (cancelledAt != null) return OpdVisitState.cancelled;
+    if (isNoShow == true) return OpdVisitState.noShow;
+    if (isAdmissionScheduled == true) return OpdVisitState.booked;
+    if (consultStartedAt != null) return OpdVisitState.inConsultation;
+    return OpdVisitState.waiting;
+  }
+
+  /// Still to be seen or being seen: not finished, cancelled or a no-show.
+  /// A booked visit is open; a cancelled or missed one is not, although
+  /// neither has a discharge.
+  bool get isOpen =>
+      dischargeDateTime == null && cancelledAt == null && isNoShow != true;
+
+  /// What the visit is or was booked for, when it was booked at all. A
+  /// booked visit's [timestamp] is its booking; once the patient arrives it
+  /// is their arrival, and the booking moves to [admissionDateTime].
+  DateTime? get bookedFor =>
+      isAdmissionScheduled == true ? timestamp : admissionDateTime;
 
   /// Whether this encounter's bed is on [ward]. Uses [wardId] once the
   /// database has resolved it; until then [wardNumber] may hold the ward's id
@@ -375,6 +433,11 @@ class ClinicalService {
     String? mciEventId,
     String? casualtyTag,
     List<AnatomicalInjury>? anatomicalInjuries,
+    DateTime? consultStartedAt,
+    DateTime? cancelledAt,
+    String? cancelReason,
+    bool clearConsultStartedAt = false,
+    bool clearCancellation = false,
     bool clearDisposition = false,
     bool clearErRoomId = false,
     bool clearServiceLineId = false,
@@ -431,6 +494,11 @@ class ClinicalService {
       mciIncidentId: clearMciIncidentId ? null : (mciIncidentId ?? this.mciIncidentId),
       mciEventId: clearMciEventId ? null : (mciEventId ?? this.mciEventId),
       casualtyTag: clearCasualtyTag ? null : (casualtyTag ?? this.casualtyTag),
+      consultStartedAt: clearConsultStartedAt
+          ? null
+          : (consultStartedAt ?? this.consultStartedAt),
+      cancelledAt: clearCancellation ? null : (cancelledAt ?? this.cancelledAt),
+      cancelReason: clearCancellation ? null : (cancelReason ?? this.cancelReason),
     );
   }
 
@@ -469,6 +537,11 @@ class ClinicalService {
       'mciIncidentId': mciIncidentId,
       'mciEventId': mciEventId,
       'casualtyTag': casualtyTag,
+      // Written only by set_opd_visit_state; the Supabase service drops them
+      // from every insert and update.
+      'consultStartedAt': AppDateTimeUtils.toUtcIso(consultStartedAt),
+      'cancelledAt': AppDateTimeUtils.toUtcIso(cancelledAt),
+      'cancelReason': cancelReason,
       // As for modules: null is stripped, so a whole-row update never wipes
       // injuries it was not given. Recording "none" goes through
       // setEncounterAnatomicalInjuries.
@@ -521,6 +594,9 @@ class ClinicalService {
       mciIncidentId: map['mciIncidentId'] ?? map['mci_incident_id'],
       mciEventId: map['mciEventId'] ?? map['mci_event_id'],
       casualtyTag: map['casualtyTag'] ?? map['casualty_tag'],
+      consultStartedAt: AppDateTimeUtils.parseToLocal(map['consultStartedAt']),
+      cancelledAt: AppDateTimeUtils.parseToLocal(map['cancelledAt']),
+      cancelReason: map['cancelReason'],
       anatomicalInjuries: AnatomicalInjury.parseNullableList(
         map['anatomicalInjuries'] ?? map['anatomical_injuries'],
       ),

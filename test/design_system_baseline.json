@@ -122,11 +122,6 @@
     "fontSizes": 9,
     "radii": 6
   },
-  "lib/ui/features/dashboard/views/opd_portal_view.dart": {
-    "colours": 75,
-    "fontSizes": 26,
-    "radii": 27
-  },
   "lib/ui/features/dashboard/views/pathways_portal_view.dart": {
     "colours": 60,
     "fontSizes": 28,
@@ -378,11 +373,6 @@
     "colours": 33,
     "fontSizes": 19,
     "radii": 9
-  },
-  "lib/ui/features/patient/views/opd_encounter_view.dart": {
-    "colours": 12,
-    "fontSizes": 8,
-    "radii": 2
   },
   "lib/ui/features/patient/views/patient_detail_view.dart": {
     "colours": 140,
@@ -766,31 +756,6 @@
     "colours": 62,
     "fontSizes": 16,
     "radii": 15
-  },
-  "lib/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart": {
-    "colours": 4,
-    "fontSizes": 5,
-    "radii": 5
-  },
-  "lib/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart": {
-    "colours": 37,
-    "fontSizes": 11,
-    "radii": 5
-  },
-  "lib/ui/features/patient/widgets/opd/opd_soap_note_section.dart": {
-    "colours": 5,
-    "fontSizes": 5,
-    "radii": 1
-  },
-  "lib/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart": {
-    "colours": 30,
-    "fontSizes": 30,
-    "radii": 5
-  },
-  "lib/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart": {
-    "colours": 22,
-    "fontSizes": 8,
-    "radii": 5
   },
   "lib/ui/features/patient/widgets/order_history_sheet.dart": {
     "fontSizes": 6

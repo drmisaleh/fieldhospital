@@ -1363,7 +1363,7 @@ class PatientDetailView extends StatelessWidget {
                                     runSpacing: 6,
                                     children: [
                                       if (enc.isAdmissionScheduled == true &&
-                                          enc.isNoShow != true)
+                                          enc.isOpen)
                                         ElevatedButton.icon(
                                           icon: const Icon(
                                             LucideIcons.userCheck,

@@ -120,6 +120,22 @@ abstract class DatabaseService {
   /// not an active clinician who writes plans.
   Future<void> setEncounterAttending(String encounterId, String attendingId);
 
+  /// Moves an outpatient visit (set_opd_visit_state): [OpdVisitState.waiting]
+  /// checks a booked or missed patient in, or sends one back to the queue;
+  /// [OpdVisitState.inConsultation] calls them in (checking a booked one in
+  /// too); [OpdVisitState.noShow] marks a booking missed;
+  /// [OpdVisitState.cancelled] cancels it, and needs a [reason]. Returns the
+  /// state it is now in. Throws with the server's words when the move is
+  /// not allowed from where the visit stands.
+  Future<OpdVisitState> setOpdVisitState(
+    String encounterId,
+    OpdVisitState state, {
+    String? reason,
+  });
+
+  /// Undoes a no-show or a cancellation, putting the visit back where it was.
+  Future<OpdVisitState> restoreOpdVisit(String encounterId);
+
   Future<void> deleteEncounter(String encounterId);
 
   Future<void> executeEncounterDischarge({
@@ -2630,6 +2646,91 @@ class MockDatabaseService implements DatabaseService {
     }
     _encounters[idx] = _encounters[idx].copyWith(attendingId: attendingId);
     _encounters.refresh();
+  }
+
+  @override
+  Future<OpdVisitState> setOpdVisitState(
+    String encounterId,
+    OpdVisitState state, {
+    String? reason,
+  }) async {
+    // Mirrors set_opd_visit_state (20261118100000).
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Visit $encounterId was not found.');
+    final enc = _encounters[idx];
+    if (enc.type != ServiceType.opd) {
+      throw StateError('Only an outpatient visit is checked in, called or marked a no-show.');
+    }
+    final from = enc.opdState;
+    if (from == OpdVisitState.done) {
+      throw StateError('This visit has been signed off; reopen it before changing it.');
+    }
+    final now = DateTime.now();
+    final arrive = enc.copyWith(
+      isAdmissionScheduled: false,
+      isNoShow: false,
+      admissionDateTime: enc.admissionDateTime ?? enc.timestamp,
+      timestamp: now,
+    );
+    final arriving = from == OpdVisitState.booked || from == OpdVisitState.noShow;
+    final ClinicalService next;
+    switch (state) {
+      case OpdVisitState.waiting:
+        if (arriving) {
+          next = arrive;
+        } else if (from == OpdVisitState.inConsultation) {
+          next = enc.copyWith(clearConsultStartedAt: true);
+        } else {
+          throw StateError('A visit that is ${from.wire} cannot be put in the queue.');
+        }
+      case OpdVisitState.inConsultation:
+        if (arriving) {
+          next = arrive.copyWith(consultStartedAt: now);
+        } else if (from == OpdVisitState.waiting) {
+          next = enc.copyWith(consultStartedAt: now);
+        } else {
+          throw StateError('A visit that is ${from.wire} cannot be called in.');
+        }
+      case OpdVisitState.noShow:
+        if (from != OpdVisitState.booked) {
+          throw StateError('Only a booked visit is a no-show; this one is ${from.wire}.');
+        }
+        next = enc.copyWith(isNoShow: true);
+      case OpdVisitState.cancelled:
+        if (reason == null || reason.trim().isEmpty) {
+          throw StateError('Say why the visit is cancelled.');
+        }
+        if (!{OpdVisitState.booked, OpdVisitState.noShow, OpdVisitState.waiting}
+            .contains(from)) {
+          throw StateError('A visit that is ${from.wire} cannot be cancelled.');
+        }
+        next = enc.copyWith(
+          cancelledAt: now,
+          cancelReason: reason.trim(),
+          isNoShow: false,
+        );
+      case OpdVisitState.booked:
+      case OpdVisitState.done:
+        throw StateError('Unknown visit state ${state.wire}.');
+    }
+    _encounters[idx] = next;
+    _encounters.refresh();
+    return next.opdState;
+  }
+
+  @override
+  Future<OpdVisitState> restoreOpdVisit(String encounterId) async {
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Visit $encounterId was not found.');
+    final enc = _encounters[idx];
+    if (enc.opdState != OpdVisitState.noShow &&
+        enc.opdState != OpdVisitState.cancelled) {
+      throw StateError(
+          'Only a no-show or a cancelled visit is restored; this one is ${enc.opdState.wire}.');
+    }
+    _encounters[idx] = enc.copyWith(isNoShow: false, clearCancellation: true);
+    _encounters.refresh();
+    return _encounters[idx].opdState;
   }
 
   @override
@@ -8370,7 +8471,8 @@ class MockDatabaseService implements DatabaseService {
         id: 'enc_opd_${now.millisecondsSinceEpoch}',
         patientId: patientId,
         type: ServiceType.opd,
-        timestamp: now,
+        // Filed on the day it is booked for, as the server does.
+        timestamp: opdFollowUpDate ?? now.add(const Duration(days: 3)),
         createdBy: executedById,
         admissionDateTime: opdFollowUpDate ?? now.add(const Duration(days: 3)),
         parentEncounterId: encounterId,
@@ -8399,6 +8501,9 @@ class MockDatabaseService implements DatabaseService {
           ),
         );
         _clinicalEntries.insert(0, entry);
+        // Tagged, as the server tags it (origin = dischargeFollowUp), for
+        // revertEncounterDischarge: the follow-up's own time is its booked day.
+        _followUpReasonEntryIds.add(entry.id);
       }
     }
 
@@ -8444,6 +8549,9 @@ class MockDatabaseService implements DatabaseService {
     }
   }
 
+  /// The visit-reason notes discharges wrote onto the follow-ups they booked.
+  final Set<String> _followUpReasonEntryIds = {};
+
   @override
   Future<void> revertEncounterDischarge(String encounterId) async {
     // The same steps revert_encounter_discharge takes.
@@ -8463,7 +8571,8 @@ class MockDatabaseService implements DatabaseService {
       bool writtenWithIt(ClinicalEntry e) =>
           e.encounterId == followUp.id &&
           e.type == ClinicalEntryType.initialAssessment &&
-          e.createdAt == followUp.timestamp;
+          (_followUpReasonEntryIds.contains(e.id) ||
+              e.createdAt == followUp.timestamp);
       final hasRecords = _clinicalEntries.any(
             (e) => e.encounterId == followUp.id && !writtenWithIt(e),
           ) ||

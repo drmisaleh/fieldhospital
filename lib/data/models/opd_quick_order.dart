@@ -1,0 +1,277 @@
+import 'dart:convert';
+
+import 'drug_product.dart';
+import 'preset_dose_guard.dart';
+
+// A clinic's quick orders: the one-tap prescriptions and investigations its
+// consultation screen offers, kept on the clinic (outpatient_clinics
+// .quick_orders, a jsonb array) so each clinic sets its own. They used to be
+// a fixed list in the OPD panel, the same in every clinic and not tied to the
+// formulary.
+
+/// What a quick order places.
+enum OpdQuickOrderKind {
+  medication,
+  laboratory,
+  radiology;
+
+  String get displayName => switch (this) {
+        OpdQuickOrderKind.medication => 'Medication',
+        OpdQuickOrderKind.laboratory => 'Laboratory',
+        OpdQuickOrderKind.radiology => 'Imaging',
+      };
+
+  /// The kind called [name], or null for one this version does not know.
+  static OpdQuickOrderKind? fromName(Object? name) {
+    final s = name?.toString().trim();
+    for (final k in values) {
+      if (k.name == s) return k;
+    }
+    return null;
+  }
+}
+
+const _keep = Object();
+
+/// One quick order. The JSON keys are camelCase and stored as they are in
+/// the clinic's jsonb:
+///
+/// - all: `id`, `kind`, `group`, `label`, `detail`
+/// - medication: `drug`, `drugProductId`, `dose`, `route`, `frequency`,
+///   `duration`, `indication`, `cautions` (names of [PresetCaution])
+/// - laboratory: `tests`
+/// - radiology: `modality`, `bodySite`
+class OpdQuickOrder {
+  /// Unique within its clinic.
+  final String id;
+  final OpdQuickOrderKind kind;
+
+  /// The filter chip it is listed under ("Antibiotics", "Labs").
+  final String group;
+
+  /// The button's title ("Amoxicillin 500 mg").
+  final String label;
+
+  /// How it is taken or why it is done, under the title; a prescription's
+  /// instructions.
+  final String detail;
+
+  /// A drug's name, as the order records it, and the formulary product it
+  /// is, when one was picked.
+  final String? drug;
+  final String? drugProductId;
+
+  /// The fixed dose ("500 mg"). A drug without one - an as-needed drug whose
+  /// interval and daily limit a quick order cannot carry - opens the order
+  /// form instead.
+  final String? dose;
+  final String? route;
+  final String? frequency;
+  final String? duration;
+
+  /// Why it is given, when the quick order says (an as-needed drug's reason).
+  final String? indication;
+
+  /// Who must not have the fixed dose: see [adultPresetRefusal].
+  final Set<PresetCaution> cautions;
+
+  /// The laboratory tests, by their catalog names.
+  final List<String> tests;
+
+  /// The imaging modality and what is imaged.
+  final String? modality;
+  final String? bodySite;
+
+  const OpdQuickOrder({
+    required this.id,
+    required this.kind,
+    required this.label,
+    this.group = '',
+    this.detail = '',
+    this.drug,
+    this.drugProductId,
+    this.dose,
+    this.route,
+    this.frequency,
+    this.duration,
+    this.indication,
+    this.cautions = const {},
+    this.tests = const [],
+    this.modality,
+    this.bodySite,
+  });
+
+  bool get isMedication => kind == OpdQuickOrderKind.medication;
+
+  /// A medication with no fixed dose opens the order form rather than being
+  /// placed as it stands.
+  bool get opensForm => isMedication && (dose == null || dose!.trim().isEmpty);
+
+  /// The drug's name as an order takes it: [drug], else the [label].
+  String get drugName {
+    final d = drug?.trim();
+    return d == null || d.isEmpty ? label : d;
+  }
+
+  /// Whether this medication's drug is in the active formulary, and the
+  /// product it names: by [drugProductId] when it names one (that product,
+  /// if it is active), else by the drug's name against the active products'
+  /// [DrugProduct.drugKey] (listed, but no one product). Not a medication:
+  /// listed, with no product.
+  ({bool listed, DrugProduct? product}) formularyMatch(Iterable<DrugProduct> products) {
+    if (!isMedication) return (listed: true, product: null);
+    final id = drugProductId;
+    if (id != null && id.isNotEmpty) {
+      final product = DrugFormulary.byId(id, products);
+      return product != null && product.isActive
+          ? (listed: true, product: product)
+          : (listed: false, product: null);
+    }
+    final key = drugName.trim().toLowerCase();
+    final listed = products.any((p) => p.isActive && p.drugKey == key);
+    return (listed: listed, product: null);
+  }
+
+  /// [label] as an id: "Amoxicillin 500 mg" -> "amoxicillin-500-mg", made
+  /// unique against [taken] with a number ("-2").
+  static String newId(String label, [Iterable<String> taken = const []]) {
+    var base = label
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (base.isEmpty) base = 'quick-order';
+    final used = taken.toSet();
+    if (!used.contains(base)) return base;
+    var n = 2;
+    while (used.contains('$base-$n')) {
+      n++;
+    }
+    return '$base-$n';
+  }
+
+  OpdQuickOrder copyWith({
+    String? id,
+    OpdQuickOrderKind? kind,
+    String? group,
+    String? label,
+    String? detail,
+    Object? drug = _keep,
+    Object? drugProductId = _keep,
+    Object? dose = _keep,
+    Object? route = _keep,
+    Object? frequency = _keep,
+    Object? duration = _keep,
+    Object? indication = _keep,
+    Set<PresetCaution>? cautions,
+    List<String>? tests,
+    Object? modality = _keep,
+    Object? bodySite = _keep,
+  }) =>
+      OpdQuickOrder(
+        id: id ?? this.id,
+        kind: kind ?? this.kind,
+        group: group ?? this.group,
+        label: label ?? this.label,
+        detail: detail ?? this.detail,
+        drug: identical(drug, _keep) ? this.drug : drug as String?,
+        drugProductId:
+            identical(drugProductId, _keep) ? this.drugProductId : drugProductId as String?,
+        dose: identical(dose, _keep) ? this.dose : dose as String?,
+        route: identical(route, _keep) ? this.route : route as String?,
+        frequency: identical(frequency, _keep) ? this.frequency : frequency as String?,
+        duration: identical(duration, _keep) ? this.duration : duration as String?,
+        indication: identical(indication, _keep) ? this.indication : indication as String?,
+        cautions: cautions ?? this.cautions,
+        tests: tests ?? this.tests,
+        modality: identical(modality, _keep) ? this.modality : modality as String?,
+        bodySite: identical(bodySite, _keep) ? this.bodySite : bodySite as String?,
+      );
+
+  /// The keys of its kind only: a medication has no `tests`, a test no
+  /// `dose`.
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'kind': kind.name,
+        'group': group,
+        'label': label,
+        'detail': detail,
+        if (kind == OpdQuickOrderKind.medication) ...{
+          'drug': drug,
+          'drugProductId': drugProductId,
+          'dose': dose,
+          'route': route,
+          'frequency': frequency,
+          'duration': duration,
+          'indication': indication,
+          'cautions': [for (final c in PresetCaution.values) if (cautions.contains(c)) c.name],
+        },
+        if (kind == OpdQuickOrderKind.laboratory) 'tests': tests,
+        if (kind == OpdQuickOrderKind.radiology) ...{
+          'modality': modality,
+          'bodySite': bodySite,
+        },
+      };
+
+  /// Leniently: a missing or mistyped key is empty, an unknown caution is
+  /// ignored, and an unknown kind is taken as a medication without a dose,
+  /// which opens the order form. [listFrom] leaves those out instead.
+  factory OpdQuickOrder.fromMap(Map<String, dynamic> map) {
+    String? text(String key) {
+      final v = map[key];
+      if (v == null) return null;
+      final s = v.toString().trim();
+      return s.isEmpty ? null : s;
+    }
+
+    List<String> strings(Object? raw) => raw is List
+        ? [
+            for (final e in raw)
+              if (e != null && e.toString().trim().isNotEmpty) e.toString().trim(),
+          ]
+        : const [];
+
+    final cautionNames = strings(map['cautions']).toSet();
+    final kind = OpdQuickOrderKind.fromName(map['kind']) ?? OpdQuickOrderKind.medication;
+    final label = text('label') ?? text('drug') ?? '';
+    return OpdQuickOrder(
+      id: text('id') ?? newId(label),
+      kind: kind,
+      group: text('group') ?? '',
+      label: label,
+      detail: text('detail') ?? '',
+      drug: text('drug'),
+      drugProductId: text('drugProductId') ?? text('drug_product_id'),
+      dose: text('dose'),
+      route: text('route'),
+      frequency: text('frequency'),
+      duration: text('duration'),
+      indication: text('indication'),
+      cautions: {
+        for (final c in PresetCaution.values)
+          if (cautionNames.contains(c.name)) c,
+      },
+      tests: strings(map['tests']),
+      modality: text('modality'),
+      bodySite: text('bodySite') ?? text('body_site'),
+    );
+  }
+
+  /// The quick orders in a clinic's jsonb [raw]: entries that are not an
+  /// object, or are of a kind this version does not know, or have no label,
+  /// are left out.
+  static List<OpdQuickOrder> listFrom(Object? raw) {
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        raw = jsonDecode(raw);
+      } on FormatException {
+        return const [];
+      }
+    }
+    if (raw is! List) return const [];
+    return [
+      for (final e in raw)
+        if (e is Map && OpdQuickOrderKind.fromName(e['kind']) != null)
+          OpdQuickOrder.fromMap(Map<String, dynamic>.from(e)),
+    ].where((q) => q.label.isNotEmpty).toList();
+  }
+}

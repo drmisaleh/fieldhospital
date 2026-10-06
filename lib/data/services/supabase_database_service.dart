@@ -672,10 +672,19 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   // What an encounter row never takes from the app: its id; is_outlier,
-  // which the encounters_sync_unit trigger derives; and attending_id, which
+  // which the encounters_sync_unit trigger derives; attending_id, which
   // only set_encounter_attending changes - a stale copy written back by an
-  // unrelated edit would otherwise undo a handover.
-  static const Set<String> _encounterReadOnly = {'id', 'isOutlier', 'attendingId'};
+  // unrelated edit would otherwise undo a handover; and an OPD visit's call
+  // and cancellation, which only set_opd_visit_state changes, for the same
+  // reason.
+  static const Set<String> _encounterReadOnly = {
+    'id',
+    'isOutlier',
+    'attendingId',
+    'consultStartedAt',
+    'cancelledAt',
+    'cancelReason',
+  };
 
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
@@ -730,6 +739,37 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_encounter_id': encounterId,
         'p_attending_id': attendingId,
       });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<OpdVisitState> setOpdVisitState(
+    String encounterId,
+    OpdVisitState state, {
+    String? reason,
+  }) async {
+    try {
+      final result = await _db.rpc('set_opd_visit_state', params: {
+        'p_encounter_id': encounterId,
+        'p_state': state.wire,
+        'p_reason': reason,
+      });
+      return OpdVisitState.fromWire(result as String?) ?? state;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<OpdVisitState> restoreOpdVisit(String encounterId) async {
+    try {
+      final result = await _db.rpc('set_opd_visit_state', params: {
+        'p_encounter_id': encounterId,
+        'p_state': 'restore',
+      });
+      return OpdVisitState.fromWire(result as String?) ?? OpdVisitState.waiting;
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }

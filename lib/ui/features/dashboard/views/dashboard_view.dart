@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/checkpoint_form_catalog_panel.dart';
+import '../widgets/clinic_quick_orders_dialog.dart';
 import '../widgets/note_type_catalog_panel.dart';
 import '../widgets/clinical_plan_templates_panel.dart';
 import '../widgets/shared_dictionary_panel.dart';
@@ -2154,6 +2155,31 @@ class _SettingsTabState extends State<_SettingsTab> {
                                         ),
                                     ],
                                   ),
+                                  // The one-tap orders its consultation
+                                  // screen offers.
+                                  if (isAdmin)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: AppSpacing.xs,
+                                      ),
+                                      child: TextButton.icon(
+                                        key: Key(
+                                          'clinic-quick-orders-${clinic.id}',
+                                        ),
+                                        icon: const Icon(
+                                          LucideIcons.zap,
+                                          size: AppDimensions.iconSm,
+                                        ),
+                                        label: Text(
+                                          'Quick orders (${clinic.quickOrders.length})',
+                                        ),
+                                        onPressed: () =>
+                                            ClinicQuickOrdersDialog.show(
+                                          context,
+                                          clinic,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),

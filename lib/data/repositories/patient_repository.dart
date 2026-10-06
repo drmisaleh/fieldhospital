@@ -73,6 +73,18 @@ class PatientRepository {
     return _db.updateEncounter(encounter);
   }
 
+  /// See [DatabaseService.setOpdVisitState].
+  Future<OpdVisitState> setOpdVisitState(
+    String encounterId,
+    OpdVisitState state, {
+    String? reason,
+  }) =>
+      _db.setOpdVisitState(encounterId, state, reason: reason);
+
+  /// See [DatabaseService.restoreOpdVisit].
+  Future<OpdVisitState> restoreOpdVisit(String encounterId) =>
+      _db.restoreOpdVisit(encounterId);
+
   Future<void> retriageEncounter({
     required String encounterId,
     required ErTriageLevel newLevel,

@@ -179,8 +179,16 @@ class DashboardController extends GetxController {
       }
 
       if (e.type == ServiceType.opd) {
-        if (_isWithinRange(e.timestamp, todayRange)) opdToday++;
-        if (_isWithinRange(e.timestamp, monthRange)) opdMonth++;
+        // Visits that happened: a booking is not a visit until the patient
+        // arrives, and a no-show or a cancellation never is one.
+        final attended = switch (e.opdState) {
+          OpdVisitState.waiting ||
+          OpdVisitState.inConsultation ||
+          OpdVisitState.done => true,
+          _ => false,
+        };
+        if (attended && _isWithinRange(e.timestamp, todayRange)) opdToday++;
+        if (attended && _isWithinRange(e.timestamp, monthRange)) opdMonth++;
       } else if (e.type == ServiceType.er) {
         if (_isWithinRange(e.timestamp, todayRange)) erToday++;
         if (_isWithinRange(e.timestamp, monthRange)) erMonth++;

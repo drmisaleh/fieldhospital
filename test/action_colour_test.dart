@@ -23,9 +23,6 @@ void main() {
     'patient/widgets/fluid_order_panel.dart': 1, // warning: info
     'patient/widgets/infusion_action_dialog.dart': 1, // mode: titrate
     'patient/widgets/maternity/partograph_chart.dart': 1, // descent line
-    'patient/widgets/opd/opd_prescriptions_orders_panel.dart': 4, // presets, pending
-    'patient/widgets/opd/opd_specialty_lens_card.dart': 2, // module
-    'patient/widgets/opd/opd_vitals_intake_bar.dart': 1, // SpO2
     'patient/widgets/smart_tools/clinical_note_help_dialog.dart': 3, // help cards
     'patient/widgets/structured_note_body.dart': 1, // examination section
     'pharmacy/views/pharmacy_portal_view.dart': 1, // dispensing log: returned
@@ -42,7 +39,6 @@ void main() {
     'common/widgets/app_toast.dart': 1, // info toast
     'dashboard/views/dashboard_view.dart': 4, // admissions
     'dashboard/views/inpatient_portal_view.dart': 14, // admitted, male, scope, SBAR
-    'dashboard/views/opd_portal_view.dart': 5, // visits, visit in progress
     'dashboard/widgets/care_unit_config_panels.dart': 1, // admission service
     'dashboard/widgets/dashboard_home_widgets.dart': 1, // admissions
     'dashboard/widgets/er_visit_card.dart': 2, // admitted

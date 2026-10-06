@@ -6,7 +6,10 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
+import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/preset_dose_guard.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
@@ -16,6 +19,7 @@ import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
@@ -54,6 +58,17 @@ class _OrdersDb extends MockDatabaseService {
   final added = <(String, List<ClinicalAction>)>[];
   final created = <ClinicalPlan>[];
   List<ClinicalPlan> plans = const [];
+
+  /// The clinics and the formulary the OPD panel reads its quick orders
+  /// against.
+  List<OutpatientClinic> clinics = const [];
+  List<DrugProduct> products = const [];
+
+  @override
+  Stream<List<OutpatientClinic>> getOutpatientClinicsStream() => Stream.value(clinics);
+
+  @override
+  Stream<List<DrugProduct>> getDrugProductsStream() => Stream.value(products);
 
   @override
   Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) =>
@@ -116,12 +131,100 @@ Patient _born(DateTime dob, {Gender gender = Gender.male}) => Patient(
       updatedAt: DateTime(2026, 1, 1),
     );
 
-ClinicalService _encounter(ServiceType type) => ClinicalService(
+ClinicalService _encounter(ServiceType type, {String? clinicId}) => ClinicalService(
       id: 'e1',
       patientId: 'p1',
       type: type,
+      clinicId: clinicId,
       timestamp: DateTime(2026, 10, 2),
     );
+
+DrugProduct _product(String id, String name, String strength, DrugForm form) => DrugProduct(
+      id: id,
+      genericName: name,
+      form: form,
+      strength: strength,
+      doseUnit: 'mg',
+      routes: const ['PO'],
+      dispensingUnit: form.noun,
+    );
+
+/// The OPD clinic's quick orders, as the seed sets up the old fixed list.
+final _clinic = OutpatientClinic(
+  id: 'clinic-1',
+  name: 'General OPD',
+  code: 'OPD-GEN',
+  availableDays: const [1, 2, 3, 4, 5],
+  startTime: '08:00',
+  endTime: '14:00',
+  createdAt: DateTime(2026, 1, 1),
+  quickOrders: const [
+    OpdQuickOrder(
+      id: 'amoxicillin-500',
+      kind: OpdQuickOrderKind.medication,
+      group: 'Antibiotics',
+      label: 'Amoxicillin 500 mg',
+      detail: 'PO TDS x 5 days (15 caps)',
+      drug: 'Amoxicillin',
+      drugProductId: 'dp-amox',
+      dose: '500 mg',
+      route: 'PO',
+      frequency: 'TID',
+      duration: '5 days',
+    ),
+    OpdQuickOrder(
+      id: 'doxycycline-100',
+      kind: OpdQuickOrderKind.medication,
+      group: 'Antibiotics',
+      label: 'Doxycycline 100 mg',
+      detail: 'PO BD x 7 days (14 caps)',
+      drug: 'Doxycycline',
+      dose: '100 mg',
+      route: 'PO',
+      frequency: 'BID',
+      duration: '7 days',
+      cautions: {PresetCaution.notInPregnancy},
+    ),
+    OpdQuickOrder(
+      id: 'ciprofloxacin-500',
+      kind: OpdQuickOrderKind.medication,
+      group: 'Antibiotics',
+      label: 'Ciprofloxacin 500 mg',
+      drug: 'Ciprofloxacin',
+      dose: '500 mg',
+      route: 'PO',
+      frequency: 'BID',
+      duration: '5 days',
+    ),
+    OpdQuickOrder(
+      id: 'ors',
+      kind: OpdQuickOrderKind.medication,
+      group: 'GI',
+      label: 'Oral Rehydration Salts (ORS)',
+      detail: '1 sachet in 1L water PO PRN (4 pkts)',
+      drug: 'Oral rehydration salts',
+      dose: '1 sachet',
+      route: 'PO',
+      frequency: 'AD LIB',
+      indication: 'After each loose stool',
+    ),
+    OpdQuickOrder(
+      id: 'malaria-rdt',
+      kind: OpdQuickOrderKind.laboratory,
+      group: 'Labs',
+      label: 'Malaria RDT',
+      detail: 'Rapid antigen test',
+      tests: ['Malaria RDT'],
+    ),
+  ],
+);
+
+/// Amoxicillin, doxycycline and ORS are stocked; ciprofloxacin is not.
+final _formulary = [
+  _product('dp-amox', 'Amoxicillin', '500 mg', DrugForm.capsule),
+  _product('dp-doxy', 'Doxycycline', '100 mg', DrugForm.capsule),
+  _product('dp-ors', 'Oral rehydration salts', '20.5 g', DrugForm.oralLiquid),
+];
 
 void main() {
   group('a fixed adult dose is for an adult', () {
@@ -579,9 +682,22 @@ void main() {
   group('the bedside shortcuts', () {
     late _OrdersDb db;
     setUp(() {
-      db = _OrdersDb();
+      db = _OrdersDb()
+        ..clinics = [_clinic]
+        ..products = _formulary;
       Get.put<DatabaseService>(db);
     });
+
+    /// The OPD panel reads the visit's clinic and the formulary from here.
+    PatientController openClinic() => Get.put(PatientController(PatientRepository(db)));
+
+    /// Lets an OPD quick order save: the allergy check and the save each
+    /// wait on the (mock) database.
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+    }
     tearDown(Get.reset);
 
     /// Signs in as [role]: placing an order needs create_clinical_plan.
@@ -661,15 +777,16 @@ void main() {
 
     testWidgets('doxycycline waits while pregnancy is possible', (tester) async {
       await signInAs(tester, 'doctor');
+      openClinic();
       await pumpRouted(
         tester,
         OpdPrescriptionsOrdersPanel(
-          encounter: _encounter(ServiceType.opd),
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
           patient: _born(DateTime(1998, 3, 1), gender: Gender.female),
           actions: const [],
         ),
       );
-      await tester.tap(find.text('Doxycycline 100mg'));
+      await tester.tap(find.text('Doxycycline 100 mg'));
       await tester.pumpAndSettle();
       expect(db.placed, isEmpty);
       expect(find.text('order form medication'), findsOneWidget);
@@ -677,12 +794,17 @@ void main() {
 
     testWidgets('ORS is as needed, with nothing between sachets', (tester) async {
       await signInAs(tester, 'doctor');
+      openClinic();
       await pump(
         tester,
-        OpdPrescriptionsOrdersPanel(encounter: _encounter(ServiceType.opd), patient: _patient, actions: const []),
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
       );
       await tester.tap(find.text('Oral Rehydration Salts (ORS)'));
-      await tester.pumpAndSettle();
+      await settle(tester);
       final order = (db.placed.single.single as MedicationActionOrder).toMedicationOrder();
       expect(order.schedule.kind, ScheduleKind.prn);
       expect(order.schedule.minIntervalMinutes, 0);
@@ -755,16 +877,26 @@ void main() {
 
     testWidgets('an OPD prescription keeps its dose, frequency and course', (tester) async {
       await signInAs(tester, 'doctor');
+      openClinic();
       await pump(
         tester,
-        OpdPrescriptionsOrdersPanel(encounter: _encounter(ServiceType.opd), patient: _patient, actions: const []),
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
       );
-      await tester.tap(find.text('Amoxicillin 500mg'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.text('Amoxicillin 500 mg'));
+      await settle(tester);
 
       expect(db.created, isEmpty);
       final order = (db.placed.single.single as MedicationActionOrder).toMedicationOrder();
       expect(order.medicationName, 'Amoxicillin');
+      // The product the clinic named: the pharmacy dispenses that one.
+      expect(order.drugProductId, 'dp-amox');
+      expect(order.formulation, '500 mg capsule');
+      expect(order.orderKind, MedicationOrderKind.prescription);
+      expect(order.supplySource, PrescriptionSupply.pharmacy);
       expect(order.dose, '500');
       expect(order.unit, 'mg');
       expect(order.route, 'PO');
@@ -773,6 +905,77 @@ void main() {
       expect(order.schedule.timesPerDay, 3);
       expect(order.course.kind, CourseKind.duration);
       expect(order.course.durationDays, 5);
+    });
+
+    testWidgets('a drug the formulary does not stock is shown, and not ordered', (tester) async {
+      await signInAs(tester, 'doctor');
+      openClinic();
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
+      );
+      expect(find.byKey(const Key('opd-quick-order-unlisted-ciprofloxacin-500')), findsOneWidget);
+      expect(find.text('Not in the formulary'), findsOneWidget);
+      await tester.tap(find.text('Ciprofloxacin 500 mg'), warnIfMissed: false);
+      await settle(tester);
+      expect(db.placed, isEmpty);
+    });
+
+    testWidgets('an OPD lab quick order asks for its catalog tests', (tester) async {
+      await signInAs(tester, 'doctor');
+      openClinic();
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
+      );
+      await tester.tap(find.text('Malaria RDT'));
+      await settle(tester);
+      final lab = db.placed.single.single as LabActionOrder;
+      expect(lab.tests, ['Malaria RDT']);
+      expect(lab.clinicalNotes, 'Rapid antigen test');
+    });
+
+    testWidgets('one tap, one order', (tester) async {
+      await signInAs(tester, 'doctor');
+      openClinic();
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
+      );
+      await tester.tap(find.text('Malaria RDT'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Malaria RDT'), warnIfMissed: false);
+      await settle(tester);
+      expect(db.placed, hasLength(1));
+    });
+
+    testWidgets('the ward is not offered OPD quick orders', (tester) async {
+      await signInAs(tester, 'nurse');
+      openClinic();
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd, clinicId: 'clinic-1'),
+          patient: _patient,
+          actions: const [],
+        ),
+      );
+      expect(find.text('Full order form'), findsNothing);
+      await tester.tap(find.text('Amoxicillin 500 mg'), warnIfMissed: false);
+      await settle(tester);
+      expect(db.placed, isEmpty);
     });
   });
 }

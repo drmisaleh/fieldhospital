@@ -1,19 +1,81 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../../app/theme/app_theme.dart';
 
-/// OPD Vitals Intake Bar: Displays outpatient triage measurements (BP, Pulse,
-/// Temp, Resp, SpO2, Weight, calculated BMI, and Urinalysis) with a rapid-entry dialog.
-class OpdVitalsIntakeBar extends StatefulWidget {
+import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+
+/// The patient's most recent urine dipstick, as the laboratory reported it.
+///
+/// Read from real results only. The bar used to show "Protein: Nil | Glu:
+/// Nil" for every patient, tested or not, which reads exactly like a
+/// screened, normal urine.
+class OpdUrinalysis {
+  final DateTime reportedAt;
+
+  /// The dipstick's protein and glucose results, whichever were reported.
+  final List<LabResult> values;
+
+  const OpdUrinalysis({required this.reportedAt, required this.values});
+
+  static const _components = {'protein', 'glucose'};
+
+  /// The latest dipstick among [orders] that has protein or glucose in
+  /// [results], or null when the patient has none.
+  static OpdUrinalysis? latestFrom(
+    List<LabActionOrder> orders,
+    List<LabResult> results,
+  ) {
+    final dipstickOrders = {
+      for (final o in orders)
+        if (o.tests.any((t) => t.toLowerCase().contains('urinalysis'))) o.id,
+    };
+    if (dipstickOrders.isEmpty) return null;
+
+    final byOrder = <String, List<LabResult>>{};
+    for (final r in results) {
+      if (!dipstickOrders.contains(r.actionId)) continue;
+      if (!_components.contains(r.componentCode.toLowerCase())) continue;
+      byOrder.putIfAbsent(r.actionId, () => []).add(r);
+    }
+
+    OpdUrinalysis? latest;
+    for (final values in byOrder.values) {
+      final at = values
+          .map((v) => v.reportedAt)
+          .reduce((a, b) => a.isAfter(b) ? a : b);
+      if (latest == null || at.isAfter(latest.reportedAt)) {
+        values.sort((a, b) => a.componentCode.compareTo(b.componentCode));
+        latest = OpdUrinalysis(reportedAt: at, values: values);
+      }
+    }
+    return latest;
+  }
+}
+
+/// OPD Vitals Intake Bar: the visit's latest vital signs, the patient's
+/// recorded height and the BMI they make, and their last urine dipstick,
+/// with a rapid-entry dialog.
+class OpdVitalsIntakeBar extends StatelessWidget {
   final ClinicalService encounter;
   final Patient patient;
+
+  /// This visit's most recent set of vitals.
   final VitalEntry? latestVitals;
+
+  /// The patient's most recently recorded height, in cm.
+  final double? heightCm;
+
+  /// The patient's most recent dipstick, from any visit.
+  final OpdUrinalysis? urinalysis;
+
   final bool canEdit;
 
   const OpdVitalsIntakeBar({
@@ -21,43 +83,31 @@ class OpdVitalsIntakeBar extends StatefulWidget {
     required this.encounter,
     required this.patient,
     this.latestVitals,
+    this.heightCm,
+    this.urinalysis,
     this.canEdit = true,
   });
 
-  @override
-  State<OpdVitalsIntakeBar> createState() => _OpdVitalsIntakeBarState();
-}
-
-class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
-  // Local urinalysis state (outpatient screening)
-  final String _urineProtein = 'Nil';
-  final String _urineGlucose = 'Nil';
-  double? _heightCm;
-
-  double? get _weightKg => widget.latestVitals?.weight;
-
   double? get _bmi {
-    if (_weightKg == null || _heightCm == null || _heightCm! <= 0) return null;
-    final heightM = _heightCm! / 100.0;
-    return _weightKg! / (heightM * heightM);
+    final weight = latestVitals?.weight;
+    final height = heightCm;
+    if (weight == null || height == null || height <= 0) return null;
+    final metres = height / 100.0;
+    return weight / (metres * metres);
   }
 
-  String get _bmiCategory {
-    final bmi = _bmi;
-    if (bmi == null) return '--';
+  static String _bmiCategory(double bmi) {
     if (bmi < 18.5) return 'Underweight';
     if (bmi < 25.0) return 'Normal weight';
     if (bmi < 30.0) return 'Overweight';
     return 'Obese';
   }
 
-  Color get _bmiColor {
-    final bmi = _bmi;
-    if (bmi == null) return Colors.grey;
-    if (bmi < 18.5) return const Color(0xFFF59E0B);
-    if (bmi < 25.0) return const Color(0xFF10B981);
-    if (bmi < 30.0) return const Color(0xFFEA580C);
-    return const Color(0xFFDC2626);
+  static Color _bmiHue(AppColors colors, double bmi) {
+    if (bmi < 18.5) return colors.warning;
+    if (bmi < 25.0) return colors.success;
+    if (bmi < 30.0) return colors.warningStrong;
+    return colors.dangerStrong;
   }
 
   void _showQuickVitalsDialog(BuildContext context) {
@@ -74,235 +124,173 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
     // is the same fabrication, only harder to spot. What was measured before
     // is already on the bar behind this dialog, which is where a comparison
     // belongs.
-    final sysCtrl = TextEditingController();
-    final diaCtrl = TextEditingController();
-    final hrCtrl = TextEditingController();
-    final tempCtrl = TextEditingController();
-    final rrCtrl = TextEditingController();
-    final spo2Ctrl = TextEditingController();
-    final wtCtrl = TextEditingController();
-    final htCtrl = TextEditingController();
-
-    showDialog(
+    showAppDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(LucideIcons.heartPulse, color: AppTheme.action, size: 20),
-            SizedBox(width: 8),
-            Text('Record Outpatient Triage Vitals', style: TextStyle(fontSize: 16)),
-          ],
-        ),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: sysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Systolic BP (mmHg)', isDense: true),
-                      ),
+      builder: (_) => _QuickVitalsDialog(encounter: encounter, patient: patient),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final v = latestVitals;
+    final bmi = _bmi;
+    final ua = urinalysis;
+
+    return AppCard(
+      padding: AppInsets.cardDense,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Wrap(
+                spacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Icon(
+                    LucideIcons.clipboardCheck,
+                    size: AppDimensions.iconMd,
+                    color: colors.accent,
+                  ),
+                  Text('OPD Triage & Anthropometrics', style: context.text.cardTitle),
+                  if (v != null)
+                    Text(
+                      'Recorded ${DateFormat('HH:mm').format(v.timestamp)}'
+                      '${v.takenBy == null ? '' : ' by ${v.takenBy}'}',
+                      style: context.text.caption,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: diaCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Diastolic BP', isDense: true),
-                      ),
-                    ),
-                  ],
+                ],
+              ),
+              if (canEdit)
+                TextButton.icon(
+                  onPressed: () => _showQuickVitalsDialog(context),
+                  style: AppButtonStyles.dense(),
+                  icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
+                  label: const Text('Update Vitals'),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: hrCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Pulse (bpm)', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: tempCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Temp (°C)', isDense: true),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: rrCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Resp Rate (/min)', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: spo2Ctrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'SpO2 (%)', isDense: true),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: wtCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Weight (kg)', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: htCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Height (cm)', isDense: true),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final sys = int.tryParse(sysCtrl.text.trim());
-              final dia = int.tryParse(diaCtrl.text.trim());
-              final hr = int.tryParse(hrCtrl.text.trim());
-              final temp = double.tryParse(tempCtrl.text.trim());
-              final rr = int.tryParse(rrCtrl.text.trim());
-              final spo2 = int.tryParse(spo2Ctrl.text.trim());
-              final wt = double.tryParse(wtCtrl.text.trim());
-              final ht = double.tryParse(htCtrl.text.trim());
-
-              // A pressure is one reading, not two numbers. Half of one says
-              // nothing, and '120/' or '/80' in the chart is worse than a gap.
-              final bp = (sys != null && dia != null) ? '$sys/$dia' : null;
-
-              // An untouched field is an observation not taken. Writing a row
-              // of nulls would put a timestamped set of vitals on the chart
-              // that records nothing at all.
-              final measuredSomething = bp != null ||
-                  hr != null ||
-                  temp != null ||
-                  rr != null ||
-                  spo2 != null ||
-                  wt != null;
-              if (!measuredSomething) {
-                AppToast.snackbar(
-                  'Nothing to Record',
-                  'Enter at least one measurement before saving.',
-                  backgroundColor: const Color(0xFFF59E0B),
-                  colorText: Colors.white,
-                );
-                return;
-              }
-
-              final auth = Get.find<AuthController>();
-              final patientCtrl = Get.find<PatientController>();
-
-              final entry = VitalEntry(
-                id: '',
-                patientId: widget.patient.id,
-                encounterId: widget.encounter.id,
-                timestamp: DateTime.now(),
-                bloodPressure: bp,
-                heartRate: hr,
-                temperature: temp,
-                respiratoryRate: rr,
-                spo2: spo2,
-                weight: wt,
-                // Whoever is signed in took these. There is no fallback name:
-                // a generic one reads like an attribution while telling you
-                // nothing, and an observation nobody is accountable for should
-                // look unattributed rather than plausible.
-                takenBy: auth.user.value?.name,
-              );
-
-              await patientCtrl.addVitalEntry(entry);
-              if (ctx.mounted) {
-                Navigator.of(ctx).pop();
-              }
-              if (mounted) {
-                // Height is not a vital sign and is not saved with them; it is
-                // kept only so the bar can work out a BMI.
-                if (ht != null && ht > 0) setState(() => _heightCm = ht);
-                AppToast.snackbar('Vitals Saved', 'Clinic vitals recorded successfully', backgroundColor: const Color(0xFF10B981), colorText: Colors.white);
-              }
-            },
-            child: const Text('Save Vitals'),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _VitalPill(
+                icon: LucideIcons.gauge,
+                label: 'Blood Pressure',
+                value: v?.bloodPressure,
+                unit: 'mmHg',
+              ),
+              _VitalPill(
+                icon: LucideIcons.heartPulse,
+                label: 'Pulse',
+                value: v?.heartRate?.toString(),
+                unit: 'bpm',
+              ),
+              _VitalPill(
+                icon: LucideIcons.thermometer,
+                label: 'Temp',
+                value: v?.temperature?.toString(),
+                unit: '°C',
+              ),
+              _VitalPill(
+                icon: LucideIcons.wind,
+                label: 'Resp Rate',
+                value: v?.respiratoryRate?.toString(),
+                unit: '/min',
+              ),
+              _VitalPill(
+                icon: LucideIcons.activity,
+                label: 'SpO2',
+                value: v?.spo2?.toString(),
+                unit: '%',
+              ),
+              _VitalPill(
+                icon: LucideIcons.scale,
+                label: 'Weight',
+                value: v?.weight?.toString(),
+                unit: 'kg',
+              ),
+              _VitalPill(
+                icon: LucideIcons.ruler,
+                label: 'Height',
+                value: heightCm?.toStringAsFixed(0),
+                unit: 'cm',
+              ),
+              if (bmi != null)
+                _VitalPill(
+                  icon: LucideIcons.smile,
+                  label: 'BMI: ${_bmiCategory(bmi)}',
+                  value: bmi.toStringAsFixed(1),
+                  unit: 'kg/m²',
+                  hue: _bmiHue(colors, bmi),
+                ),
+              // Only a dipstick somebody actually read.
+              if (ua != null) _UrinalysisPill(urinalysis: ua),
+            ],
           ),
         ],
       ),
-    ).whenComplete(() {
-      // These belong to the dialog, not to the State, so there is no dispose()
-      // that would reach them — every open would otherwise leak eight.
-      for (final c in [
-        sysCtrl,
-        diaCtrl,
-        hrCtrl,
-        tempCtrl,
-        rrCtrl,
-        spo2Ctrl,
-        wtCtrl,
-        htCtrl,
-      ]) {
-        c.dispose();
-      }
-    });
+    );
   }
+}
 
-  Widget _buildVitalPill({
-    required IconData icon,
-    required String label,
-    required String value,
-    Color? color,
-  }) {
+class _VitalPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String? value;
+  final String unit;
+  final Color? hue;
+
+  const _VitalPill({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.unit,
+    this.hue,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final c = hue ?? colors.accent;
+    final measured = value != null;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.smPlus,
+        vertical: AppSpacing.xsPlus,
+      ),
       decoration: BoxDecoration(
-        color: (color ?? AppTheme.action).withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
+        color: measured ? AppColors.tint(c) : colors.inset,
+        borderRadius: AppRadius.buttonAll,
         border: Border.all(
-          color: (color ?? AppTheme.action).withValues(alpha: 0.25),
+          color: measured ? AppColors.tintBorder(c) : colors.border,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: color ?? AppTheme.action),
-          const SizedBox(width: 6),
+          Icon(
+            icon,
+            size: AppDimensions.iconXs,
+            color: measured ? c : colors.textFaint,
+          ),
+          const SizedBox(width: AppSpacing.xsPlus),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              Text(label, style: context.text.clinicalMeta),
               Text(
-                label,
-                style: TextStyle(fontSize: 10, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
-              ),
-              Text(
-                value,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color ?? Colors.black87),
+                measured ? '$value $unit' : '—',
+                style: measured
+                    ? context.text.clinicalValue
+                    : context.text.clinicalValue.copyWith(color: colors.textFaint),
               ),
             ],
           ),
@@ -310,146 +298,223 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
       ),
     );
   }
+}
+
+class _UrinalysisPill extends StatelessWidget {
+  final OpdUrinalysis urinalysis;
+
+  const _UrinalysisPill({required this.urinalysis});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final v = widget.latestVitals;
-    final bmiVal = _bmi;
-
+    final colors = context.colors;
+    final abnormal = urinalysis.values.where((r) => r.isAbnormal).toList();
+    final hue = abnormal.isEmpty ? colors.accent : abnormal.first.flag.color;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-        ),
+      key: const Key('opd-urinalysis-pill'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.smPlus,
+        vertical: AppSpacing.xsPlus,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      decoration: BoxDecoration(
+        color: AppColors.tint(hue),
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: AppColors.tintBorder(hue)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const Icon(LucideIcons.clipboardCheck, size: 16, color: AppTheme.action),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'OPD Triage & Anthropometrics',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                  ),
-                  if (v != null) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      'Recorded: ${v.takenBy ?? "Nurse"}',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-                    ),
-                  ],
-                ],
-              ),
-              if (widget.canEdit)
-                InkWell(
-                  onTap: () => _showQuickVitalsDialog(context),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.action.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(LucideIcons.plusCircle, size: 13, color: AppTheme.action),
-                        SizedBox(width: 4),
-                        Text(
-                          'Update Vitals',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.action),
-                        ),
-                      ],
-                    ),
-                  ),
+          Icon(LucideIcons.flaskConical, size: AppDimensions.iconXs, color: hue),
+          const SizedBox(width: AppSpacing.xsPlus),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Urine dipstick · ${DateFormat('d MMM').format(urinalysis.reportedAt)}',
+                  style: context.text.clinicalMeta,
                 ),
-            ],
+                Text(
+                  urinalysis.values
+                      .map((r) => '${r.componentName}: ${r.textValue}')
+                      .join(' · '),
+                  style: context.text.clinicalValue,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+}
 
-          // Vitals & Measurements Row
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildVitalPill(
-                icon: LucideIcons.gauge,
-                label: 'Blood Pressure',
-                value: v?.bloodPressure ?? '-- / --',
-                color: const Color(0xFFDC2626),
-              ),
-              _buildVitalPill(
-                icon: LucideIcons.heartPulse,
-                label: 'Pulse',
-                value: v?.heartRate != null ? '${v!.heartRate} bpm' : '-- bpm',
-                color: const Color(0xFFE11D48),
-              ),
-              _buildVitalPill(
-                icon: LucideIcons.thermometer,
-                label: 'Temp',
-                value: v?.temperature != null ? '${v!.temperature}°C' : '-- °C',
-                color: const Color(0xFFEA580C),
-              ),
-              _buildVitalPill(
-                icon: LucideIcons.wind,
-                label: 'Resp Rate',
-                value: v?.respiratoryRate != null ? '${v!.respiratoryRate} /min' : '-- /min',
-                color: const Color(0xFF0D9488),
-              ),
-              _buildVitalPill(
-                icon: LucideIcons.activity,
-                label: 'SpO2',
-                value: v?.spo2 != null ? '${v!.spo2}%' : '-- %',
-                color: const Color(0xFF2563EB),
-              ),
-              _buildVitalPill(
-                icon: LucideIcons.scale,
-                label: 'Weight',
-                value: v?.weight != null ? '${v!.weight} kg' : '-- kg',
-                color: const Color(0xFF7C3AED),
-              ),
-              if (bmiVal != null)
-                _buildVitalPill(
-                  icon: LucideIcons.smile,
-                  label: 'BMI: $_bmiCategory',
-                  value: '${bmiVal.toStringAsFixed(1)} kg/m²',
-                  color: _bmiColor,
-                ),
+/// The rapid-entry form. Every field starts empty (see
+/// [OpdVitalsIntakeBar._showQuickVitalsDialog]).
+class _QuickVitalsDialog extends StatefulWidget {
+  final ClinicalService encounter;
+  final Patient patient;
 
-              // Urinalysis quick indicator
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.25)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(LucideIcons.flaskConical, size: 14, color: Color(0xFFD97706)),
-                    const SizedBox(width: 6),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Urine Dipstick', style: TextStyle(fontSize: 10, color: Colors.grey.shade600, fontWeight: FontWeight.w500)),
-                        Text('Protein: $_urineProtein | Glu: $_urineGlucose', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+  const _QuickVitalsDialog({required this.encounter, required this.patient});
+
+  @override
+  State<_QuickVitalsDialog> createState() => _QuickVitalsDialogState();
+}
+
+class _QuickVitalsDialogState extends State<_QuickVitalsDialog> {
+  final _sys = TextEditingController();
+  final _dia = TextEditingController();
+  final _hr = TextEditingController();
+  final _temp = TextEditingController();
+  final _rr = TextEditingController();
+  final _spo2 = TextEditingController();
+  final _wt = TextEditingController();
+  final _ht = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [_sys, _dia, _hr, _temp, _rr, _spo2, _wt, _ht]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final sys = int.tryParse(_sys.text.trim());
+    final dia = int.tryParse(_dia.text.trim());
+    final hr = int.tryParse(_hr.text.trim());
+    final temp = double.tryParse(_temp.text.trim());
+    final rr = int.tryParse(_rr.text.trim());
+    final spo2 = int.tryParse(_spo2.text.trim());
+    final wt = double.tryParse(_wt.text.trim());
+    final ht = double.tryParse(_ht.text.trim());
+
+    // A pressure is one reading, not two numbers. Half of one says
+    // nothing, and '120/' or '/80' in the chart is worse than a gap.
+    final bp = (sys != null && dia != null) ? '$sys/$dia' : null;
+
+    // An untouched field is an observation not taken. Writing a row
+    // of nulls would put a timestamped set of vitals on the chart
+    // that records nothing at all.
+    final measuredVitals = bp != null ||
+        hr != null ||
+        temp != null ||
+        rr != null ||
+        spo2 != null ||
+        wt != null;
+    final measuredHeight = ht != null && ht > 0;
+    if (!measuredVitals && !measuredHeight) {
+      AppToast.warning(
+        'Nothing to Record',
+        'Enter at least one measurement before saving.',
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    final auth = Get.find<AuthController>();
+    final patientCtrl = Get.find<PatientController>();
+    final now = DateTime.now();
+    try {
+      if (measuredVitals) {
+        await patientCtrl.addVitalEntry(
+          VitalEntry(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            timestamp: now,
+            bloodPressure: bp,
+            heartRate: hr,
+            temperature: temp,
+            respiratoryRate: rr,
+            spo2: spo2,
+            weight: wt,
+            // Whoever is signed in took these. There is no fallback name:
+            // a generic one reads like an attribution while telling you
+            // nothing, and an observation nobody is accountable for should
+            // look unattributed rather than plausible.
+            takenBy: auth.user.value?.name,
+          ),
+        );
+      }
+      // Height is not a vital sign; it is an anthropometric measurement,
+      // kept with the patient so the next visit's BMI has it too.
+      if (measuredHeight) {
+        await patientCtrl.addAnthropometricMeasurement(
+          AnthropometricMeasurement(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            timestamp: now,
+            height: ht,
+            recordedById: auth.user.value?.uid,
+            createdBy: auth.user.value?.uid,
+          ),
+        );
+      }
+      if (mounted) Navigator.of(context).pop();
+      AppToast.success('Vitals Saved', 'Clinic measurements recorded');
+    } catch (e) {
+      AppToast.error('Vitals Not Saved', '$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _field(String label, TextEditingController c, {bool decimal = false}) =>
+      TextFormField(
+        controller: c,
+        keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+        decoration: InputDecoration(labelText: label, isDense: true),
+      );
+
+  Widget _pair(Widget a, Widget b) => Row(
+        children: [
+          Expanded(child: a),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: b),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: 'Record Outpatient Triage Vitals',
+      icon: LucideIcons.heartPulse,
+      maxWidth: AppDimensions.dialogMedium,
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('Save Vitals'),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _pair(
+            _field('Systolic BP (mmHg)', _sys),
+            _field('Diastolic BP', _dia),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _pair(
+            _field('Pulse (bpm)', _hr),
+            _field('Temp (°C)', _temp, decimal: true),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _pair(
+            _field('Resp Rate (/min)', _rr),
+            _field('SpO2 (%)', _spo2),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _pair(
+            _field('Weight (kg)', _wt, decimal: true),
+            _field('Height (cm)', _ht, decimal: true),
           ),
         ],
       ),

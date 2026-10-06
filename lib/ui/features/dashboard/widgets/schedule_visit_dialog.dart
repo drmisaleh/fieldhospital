@@ -2041,6 +2041,13 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   bool _isSubmitting = false;
   bool _isRegisteringPatient = false;
 
+  /// A visit for later is a booking: it waits in the clinic's list on its
+  /// day until the patient is checked in. One for now is a walk-in, checked
+  /// in as it is created. The half hour is slack for a clock picked by hand.
+  bool get _isBooking => _visitDateTime.isAfter(
+        DateTime.now().add(const Duration(minutes: 30)),
+      );
+
   @override
   void initState() {
     super.initState();
@@ -2261,12 +2268,19 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           : null;
 
       final currentUserId = authCtrl.user.value?.uid;
+      final booking = _isBooking;
+      // What is written now is stamped now. A booking's date belongs to the
+      // visit; a complaint taken at the desk today was not taken next week.
+      final now = DateTime.now();
 
       final encounter = ClinicalService(
         id: '',
         patientId: _selectedPatient!.id,
         type: ServiceType.opd,
-        timestamp: _visitDateTime,
+        // A booking is filed on the time it is booked for; a walk-in on
+        // when they arrived, which is no later than now.
+        timestamp: booking || _visitDateTime.isBefore(now) ? _visitDateTime : now,
+        isAdmissionScheduled: booking,
         createdBy: currentUserId,
         clinicId: _selectedClinic?.id,
         clinicName: _selectedClinic?.name,
@@ -2284,7 +2298,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           authorId: currentUserId ?? '',
           authorName: authCtrl.user.value?.name ?? 'Unknown',
           authorRole: 'Provider',
-          createdAt: _visitDateTime,
+          createdAt: now,
           initialAssessment: InitialAssessmentData(
             chiefComplaint: _chiefComplaintCtrl.text.trim(),
             allergies: allergiesVal,
@@ -2296,12 +2310,14 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         await patientCtrl.addClinicalEntry(entry);
       }
 
-      if (bp != null || hr != null || temp != null || weight != null) {
+      // Vitals are measured on a patient who is here. A booking takes none.
+      if (!booking &&
+          (bp != null || hr != null || temp != null || weight != null)) {
         final vital = VitalEntry(
           id: '',
           patientId: _selectedPatient!.id,
           encounterId: encounterId,
-          timestamp: _visitDateTime,
+          timestamp: now,
           bloodPressure: bp,
           heartRate: hr,
           temperature: temp,
@@ -2465,7 +2481,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                       )
                     : const Icon(LucideIcons.checkCircle2, size: 18),
                 label: Text(
-                  _isSubmitting ? 'Scheduling...' : 'Confirm Schedule',
+                  _isSubmitting
+                      ? 'Saving...'
+                      : (_isBooking ? 'Book Visit' : 'Check In Now'),
                 ),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
@@ -3100,6 +3118,14 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             ),
             const SizedBox(height: 16),
 
+            if (_isBooking)
+              Text(
+                'Booked for ${DateFormat('EEE d MMM, HH:mm').format(_visitDateTime)}. '
+                'The visit waits in the clinic list until the patient is checked in; '
+                'vitals are taken then.',
+                style: context.text.caption,
+              )
+            else
             // Optional Initial Vitals Collapsible Header
             ExpansionTile(
               tilePadding: EdgeInsets.zero,

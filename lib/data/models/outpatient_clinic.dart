@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'master_data_audit_event.dart';
+import 'opd_quick_order.dart';
 import '../../app/utils/app_datetime_utils.dart';
 
 class OutpatientClinic {
@@ -19,6 +20,10 @@ class OutpatientClinic {
   /// general clinic.
   final String? serviceLineId;
 
+  /// The one-tap orders its consultation screen offers (quick_orders), in
+  /// the order they are shown.
+  final List<OpdQuickOrder> quickOrders;
+
   OutpatientClinic({
     required this.id,
     required this.name,
@@ -32,6 +37,7 @@ class OutpatientClinic {
     required this.createdAt,
     this.history = const [],
     this.serviceLineId,
+    this.quickOrders = const [],
   });
 
   static const List<String> dayNames = [
@@ -98,6 +104,7 @@ class OutpatientClinic {
     List<MasterDataAuditEvent>? history,
     String? serviceLineId,
     bool clearServiceLineId = false,
+    List<OpdQuickOrder>? quickOrders,
   }) {
     return OutpatientClinic(
       id: id ?? this.id,
@@ -112,6 +119,7 @@ class OutpatientClinic {
       createdAt: createdAt ?? this.createdAt,
       history: history ?? this.history,
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
+      quickOrders: quickOrders ?? this.quickOrders,
     );
   }
 
@@ -129,6 +137,7 @@ class OutpatientClinic {
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
       'serviceLineId': serviceLineId,
+      'quickOrders': quickOrders.map((q) => q.toMap()).toList(),
     };
   }
 
@@ -161,6 +170,7 @@ class OutpatientClinic {
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
       history: parsedHistory,
       serviceLineId: map['serviceLineId'] ?? map['service_line_id'],
+      quickOrders: OpdQuickOrder.listFrom(map['quickOrders'] ?? map['quick_orders']),
     );
   }
 

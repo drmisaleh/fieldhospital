@@ -38,11 +38,25 @@ class OpdDispositionSchedulingBar extends StatefulWidget {
   final Patient patient;
   final VoidCallback? onConsultationCompleted;
 
+  /// Whether a clinician's note on this visit has been signed.
+  final bool hasSignedNote;
+
+  /// Notes on this visit still in draft: signing off over one leaves it
+  /// unsigned on a closed visit, so sign-off waits for it.
+  final int unsignedDraftCount;
+
+  /// The visit's diagnoses, by name: asked about at sign-off when there are
+  /// none, and carried to the follow-up visit as its reason.
+  final List<String> diagnoses;
+
   const OpdDispositionSchedulingBar({
     super.key,
     required this.encounter,
     required this.patient,
     this.onConsultationCompleted,
+    this.hasSignedNote = false,
+    this.unsignedDraftCount = 0,
+    this.diagnoses = const [],
   });
 
   @override
@@ -52,16 +66,12 @@ class OpdDispositionSchedulingBar extends StatefulWidget {
 
 class _OpdDispositionSchedulingBarState
     extends State<OpdDispositionSchedulingBar> {
-  OpdFollowUpInterval _selectedInterval = OpdFollowUpInterval.twoWeeks;
+  /// Nothing until the clinician chooses. A preselected "2 Weeks" booked a
+  /// return for everyone who signed off without looking at the chips.
+  OpdFollowUpInterval? _selectedInterval;
   DateTime? _customFollowUpDate;
   final TextEditingController _followUpNotesCtrl = TextEditingController();
   bool _isSubmitting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _recomputeFollowUpDate();
-  }
 
   @override
   void dispose() {
@@ -69,14 +79,14 @@ class _OpdDispositionSchedulingBarState
     super.dispose();
   }
 
-  void _recomputeFollowUpDate() {
-    if (_selectedInterval.days != null) {
-      _customFollowUpDate = DateTime.now().add(
-        Duration(days: _selectedInterval.days!),
-      );
-    } else {
-      _customFollowUpDate = null;
-    }
+  void _choose(OpdFollowUpInterval interval) {
+    setState(() {
+      _selectedInterval = interval;
+      final days = interval.days;
+      _customFollowUpDate = days == null
+          ? null
+          : DateTime.now().add(Duration(days: days));
+    });
   }
 
   Future<void> _pickCustomDate() async {
@@ -140,12 +150,11 @@ class _OpdDispositionSchedulingBarState
     final (selectedEscalation, reason) = picked;
 
     setState(() => _isSubmitting = true);
+    final db = Get.find<DatabaseService>();
+    final user = authCtrl.user.value;
+    final at = DateTime.now();
     DispositionActionOrder? order;
     try {
-      final db = Get.find<DatabaseService>();
-      final user = authCtrl.user.value;
-      final at = DateTime.now();
-
       // 1. The order: where the patient goes, and why.
       order = await _placeDisposition(
         db,
@@ -167,8 +176,18 @@ class _OpdDispositionSchedulingBarState
           transferReason: reason.isEmpty ? null : reason,
         ),
       );
+    } catch (e) {
+      // The server's words: a missing permission, an allergy refusal.
+      AppToast.error('Escalation Error', '$e'.replaceFirst('Bad state: ', ''));
+      if (mounted) setState(() => _isSubmitting = false);
+      return;
+    }
 
-      if (reason.isNotEmpty) {
+    // The reason is on the order already; the note puts it among the
+    // visit's notes. The order stands without it, so a failure here is not
+    // a failed escalation - the patient still has to be moved.
+    if (reason.isNotEmpty) {
+      try {
         await db.addClinicalEntry(
           ClinicalEntry(
             id: '',
@@ -187,15 +206,15 @@ class _OpdDispositionSchedulingBarState
             ),
           ),
         );
+      } catch (_) {
+        AppToast.warning(
+          'Escalation ordered',
+          'The reason is on the order but could not be added to the notes.',
+        );
       }
-    } catch (e) {
-      // The server's words: a missing permission, an allergy refusal.
-      AppToast.error('Escalation Error', '$e'.replaceFirst('Bad state: ', ''));
-      return;
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
     }
     if (!mounted) return;
+    setState(() => _isSubmitting = false);
 
     // 2. Carried out where every disposition is: ward and bed, or the
     // receiving hospital, the checklist, and the visit's open follow-ups.
@@ -215,6 +234,20 @@ class _OpdDispositionSchedulingBarState
   /// used to write the discharge straight onto the encounter, which
   /// guard_encounter_transitions refuses.
   Future<void> _handleSignOff() async {
+    final interval = _selectedInterval;
+    if (interval == null) return;
+
+    // A draft left behind would stay unsigned on a visit nobody reopens.
+    if (widget.unsignedDraftCount > 0) {
+      AppToast.warning(
+        'Sign the note first',
+        widget.unsignedDraftCount == 1
+            ? 'This visit has a note still in draft. Sign it, or discard it, before signing off.'
+            : 'This visit has ${widget.unsignedDraftCount} notes still in draft. Sign or discard them before signing off.',
+      );
+      return;
+    }
+
     final authCtrl = Get.find<AuthController>();
     final currentUid = authCtrl.user.value?.uid ?? 'unknown';
     final db = Get.find<DatabaseService>();
@@ -233,26 +266,31 @@ class _OpdDispositionSchedulingBarState
     if (!mounted) return;
 
     final goesHome =
-        _selectedInterval == OpdFollowUpInterval.discharge ||
-        _selectedInterval == OpdFollowUpInterval.prn;
+        interval == OpdFollowUpInterval.discharge ||
+        interval == OpdFollowUpInterval.prn;
+    final returnDate = goesHome ? null : _customFollowUpDate;
 
     final decisionList = await showDialog<List<FollowUpDecision>>(
       context: context,
       builder: (_) => _SignOffDialog(
         patientName: widget.patient.name,
-        summary: switch (_selectedInterval) {
+        summary: switch (interval) {
           OpdFollowUpInterval.discharge =>
             'Disposition: Completed & Discharged from Outpatient Clinic.',
           OpdFollowUpInterval.prn =>
             'Disposition: Outpatient Care as needed (PRN).',
           _ =>
-            _customFollowUpDate == null
+            returnDate == null
                 ? 'Disposition: OPD follow-up.'
-                : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(_customFollowUpDate!)} (${_selectedInterval.label})',
+                : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(returnDate)} (${interval.label})',
         },
-        discharged: _selectedInterval == OpdFollowUpInterval.discharge,
+        discharged: interval == OpdFollowUpInterval.discharge,
         openFollowUps: openFollowUps,
         mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
+        missing: [
+          if (!widget.hasSignedNote) 'No signed consultation note',
+          if (widget.diagnoses.isEmpty) 'No diagnosis recorded',
+        ],
       ),
     );
     if (decisionList == null || !mounted) return;
@@ -278,25 +316,39 @@ class _OpdDispositionSchedulingBarState
           createdAt: at,
           updatedAt: at,
           disposition: disp,
-          scheduledDate: goesHome ? null : _customFollowUpDate,
-          followUpDate: goesHome ? null : _customFollowUpDate,
+          scheduledDate: returnDate,
+          followUpDate: returnDate,
           targetClinicId: widget.encounter.clinicId,
           targetClinicName: widget.encounter.clinicName,
           instructions: notes.isEmpty ? null : notes,
         ),
       );
 
-      // 2. Carried out at once, with what becomes of each open follow-up.
+      // 2. Carried out at once, with what becomes of each open follow-up,
+      // and the plan given to the patient written as the visit's summary in
+      // the same transaction - it used to be a second request after the
+      // visit had closed, which could fail and report the whole sign-off
+      // as failed.
+      final summary = [
+        'Follow-up: ${interval.label}'
+            '${returnDate == null ? '' : ' (${DateFormat('MMM d, yyyy').format(returnDate)})'}',
+        if (notes.isNotEmpty) 'Instructions: $notes',
+      ].join('\n');
       await db.executeEncounterDischarge(
         encounterId: encounterId,
         patientId: widget.patient.id,
         dispositionOrderId: order.id,
         disposition: disp,
         dischargeDateTime: at,
+        dischargeSummary: summary,
         clinicId: widget.encounter.clinicId,
         clinicName: widget.encounter.clinicName,
-        opdFollowUpDate: goesHome ? null : _customFollowUpDate,
-        opdReason: notes.isEmpty ? null : notes,
+        opdFollowUpDate: returnDate,
+        // Why the patient comes back, which the next visit opens with: the
+        // conditions followed up, not the instructions they were given.
+        opdReason: goesHome || widget.diagnoses.isEmpty
+            ? null
+            : 'Follow-up: ${widget.diagnoses.join(', ')}',
         execution: DispositionExecution(
           instructions: notes.isEmpty ? null : notes,
           followUpDecisions: decisionList,
@@ -304,35 +356,13 @@ class _OpdDispositionSchedulingBarState
         executedById: currentUid,
       );
 
-      // Record scheduling note if any notes or intervals specified
-      final dateStr = _customFollowUpDate != null
-          ? DateFormat('MMM d, yyyy').format(_customFollowUpDate!)
-          : 'PRN';
-
-      final entry = ClinicalEntry(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: encounterId,
-        type: ClinicalEntryType.genericNote,
-        authorId: currentUid,
-        authorName: user?.name ?? 'Clinician',
-        authorRole: user?.roleDisplayName ?? 'Clinician',
-        createdAt: at,
-        genericNote: GenericNoteData(
-          title: 'OPD Consultation Disposition & Plan',
-          content:
-              'Follow-up: ${_selectedInterval.label} ($dateStr)\n${notes.isNotEmpty ? 'Instructions: $notes' : ''}',
-          category: 'OPD Disposition',
-        ),
-      );
-      await db.addClinicalEntry(entry);
-
       AppToast.success(
         'Consultation Complete',
         'Consultation signed off successfully',
       );
+      // Leaving the screen is the caller's: popping here as well took the
+      // clinician back two screens.
       widget.onConsultationCompleted?.call();
-      if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
       // The server's words: an undecided follow-up, a missing permission.
       AppToast.error('Sign-Off Error', '$e'.replaceFirst('Bad state: ', ''));
@@ -343,24 +373,17 @@ class _OpdDispositionSchedulingBarState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = context.colors;
+    final chosen = _selectedInterval;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
+        color: colors.card,
+        border: Border(top: BorderSide(color: colors.border)),
       ),
       child: SafeArea(
         top: false,
@@ -368,10 +391,10 @@ class _OpdDispositionSchedulingBarState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Row: Follow-Up Interval Chips & Date Display
+            // Follow-up interval chips and the date they give.
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(
@@ -379,174 +402,100 @@ class _OpdDispositionSchedulingBarState
                   children: [
                     Icon(
                       LucideIcons.calendarClock,
-                      size: 16,
-                      color: theme.colorScheme.primary,
+                      size: AppDimensions.iconSm,
+                      color: colors.accent,
                     ),
-                    const SizedBox(width: 6),
-                    const Text(
-                      'Follow-up:',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Text('Follow-up:', style: context.text.cardTitle),
                   ],
                 ),
                 ...OpdFollowUpInterval.values.map((interval) {
-                  final isSelected = _selectedInterval == interval;
                   return ChoiceChip(
-                    label: Text(
-                      interval.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
-                    selected: isSelected,
-                    color: AppChip.fill(
-                      context,
-                      selected: theme.colorScheme.primary.withValues(
-                        alpha: 0.15,
-                      ),
-                    ),
+                    label: Text(interval.label),
+                    selected: chosen == interval,
                     onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _selectedInterval = interval;
-                          _recomputeFollowUpDate();
-                        });
-                      }
+                      if (selected) _choose(interval);
                     },
                   );
                 }),
                 if (_customFollowUpDate != null)
-                  InkWell(
-                    onTap: _pickCustomDate,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: theme.colorScheme.outlineVariant,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.3),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.calendar,
-                            size: 14,
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            DateFormat(
-                              'EEE, MMM d, yyyy',
-                            ).format(_customFollowUpDate!),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            LucideIcons.pencil,
-                            size: 12,
-                            color: Colors.grey,
-                          ),
-                        ],
-                      ),
+                  ActionChip(
+                    key: const Key('opd-follow-up-date'),
+                    avatar: const Icon(
+                      LucideIcons.calendar,
+                      size: AppDimensions.iconXs,
+                    ),
+                    label: Text(
+                      DateFormat(
+                        'EEE, MMM d, yyyy',
+                      ).format(_customFollowUpDate!),
+                    ),
+                    tooltip: 'Change the date',
+                    onPressed: _pickCustomDate,
+                  ),
+                if (chosen == null)
+                  Text(
+                    'Choose when the patient returns to sign off.',
+                    key: const Key('opd-follow-up-required'),
+                    style: context.text.caption.copyWith(
+                      color: colors.warningStrong,
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.smPlus),
 
-            // Bottom Row: Notes + Escalation Button + Sign-off Button
-            Row(
+            // Instructions, escalation and sign-off.
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppDimensions.formMaxWidth,
+                  ),
                   child: TextField(
                     controller: _followUpNotesCtrl,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: InputDecoration(
-                      // 38px at 100%; taller, not clipped, as the text grows.
-                      constraints: const BoxConstraints(minHeight: 38),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      isDense: true,
                       hintText:
                           'Discharge/Follow-up instructions (e.g. return if fever > 38.5, keep dressing dry)...',
-                      hintStyle: TextStyle(
-                        fontSize: 12,
-                        color: theme.hintColor,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                          color: theme.colorScheme.outlineVariant,
-                        ),
-                      ),
-                      isDense: true,
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
                 OutlinedButton.icon(
                   onPressed: _isSubmitting ? null : _handleEscalate,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFD97706),
-                    side: const BorderSide(color: Color(0xFFD97706)),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                    foregroundColor: colors.warningStrong,
+                    side: BorderSide(color: colors.warningStrong),
                   ),
-                  icon: const Icon(LucideIcons.triangleAlert, size: 16),
-                  label: const Text(
-                    'Escalate',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  icon: const Icon(
+                    LucideIcons.triangleAlert,
+                    size: AppDimensions.iconSm,
                   ),
+                  label: const Text('Escalate'),
                 ),
-                const SizedBox(width: 8),
                 FilledButton.icon(
-                  onPressed: _isSubmitting ? null : _handleSignOff,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
+                  onPressed: _isSubmitting || chosen == null
+                      ? null
+                      : _handleSignOff,
+                  style: AppButtonStyles.filledIn(colors.success),
                   icon: _isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
+                      ? SizedBox.square(
+                          dimension: AppDimensions.iconSm,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: colors.onAccent,
                           ),
                         )
-                      : const Icon(LucideIcons.circleCheck, size: 16),
-                  label: const Text(
-                    'Complete & Sign Off',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                      : const Icon(
+                          LucideIcons.circleCheck,
+                          size: AppDimensions.iconSm,
+                        ),
+                  label: const Text('Complete & Sign Off'),
                 ),
               ],
             ),
@@ -723,12 +672,17 @@ class _SignOffDialog extends StatefulWidget {
   final List<FollowUpActionOrder> openFollowUps;
   final bool mayCancel;
 
+  /// What a complete visit would have and this one does not. Signed off
+  /// only once the clinician says they mean it.
+  final List<String> missing;
+
   const _SignOffDialog({
     required this.patientName,
     required this.summary,
     required this.discharged,
     required this.openFollowUps,
     required this.mayCancel,
+    this.missing = const [],
   });
 
   @override
@@ -738,6 +692,7 @@ class _SignOffDialog extends StatefulWidget {
 class _SignOffDialogState extends State<_SignOffDialog> {
   final _formKey = GlobalKey<FormState>();
   final _decisions = FollowUpDecisionsController();
+  bool _acknowledged = false;
 
   @override
   void dispose() {
@@ -780,6 +735,53 @@ class _SignOffDialogState extends State<_SignOffDialog> {
                     color: widget.discharged ? colors.success : colors.accent,
                   ),
                 ),
+                if (widget.missing.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  AppInset(
+                    key: const Key('opd-sign-off-missing'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final m in widget.missing)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.xs,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  LucideIcons.triangleAlert,
+                                  size: AppDimensions.iconSm,
+                                  color: colors.warningStrong,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Text(m, style: context.text.body),
+                                ),
+                              ],
+                            ),
+                          ),
+                        // Its own Material: the inset's fill would hide the tile's ink.
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            key: const Key('opd-sign-off-acknowledge'),
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: _acknowledged,
+                            onChanged: (v) =>
+                                setState(() => _acknowledged = v ?? false),
+                            title: Text(
+                              'Sign off without them',
+                              style: context.text.body,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (widget.openFollowUps.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
                   FollowUpDecisionsSection(
@@ -800,14 +802,16 @@ class _SignOffDialogState extends State<_SignOffDialog> {
         ),
         FilledButton.icon(
           key: const Key('opd-sign-off-confirm'),
-          onPressed: () {
-            if (_formKey.currentState?.validate() ?? true) {
-              Navigator.pop(
-                context,
-                _decisions.decisionsFor(widget.openFollowUps),
-              );
-            }
-          },
+          onPressed: widget.missing.isNotEmpty && !_acknowledged
+              ? null
+              : () {
+                  if (_formKey.currentState?.validate() ?? true) {
+                    Navigator.pop(
+                      context,
+                      _decisions.decisionsFor(widget.openFollowUps),
+                    );
+                  }
+                },
           icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
           label: const Text('Sign Off & Complete'),
         ),

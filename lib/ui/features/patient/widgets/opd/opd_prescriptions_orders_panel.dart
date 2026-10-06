@@ -1,67 +1,43 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
+import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../../data/models/preset_dose_guard.dart';
+
 import '../allergy_plan_gate.dart';
+import '../order_row.dart';
 import '../preset_dose_check.dart';
-import '../../../../../app/theme/app_theme.dart';
 
-class OpdOrderPreset {
-  final String title;
-  final String subtitle;
-  final ActionCategory category;
-  final String group; // 'Antibiotics', 'Analgesics', 'GI', 'Supplements', 'Labs', 'Imaging'
-  final Color color;
-  final IconData icon;
+/// What a quick order of [kind] places, for its icon and hue.
+ActionCategory _categoryOf(OpdQuickOrderKind kind) => switch (kind) {
+      OpdQuickOrderKind.medication => ActionCategory.medication,
+      OpdQuickOrderKind.laboratory => ActionCategory.laboratory,
+      OpdQuickOrderKind.radiology => ActionCategory.radiology,
+    };
 
-  /// A drug's name, dose, route, frequency and course, as the order takes
-  /// them. A drug without a dose here - an as-needed one, whose interval and
-  /// daily limit a preset cannot carry - opens the order form instead.
-  final String? drug;
-  final String? dose;
-  final String? route;
-  final String? frequency;
-  final String? duration;
-
-  /// Why it is given, when the preset says (an as-needed drug's reason).
-  final String? indication;
-
-  /// Who must not have the fixed dose: see [adultPresetRefusal].
-  final Set<PresetCaution> cautions;
-
-  const OpdOrderPreset({
-    required this.title,
-    required this.subtitle,
-    required this.category,
-    required this.group,
-    required this.color,
-    required this.icon,
-    this.drug,
-    this.dose,
-    this.route,
-    this.frequency,
-    this.duration,
-    this.indication,
-    this.cautions = const {},
-  });
-}
-
-/// OPD Prescriptions & Orders Panel: Provides rapid 1-tap outpatient prescriptions
-/// and diagnostic orders, alongside a live order tracker for the visit.
+/// OPD Prescriptions & Orders Panel: the visit's clinic's quick orders - one
+/// tap for a prescription or an investigation, as the clinic has set them up
+/// (Settings › Outpatient clinics) - and the visit's orders, each with its
+/// result and the next step on it for whoever may take that step.
 class OpdPrescriptionsOrdersPanel extends StatefulWidget {
   final ClinicalService encounter;
   final Patient patient;
   final List<ClinicalAction> actions;
   final bool canEdit;
+
+  /// The encounter's structured lab results, shown on the lab orders.
+  final List<LabResult> labResults;
 
   const OpdPrescriptionsOrdersPanel({
     super.key,
@@ -69,6 +45,7 @@ class OpdPrescriptionsOrdersPanel extends StatefulWidget {
     required this.patient,
     required this.actions,
     this.canEdit = true,
+    this.labResults = const [],
   });
 
   @override
@@ -76,7 +53,8 @@ class OpdPrescriptionsOrdersPanel extends StatefulWidget {
 }
 
 class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPanel> {
-  String _selectedGroup = 'All';
+  static const _all = 'All';
+  String _selectedGroup = _all;
   bool _isPlacingOrder = false;
 
   /// Placing an order needs create_clinical_plan, as place_orders does (the
@@ -88,200 +66,34 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
 
-  static const List<OpdOrderPreset> _presets = [
-    // Oral Antibiotics
-    OpdOrderPreset(
-      title: 'Amoxicillin 500mg',
-      subtitle: 'PO TDS x 5 days (15 caps)',
-      category: ActionCategory.medication,
-      group: 'Antibiotics',
-      color: Color(0xFF0D9488),
-      icon: LucideIcons.pill,
-      drug: 'Amoxicillin',
-      dose: '500 mg',
-      route: 'PO',
-      frequency: 'TID',
-      duration: '5 days',
-    ),
-    OpdOrderPreset(
-      title: 'Ciprofloxacin 500mg',
-      subtitle: 'PO BD x 5 days (10 tabs)',
-      category: ActionCategory.medication,
-      group: 'Antibiotics',
-      color: Color(0xFF0D9488),
-      icon: LucideIcons.pill,
-      drug: 'Ciprofloxacin',
-      cautions: {PresetCaution.notInPregnancy},
-      dose: '500 mg',
-      route: 'PO',
-      frequency: 'BID',
-      duration: '5 days',
-    ),
-    OpdOrderPreset(
-      title: 'Doxycycline 100mg',
-      subtitle: 'PO BD x 7 days (14 caps)',
-      category: ActionCategory.medication,
-      group: 'Antibiotics',
-      color: Color(0xFF0D9488),
-      icon: LucideIcons.pill,
-      drug: 'Doxycycline',
-      cautions: {PresetCaution.notInPregnancy},
-      dose: '100 mg',
-      route: 'PO',
-      frequency: 'BID',
-      duration: '7 days',
-    ),
-
-    // Analgesics
-    OpdOrderPreset(
-      title: 'Paracetamol 1000mg',
-      subtitle: 'PO QDS PRN x 5 days (20 tabs)',
-      category: ActionCategory.medication,
-      group: 'Analgesics',
-      color: Color(0xFF2563EB),
-      icon: LucideIcons.tablets,
-    ),
-    OpdOrderPreset(
-      title: 'Ibuprofen 400mg',
-      subtitle: 'PO TDS with food x 5 days (15 tabs)',
-      category: ActionCategory.medication,
-      group: 'Analgesics',
-      color: Color(0xFF2563EB),
-      icon: LucideIcons.tablets,
-      drug: 'Ibuprofen',
-      dose: '400 mg',
-      route: 'PO',
-      frequency: 'TID',
-      duration: '5 days',
-    ),
-
-    // GI & Rehydration
-    OpdOrderPreset(
-      title: 'Omeprazole 20mg',
-      subtitle: 'PO OD before breakfast x 14 days',
-      category: ActionCategory.medication,
-      group: 'GI',
-      color: Color(0xFFEA580C),
-      icon: LucideIcons.shield,
-      drug: 'Omeprazole',
-      dose: '20 mg',
-      route: 'PO',
-      frequency: 'QD',
-      duration: '14 days',
-    ),
-    OpdOrderPreset(
-      title: 'Oral Rehydration Salts (ORS)',
-      subtitle: '1 sachet in 1L water PO PRN (4 pkts)',
-      category: ActionCategory.medication,
-      group: 'GI',
-      color: Color(0xFFEA580C),
-      icon: LucideIcons.droplets,
-      drug: 'Oral rehydration salts',
-      dose: '1 sachet',
-      route: 'PO',
-      // As much and as often as needed: 'PRN' put four hours between
-      // sachets, and the chart refused the next after a loose stool.
-      frequency: 'AD LIB',
-      indication: 'After each loose stool',
-    ),
-
-    // Supplements & ANC
-    OpdOrderPreset(
-      title: 'Ferrous Sulfate + Folic Acid',
-      subtitle: '200mg/0.4mg PO OD x 30 days',
-      category: ActionCategory.medication,
-      group: 'Supplements',
-      color: Color(0xFFEC4899),
-      icon: LucideIcons.heartHandshake,
-      drug: 'Ferrous sulfate + folic acid',
-      dose: '1 tablet',
-      route: 'PO',
-      frequency: 'QD',
-      duration: '30 days',
-    ),
-    OpdOrderPreset(
-      title: 'Multivitamins Tablet',
-      subtitle: 'PO OD x 30 days (30 tabs)',
-      category: ActionCategory.medication,
-      group: 'Supplements',
-      color: Color(0xFFEC4899),
-      icon: LucideIcons.sun,
-      drug: 'Multivitamins',
-      dose: '1 tablet',
-      route: 'PO',
-      frequency: 'QD',
-      duration: '30 days',
-    ),
-
-    // Outpatient Labs
-    OpdOrderPreset(
-      title: 'Full Blood Count (CBC)',
-      subtitle: 'Hematology routine workup',
-      category: ActionCategory.laboratory,
-      group: 'Labs',
-      color: Color(0xFF7C3AED),
-      icon: LucideIcons.testTubes,
-    ),
-    OpdOrderPreset(
-      title: 'Urinalysis / Dipstick',
-      subtitle: 'Routine urine screening',
-      category: ActionCategory.laboratory,
-      group: 'Labs',
-      color: Color(0xFF7C3AED),
-      icon: LucideIcons.flaskConical,
-    ),
-    OpdOrderPreset(
-      title: 'Malaria RDT',
-      subtitle: 'Rapid blood smear/antigen',
-      category: ActionCategory.laboratory,
-      group: 'Labs',
-      color: Color(0xFF7C3AED),
-      icon: LucideIcons.microscope,
-    ),
-
-    // Outpatient Imaging
-    OpdOrderPreset(
-      title: 'Chest X-Ray (PA View)',
-      subtitle: 'Outpatient diagnostic radiology',
-      category: ActionCategory.radiology,
-      group: 'Imaging',
-      color: Color(0xFF475569),
-      icon: LucideIcons.fileImage,
-    ),
-    OpdOrderPreset(
-      title: 'Pelvic / Obstetric US',
-      subtitle: 'Outpatient ultrasound evaluation',
-      category: ActionCategory.radiology,
-      group: 'Imaging',
-      color: Color(0xFF475569),
-      icon: LucideIcons.scanLine,
-    ),
-  ];
-
-  Future<void> _orderPreset(OpdOrderPreset preset) async {
-    if (!Get.isRegistered<DatabaseService>()) return;
-    // One tap, one order: a second tap while the first is saving is not
-    // another prescription.
-    if (_isPlacingOrder) return;
-    if (preset.category == ActionCategory.medication && preset.dose == null) {
+  /// The encounter's order form, open at [section].
+  void _openOrderForm({ActionCategory section = ActionCategory.laboratory}) =>
       ClinicalPlanFormView.openOrders(
         context,
         encounterId: widget.encounter.id,
         encounter: widget.encounter,
         patient: widget.patient,
-        section: ActionCategory.medication,
+        section: section,
       );
+
+  Future<void> _placeQuickOrder(OpdQuickOrder entry, DrugProduct? product) async {
+    if (!Get.isRegistered<DatabaseService>()) return;
+    // One tap, one order: a second tap while the first is saving is not
+    // another prescription.
+    if (_isPlacingOrder) return;
+    if (entry.opensForm) {
+      _openOrderForm(section: ActionCategory.medication);
       return;
     }
     // A fixed adult dose, for an adult; doxycycline and ciprofloxacin not
     // while pregnancy is possible.
-    if (preset.category == ActionCategory.medication &&
+    if (entry.isMedication &&
         !presetDoseAllowed(
           context,
           patient: widget.patient,
           encounter: widget.encounter,
-          drug: preset.drug ?? preset.title,
-          cautions: preset.cautions,
+          drug: entry.drugName,
+          cautions: entry.cautions,
         )) {
       return;
     }
@@ -294,74 +106,83 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
 
       final currentUserId = auth.user.value?.uid ?? 'clinic_doctor';
       final currentUserName = auth.user.value?.name ?? 'Clinic Doctor';
+      final detail = entry.detail.trim().isEmpty ? null : entry.detail.trim();
 
       final ClinicalAction action;
-      if (preset.category == ActionCategory.medication) {
-        // An outpatient's medicine goes home with them: a prescription the
-        // pharmacy supplies, not doses charted here.
-        final regimen = MedicationActionOrder(
-          id: '',
-          patientId: widget.patient.id,
-          encounterId: widget.encounter.id,
-          planId: '',
-          requestedBy: currentUserName,
-          requestedById: currentUserId,
-          createdAt: now,
-          updatedAt: now,
-          priority: ActionPriority.routine,
-          orderType: 'start',
-          // The preset's own dose, frequency and course: the subtitle used
-          // to be taken for the dose ("PO" of "TDS x 5 days"), once a day,
-          // until discontinued.
-          medication: preset.drug ?? preset.title,
-          dose: preset.dose!,
-          frequency: preset.frequency ?? 'QD',
-          duration: preset.duration,
-          route: preset.route ?? 'PO',
-          // The regimen in words is how it is taken, not why: it used to be
-          // filed as the indication.
-          indication: preset.indication,
-          instructions: preset.subtitle,
-          therapyCategory: TherapyCategory.medication,
-          status: 'active',
-        );
-        action = MedicationActionOrder.fromMedicationOrder(
-          regimen.toMedicationOrder().copyWith(
-            orderKind: MedicationOrderKind.prescription,
-            supplySource: PrescriptionSupply.pharmacy,
-          ),
-          requestedBy: currentUserName,
-          requestedById: currentUserId,
-        );
-      } else if (preset.category == ActionCategory.laboratory) {
-        action = LabActionOrder(
-          id: '',
-          patientId: widget.patient.id,
-          encounterId: widget.encounter.id,
-          planId: '',
-          requestedBy: currentUserName,
-          requestedById: currentUserId,
-          createdAt: now,
-          updatedAt: now,
-          priority: ActionPriority.routine,
-          tests: [preset.title],
-          clinicalNotes: preset.subtitle,
-        );
-      } else {
-        action = RadiologyActionOrder(
-          id: '',
-          patientId: widget.patient.id,
-          encounterId: widget.encounter.id,
-          planId: '',
-          requestedBy: currentUserName,
-          requestedById: currentUserId,
-          createdAt: now,
-          updatedAt: now,
-          priority: ActionPriority.routine,
-          modality: 'Radiology',
-          bodySite: preset.title,
-          clinicalIndication: preset.subtitle,
-        );
+      switch (entry.kind) {
+        case OpdQuickOrderKind.medication:
+          // An outpatient's medicine goes home with them: a prescription the
+          // pharmacy supplies, not doses charted here.
+          final regimen = MedicationActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            planId: '',
+            requestedBy: currentUserName,
+            requestedById: currentUserId,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.routine,
+            orderType: 'start',
+            // The quick order's own dose, frequency and course: the detail
+            // line used to be taken for the dose ("PO" of "TDS x 5 days"),
+            // once a day, until discontinued.
+            medication: entry.drugName,
+            dose: entry.dose!,
+            frequency: entry.frequency ?? 'QD',
+            duration: entry.duration,
+            route: entry.route ?? product?.defaultRoute ?? 'PO',
+            // The regimen in words is how it is taken, not why: it used to be
+            // filed as the indication.
+            indication: entry.indication,
+            instructions: detail,
+            therapyCategory: TherapyCategory.medication,
+            status: 'active',
+          );
+          var prescription = regimen.toMedicationOrder().copyWith(
+                orderKind: MedicationOrderKind.prescription,
+                supplySource: PrescriptionSupply.pharmacy,
+              );
+          if (product != null) {
+            prescription = prescription.copyWith(
+              drugProductId: product.id,
+              formulation: product.formulation,
+            );
+          }
+          action = MedicationActionOrder.fromMedicationOrder(
+            prescription,
+            requestedBy: currentUserName,
+            requestedById: currentUserId,
+          );
+        case OpdQuickOrderKind.laboratory:
+          action = LabActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            planId: '',
+            requestedBy: currentUserName,
+            requestedById: currentUserId,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.routine,
+            tests: entry.tests.isEmpty ? [entry.label] : List.of(entry.tests),
+            clinicalNotes: detail,
+          );
+        case OpdQuickOrderKind.radiology:
+          action = RadiologyActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            planId: '',
+            requestedBy: currentUserName,
+            requestedById: currentUserId,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.routine,
+            modality: entry.modality ?? 'Radiology',
+            bodySite: entry.bodySite ?? entry.label,
+            clinicalIndication: detail,
+          );
       }
 
       // Among the encounter's orders outside a plan, not a plan of its own
@@ -377,285 +198,234 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       if (saved == null) return;
 
       if (mounted) {
-        AppToast.snackbar(
-          'Order Placed',
-          '${preset.title} added to outpatient chart',
-          backgroundColor: const Color(0xFF10B981),
-          colorText: Colors.white,
-        );
+        AppToast.success('Order placed', '${entry.label} added to the visit');
       }
     } catch (e) {
       if (mounted) {
-        AppToast.snackbar('Order Error', 'Failed to place order: $e', backgroundColor: Colors.red, colorText: Colors.white);
+        AppToast.error('Order not placed', 'Could not place ${entry.label}: $e');
       }
     } finally {
       if (mounted) setState(() => _isPlacingOrder = false);
     }
   }
 
-  Future<void> _completeAction(ClinicalAction action) async {
-    try {
-      final db = Get.find<DatabaseService>();
-      await db.updateActionStatus(
-        collectionName: action.actionCategory.collectionName,
-        actionId: action.id,
-        newStatus: 'completed',
-      );
-      if (mounted) {
-        AppToast.snackbar('Dispensed / Completed', '${action.title} marked complete', backgroundColor: const Color(0xFF10B981), colorText: Colors.white);
-      }
-    } catch (e) {
-      if (mounted) {
-        AppToast.snackbar('Error', 'Could not update status: $e', backgroundColor: Colors.red, colorText: Colors.white);
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppSectionHeader(
+                icon: LucideIcons.pill,
+                title: 'Outpatient Prescriptions & Orders',
+                tintTitle: false,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (Get.isRegistered<PatientController>())
+                Obx(() {
+                  final patients = Get.find<PatientController>();
+                  final clinicId = widget.encounter.clinicId;
+                  final clinic = clinicId == null
+                      ? null
+                      : patients.outpatientClinics.firstWhereOrNull((c) => c.id == clinicId);
+                  return _quickOrders(context, clinic, patients.drugProducts.toList());
+                })
+              else
+                _quickOrders(context, null, const []),
+              if (_canOrder) ...[
+                const SizedBox(height: AppSpacing.md),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const Key('opd-full-order-form'),
+                    onPressed: () => _openOrderForm(),
+                    icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                    label: const Text('Full order form'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.mdPlus),
+        _orderList(context),
+      ],
+    );
+  }
 
-    final filteredPresets = _selectedGroup == 'All'
-        ? _presets
-        : _presets.where((p) => p.group == _selectedGroup).toList();
+  /// The clinic's quick orders under their group chips, or why there are
+  /// none.
+  Widget _quickOrders(
+    BuildContext context,
+    OutpatientClinic? clinic,
+    List<DrugProduct> products,
+  ) {
+    final entries = clinic?.quickOrders ?? const <OpdQuickOrder>[];
+    if (entries.isEmpty) {
+      return AppEmptyState(
+        key: const Key('opd-quick-orders-empty'),
+        icon: LucideIcons.zap,
+        title: clinic == null
+            ? 'No quick orders for this visit'
+            : 'No quick orders set up for this clinic',
+        message: clinic == null
+            ? 'This visit is not booked to a clinic. Use the full order form.'
+            : 'An administrator sets them up in Settings › Outpatient clinics. '
+                'Use the full order form meanwhile.',
+      );
+    }
+
+    // In the order the clinic lists them.
+    final groups = <String>{
+      for (final e in entries)
+        if (e.group.trim().isNotEmpty) e.group.trim(),
+    }.toList();
+    final selected = groups.contains(_selectedGroup) ? _selectedGroup : _all;
+    final shown = selected == _all
+        ? entries
+        : entries.where((e) => e.group.trim() == selected).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Presets Card
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
-          ),
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(LucideIcons.pill, size: 18, color: Color(0xFF0D9488)),
-                        SizedBox(width: 8),
-                        Text(
-                          'Outpatient Prescriptions & Orders',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    if (_canOrder)
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          ClinicalPlanFormView.openOrders(
-                            context,
-                            encounterId: widget.encounter.id,
-                            encounter: widget.encounter,
-                            patient: widget.patient,
-                          );
-                        },
-                        icon: const Icon(LucideIcons.plus, size: 13),
-                        label: const Text('Custom Order'),
-                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 11)),
-                      ),
-                  ],
+        if (groups.length > 1) ...[
+          Wrap(
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xsPlus,
+            children: [
+              for (final group in [_all, ...groups])
+                ChoiceChip(
+                  key: Key('opd-quick-group-$group'),
+                  label: Text(group),
+                  selected: selected == group,
+                  onSelected: (_) => setState(() => _selectedGroup = group),
+                  visualDensity: VisualDensity.compact,
                 ),
-                const SizedBox(height: 12),
-
-                // Category Filter Pills
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: ['All', 'Antibiotics', 'Analgesics', 'GI', 'Supplements', 'Labs', 'Imaging'].map((grp) {
-                      final isSelected = _selectedGroup == grp;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(grp, style: const TextStyle(fontSize: 11)),
-                          selected: isSelected,
-                          onSelected: (_) => setState(() => _selectedGroup = grp),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Presets Grid
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: filteredPresets.map((preset) {
-                    return InkWell(
-                      onTap: _canOrder && !_isPlacingOrder ? () => _orderPreset(preset) : null,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: preset.color.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: preset.color.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(preset.icon, size: 14, color: preset.color),
-                            const SizedBox(width: 6),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(preset.title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: preset.color)),
-                                Text(preset.subtitle, style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
+            ],
           ),
-        ),
-        const SizedBox(height: 14),
-
-        // Live Encounter Orders Tracker
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
-          ),
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(LucideIcons.listOrdered, size: 16, color: AppTheme.action),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Clinic Orders & Prescriptions (${widget.actions.length})',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${widget.actions.where((a) => a.isCompleted).length} Dispensed / Completed',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                if (widget.actions.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Center(
-                      child: Text(
-                        'No prescriptions or investigations ordered yet for this visit',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-                      ),
-                    ),
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: widget.actions.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, idx) {
-                      final act = widget.actions[idx];
-                      final isDone = act.isCompleted;
-
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: isDone
-                                    ? const Color(0xFF10B981).withValues(alpha: 0.1)
-                                    : const Color(0xFF2563EB).withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                isDone ? LucideIcons.check : LucideIcons.clock,
-                                size: 14,
-                                color: isDone ? const Color(0xFF10B981) : const Color(0xFF2563EB),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    act.title,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      decoration: isDone ? TextDecoration.lineThrough : null,
-                                      color: isDone ? Colors.grey : null,
-                                    ),
-                                  ),
-                                  if (act.description != null && act.description!.isNotEmpty)
-                                    Text(
-                                      act.description!,
-                                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: isDone
-                                    ? const Color(0xFF10B981).withValues(alpha: 0.1)
-                                    : const Color(0xFFF59E0B).withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                isDone ? 'COMPLETED' : 'ORDERED',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDone ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                                ),
-                              ),
-                            ),
-                            // A standing order is discontinued, never done.
-                            if (!isDone && widget.canEdit && !isStandingOrder(act)) ...[
-                              const SizedBox(width: 8),
-                              IconButton(
-                                icon: const Icon(LucideIcons.checkCircle2, size: 18, color: Color(0xFF10B981)),
-                                tooltip: 'Mark Dispensed / Done',
-                                onPressed: () => _completeAction(act),
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final entry in shown) _quickOrderTile(context, entry, products),
+          ],
         ),
       ],
+    );
+  }
+
+  Widget _quickOrderTile(
+    BuildContext context,
+    OpdQuickOrder entry,
+    List<DrugProduct> products,
+  ) {
+    final colors = context.colors;
+    final text = context.text;
+    final category = _categoryOf(entry.kind);
+    final match = entry.formularyMatch(products);
+    final listed = match.listed;
+    final hue = listed ? category.color : colors.textDisabled;
+    final onTap = listed && _canOrder && !_isPlacingOrder
+        ? () => _placeQuickOrder(entry, match.product)
+        : null;
+
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: AppCard(
+        key: Key('opd-quick-order-${entry.id}'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.smPlus,
+          vertical: AppSpacing.sm,
+        ),
+        radius: AppRadius.button,
+        color: listed ? AppColors.tint(hue) : colors.fill,
+        borderColor: listed ? AppColors.tintBorder(hue) : colors.border,
+        onTap: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xxs),
+              child: Icon(category.icon, size: AppDimensions.iconXs, color: hue),
+            ),
+            const SizedBox(width: AppSpacing.xsPlus),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    entry.label,
+                    style: text.cardTitle.copyWith(
+                      color: listed ? hue : colors.textDisabled,
+                    ),
+                  ),
+                  if (entry.detail.trim().isNotEmpty)
+                    Text(
+                      entry.detail,
+                      style: text.caption.copyWith(
+                        color: listed ? colors.textMuted : colors.textDisabled,
+                      ),
+                    ),
+                  if (!listed)
+                    Text(
+                      'Not in the formulary',
+                      key: Key('opd-quick-order-unlisted-${entry.id}'),
+                      style: text.caption.copyWith(color: colors.warningStrong),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The visit's orders, each as the Orders tab shows it: its result once
+  /// there is one, and only the next step the viewer may take.
+  Widget _orderList(BuildContext context) {
+    final actions = widget.actions;
+    final done = actions.where((a) => a.isCompleted).length;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSectionHeader(
+            icon: LucideIcons.listOrdered,
+            title: 'Clinic Orders & Prescriptions',
+            tintTitle: false,
+            subtitle: actions.isEmpty ? null : '$done of ${actions.length} completed',
+            trailing: AppBadge.neutral(context, '${actions.length}'),
+          ),
+          const SizedBox(height: AppSpacing.smPlus),
+          if (actions.isEmpty)
+            const AppEmptyState(
+              icon: LucideIcons.clipboardList,
+              title: 'Nothing ordered yet',
+              message: 'No prescriptions or investigations ordered yet for this visit',
+            )
+          else
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              OrderRow(
+                key: Key('opd-order-${actions[i].id}'),
+                action: actions[i],
+                patient: widget.patient,
+                encounter: widget.encounter,
+                labResults: widget.labResults,
+                compact: true,
+              ),
+            ],
+        ],
+      ),
     );
   }
 }

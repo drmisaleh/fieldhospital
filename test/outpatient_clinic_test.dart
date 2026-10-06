@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 
 void main() {
@@ -52,6 +53,81 @@ void main() {
       final sameDay = monWedClinic.getNextAvailableDate(monday);
 
       expect(sameDay, equals(monday));
+    });
+  });
+
+  group('quick orders', () {
+    final clinic = OutpatientClinic(
+      id: 'clinic_1',
+      name: 'General OPD',
+      code: 'OPD-GEN',
+      availableDays: const [1, 2],
+      startTime: '08:00',
+      endTime: '14:00',
+      createdAt: DateTime.utc(2026, 1, 1),
+      quickOrders: const [
+        OpdQuickOrder(
+          id: 'omeprazole-20',
+          kind: OpdQuickOrderKind.medication,
+          group: 'GI',
+          label: 'Omeprazole 20 mg',
+          drug: 'Omeprazole',
+          dose: '20 mg',
+          route: 'PO',
+          frequency: 'QD',
+          duration: '14 days',
+        ),
+        OpdQuickOrder(
+          id: 'malaria-rdt',
+          kind: OpdQuickOrderKind.laboratory,
+          group: 'Labs',
+          label: 'Malaria RDT',
+          tests: ['Malaria RDT'],
+        ),
+      ],
+    );
+
+    test('none by default', () {
+      expect(
+        OutpatientClinic(
+          id: 'c',
+          name: 'n',
+          code: 'c',
+          availableDays: const [],
+          startTime: '08:00',
+          endTime: '14:00',
+          createdAt: DateTime(2026),
+        ).quickOrders,
+        isEmpty,
+      );
+    });
+
+    test('saved as quickOrders, which the service writes to quick_orders', () {
+      final map = clinic.toMap();
+      expect(map['quickOrders'], [
+        for (final q in clinic.quickOrders) q.toMap(),
+      ]);
+      final back = OutpatientClinic.fromMap(map);
+      expect(back.quickOrders.map((q) => q.id), ['omeprazole-20', 'malaria-rdt']);
+      expect(back.quickOrders.first.dose, '20 mg');
+      expect(back.quickOrders.last.tests, ['Malaria RDT']);
+    });
+
+    test('read from a row by either key, and leniently', () {
+      final row = Map<String, dynamic>.from(clinic.toMap())
+        ..remove('quickOrders')
+        ..['quick_orders'] = [
+          {'id': 'cbc', 'kind': 'laboratory', 'label': 'CBC', 'tests': ['CBC']},
+          {'kind': 'unknown', 'label': 'skipped'},
+        ];
+      expect(OutpatientClinic.fromMap(row).quickOrders.single.id, 'cbc');
+      final noKey = Map<String, dynamic>.from(clinic.toMap())..remove('quickOrders');
+      expect(OutpatientClinic.fromMap(noKey).quickOrders, isEmpty);
+    });
+
+    test('copyWith replaces them, and keeps them otherwise', () {
+      expect(clinic.copyWith(name: 'x').quickOrders.length, 2);
+      expect(clinic.copyWith(quickOrders: const []).quickOrders, isEmpty);
     });
   });
 }

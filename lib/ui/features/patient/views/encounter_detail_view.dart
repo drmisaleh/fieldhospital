@@ -24,15 +24,8 @@ import '../widgets/charts/charts_tab_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../widgets/maternity/maternity_tab.dart';
-import '../widgets/burns_tab.dart';
 import '../../../../data/models/clinical_module.dart';
-import '../widgets/pathways/stoma_pathway_tab.dart';
-import '../widgets/pathways/stump_pathway_tab.dart';
-import '../widgets/pathways/physio_pathway_tab.dart';
-import '../widgets/pathways/mhpss_pathway_tab.dart';
-import '../widgets/trauma_tab.dart';
-import '../widgets/pediatrics_tab.dart';
+import '../widgets/clinical_module_page.dart';
 import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
 import '../../mci/widgets/mci_encounter_orders_disposition_tab.dart';
 import '../models/encounter_timeline_models.dart';
@@ -304,32 +297,17 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }
 
   /// The page a module's tab shows. Only modules whose definition names a tab
-  /// reach here, so anything without one is a bug rather than a blank page -
-  /// but return an empty box rather than throwing in a clinician's face.
+  /// reach here; [ClinicalModulePage] holds the one switch from module to
+  /// page, which the OPD screen opens too.
   Widget _buildModuleTab(
     ClinicalModule module,
     Patient patient,
     ClinicalService encounter,
-  ) {
-    switch (module) {
-      case ClinicalModule.maternity:
-        return MaternityTab(patient: patient, encounter: encounter);
-      case ClinicalModule.stomaClosure:
-        return StomaPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.stumpRevision:
-        return StumpPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.burns:
-        return BurnsTab(patient: patient, encounter: encounter);
-      case ClinicalModule.trauma:
-        return TraumaTab(patient: patient, encounter: encounter);
-      case ClinicalModule.pediatrics:
-        return PediatricsTab(patient: patient, encounter: encounter);
-      case ClinicalModule.physiotherapy:
-        return PhysioPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.mhpss:
-        return MhpssPathwayTab(patient: patient, encounter: encounter);
-    }
-  }
+  ) => ClinicalModulePage(
+    module: module,
+    patient: patient,
+    encounter: encounter,
+  );
 
   /// Moves to [tab] by its position on screen, not its enum index: the tabs
   /// after the fixed six come and go, so the two are not the same number.

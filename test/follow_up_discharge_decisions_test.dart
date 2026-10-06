@@ -65,6 +65,8 @@ class _SignOffDb extends MockDatabaseService {
   final placed = <ClinicalAction>[];
   DispositionExecution? executed;
   String? executedOrderId;
+  String? executedSummary;
+  String? executedReason;
   bool updatedEncounter = false;
 
   @override
@@ -115,6 +117,8 @@ class _SignOffDb extends MockDatabaseService {
   }) async {
     executedOrderId = dispositionOrderId;
     executed = execution;
+    executedSummary = dischargeSummary;
+    executedReason = opdReason;
   }
 
   @override
@@ -256,11 +260,24 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.lightTheme,
       home: Scaffold(
-        bottomNavigationBar: OpdDispositionSchedulingBar(encounter: encounter, patient: patient),
+        bottomNavigationBar: OpdDispositionSchedulingBar(
+          encounter: encounter,
+          patient: patient,
+          hasSignedNote: true,
+          diagnoses: const ['Wound infection'],
+        ),
       ),
     ));
     await tester.pumpAndSettle();
 
+    // Nothing is chosen for the clinician: sign-off waits for a follow-up.
+    expect(find.byKey(const Key('opd-follow-up-required')), findsOneWidget);
+    await tester.tap(find.text('Complete & Sign Off'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('follow-up-decisions')), findsNothing);
+
+    await tester.tap(find.text('2 Weeks'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Complete & Sign Off'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('follow-up-decisions')), findsOneWidget);
@@ -278,11 +295,98 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
 
     final order = db.placed.single as DispositionActionOrder;
-    expect(order.disposition, EncounterDisposition.scheduleOpd, reason: 'two weeks, by default');
+    expect(order.disposition, EncounterDisposition.scheduleOpd, reason: 'two weeks, as chosen');
     expect(order.targetClinicId, 'c1');
     expect(db.executedOrderId, 'disp-new');
     expect(db.executed!.followUpDecisions!.single.toMap(), {'actionId': 'f1', 'decision': 'keep'});
     expect(db.updatedEncounter, isFalse, reason: 'guard_encounter_transitions refuses that');
+    // The plan given to the patient travels with the discharge, in its
+    // transaction; the next visit opens with what it follows up.
+    expect(db.executedSummary, startsWith('Follow-up: 2 Weeks'));
+    expect(db.executedReason, 'Follow-up: Wound infection');
+  });
+
+  group('OPD sign-off checks', () {
+    final patient = Patient(
+      id: 'p1',
+      name: 'Amina Yusuf',
+      dateOfBirth: DateTime(1990),
+      nationalId: 'N1',
+      gender: Gender.female,
+      phoneNumbers: const [],
+      createdAt: _now,
+      updatedAt: _now,
+    );
+    final encounter = ClinicalService(
+      id: 'opd1',
+      patientId: 'p1',
+      type: ServiceType.opd,
+      timestamp: _now,
+    );
+
+    Future<_SignOffDb> pump(
+      WidgetTester tester, {
+      bool signed = false,
+      int drafts = 0,
+      List<String> diagnoses = const [],
+    }) async {
+      final db = _SignOffDb();
+      Get.put<DatabaseService>(db);
+      Get.put<AuthController>(_FakeAuth());
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          bottomNavigationBar: OpdDispositionSchedulingBar(
+            encounter: encounter,
+            patient: patient,
+            hasSignedNote: signed,
+            unsignedDraftCount: drafts,
+            diagnoses: diagnoses,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discharge / Finished'));
+      await tester.pumpAndSettle();
+      return db;
+    }
+
+    testWidgets('an unsigned draft note stops sign-off before anything is asked', (tester) async {
+      final db = await pump(tester, signed: true, drafts: 1, diagnoses: const ['Cellulitis']);
+      await tester.tap(find.text('Complete & Sign Off'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('opd-sign-off-confirm')), findsNothing);
+      expect(db.placed, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('no signed note and no diagnosis is signed off only when the clinician says so',
+        (tester) async {
+      final db = await pump(tester);
+      await tester.tap(find.text('Complete & Sign Off'));
+      await tester.pumpAndSettle();
+      expect(find.text('No signed consultation note'), findsOneWidget);
+      expect(find.text('No diagnosis recorded'), findsOneWidget);
+      final confirm = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Sign Off & Complete'),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+      );
+      expect(confirm.onPressed, isNull);
+
+      await tester.tap(find.byKey(const Key('opd-sign-off-acknowledge')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('opd-sign-off-confirm')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      expect((db.placed.single as DispositionActionOrder).disposition,
+          EncounterDisposition.dischargeHome);
+      expect(db.executedReason, isNull, reason: 'nobody comes back');
+    });
   });
 
   testWidgets('OPD escalation orders the disposition, then carries it out in the discharge dialog',
