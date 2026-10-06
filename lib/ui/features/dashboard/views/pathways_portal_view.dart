@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/clinical_module.dart';
+import '../../../../data/models/fracture.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
@@ -33,7 +34,7 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { stoma, stump, maternity, physio, mhpss }
+enum _PathwayList { stoma, stump, maternity, physio, mhpss, fractures }
 
 enum _MaternityPhaseFilter {
   all('All pregnancies'),
@@ -57,6 +58,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   /// null = every phase.
   StomaStatus? _stomaPhase;
   StumpStatus? _stumpPhase;
+  FractureStatus? _fracturePhase;
   _MaternityPhaseFilter _maternityPhase = _MaternityPhaseFilter.all;
 
   static final _date = DateFormat('d MMM yyyy');
@@ -77,6 +79,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           _list = _PathwayList.physio;
         } else if (listParam == 'mhpss' && _list != _PathwayList.mhpss) {
           _list = _PathwayList.mhpss;
+        } else if (listParam == 'fractures' &&
+            _list != _PathwayList.fractures) {
+          _list = _PathwayList.fractures;
         }
       }
     } catch (_) {
@@ -128,6 +133,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
       final stoma = _stomaRows();
       final stump = _stumpRows();
       final maternity = _maternityRows();
+      final fractures = _fractureRows();
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -139,12 +145,12 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             const Text(
               'Hospital-wide longitudinal registries carrying patients between encounters: '
               'stomas awaiting takedown, residual limbs undergoing prosthetic rehabilitation, '
-              'and active antenatal pregnancies.',
+              'active antenatal pregnancies, and fractures still being treated.',
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 20),
             _listPicker(stoma.length, stump.length, maternity.length,
-                _physioRows().length, _mhpssRows().length),
+                _physioRows().length, _mhpssRows().length, fractures.length),
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
@@ -166,6 +172,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               ..._buildPhysio(_physioRows())
             else if (_list == _PathwayList.mhpss)
               ..._buildMhpss(_mhpssRows())
+            else if (_list == _PathwayList.fractures)
+              ..._buildFractures(fractures)
             else
               ..._buildMaternity(maternity),
           ],
@@ -175,7 +183,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   }
 
   Widget _listPicker(int stomaCount, int stumpCount, int maternityCount,
-      int physioCount, int mhpssCount) {
+      int physioCount, int mhpssCount, int fractureCount) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -227,7 +235,143 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           color: AppChip.fill(context, selected: ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.mhpss),
         ),
+        ChoiceChip(
+          key: const Key('pathways-list-fractures'),
+          avatar: Icon(ClinicalModule.orthopaedics.definition.icon,
+              size: AppDimensions.iconXs,
+              color: ClinicalModule.orthopaedics.definition.accent),
+          label: Text('Fractures ($fractureCount)'),
+          selected: _list == _PathwayList.fractures,
+          color: AppChip.fill(context,
+              selected: AppColors.tint(
+                  ClinicalModule.orthopaedics.definition.accent)),
+          onSelected: (_) => setState(() => _list = _PathwayList.fractures),
+        ),
       ],
+    );
+  }
+
+  // --- Fractures -----------------------------------------------------------
+  //
+  // Every fracture still being treated, hospital-wide (20261128200000): the
+  // fixators and casts the hospital carries between ward and clinic. A pin
+  // site overdue for care comes first - it is the one thing on this list a
+  // nurse can fix today - then a fracture that is not healing as it should,
+  // then the open ones, then whoever has been carried longest.
+
+  static const _healingProblems = {
+    FractureStatus.delayedUnion,
+    FractureStatus.nonUnion,
+    FractureStatus.malunion,
+  };
+
+  /// Whether any device on [fracture] is past its pin-site care.
+  bool _pinCareOverdue(Fracture fracture, DateTime now) =>
+      patientCtrl.pinnedFixations.any((x) =>
+          x.fractureId == fracture.id &&
+          (x.pinCareDueAt?.isBefore(now) ?? false));
+
+  DateTime _fractureSince(Fracture f) => f.injuredOn ?? f.createdAt;
+
+  List<Fracture> _fractureRows() {
+    final now = DateTime.now();
+    final rows = patientCtrl.openFractures.where((f) {
+      if (_fracturePhase != null && f.status != _fracturePhase) return false;
+      return _matches(_patientFor(f.patientId),
+          '${f.label} ${f.openSummary} ${f.status.label} ${f.notes ?? ''}');
+    }).toList();
+    int rank(Fracture f) => _pinCareOverdue(f, now)
+        ? 0
+        : _healingProblems.contains(f.status)
+            ? 1
+            : f.isOpen
+                ? 2
+                : 3;
+    rows.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      return byRank != 0
+          ? byRank
+          : _fractureSince(a).compareTo(_fractureSince(b));
+    });
+    return rows;
+  }
+
+  List<Widget> _buildFractures(List<Fracture> rows) {
+    final colors = context.colors;
+    final now = DateTime.now();
+    final all = patientCtrl.openFractures;
+    final open = all.where((f) => f.isOpen).length;
+    final problems =
+        all.where((f) => _healingProblems.contains(f.status)).length;
+    final overdue = all.where((f) => _pinCareOverdue(f, now)).length;
+    final accent = ClinicalModule.orthopaedics.definition.accent;
+
+    return [
+      _summaryRow([
+        _Tile('Being treated', '${all.length}', LucideIcons.bone, accent),
+        _Tile('Open fractures', '$open', LucideIcons.triangleAlert,
+            colors.dangerStrong),
+        _Tile('Not healing well', '$problems', LucideIcons.activity,
+            colors.warningStrong),
+        _Tile('Pin care overdue', '$overdue', LucideIcons.alarmClock,
+            overdue > 0 ? colors.dangerStrong : colors.textMuted),
+      ]),
+      const SizedBox(height: AppSpacing.lg),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          _phaseChip('All', _fracturePhase == null,
+              () => setState(() => _fracturePhase = null), accent),
+          for (final s in FractureStatus.values)
+            if (!s.isEnd)
+              _phaseChip(s.label, _fracturePhase == s,
+                  () => setState(() => _fracturePhase = s), accent),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      if (rows.isEmpty)
+        const _Empty('No fracture is being treated.')
+      else
+        for (final f in rows) _fractureRow(f, accent, now),
+    ];
+  }
+
+  Widget _fractureRow(Fracture f, Color accent, DateTime now) {
+    final colors = context.colors;
+    final patient = _patientFor(f.patientId);
+    final on = [
+      for (final x in patientCtrl.pinnedFixations)
+        if (x.fractureId == f.id) x.method.label,
+    ];
+    return KeyedSubtree(
+      key: ValueKey('pathway-fracture-${f.id}'),
+      child: _PathwayRow(
+        accent: accent,
+        icon: ClinicalModule.orthopaedics.definition.icon,
+        title: patient?.name ?? 'Unknown patient',
+        subtitle: [
+          f.label,
+          if (f.injuredOn != null) 'injured ${_date.format(f.injuredOn!)}',
+          if (on.isNotEmpty) on.join(', '),
+        ].join(' · '),
+        waitedDays: _daysSince(_fractureSince(f)),
+        chips: [
+          if (_pinCareOverdue(f, now))
+            _RowChip('Pin care overdue', colors.dangerStrong,
+                LucideIcons.alarmClock),
+          _RowChip(f.openSummary,
+              f.isOpen ? colors.dangerStrong : colors.textMuted, null),
+          _RowChip(
+            f.status.label,
+            _healingProblems.contains(f.status) ? colors.warningStrong : accent,
+            null,
+          ),
+          _RowChip(f.weightBearing.short, colors.accent,
+              LucideIcons.footprints),
+        ],
+        onTap: () => _open(f.patientId, ClinicalModule.orthopaedics),
+      ),
     );
   }
 
