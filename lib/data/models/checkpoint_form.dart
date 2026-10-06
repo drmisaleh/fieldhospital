@@ -1182,14 +1182,20 @@ class CheckpointFormDue {
         const enc = CheckpointSourceType.encounter;
         switch (t.event) {
           case CheckpointEvent.arrival:
-            hit(f, enc, null, null, suggested);
+            // A visit still booked has not arrived.
+            if (encounter.isAdmissionScheduled != true) {
+              hit(f, enc, null, null, suggested);
+            }
           case CheckpointEvent.triage:
             if (encounter.triageLevel != null) {
               hit(f, enc, null, null, suggested);
             }
           case CheckpointEvent.admission:
+            // An outpatient visit is never admitted: its
+            // admissionDateTime holds the booking.
             if (encounter.type == ServiceType.admission ||
-                encounter.admissionDateTime != null) {
+                (encounter.admissionDateTime != null &&
+                    encounter.type != ServiceType.opd)) {
               hit(f, enc, null, null, suggested);
             }
           case CheckpointEvent.joinedServiceLine:

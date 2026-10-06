@@ -686,9 +686,15 @@ class SupabaseDatabaseService implements DatabaseService {
     'cancelReason',
   };
 
+  /// An insert may name the attending (the booking dialog does); the
+  /// server's guard checks they write plans, or names the creator. After
+  /// that it changes only through set_encounter_attending.
+  static final Set<String> _encounterInsertReadOnly =
+      _encounterReadOnly.difference({'attendingId'});
+
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
-    final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
+    final row = _toRow(encounter.toMap(), drop: _encounterInsertReadOnly);
     final inserted = await _db
         .from('encounters')
         .insert(row)

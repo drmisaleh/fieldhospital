@@ -1,5 +1,5 @@
 // Which checkpoint forms an encounter owes, worked out as
-// checkpoint_forms_due_for works it out (20261115100000), and a discharge
+// checkpoint_forms_due_for works it out (20261115100000, 20261120100000), and a discharge
 // held until the required ones are signed.
 
 import 'package:flutter/material.dart';
@@ -127,6 +127,36 @@ void main() {
         result.every((d) => d.sourceType == CheckpointSourceType.encounter),
         isTrue,
       );
+    });
+
+    test('an outpatient visit is never admitted, and arrives at check-in', () {
+      final forms = [
+        _form('arrival', const [
+          CheckpointTrigger(event: CheckpointEvent.arrival),
+        ]),
+        _form('admitted', const [
+          CheckpointTrigger(event: CheckpointEvent.admission),
+        ]),
+      ];
+      List<String> codes(ClinicalService visit) => CheckpointFormDue.evaluate(
+        encounter: visit,
+        forms: forms,
+        responses: const [],
+        actions: const [],
+      ).map((d) => d.formCode).toList();
+
+      // Checked in: the booking is kept in admissionDateTime.
+      final checkedIn = ClinicalService(
+        id: 'o1',
+        patientId: 'p1',
+        type: ServiceType.opd,
+        timestamp: DateTime.utc(2026, 10, 6, 9, 20),
+        admissionDateTime: DateTime.utc(2026, 10, 6, 9),
+      );
+      expect(codes(checkedIn), ['arrival']);
+
+      final booked = checkedIn.copyWith(isAdmissionScheduled: true);
+      expect(codes(booked), isEmpty);
     });
 
     test('an operation, once each, matched on its procedures', () {

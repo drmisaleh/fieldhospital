@@ -288,6 +288,119 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     return !DateUtils.isSameDay(selectedDateTime, now) && selectedDateTime.isAfter(now);
   }
 
+  /// Saves the vitals, measurements, complaint, impression and plan typed on
+  /// the form to encounter [encId] - for a new encounter, and for a booked
+  /// one being checked in.
+  Future<void> _recordArrivalEntries(
+    String encId, {
+    required ServiceType visitType,
+    required DateTime takenAt,
+    required String? allergies,
+  }) async {
+    final patientCtrl = Get.find<PatientController>();
+    final activeUser = Get.find<AuthController>().user.value;
+
+    if (bpCtrl.text.isNotEmpty || hrCtrl.text.isNotEmpty || tempCtrl.text.isNotEmpty || spo2Ctrl.text.isNotEmpty) {
+      await patientCtrl.addVitalEntry(
+        VitalEntry(
+          id: '',
+          patientId: patientId,
+          encounterId: encId,
+          timestamp: takenAt,
+          bloodPressure: bpCtrl.text.isNotEmpty ? bpCtrl.text.trim() : null,
+          heartRate: int.tryParse(hrCtrl.text.trim()),
+          temperature: double.tryParse(tempCtrl.text.trim()),
+          spo2: int.tryParse(spo2Ctrl.text.trim()),
+          createdBy: activeUser?.uid,
+        ),
+      );
+    }
+
+    if (weightCtrl.text.isNotEmpty || heightCtrl.text.isNotEmpty || muacCtrl.text.isNotEmpty) {
+      await patientCtrl.addAnthropometricMeasurement(
+        AnthropometricMeasurement(
+          id: '',
+          patientId: patientId,
+          encounterId: encId,
+          timestamp: takenAt,
+          weight: double.tryParse(weightCtrl.text.trim()),
+          height: double.tryParse(heightCtrl.text.trim()),
+          muac: double.tryParse(muacCtrl.text.trim()),
+          recordedById: activeUser?.uid,
+        ),
+      );
+    }
+
+    // Automatically seed structured clinical entries if notes entered (skip chief complaint for ER visits)
+    if (visitType != ServiceType.er && complaintCtrl.text.trim().isNotEmpty) {
+      await patientCtrl.addClinicalEntry(
+        ClinicalEntry(
+          id: '',
+          encounterId: encId,
+          patientId: patientId,
+          type: ClinicalEntryType.initialAssessment,
+          authorId: activeUser?.uid ?? '',
+          authorName: activeUser?.name ?? '',
+          authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
+          authorDepartment: visitType.displayName,
+          createdAt: DateTime.now(),
+          initialAssessment: InitialAssessmentData(
+            chiefComplaint: complaintCtrl.text.trim(),
+            hpi: complaintCtrl.text.trim(),
+            pastMedicalHistory: '',
+            allergies: allergies,
+            physicalExam: PhysicalExamData(
+              generalAppearance: 'Alert, stable',
+              vitalsReference: bpCtrl.text.isNotEmpty ? 'BP: ${bpCtrl.text.trim()}' : null,
+            ),
+            initialImpression: diagCtrl.text.trim().isNotEmpty ? diagCtrl.text.trim() : null,
+          ),
+        ),
+      );
+    }
+    if (diagCtrl.text.trim().isNotEmpty) {
+      await patientCtrl.addClinicalEntry(
+        ClinicalEntry(
+          id: '',
+          encounterId: encId,
+          patientId: patientId,
+          type: ClinicalEntryType.diagnosis,
+          authorId: activeUser?.uid ?? '',
+          authorName: activeUser?.name ?? '',
+          authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
+          authorDepartment: visitType.displayName,
+          createdAt: DateTime.now(),
+          diagnosis: DiagnosisData(
+            diagnosisName: diagCtrl.text.trim(),
+            status: DiagnosisStatus.working,
+            priority: DiagnosisPriority.primary,
+          ),
+        ),
+      );
+    }
+    if (planCtrl.text.trim().isNotEmpty) {
+      await patientCtrl.addClinicalEntry(
+        ClinicalEntry(
+          id: '',
+          encounterId: encId,
+          patientId: patientId,
+          type: ClinicalEntryType.planOrders,
+          authorId: activeUser?.uid ?? '',
+          authorName: activeUser?.name ?? '',
+          authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
+          authorDepartment: visitType.displayName,
+          createdAt: DateTime.now(),
+          planOrders: PlanOrdersData(
+            investigations: InvestigationOrdersData(),
+            procedures: ProcedureOrdersData(),
+            nursingInstructions: planCtrl.text.trim(),
+            followUpPlan: planCtrl.text.trim(),
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _saveEncounter() async {
     if (!_formKey.currentState!.validate()) return;
     if (_isSaving) return;
@@ -399,7 +512,30 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         }
       } else {
         // Active Encounter (Logged now or checked in)
-        if (existingEncounter != null) {
+        if (existingEncounter != null &&
+            isCheckingIn &&
+            existingEncounter!.type == ServiceType.opd) {
+          // An outpatient arrives through set_opd_visit_state: it keeps the
+          // booked time and stamps the arrival. A whole-row save would drop
+          // the booking and take the booked time as the arrival.
+          final visit = existingEncounter!;
+          if (icrcId != null && icrcId != visit.icrcId) {
+            await patientCtrl.updateEncounter(visit.copyWith(icrcId: icrcId));
+          }
+          try {
+            await patientCtrl.patientRepo
+                .setOpdVisitState(visit.id, OpdVisitState.waiting);
+          } catch (e) {
+            AppToast.error('Not Checked In', '$e'.replaceFirst('Bad state: ', ''));
+            rethrow;
+          }
+          await _recordArrivalEntries(
+            visit.id,
+            visitType: activeType,
+            takenAt: DateTime.now(),
+            allergies: allergiesVal,
+          );
+        } else if (existingEncounter != null) {
           final updated = existingEncounter!.copyWith(
             type: activeType,
             isDaycare: isDaycare,
@@ -418,6 +554,15 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             accompaniedBy: accompaniedByVal,
           );
           await patientCtrl.updateEncounter(updated);
+          // What was taken at the desk belongs to the visit being opened.
+          if (isCheckingIn) {
+            await _recordArrivalEntries(
+              updated.id,
+              visitType: activeType,
+              takenAt: selectedDateTime,
+              allergies: allergiesVal,
+            );
+          }
         } else {
           final enc = ClinicalService(
             id: '',
@@ -442,105 +587,12 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           );
           final encId = await patientCtrl.addEncounter(enc);
 
-          if (bpCtrl.text.isNotEmpty || hrCtrl.text.isNotEmpty || tempCtrl.text.isNotEmpty || spo2Ctrl.text.isNotEmpty) {
-            await patientCtrl.addVitalEntry(
-              VitalEntry(
-                id: '',
-                patientId: patientId,
-                encounterId: encId,
-                timestamp: selectedDateTime,
-                bloodPressure: bpCtrl.text.isNotEmpty ? bpCtrl.text.trim() : null,
-                heartRate: int.tryParse(hrCtrl.text.trim()),
-                temperature: double.tryParse(tempCtrl.text.trim()),
-                spo2: int.tryParse(spo2Ctrl.text.trim()),
-                createdBy: activeUser?.uid,
-              ),
-            );
-          }
-
-          if (weightCtrl.text.isNotEmpty || heightCtrl.text.isNotEmpty || muacCtrl.text.isNotEmpty) {
-            await patientCtrl.addAnthropometricMeasurement(
-              AnthropometricMeasurement(
-                id: '',
-                patientId: patientId,
-                encounterId: encId,
-                timestamp: selectedDateTime,
-                weight: double.tryParse(weightCtrl.text.trim()),
-                height: double.tryParse(heightCtrl.text.trim()),
-                muac: double.tryParse(muacCtrl.text.trim()),
-                recordedById: activeUser?.uid,
-              ),
-            );
-          }
-
-          // Automatically seed structured clinical entries if notes entered (skip chief complaint for ER visits)
-          if (activeType != ServiceType.er && complaintCtrl.text.trim().isNotEmpty) {
-            await patientCtrl.addClinicalEntry(
-              ClinicalEntry(
-                id: '',
-                encounterId: encId,
-                patientId: patientId,
-                type: ClinicalEntryType.initialAssessment,
-                authorId: activeUser?.uid ?? '',
-                authorName: activeUser?.name ?? '',
-                authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
-                authorDepartment: activeType.displayName,
-                createdAt: DateTime.now(),
-                initialAssessment: InitialAssessmentData(
-                  chiefComplaint: complaintCtrl.text.trim(),
-                  hpi: complaintCtrl.text.trim(),
-                  pastMedicalHistory: '',
-                  allergies: allergiesVal,
-                  physicalExam: PhysicalExamData(
-                    generalAppearance: 'Alert, stable',
-                    vitalsReference: bpCtrl.text.isNotEmpty ? 'BP: ${bpCtrl.text.trim()}' : null,
-                  ),
-                  initialImpression: diagCtrl.text.trim().isNotEmpty ? diagCtrl.text.trim() : null,
-                ),
-              ),
-            );
-          }
-          if (diagCtrl.text.trim().isNotEmpty) {
-            await patientCtrl.addClinicalEntry(
-              ClinicalEntry(
-                id: '',
-                encounterId: encId,
-                patientId: patientId,
-                type: ClinicalEntryType.diagnosis,
-                authorId: activeUser?.uid ?? '',
-                authorName: activeUser?.name ?? '',
-                authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
-                authorDepartment: activeType.displayName,
-                createdAt: DateTime.now(),
-                diagnosis: DiagnosisData(
-                  diagnosisName: diagCtrl.text.trim(),
-                  status: DiagnosisStatus.working,
-                  priority: DiagnosisPriority.primary,
-                ),
-              ),
-            );
-          }
-          if (planCtrl.text.trim().isNotEmpty) {
-            await patientCtrl.addClinicalEntry(
-              ClinicalEntry(
-                id: '',
-                encounterId: encId,
-                patientId: patientId,
-                type: ClinicalEntryType.planOrders,
-                authorId: activeUser?.uid ?? '',
-                authorName: activeUser?.name ?? '',
-                authorRole: activeUser?.role.displayName ?? 'Medical Doctor',
-                authorDepartment: activeType.displayName,
-                createdAt: DateTime.now(),
-                planOrders: PlanOrdersData(
-                  investigations: InvestigationOrdersData(),
-                  procedures: ProcedureOrdersData(),
-                  nursingInstructions: planCtrl.text.trim(),
-                  followUpPlan: planCtrl.text.trim(),
-                ),
-              ),
-            );
-          }
+          await _recordArrivalEntries(
+            encId,
+            visitType: activeType,
+            takenAt: selectedDateTime,
+            allergies: allergiesVal,
+          );
         }
       }
 

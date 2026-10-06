@@ -15,6 +15,7 @@ import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/encounter/encounter_attending_line.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
@@ -2030,7 +2031,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   // Visit Form Controllers & State
   final _visitFormKey = GlobalKey<FormState>();
   late DateTime _visitDateTime;
-  late TextEditingController _providerCtrl;
+  // Who the visit belongs to: a clinician who writes plans. Null leaves it
+  // to the server, which names the booker.
+  String? _attendingId;
   final TextEditingController _chiefComplaintCtrl = TextEditingController();
   final TextEditingController _allergiesCtrl = TextEditingController();
   final TextEditingController _bpCtrl = TextEditingController();
@@ -2053,8 +2056,8 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     super.initState();
     _visitDateTime = DateTime.now();
 
-    final currentUserName = authCtrl.user.value?.name ?? 'Staff Clinician';
-    _providerCtrl = TextEditingController(text: currentUserName);
+    final me = authCtrl.user.value?.uid;
+    if (attendingCandidates(authCtrl).any((u) => u.uid == me)) _attendingId = me;
 
     _searchCtrl.addListener(() {
       setState(() {
@@ -2069,7 +2072,6 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     _nameCtrl.dispose();
     _nationalIdCtrl.dispose();
     _phoneCtrl.dispose();
-    _providerCtrl.dispose();
     _chiefComplaintCtrl.dispose();
     _allergiesCtrl.dispose();
     _bpCtrl.dispose();
@@ -2138,12 +2140,13 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   void _applyClinic(OutpatientClinic? clinic) {
     _selectedClinic = clinic;
     if (clinic != null) {
-      if (clinic.attendingDoctor != null &&
-          clinic.attendingDoctor!.isNotEmpty) {
-        _providerCtrl.text = clinic.attendingDoctor!;
-      } else if (_providerCtrl.text.isEmpty ||
-          _providerCtrl.text == 'Staff Clinician') {
-        _providerCtrl.text = clinic.name;
+      // The clinic names its doctor in free text; take them when the name is
+      // a clinician's.
+      final doctor = clinic.attendingDoctor?.trim().toLowerCase();
+      if (doctor != null && doctor.isNotEmpty) {
+        final match = attendingCandidates(authCtrl)
+            .firstWhereOrNull((u) => u.name.trim().toLowerCase() == doctor);
+        if (match != null) _attendingId = match.uid;
       }
 
       // Orient date of visit with clinic operating days
@@ -2282,6 +2285,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         timestamp: booking || _visitDateTime.isBefore(now) ? _visitDateTime : now,
         isAdmissionScheduled: booking,
         createdBy: currentUserId,
+        attendingId: _attendingId,
         clinicId: _selectedClinic?.id,
         clinicName: _selectedClinic?.name,
         serviceLineId: _serviceLineId,
@@ -2884,6 +2888,29 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     );
   }
 
+  /// The clinician the visit is booked with. Only someone who writes plans
+  /// can be an attending (set_encounter_attending's rule, checked again by
+  /// the server on insert).
+  Widget _buildAttendingField() {
+    final candidates = attendingCandidates(authCtrl);
+    return DropdownButtonFormField<String>(
+      key: ValueKey('opd-attending-${_attendingId ?? 'none'}'),
+      initialValue: candidates.any((u) => u.uid == _attendingId) ? _attendingId : null,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Attending Clinician *',
+        prefixIcon: Icon(LucideIcons.userCheck, size: 18),
+      ),
+      items: [
+        for (final u in candidates)
+          DropdownMenuItem<String>(value: u.uid, child: Text(u.name)),
+      ],
+      onChanged: (id) => setState(() => _attendingId = id),
+      // With nobody to choose, the server names the booker.
+      validator: (id) => candidates.isNotEmpty && id == null ? 'Required' : null,
+    );
+  }
+
   Widget _buildVisitSection(ThemeData theme, bool isDark, Color cardBorder) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -3063,17 +3090,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _providerCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Attending Clinician *',
-                      prefixIcon: Icon(LucideIcons.userCheck, size: 18),
-                    ),
-                    validator: (val) =>
-                        val == null || val.trim().isEmpty ? 'Required' : null,
-                  ),
-                ),
+                Expanded(child: _buildAttendingField()),
               ],
             ),
             const SizedBox(height: 12),
