@@ -26,3 +26,14 @@ Things to change in the app later. Tick an item when it's done.
   - [ ] 🟢 Complete: has signed or validated clinical narrative.
   - [ ] 🟡 Pending Review: AI text not yet reviewed, or a differential still pending.
   - [ ] 🔴 Required for Sign-off: the note cannot be signed until this is filled in.
+
+## Clinical modules
+
+- [ ] **A user's role or line sets the default module order**: modules stay on the encounter, but the chart's module tabs open in an order that suits whoever is looking. An orthopaedic surgeon sees Orthopaedics first; a midwife sees Maternity first.
+  - [ ] Default order comes from the user's service line, or from their role when they have no line.
+  - [ ] Only the order changes: a module that isn't on the encounter never appears because of the user.
+- [ ] **Suggest single forms and order sets, not only whole modules**: like Epic's BPAs, offer the right piece of content from what is already on the chart, the way `ModuleSuggestionContext` suggests whole modules today.
+  - [ ] Problem list: diabetes or hypertension suggests the Chronic disease follow-up form.
+  - [ ] Findings: an open wound or a dressing order suggests the Wound assessment form.
+  - [ ] Results: a positive pregnancy test suggests the Maternity booking.
+  - [ ] A suggestion can be dismissed per encounter and isn't shown again.
