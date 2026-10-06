@@ -29,6 +29,8 @@ import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
+import '../../../widgets/allergy_banner_chip.dart';
+import '../../../widgets/edit_allergies_dialog.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -283,6 +285,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                 final leftColumn = <Widget>[
                   _VisitHeader(
                     encounter: encounter,
+                    patient: activePatient,
                     activeModules: activeModules,
                     addableModules: addableModules,
                     canEdit: canEdit,
@@ -463,6 +466,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 /// on it - in a Wrap, so none of it has to fit an app bar.
 class _VisitHeader extends StatelessWidget {
   final ClinicalService encounter;
+  final Patient patient;
   final List<ClinicalModule> activeModules;
   final List<ClinicalModule> addableModules;
   final bool canEdit;
@@ -470,6 +474,7 @@ class _VisitHeader extends StatelessWidget {
 
   const _VisitHeader({
     required this.encounter,
+    required this.patient,
     required this.activeModules,
     required this.addableModules,
     required this.canEdit,
@@ -493,6 +498,14 @@ class _VisitHeader extends StatelessWidget {
           icon: LucideIcons.stethoscope,
         ),
         OpdVisitStateBadge(state: encounter.opdState),
+        // First thing on the sheet, before anything is prescribed; tapping
+        // it reviews the allergies.
+        AllergyBannerChip(
+          patient: patient,
+          onTap: canEdit
+              ? () => showEditAllergiesDialog(context, patient, encounter: encounter)
+              : null,
+        ),
         Text(opdVisitTimeLine(encounter), style: context.text.caption),
         for (final m in activeModules)
           InputChip(
@@ -567,6 +580,12 @@ class _VisitStateBanner extends StatelessWidget {
       OpdVisitState.waiting => (
         'Waiting ${opdWaitLabel(encounter.timestamp)} since arrival.',
         [
+          OutlinedButton(
+            key: const Key('opd-mark-ready'),
+            onPressed: () =>
+                changeOpdVisitState(context, encounter, OpdVisitState.ready),
+            child: const Text('Ready for Doctor'),
+          ),
           FilledButton(
             key: const Key('opd-start-consultation'),
             onPressed: () => changeOpdVisitState(
@@ -575,6 +594,26 @@ class _VisitStateBanner extends StatelessWidget {
               OpdVisitState.inConsultation,
             ),
             child: const Text('Start Consultation'),
+          ),
+        ],
+      ),
+      OpdVisitState.ready => (
+        'Ready for the doctor${encounter.opdRoom?.isNotEmpty == true ? ' in ${encounter.opdRoom}' : ''} '
+            'for ${opdWaitLabel(encounter.readyAt!)}.',
+        [
+          FilledButton(
+            key: const Key('opd-start-consultation'),
+            onPressed: () => changeOpdVisitState(
+              context,
+              encounter,
+              OpdVisitState.inConsultation,
+            ),
+            child: const Text('Start Consultation'),
+          ),
+          TextButton(
+            onPressed: () =>
+                changeOpdVisitState(context, encounter, OpdVisitState.waiting),
+            child: const Text('Back to Waiting'),
           ),
         ],
       ),

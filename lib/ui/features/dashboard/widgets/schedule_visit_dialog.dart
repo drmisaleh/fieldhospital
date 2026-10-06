@@ -40,22 +40,28 @@ Future<void> showStartErVisitDialog(BuildContext context) async {
 }
 
 /// Shows a modal dialog to schedule an OPD Consultation for a patient.
-/// On small screens (< 640px), opens as a bottom sheet.
-Future<void> showScheduleOpdVisitDialog(BuildContext context) async {
+/// On small screens (< 640px), opens as a bottom sheet. A rebooking passes
+/// the [patient] and the [clinicId] they missed.
+Future<void> showScheduleOpdVisitDialog(
+  BuildContext context, {
+  Patient? patient,
+  String? clinicId,
+}) async {
   final isMobile = MediaQuery.of(context).size.width < 640;
+  final dialog = ScheduleOpdVisitDialog(patient: patient, clinicId: clinicId);
   if (isMobile) {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
 
       backgroundColor: Colors.transparent,
-      builder: (context) => const ScheduleOpdVisitDialog(),
+      builder: (context) => dialog,
     );
   } else {
     await showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (context) => const ScheduleOpdVisitDialog(),
+      builder: (context) => dialog,
     );
   }
 }
@@ -1993,7 +1999,12 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 // ============================================================================
 
 class ScheduleOpdVisitDialog extends StatefulWidget {
-  const ScheduleOpdVisitDialog({super.key});
+  /// Opens with this patient chosen and, with [clinicId], booked into that
+  /// clinic's next session: a missed visit rebooked.
+  final Patient? patient;
+  final String? clinicId;
+
+  const ScheduleOpdVisitDialog({super.key, this.patient, this.clinicId});
 
   @override
   State<ScheduleOpdVisitDialog> createState() => _ScheduleOpdVisitDialogState();
@@ -2058,6 +2069,23 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 
     final me = authCtrl.user.value?.uid;
     if (attendingCandidates(authCtrl).any((u) => u.uid == me)) _attendingId = me;
+
+    final patient = widget.patient;
+    if (patient != null) {
+      _selectedPatient = patient;
+      _allergiesCtrl.text = patient.allergies ?? '';
+      final clinic = patientCtrl.outpatientClinics
+          .firstWhereOrNull((c) => c.id == widget.clinicId);
+      if (clinic != null) {
+        _serviceLineId = clinic.serviceLineId;
+        _clinicTouched = true;
+        // A booking, not a walk-in: the clinic's next session from tomorrow.
+        _visitDateTime = clinic.nextSessionFrom(
+          DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 1)),
+        );
+        _applyClinic(clinic);
+      }
+    }
 
     _searchCtrl.addListener(() {
       setState(() {

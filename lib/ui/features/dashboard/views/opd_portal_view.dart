@@ -17,6 +17,7 @@ import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/opd/opd_visit_actions.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/dashboard_controller.dart';
 import '../widgets/schedule_visit_dialog.dart';
 
@@ -26,7 +27,13 @@ enum OpdGroupingMode {
 
   /// One week, a section per day: what is booked and what happened.
   groupByDate,
+
+  /// Bookings nobody kept, to rebook or close: the clinic's recall list.
+  missed,
 }
+
+/// How far back the missed list looks.
+const _missedLookback = Duration(days: 90);
 
 class OpdPortalTab extends StatefulWidget {
   const OpdPortalTab({super.key});
@@ -80,6 +87,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         }
         if (queryParams['grouping'] == 'date') {
           _groupingMode = OpdGroupingMode.groupByDate;
+        } else if (queryParams['grouping'] == 'missed') {
+          _groupingMode = OpdGroupingMode.missed;
         } else if (queryParams['grouping'] == 'clinic') {
           _groupingMode = OpdGroupingMode.groupByClinic;
         }
@@ -108,8 +117,11 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     if (_lineFilter != null) params['line'] = _lineFilter!;
     params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
     if (_searchQuery.isNotEmpty) params['q'] = _searchQuery;
-    params['grouping'] =
-        _groupingMode == OpdGroupingMode.groupByClinic ? 'clinic' : 'date';
+    params['grouping'] = switch (_groupingMode) {
+      OpdGroupingMode.groupByClinic => 'clinic',
+      OpdGroupingMode.groupByDate => 'date',
+      OpdGroupingMode.missed => 'missed',
+    };
     context.replace(
       Uri(path: Routes.OPD_PORTAL, queryParameters: params).toString(),
     );
@@ -153,23 +165,27 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
 
   void _open(ClinicalService visit) => context.go(AppLinks.encounter(visit.id));
 
-  /// Calls the patient who has waited longest at [visits]' clinic in, and
-  /// opens their visit.
+  /// Calls the next patient at [visits]' clinic in - the one ready longest,
+  /// else the one waiting longest - and opens their visit.
   Future<void> _callNext(List<ClinicalService> visits) async {
-    final waiting = visits
-        .where((v) => v.opdState == OpdVisitState.waiting)
-        .toList()
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    if (waiting.isEmpty) return;
-    final next = waiting.first;
-    if (await changeOpdVisitState(context, next, OpdVisitState.inConsultation) &&
+    final next = nextOpdPatient(visits);
+    if (next == null) return;
+    if (await changeOpdVisitState(
+          context,
+          next,
+          OpdVisitState.inConsultation,
+        ) &&
         mounted) {
       _open(next);
     }
   }
 
   Future<void> _startConsultation(ClinicalService visit) async {
-    if (await changeOpdVisitState(context, visit, OpdVisitState.inConsultation) &&
+    if (await changeOpdVisitState(
+          context,
+          visit,
+          OpdVisitState.inConsultation,
+        ) &&
         mounted) {
       _open(visit);
     }
@@ -189,12 +205,12 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
       final (from, to) = _window;
       final query = _searchQuery.toLowerCase();
 
-      final visits = dashCtrl.allEncounters.where((e) {
+      // Every OPD visit the filters keep, on any day; the queue views take
+      // their days from it, the missed list its no-shows.
+      final filtered = dashCtrl.allEncounters.where((e) {
         if (e.type != ServiceType.opd) return false;
-        if (e.timestamp.isBefore(from) || !e.timestamp.isBefore(to)) {
-          return false;
-        }
-        if (_lineFilter != null && (e.serviceLineId ?? 'general') != _lineFilter) {
+        if (_lineFilter != null &&
+            (e.serviceLineId ?? 'general') != _lineFilter) {
           return false;
         }
         if (_selectedClinicId != null && e.clinicId != _selectedClinicId) {
@@ -211,8 +227,26 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
           if (!haystack.contains(query)) return false;
         }
         return true;
-      }).toList()
-        ..sort(compareOpdQueue);
+      }).toList();
+      final visits =
+          filtered
+              .where(
+                (e) => !e.timestamp.isBefore(from) && e.timestamp.isBefore(to),
+              )
+              .toList()
+            ..sort(compareOpdQueue);
+      // Missed is worked out over every OPD visit, not just the filtered
+      // ones: a rebooking is a later visit whatever the search says.
+      final missedIds = {
+        for (final v in missedOpdVisits(
+          dashCtrl.allEncounters.where((e) => e.type == ServiceType.opd),
+          since: DateTime.now().subtract(_missedLookback),
+        ))
+          v.id,
+      };
+      final missed = filtered.where((v) => missedIds.contains(v.id)).toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final showMissed = _groupingMode == OpdGroupingMode.missed;
 
       int count(OpdVisitState s) => visits.where((v) => v.opdState == s).length;
 
@@ -230,41 +264,49 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                 actions: [
                   FilledButton.icon(
                     onPressed: () => showScheduleOpdVisitDialog(context),
-                    icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                    icon: const Icon(
+                      LucideIcons.plus,
+                      size: AppDimensions.iconSm,
+                    ),
                     label: const Text('Schedule OPD Visit'),
                   ),
                 ],
               ),
               const SizedBox(height: AppSpacing.xl),
-              _buildFilterToolbar(context, configuredClinics),
+              _buildFilterToolbar(context, configuredClinics, missed.length),
               const SizedBox(height: AppSpacing.xl),
-              _buildMetrics(
-                booked: count(OpdVisitState.booked),
-                waiting: count(OpdVisitState.waiting),
-                inConsultation: count(OpdVisitState.inConsultation),
-                done: count(OpdVisitState.done),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-              if (visits.isEmpty)
-                AppEmptyState.card(
-                  icon: LucideIcons.clipboardList,
-                  title: 'No OPD Visits Found',
-                  message: _groupingMode == OpdGroupingMode.groupByClinic
-                      ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_selectedDate)}'
-                          '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}'
-                      : 'No outpatient visits in the week of ${DateFormat('MMMM d').format(from)}'
-                          '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}',
-                )
-              else if (_groupingMode == OpdGroupingMode.groupByClinic)
-                ..._buildClinicSections(
-                  context,
-                  visits,
-                  configuredClinics,
-                  patientsById,
-                  canEdit,
-                )
-              else
-                ..._buildDateSections(context, visits, patientsById, canEdit),
+              if (showMissed)
+                ..._buildMissed(context, missed, patientsById, canEdit)
+              else ...[
+                _buildMetrics(
+                  booked: count(OpdVisitState.booked),
+                  waiting: count(OpdVisitState.waiting),
+                  ready: count(OpdVisitState.ready),
+                  inConsultation: count(OpdVisitState.inConsultation),
+                  done: count(OpdVisitState.done),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                if (visits.isEmpty)
+                  AppEmptyState.card(
+                    icon: LucideIcons.clipboardList,
+                    title: 'No OPD Visits Found',
+                    message: _groupingMode == OpdGroupingMode.groupByClinic
+                        ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_selectedDate)}'
+                              '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}'
+                        : 'No outpatient visits in the week of ${DateFormat('MMMM d').format(from)}'
+                              '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}',
+                  )
+                else if (_groupingMode == OpdGroupingMode.groupByClinic)
+                  ..._buildClinicSections(
+                    context,
+                    visits,
+                    configuredClinics,
+                    patientsById,
+                    canEdit,
+                  )
+                else
+                  ..._buildDateSections(context, visits, patientsById, canEdit),
+              ],
             ],
           ),
         ),
@@ -275,14 +317,16 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
   Widget _buildFilterToolbar(
     BuildContext context,
     List<OutpatientClinic> configuredClinics,
+    int missedCount,
   ) {
-    final activeLines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final activeLines =
+        patientCtrl.serviceLines.where((l) => l.isActive).toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     final (from, to) = _window;
     final dateLabel = _groupingMode == OpdGroupingMode.groupByClinic
         ? DateFormat('EEE, MMM d, yyyy').format(_selectedDate)
         : 'Week of ${DateFormat('MMM d').format(from)} – '
-            '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
+              '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
 
     return AppCard(
       child: Column(
@@ -295,16 +339,23 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             children: [
               AppTabBar<OpdGroupingMode>(
                 fitContent: true,
-                items: const [
-                  AppTabItem(
+                items: [
+                  const AppTabItem(
                     value: OpdGroupingMode.groupByClinic,
                     label: 'Day by Clinic',
                     icon: LucideIcons.building,
                   ),
-                  AppTabItem(
+                  const AppTabItem(
                     value: OpdGroupingMode.groupByDate,
                     label: 'Week by Date',
                     icon: LucideIcons.calendarDays,
+                  ),
+                  AppTabItem(
+                    value: OpdGroupingMode.missed,
+                    label: missedCount == 0
+                        ? 'Missed'
+                        : 'Missed ($missedCount)',
+                    icon: opdVisitStateIcon(OpdVisitState.noShow),
                   ),
                 ],
                 selectedValue: _groupingMode,
@@ -313,17 +364,25 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   _updateUrl();
                 },
               ),
-              OutlinedButton.icon(
-                onPressed: () => _selectDate(context),
-                icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconSm),
-                label: Text(dateLabel),
-              ),
+              // The missed list spans the last weeks, not a day.
+              if (_groupingMode != OpdGroupingMode.missed)
+                OutlinedButton.icon(
+                  onPressed: () => _selectDate(context),
+                  icon: const Icon(
+                    LucideIcons.calendar,
+                    size: AppDimensions.iconSm,
+                  ),
+                  label: Text(dateLabel),
+                ),
               if (activeLines.isNotEmpty)
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: AppDimensions.dialogSmall),
+                  constraints: const BoxConstraints(
+                    maxWidth: AppDimensions.dialogSmall,
+                  ),
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
-                    initialValue: _lineFilter == null ||
+                    initialValue:
+                        _lineFilter == null ||
                             _lineFilter == 'general' ||
                             activeLines.any((l) => l.id == _lineFilter)
                         ? _lineFilter
@@ -342,14 +401,18 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                         child: Text('General'),
                       ),
                       for (final l in activeLines)
-                        DropdownMenuItem<String?>(value: l.id, child: Text(l.name)),
+                        DropdownMenuItem<String?>(
+                          value: l.id,
+                          child: Text(l.name),
+                        ),
                     ],
                     onChanged: (val) {
                       setState(() {
                         _lineFilter = val;
                         // Keep the clinic filter only if the line still offers it.
-                        final clinic = configuredClinics
-                            .firstWhereOrNull((c) => c.id == _selectedClinicId);
+                        final clinic = configuredClinics.firstWhereOrNull(
+                          (c) => c.id == _selectedClinicId,
+                        );
                         if (clinic != null && !_clinicInLineFilter(clinic)) {
                           _selectedClinicId = null;
                         }
@@ -359,10 +422,13 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   ),
                 ),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: AppDimensions.dialogSmall),
+                constraints: const BoxConstraints(
+                  maxWidth: AppDimensions.dialogSmall,
+                ),
                 child: DropdownButtonFormField<String?>(
                   isExpanded: true,
-                  initialValue: configuredClinics.any((c) => c.id == _selectedClinicId)
+                  initialValue:
+                      configuredClinics.any((c) => c.id == _selectedClinicId)
                       ? _selectedClinicId
                       : null,
                   decoration: const InputDecoration(
@@ -374,7 +440,9 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                       value: null,
                       child: Text('All Outpatient Clinics'),
                     ),
-                    for (final c in configuredClinics.where(_clinicInLineFilter))
+                    for (final c in configuredClinics.where(
+                      _clinicInLineFilter,
+                    ))
                       DropdownMenuItem<String?>(
                         value: c.id,
                         child: Text('${c.name} (${c.code})'),
@@ -405,6 +473,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
   Widget _buildMetrics({
     required int booked,
     required int waiting,
+    required int ready,
     required int inConsultation,
     required int done,
   }) {
@@ -421,6 +490,12 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         value: '$waiting',
         icon: opdVisitStateIcon(OpdVisitState.waiting),
         color: opdVisitStateHue(colors, OpdVisitState.waiting),
+      ),
+      AppStatCard(
+        title: 'Ready',
+        value: '$ready',
+        icon: opdVisitStateIcon(OpdVisitState.ready),
+        color: opdVisitStateHue(colors, OpdVisitState.ready),
       ),
       AppStatCard(
         title: 'In Consultation',
@@ -441,7 +516,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             constraints.maxWidth / AppDimensions.textFactor(context) <
                 AppBreakpoints.phone
             ? 2
-            : 4;
+            : tiles.length;
         final rows = <Widget>[];
         for (var i = 0; i < tiles.length; i += perRow) {
           if (rows.isNotEmpty) rows.add(const SizedBox(height: AppSpacing.md));
@@ -462,6 +537,63 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         return Column(children: rows);
       },
     );
+  }
+
+  // ── Bookings nobody kept ───────────────────────────────────────────────
+  List<Widget> _buildMissed(
+    BuildContext context,
+    List<ClinicalService> missed,
+    Map<String, Patient> patientsById,
+    bool canEdit,
+  ) {
+    if (missed.isEmpty) {
+      return [
+        AppEmptyState.card(
+          icon: LucideIcons.userCheck,
+          title: 'No Missed Visits',
+          message:
+              'Every booking of the last ${_missedLookback.inDays} days '
+              'was kept, rebooked or closed.',
+        ),
+      ];
+    }
+    final colors = context.colors;
+    return [
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppSectionHeader(
+              title: 'Missed Visits',
+              icon: opdVisitStateIcon(OpdVisitState.noShow),
+              tintTitle: false,
+              trailing: AppBadge(
+                label: '${missed.length} to follow up',
+                color: opdVisitStateHue(colors, OpdVisitState.noShow),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Bookings of the last ${_missedLookback.inDays} days the patient '
+              'did not come to, with no later visit at that clinic. Rebook '
+              'them, check them in if they have come, or close them with a reason.',
+              style: context.text.caption,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            for (final (i, visit) in missed.indexed) ...[
+              if (i > 0) const SizedBox(height: AppSpacing.sm),
+              _MissedVisitCard(
+                key: ValueKey(visit.id),
+                visit: visit,
+                patient: patientsById[visit.patientId],
+                canEdit: canEdit,
+                onOpen: () => _open(visit),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
   }
 
   // ── A section per clinic, for one day ──────────────────────────────────
@@ -569,8 +701,11 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     bool allowCallNext = true,
   }) {
     final colors = context.colors;
-    final waiting = visits.where((v) => v.opdState == OpdVisitState.waiting).length;
-    final callNext = canEdit && waiting > 0 && allowCallNext;
+    final waiting = visits
+        .where((v) => v.opdState == OpdVisitState.waiting)
+        .length;
+    final ready = visits.where((v) => v.opdState == OpdVisitState.ready).length;
+    final callNext = canEdit && waiting + ready > 0 && allowCallNext;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.xl),
       child: AppCard(
@@ -582,7 +717,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
               icon: icon,
               tintTitle: false,
               trailing: AppBadge(
-                label: '${visits.length} patient${visits.length == 1 ? '' : 's'}',
+                label:
+                    '${visits.length} patient${visits.length == 1 ? '' : 's'}',
                 color: colors.accent,
               ),
             ),
@@ -598,17 +734,34 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(i, size: AppDimensions.iconXs, color: colors.textMuted),
+                        Icon(
+                          i,
+                          size: AppDimensions.iconXs,
+                          color: colors.textMuted,
+                        ),
                         const SizedBox(width: AppSpacing.xs),
-                        Flexible(child: Text(text, style: context.text.caption)),
+                        Flexible(
+                          child: Text(text, style: context.text.caption),
+                        ),
                       ],
                     ),
                   if (callNext)
                     FilledButton.icon(
                       key: Key('opd-call-next-$title'),
                       onPressed: () => _callNext(visits),
-                      icon: const Icon(LucideIcons.megaphone, size: AppDimensions.iconSm),
-                      label: Text('Call Next ($waiting waiting)'),
+                      icon: const Icon(
+                        LucideIcons.megaphone,
+                        size: AppDimensions.iconSm,
+                      ),
+                      label: Text(
+                        [
+                          'Call Next (',
+                          if (ready > 0) '$ready ready',
+                          if (ready > 0 && waiting > 0) ' · ',
+                          if (waiting > 0) '$waiting waiting',
+                          ')',
+                        ].join(),
+                      ),
                     ),
                 ],
               ),
@@ -623,6 +776,9 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   patient: patientsById[visit.patientId],
                   showClinic: showClinic,
                   canEdit: canEdit,
+                  writesPlans: Get.find<AuthController>().can(
+                    AppPermissions.createClinicalPlan,
+                  ),
                   onOpen: () => _open(visit),
                   onStart: () => _startConsultation(visit),
                 ),
@@ -642,6 +798,10 @@ class _VisitCard extends StatelessWidget {
   final Patient? patient;
   final bool showClinic;
   final bool canEdit;
+
+  /// A clinician who takes patients from the room; anyone else (the nurse
+  /// rooming them) is offered "Ready for Doctor" first.
+  final bool writesPlans;
   final VoidCallback onOpen;
   final VoidCallback onStart;
 
@@ -650,6 +810,7 @@ class _VisitCard extends StatelessWidget {
     required this.patient,
     required this.showClinic,
     required this.canEdit,
+    this.writesPlans = true,
     required this.onOpen,
     required this.onStart,
   });
@@ -658,58 +819,98 @@ class _VisitCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final state = visit.opdState;
-    final finished = state == OpdVisitState.done ||
+    final finished =
+        state == OpdVisitState.done ||
         state == OpdVisitState.noShow ||
         state == OpdVisitState.cancelled;
 
     final steps = <Widget>[
-      if (canEdit) ...switch (state) {
-        OpdVisitState.booked => [
-          OutlinedButton(
-            key: Key('opd-check-in-${visit.id}'),
-            onPressed: () =>
-                changeOpdVisitState(context, visit, OpdVisitState.waiting),
-            child: const Text('Check In'),
-          ),
-          TextButton(
-            onPressed: () =>
-                changeOpdVisitState(context, visit, OpdVisitState.noShow),
-            child: const Text('No-show'),
-          ),
-          TextButton(
-            onPressed: () =>
-                changeOpdVisitState(context, visit, OpdVisitState.cancelled),
-            child: const Text('Cancel'),
-          ),
-        ],
-        OpdVisitState.waiting => [
-          FilledButton(
-            key: Key('opd-start-${visit.id}'),
-            onPressed: onStart,
-            child: const Text('Start Consultation'),
-          ),
-          TextButton(
-            onPressed: () =>
-                changeOpdVisitState(context, visit, OpdVisitState.cancelled),
-            child: const Text('Left Unseen'),
-          ),
-        ],
-        OpdVisitState.inConsultation => [
-          FilledButton(onPressed: onOpen, child: const Text('Resume')),
-          TextButton(
-            onPressed: () =>
-                changeOpdVisitState(context, visit, OpdVisitState.waiting),
-            child: const Text('Back to Queue'),
-          ),
-        ],
-        OpdVisitState.noShow || OpdVisitState.cancelled => [
-          TextButton(
-            onPressed: () => restoreOpdVisit(visit),
-            child: const Text('Restore'),
-          ),
-        ],
-        OpdVisitState.done => const <Widget>[],
-      },
+      if (canEdit)
+        ...switch (state) {
+          OpdVisitState.booked => [
+            OutlinedButton(
+              key: Key('opd-check-in-${visit.id}'),
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.waiting),
+              child: const Text('Check In'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.noShow),
+              child: const Text('No-show'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.cancelled),
+              child: const Text('Cancel'),
+            ),
+          ],
+          OpdVisitState.waiting => [
+            if (writesPlans) ...[
+              FilledButton(
+                key: Key('opd-start-${visit.id}'),
+                onPressed: onStart,
+                child: const Text('Start Consultation'),
+              ),
+              OutlinedButton(
+                key: Key('opd-ready-${visit.id}'),
+                onPressed: () =>
+                    changeOpdVisitState(context, visit, OpdVisitState.ready),
+                child: const Text('Ready for Doctor'),
+              ),
+            ] else ...[
+              FilledButton(
+                key: Key('opd-ready-${visit.id}'),
+                onPressed: () =>
+                    changeOpdVisitState(context, visit, OpdVisitState.ready),
+                child: const Text('Ready for Doctor'),
+              ),
+              // Nurse-led clinics see their own patients.
+              TextButton(
+                key: Key('opd-start-${visit.id}'),
+                onPressed: onStart,
+                child: const Text('Start Consultation'),
+              ),
+            ],
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.cancelled),
+              child: const Text('Left Unseen'),
+            ),
+          ],
+          OpdVisitState.ready => [
+            FilledButton(
+              key: Key('opd-start-${visit.id}'),
+              onPressed: onStart,
+              child: const Text('Start Consultation'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.waiting),
+              child: const Text('Back to Waiting'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.cancelled),
+              child: const Text('Left Unseen'),
+            ),
+          ],
+          OpdVisitState.inConsultation => [
+            FilledButton(onPressed: onOpen, child: const Text('Resume')),
+            TextButton(
+              onPressed: () =>
+                  changeOpdVisitState(context, visit, OpdVisitState.waiting),
+              child: const Text('Back to Queue'),
+            ),
+          ],
+          OpdVisitState.noShow || OpdVisitState.cancelled => [
+            TextButton(
+              onPressed: () => restoreOpdVisit(visit),
+              child: const Text('Restore'),
+            ),
+          ],
+          OpdVisitState.done => const <Widget>[],
+        },
     ];
 
     return AppCard(
@@ -732,6 +933,8 @@ class _VisitCard extends StatelessWidget {
                     : context.text.cardTitle,
               ),
               OpdVisitStateBadge(state: state),
+              if (patient != null && !finished)
+                AllergyBannerChip(patient: patient!, compact: true),
               if (visit.icrcId != null)
                 AppBadge.neutral(context, 'ICRC ${visit.icrcId}'),
               if (showClinic && visit.clinicName?.isNotEmpty == true)
@@ -750,6 +953,130 @@ class _VisitCard extends StatelessWidget {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
               children: steps,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A booking the patient did not come to: who, which clinic, when, how to
+/// reach them, and what to do about it.
+class _MissedVisitCard extends StatelessWidget {
+  final ClinicalService visit;
+  final Patient? patient;
+  final bool canEdit;
+  final VoidCallback onOpen;
+
+  const _MissedVisitCard({
+    super.key,
+    required this.visit,
+    required this.patient,
+    required this.canEdit,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final daysAgo = DateUtils.dateOnly(
+      DateTime.now(),
+    ).difference(DateUtils.dateOnly(visit.timestamp)).inDays;
+    final when = DateFormat('EEE d MMM, HH:mm').format(visit.timestamp);
+    final ago = switch (daysAgo) {
+      <= 0 => 'today',
+      1 => 'yesterday',
+      _ => '$daysAgo days ago',
+    };
+    final phones =
+        patient?.phoneNumbers.where((p) => p.trim().isNotEmpty).toList() ??
+        const [];
+
+    return AppCard(
+      key: Key('opd-missed-${visit.id}'),
+      padding: AppInsets.cardDense,
+      color: colors.inset,
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                patient?.name ?? 'Unknown Patient',
+                style: context.text.cardTitle,
+              ),
+              if (visit.clinicName?.isNotEmpty == true)
+                AppBadge(
+                  label: visit.clinicName!,
+                  color: colors.accent,
+                  icon: LucideIcons.stethoscope,
+                ),
+              if (visit.icrcId != null)
+                AppBadge.neutral(context, 'ICRC ${visit.icrcId}'),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text('Booked for $when · missed $ago', style: context.text.caption),
+          if (phones.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xxs),
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.phone,
+                  size: AppDimensions.iconXs,
+                  color: colors.textMuted,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Flexible(
+                  child: Text(phones.join(' · '), style: context.text.caption),
+                ),
+              ],
+            ),
+          ],
+          if (canEdit) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                if (patient != null)
+                  FilledButton(
+                    key: Key('opd-rebook-${visit.id}'),
+                    onPressed: () => showScheduleOpdVisitDialog(
+                      context,
+                      patient: patient,
+                      clinicId: visit.clinicId,
+                    ),
+                    child: const Text('Rebook'),
+                  ),
+                OutlinedButton(
+                  key: Key('opd-missed-check-in-${visit.id}'),
+                  onPressed: () async {
+                    if (await changeOpdVisitState(
+                      context,
+                      visit,
+                      OpdVisitState.waiting,
+                    )) {
+                      onOpen();
+                    }
+                  },
+                  child: const Text('Check In Now'),
+                ),
+                TextButton(
+                  key: Key('opd-missed-close-${visit.id}'),
+                  onPressed: () => changeOpdVisitState(
+                    context,
+                    visit,
+                    OpdVisitState.cancelled,
+                  ),
+                  child: const Text('Close'),
+                ),
+              ],
             ),
           ],
         ],

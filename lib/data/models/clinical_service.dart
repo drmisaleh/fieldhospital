@@ -214,6 +214,7 @@ enum ServiceType {
 enum OpdVisitState {
   booked('booked', 'Booked'),
   waiting('waiting', 'Waiting'),
+  ready('ready', 'Ready'),
   inConsultation('inConsultation', 'In consultation'),
   done('done', 'Completed'),
   noShow('noShow', 'No-show'),
@@ -323,6 +324,15 @@ class ClinicalService {
   final DateTime? cancelledAt;
   final String? cancelReason;
 
+  /// OPD: when the patient was roomed and ready for the clinician, and the
+  /// room. Set only by set_opd_visit_state.
+  final DateTime? readyAt;
+  final String? opdRoom;
+
+  /// OPD: when the booking was marked missed, by hand or by
+  /// sweep_missed_opd_visits. Kept when the visit is restored.
+  final DateTime? noShowAt;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -362,6 +372,9 @@ class ClinicalService {
     this.consultStartedAt,
     this.cancelledAt,
     this.cancelReason,
+    this.readyAt,
+    this.opdRoom,
+    this.noShowAt,
   });
 
   /// Where an outpatient visit stands, read off the row exactly as the
@@ -372,6 +385,7 @@ class ClinicalService {
     if (isNoShow == true) return OpdVisitState.noShow;
     if (isAdmissionScheduled == true) return OpdVisitState.booked;
     if (consultStartedAt != null) return OpdVisitState.inConsultation;
+    if (readyAt != null) return OpdVisitState.ready;
     return OpdVisitState.waiting;
   }
 
@@ -436,7 +450,11 @@ class ClinicalService {
     DateTime? consultStartedAt,
     DateTime? cancelledAt,
     String? cancelReason,
+    DateTime? readyAt,
+    String? opdRoom,
+    DateTime? noShowAt,
     bool clearConsultStartedAt = false,
+    bool clearReady = false,
     bool clearCancellation = false,
     bool clearDisposition = false,
     bool clearErRoomId = false,
@@ -499,6 +517,9 @@ class ClinicalService {
           : (consultStartedAt ?? this.consultStartedAt),
       cancelledAt: clearCancellation ? null : (cancelledAt ?? this.cancelledAt),
       cancelReason: clearCancellation ? null : (cancelReason ?? this.cancelReason),
+      readyAt: clearReady ? null : (readyAt ?? this.readyAt),
+      opdRoom: clearReady ? null : (opdRoom ?? this.opdRoom),
+      noShowAt: noShowAt ?? this.noShowAt,
     );
   }
 
@@ -542,6 +563,9 @@ class ClinicalService {
       'consultStartedAt': AppDateTimeUtils.toUtcIso(consultStartedAt),
       'cancelledAt': AppDateTimeUtils.toUtcIso(cancelledAt),
       'cancelReason': cancelReason,
+      'readyAt': AppDateTimeUtils.toUtcIso(readyAt),
+      'opdRoom': opdRoom,
+      'noShowAt': AppDateTimeUtils.toUtcIso(noShowAt),
       // As for modules: null is stripped, so a whole-row update never wipes
       // injuries it was not given. Recording "none" goes through
       // setEncounterAnatomicalInjuries.
@@ -597,6 +621,9 @@ class ClinicalService {
       consultStartedAt: AppDateTimeUtils.parseToLocal(map['consultStartedAt']),
       cancelledAt: AppDateTimeUtils.parseToLocal(map['cancelledAt']),
       cancelReason: map['cancelReason'],
+      readyAt: AppDateTimeUtils.parseToLocal(map['readyAt']),
+      opdRoom: map['opdRoom'],
+      noShowAt: AppDateTimeUtils.parseToLocal(map['noShowAt']),
       anatomicalInjuries: AnatomicalInjury.parseNullableList(
         map['anatomicalInjuries'] ?? map['anatomical_injuries'],
       ),

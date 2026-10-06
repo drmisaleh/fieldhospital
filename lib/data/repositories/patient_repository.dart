@@ -78,8 +78,9 @@ class PatientRepository {
     String encounterId,
     OpdVisitState state, {
     String? reason,
+    String? room,
   }) =>
-      _db.setOpdVisitState(encounterId, state, reason: reason);
+      _db.setOpdVisitState(encounterId, state, reason: reason, room: room);
 
   /// See [DatabaseService.restoreOpdVisit].
   Future<OpdVisitState> restoreOpdVisit(String encounterId) =>

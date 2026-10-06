@@ -123,8 +123,10 @@ abstract class DatabaseService {
 
   /// Moves an outpatient visit (set_opd_visit_state): [OpdVisitState.waiting]
   /// checks a booked or missed patient in, or sends one back to the queue;
-  /// [OpdVisitState.inConsultation] calls them in (checking a booked one in
-  /// too); [OpdVisitState.noShow] marks a booking missed;
+  /// [OpdVisitState.ready] rooms them for the clinician, in [room] if named
+  /// (or moves a ready one to [room]); [OpdVisitState.inConsultation] calls
+  /// them in (a booked one is checked in by whichever step comes first);
+  /// [OpdVisitState.noShow] marks a booking missed;
   /// [OpdVisitState.cancelled] cancels it, and needs a [reason]. Returns the
   /// state it is now in. Throws with the server's words when the move is
   /// not allowed from where the visit stands.
@@ -132,6 +134,7 @@ abstract class DatabaseService {
     String encounterId,
     OpdVisitState state, {
     String? reason,
+    String? room,
   });
 
   /// Undoes a no-show or a cancellation, putting the visit back where it was.
@@ -2654,8 +2657,9 @@ class MockDatabaseService implements DatabaseService {
     String encounterId,
     OpdVisitState state, {
     String? reason,
+    String? room,
   }) async {
-    // Mirrors set_opd_visit_state (20261118100000).
+    // Mirrors set_opd_visit_state (20261121100000).
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) throw StateError('Visit $encounterId was not found.');
     final enc = _encounters[idx];
@@ -2667,28 +2671,48 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('This visit has been signed off; reopen it before changing it.');
     }
     final now = DateTime.now();
-    final arrive = enc.copyWith(
-      isAdmissionScheduled: false,
-      isNoShow: false,
-      admissionDateTime: enc.admissionDateTime ?? enc.timestamp,
-      timestamp: now,
-    );
+    final roomName = room?.trim().isEmpty ?? true ? null : room!.trim();
     final arriving = from == OpdVisitState.booked || from == OpdVisitState.noShow;
+    // A booked patient at the desk is checked in by whichever step comes first.
+    final base = arriving &&
+            {OpdVisitState.waiting, OpdVisitState.ready, OpdVisitState.inConsultation}
+                .contains(state)
+        ? enc.copyWith(
+            isAdmissionScheduled: false,
+            isNoShow: false,
+            admissionDateTime: enc.admissionDateTime ?? enc.timestamp,
+            timestamp: now,
+          )
+        : enc;
     final ClinicalService next;
     switch (state) {
       case OpdVisitState.waiting:
         if (arriving) {
-          next = arrive;
+          next = base;
+        } else if (from == OpdVisitState.ready) {
+          next = enc.copyWith(clearReady: true);
         } else if (from == OpdVisitState.inConsultation) {
           next = enc.copyWith(clearConsultStartedAt: true);
         } else {
           throw StateError('A visit that is ${from.wire} cannot be put in the queue.');
         }
+      case OpdVisitState.ready:
+        if (arriving || from == OpdVisitState.waiting) {
+          next = ClinicalService.fromMap(
+            {...base.toMap(), 'readyAt': now.toUtc().toIso8601String(), 'opdRoom': roomName},
+            docId: base.id,
+          );
+        } else if (from == OpdVisitState.ready) {
+          next = ClinicalService.fromMap(
+            {...enc.toMap(), 'opdRoom': roomName},
+            docId: enc.id,
+          );
+        } else {
+          throw StateError('A visit that is ${from.wire} cannot be marked ready.');
+        }
       case OpdVisitState.inConsultation:
-        if (arriving) {
-          next = arrive.copyWith(consultStartedAt: now);
-        } else if (from == OpdVisitState.waiting) {
-          next = enc.copyWith(consultStartedAt: now);
+        if (arriving || from == OpdVisitState.waiting || from == OpdVisitState.ready) {
+          next = base.copyWith(consultStartedAt: now);
         } else {
           throw StateError('A visit that is ${from.wire} cannot be called in.');
         }
@@ -2696,13 +2720,17 @@ class MockDatabaseService implements DatabaseService {
         if (from != OpdVisitState.booked) {
           throw StateError('Only a booked visit is a no-show; this one is ${from.wire}.');
         }
-        next = enc.copyWith(isNoShow: true);
+        next = enc.copyWith(isNoShow: true, noShowAt: now);
       case OpdVisitState.cancelled:
         if (reason == null || reason.trim().isEmpty) {
           throw StateError('Say why the visit is cancelled.');
         }
-        if (!{OpdVisitState.booked, OpdVisitState.noShow, OpdVisitState.waiting}
-            .contains(from)) {
+        if (!{
+          OpdVisitState.booked,
+          OpdVisitState.noShow,
+          OpdVisitState.waiting,
+          OpdVisitState.ready,
+        }.contains(from)) {
           throw StateError('A visit that is ${from.wire} cannot be cancelled.');
         }
         next = enc.copyWith(

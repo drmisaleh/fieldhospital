@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 Color opdVisitStateHue(AppColors colors, OpdVisitState state) => switch (state) {
       OpdVisitState.booked => colors.info,
       OpdVisitState.waiting => colors.warningStrong,
+      OpdVisitState.ready => colors.infoStrong,
       OpdVisitState.inConsultation => colors.accent,
       OpdVisitState.done => colors.successStrong,
       OpdVisitState.noShow => colors.dangerStrong,
@@ -20,6 +21,7 @@ Color opdVisitStateHue(AppColors colors, OpdVisitState state) => switch (state) 
 IconData opdVisitStateIcon(OpdVisitState state) => switch (state) {
       OpdVisitState.booked => LucideIcons.calendarClock,
       OpdVisitState.waiting => LucideIcons.hourglass,
+      OpdVisitState.ready => LucideIcons.bellRing,
       OpdVisitState.inConsultation => LucideIcons.stethoscope,
       OpdVisitState.done => LucideIcons.check,
       OpdVisitState.noShow => LucideIcons.userX,
@@ -40,15 +42,17 @@ class OpdVisitStateBadge extends StatelessWidget {
       );
 }
 
-/// The order a clinic works its list in: who is with a clinician, who has
-/// waited longest, who is still to come, then what is finished.
+/// The order a clinic works its list in: who is with a clinician, who is
+/// roomed and ready for one, who has waited longest, who is still to come,
+/// then what is finished.
 int _queueRank(OpdVisitState s) => switch (s) {
       OpdVisitState.inConsultation => 0,
-      OpdVisitState.waiting => 1,
-      OpdVisitState.booked => 2,
-      OpdVisitState.done => 3,
-      OpdVisitState.noShow => 4,
-      OpdVisitState.cancelled => 5,
+      OpdVisitState.ready => 1,
+      OpdVisitState.waiting => 2,
+      OpdVisitState.booked => 3,
+      OpdVisitState.done => 4,
+      OpdVisitState.noShow => 5,
+      OpdVisitState.cancelled => 6,
     };
 
 int compareOpdQueue(ClinicalService a, ClinicalService b) {
@@ -58,7 +62,44 @@ int compareOpdQueue(ClinicalService a, ClinicalService b) {
   if (a.opdState == OpdVisitState.done) {
     return b.dischargeDateTime!.compareTo(a.dischargeDateTime!);
   }
+  // Ready the longest first: the doctor takes them in the order roomed.
+  if (a.opdState == OpdVisitState.ready) {
+    return a.readyAt!.compareTo(b.readyAt!);
+  }
   return a.timestamp.compareTo(b.timestamp);
+}
+
+/// The next patient a clinician should take from [visits]: the one ready
+/// the longest, else the one waiting the longest. Null when nobody is.
+ClinicalService? nextOpdPatient(Iterable<ClinicalService> visits) {
+  final queue = visits
+      .where((v) =>
+          v.opdState == OpdVisitState.ready || v.opdState == OpdVisitState.waiting)
+      .toList()
+    ..sort(compareOpdQueue);
+  return queue.firstOrNull;
+}
+
+/// Bookings nobody kept that nobody has dealt with: no-shows that are still
+/// the patient's latest visit at that clinic - not rebooked, not closed
+/// (a closed one is cancelled, no longer a no-show). Only those booked
+/// after [since], when given. Most recently missed first.
+List<ClinicalService> missedOpdVisits(
+  Iterable<ClinicalService> opdVisits, {
+  DateTime? since,
+}) {
+  final all = opdVisits.toList();
+  final missed = all.where((v) {
+    if (v.opdState != OpdVisitState.noShow) return false;
+    if (since != null && v.timestamp.isBefore(since)) return false;
+    return !all.any((w) =>
+        w.id != v.id &&
+        w.patientId == v.patientId &&
+        w.clinicId == v.clinicId &&
+        w.timestamp.isAfter(v.timestamp));
+  }).toList()
+    ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  return missed;
 }
 
 /// How long ago [since] was, as a clinic reads a wait: "8 min", "1 h 25 min".
@@ -80,9 +121,13 @@ String opdVisitTimeLine(ClinicalService visit, {DateTime? now}) {
       return 'Booked for ${hm.format(visit.timestamp)}';
     case OpdVisitState.waiting:
       return 'Arrived ${hm.format(visit.timestamp)} · waiting ${opdWaitLabel(visit.timestamp, now: now)}';
+    case OpdVisitState.ready:
+      final ready = visit.readyAt!;
+      return 'Arrived ${hm.format(visit.timestamp)} · ready${_inRoom(visit)} '
+          'since ${hm.format(ready)} · ${opdWaitLabel(ready, now: now)}';
     case OpdVisitState.inConsultation:
       final called = visit.consultStartedAt!;
-      return 'Arrived ${hm.format(visit.timestamp)} · in since ${hm.format(called)}';
+      return 'Arrived ${hm.format(visit.timestamp)} · in since ${hm.format(called)}${_inRoom(visit)}';
     case OpdVisitState.done:
       final out = visit.dischargeDateTime!;
       return 'Arrived ${hm.format(visit.timestamp)} · signed off ${hm.format(out)}';
@@ -92,25 +137,38 @@ String opdVisitTimeLine(ClinicalService visit, {DateTime? now}) {
   }
 }
 
+String _inRoom(ClinicalService visit) {
+  final room = visit.opdRoom;
+  return room == null || room.isEmpty ? '' : ' in $room';
+}
+
 /// Moves [visit] to [target] (set_opd_visit_state). A cancellation asks why
-/// first. Returns whether the visit moved; the server's refusal is shown.
+/// first; marking a patient ready asks which room. Returns whether the visit
+/// moved; the server's refusal is shown.
 Future<bool> changeOpdVisitState(
   BuildContext context,
   ClinicalService visit,
   OpdVisitState target,
 ) async {
   String? reason;
+  String? room;
   if (target == OpdVisitState.cancelled) {
     reason = await showAppDialog<String>(
       context: context,
       builder: (_) => const _CancelVisitDialog(),
     );
     if (reason == null) return false;
+  } else if (target == OpdVisitState.ready) {
+    room = await showAppDialog<String>(
+      context: context,
+      builder: (_) => _ReadyDialog(room: visit.opdRoom),
+    );
+    if (room == null) return false;
   }
   try {
     await Get.find<PatientController>()
         .patientRepo
-        .setOpdVisitState(visit.id, target, reason: reason);
+        .setOpdVisitState(visit.id, target, reason: reason, room: room);
     return true;
   } catch (e) {
     AppToast.error('Visit Not Changed', '$e'.replaceFirst('Bad state: ', ''));
@@ -145,6 +203,7 @@ class _CancelVisitDialogState extends State<_CancelVisitDialog> {
     'Left without being seen',
     'Booked in error',
     'Seen elsewhere',
+    'Could not be reached',
   ];
 
   @override
@@ -197,6 +256,60 @@ class _CancelVisitDialogState extends State<_CancelVisitDialog> {
             decoration: const InputDecoration(labelText: 'Reason'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Marks a patient roomed and ready for the clinician, and where. Pops the
+/// room ('' for none), or null to leave the patient waiting.
+class _ReadyDialog extends StatefulWidget {
+  final String? room;
+
+  const _ReadyDialog({this.room});
+
+  @override
+  State<_ReadyDialog> createState() => _ReadyDialogState();
+}
+
+class _ReadyDialogState extends State<_ReadyDialog> {
+  late final _room = TextEditingController(text: widget.room ?? '');
+
+  @override
+  void dispose() {
+    _room.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      title: 'Ready for the Doctor',
+      subtitle: 'Vitals and the complaint are taken, and the patient is in a room.',
+      icon: opdVisitStateIcon(OpdVisitState.ready),
+      color: opdVisitStateHue(context.colors, OpdVisitState.ready),
+      maxWidth: AppDimensions.dialogSmall,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Not Yet'),
+        ),
+        FilledButton(
+          key: const Key('opd-ready-confirm'),
+          onPressed: () => Navigator.of(context).pop(_room.text.trim()),
+          child: const Text('Mark Ready'),
+        ),
+      ],
+      child: TextField(
+        key: const Key('opd-ready-room'),
+        controller: _room,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Room (optional)',
+          hintText: 'e.g. Room 2',
+          prefixIcon: Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
       ),
     );
   }

@@ -11,6 +11,8 @@ import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../follow_up_decisions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../discharge_encounter_dialog.dart';
 
 /// Preset outpatient follow-up intervals
@@ -79,28 +81,49 @@ class _OpdDispositionSchedulingBarState
     super.dispose();
   }
 
+  /// The visit's clinic, when it is one the hospital runs.
+  OutpatientClinic? get _clinic {
+    final id = widget.encounter.clinicId;
+    if (id == null || !Get.isRegistered<PatientController>()) return null;
+    return Get.find<PatientController>()
+        .outpatientClinics
+        .firstWhereOrNull((c) => c.id == id);
+  }
+
+  /// When a return on [day] is booked for: the clinic's next session from
+  /// that day, at its opening time. Without a clinic, [day] as it is.
+  DateTime _returnOn(DateTime day) => _clinic?.nextSessionFrom(day) ?? day;
+
   void _choose(OpdFollowUpInterval interval) {
     setState(() {
       _selectedInterval = interval;
       final days = interval.days;
       _customFollowUpDate = days == null
           ? null
-          : DateTime.now().add(Duration(days: days));
+          : _returnOn(DateUtils.dateOnly(DateTime.now()).add(Duration(days: days)));
     });
   }
 
   Future<void> _pickCustomDate() async {
     final now = DateTime.now();
+    final clinic = _clinic;
+    final first = DateUtils.dateOnly(now);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _customFollowUpDate ?? now.add(const Duration(days: 14)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
-      helpText: 'Select Next Follow-Up Date',
+      initialDate: DateUtils.dateOnly(
+        _customFollowUpDate ?? _returnOn(first.add(const Duration(days: 14))),
+      ),
+      firstDate: first,
+      lastDate: first.add(const Duration(days: 365)),
+      // Only the days the clinic runs.
+      selectableDayPredicate: clinic?.operatesOn,
+      helpText: clinic == null
+          ? 'Select Next Follow-Up Date'
+          : 'Next Follow-Up (${clinic.name}: ${clinic.formattedDays})',
     );
     if (picked != null) {
       setState(() {
-        _customFollowUpDate = picked;
+        _customFollowUpDate = _returnOn(picked);
       });
     }
   }
@@ -427,7 +450,7 @@ class _OpdDispositionSchedulingBarState
                     ),
                     label: Text(
                       DateFormat(
-                        'EEE, MMM d, yyyy',
+                        _clinic == null ? 'EEE, MMM d, yyyy' : 'EEE, MMM d, yyyy · HH:mm',
                       ).format(_customFollowUpDate!),
                     ),
                     tooltip: 'Change the date',

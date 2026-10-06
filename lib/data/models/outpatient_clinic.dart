@@ -90,6 +90,20 @@ class OutpatientClinic {
     return fromDate;
   }
 
+  /// [day] at the clinic's opening time, or at [day]'s own time when
+  /// [startTime] is not "HH:mm".
+  DateTime openingOn(DateTime day) {
+    final parts = startTime.trim().split(':');
+    final h = parts.length == 2 ? int.tryParse(parts[0]) : null;
+    final m = parts.length == 2 ? int.tryParse(parts[1]) : null;
+    if (h == null || m == null || h > 23 || m > 59) return day;
+    return DateTime(day.year, day.month, day.day, h, m);
+  }
+
+  /// The first day on or after [from] the clinic runs, at its opening time:
+  /// when a return visit is booked for.
+  DateTime nextSessionFrom(DateTime from) => openingOn(getNextAvailableDate(from));
+
   OutpatientClinic copyWith({
     String? id,
     String? name,

@@ -684,6 +684,9 @@ class SupabaseDatabaseService implements DatabaseService {
     'consultStartedAt',
     'cancelledAt',
     'cancelReason',
+    'readyAt',
+    'opdRoom',
+    'noShowAt',
   };
 
   /// An insert may name the attending (the booking dialog does); the
@@ -755,12 +758,14 @@ class SupabaseDatabaseService implements DatabaseService {
     String encounterId,
     OpdVisitState state, {
     String? reason,
+    String? room,
   }) async {
     try {
       final result = await _db.rpc('set_opd_visit_state', params: {
         'p_encounter_id': encounterId,
         'p_state': state.wire,
         'p_reason': reason,
+        'p_room': room,
       });
       return OpdVisitState.fromWire(result as String?) ?? state;
     } on PostgrestException catch (e) {
