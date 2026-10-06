@@ -147,9 +147,9 @@
     "radii": 1
   },
   "lib/ui/features/dashboard/widgets/care_unit_config_panels.dart": {
-    "colours": 59,
-    "fontSizes": 32,
-    "radii": 16
+    "colours": 22,
+    "fontSizes": 21,
+    "radii": 6
   },
   "lib/ui/features/dashboard/widgets/care_unit_pickers.dart": {
     "colours": 9,

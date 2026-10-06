@@ -67,6 +67,31 @@ final class ClinicalModule {
   /// Whether [key] is shaped like a module key (the database's own check).
   static bool isValidKey(String key) => _keyPattern.hasMatch(key);
 
+  /// Chart addresses a new module's key may not take: a composed module's
+  /// tab lives at /encounters/:id/<key>, beside these. The database refuses
+  /// the same list (clinical_modules_key_not_a_route); the chart's own tab
+  /// names are refused through [EncounterTab.fromSlug].
+  static const reservedKeys = {
+    'vital',
+    'anthropometric',
+    'plan',
+    'order',
+    'module',
+    'new',
+  };
+
+  /// Why [key] cannot name a new module, or null when it can.
+  static String? keyProblem(String key) {
+    if (!isValidKey(key)) {
+      return 'Lowercase letters, digits and _, starting with a letter '
+          '(2-40 characters)';
+    }
+    if (reservedKeys.contains(key) || EncounterTab.fromSlug(key) != null) {
+      return '"$key" is already a chart address';
+    }
+    return null;
+  }
+
   /// The module [wire] names, or null when it is not a module key at all.
   static ClinicalModule? fromWire(String? wire) {
     if (wire == null) return null;
