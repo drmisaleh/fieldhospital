@@ -304,10 +304,9 @@ void main() {
       final indication = find.byKey(const Key('surgery-indication'));
       await tester.ensureVisible(indication);
       await tester.enterText(indication, 'Acute appendicitis');
-      final consent = find.byKey(const Key('surgery-consent'));
-      await tester.ensureVisible(consent);
-      await tester.tap(consent);
-      await tester.pumpAndSettle();
+      // Consent is a record taken on the chart, not a tick on the order
+      // (20261116100000); the form says where.
+      expect(find.byKey(const Key('surgery-consent-note')), findsOneWidget);
 
       final add = find.text('Add ${ActionCategory.surgery.displayName} Action');
       await tester.ensureVisible(add);
@@ -320,7 +319,6 @@ void main() {
       expect(surgery.procedureName, 'Appendectomy');
       expect(surgery.urgency, 'emergency');
       expect(surgery.isTimeTBD, isTrue);
-      expect(surgery.consentObtained, isTrue);
       expect(surgery.operativeReport?.preOpDiagnosis, 'Acute appendicitis');
     });
 

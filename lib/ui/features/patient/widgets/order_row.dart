@@ -22,6 +22,7 @@ import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
+import 'consents/consent_gate.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import 'result_report_sheet.dart';
@@ -259,6 +260,9 @@ class OrderRow extends StatelessWidget {
       return true;
     }
     if (step.kind == ActionStepKind.status && step.toStatus != null) {
+      // A procedure is not marked done without consent
+      // (actions_guard_consent): ask for it here, before the server refuses.
+      if (!await ConsentGate.ensure(action, step.toStatus!)) return false;
       await db.updateActionStatus(
         collectionName: action.actionCategory.collectionName,
         actionId: action.id,
@@ -743,6 +747,9 @@ class OrderRow extends StatelessWidget {
       if (action.priority != ActionPriority.routine)
         _Pill(label: action.priority.displayName, color: action.priority.color),
       ActionStatusBadge(action: action),
+      if (action.actionCategory == ActionCategory.surgery ||
+          action.actionCategory == ActionCategory.procedure)
+        OrderConsentPill(action: action),
       if (outside != null)
         _Pill(
           label: (outside.externalFacility?.trim().isNotEmpty ?? false)

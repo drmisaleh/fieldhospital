@@ -59,6 +59,9 @@ dependencies:
   # Opens an attachment's link in a new tab when the browser cannot show it
   # inside the app. Already in the tree through supabase_flutter.
   url_launcher: ^6.3.2
+  # Fingerprints each signature and photograph of a consent form, so the
+  # record says which file it was. Already in the tree through supabase.
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:

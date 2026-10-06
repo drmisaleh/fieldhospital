@@ -6,6 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
+import '../../../../data/models/consent.dart';
+import '../../../design_system/design_system.dart';
+import '../../patient/widgets/consents/consent_gate.dart';
 import '../controllers/surgery_controller.dart';
 
 // ============================================================================
@@ -1119,6 +1122,15 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
 
   late SignInChecklist _signIn;
   late TimeOutChecklist _timeOut;
+
+  /// The case's consent, read from its record; null when the case is not on
+  /// the board (then the sign-in is not held here).
+  ConsentStanding? get _consent {
+    final surgery = _surgeryCtrl.surgeries.firstWhereOrNull(
+      (s) => s.id == widget.surgeryId,
+    );
+    return surgery == null ? null : _surgeryCtrl.consentFor(surgery);
+  }
   late SignOutChecklist _signOut;
   bool _isSaving = false;
 
@@ -1277,7 +1289,10 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
         signIn: signIn,
         timeOut: timeOut,
         signOut: signOut,
-        signInCompleted: signIn.isComplete,
+        // Sign In is not complete without consent on record, whatever is
+        // ticked.
+        signInCompleted:
+            signIn.isComplete && (_consent?.coverage.allows ?? true),
         timeOutCompleted: timeOut.isComplete,
         signOutCompleted: signOut.isComplete,
         updatedAt: DateTime.now(),
@@ -1469,8 +1484,9 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             ),
           ),
           const SizedBox(height: 12),
+          _consentLine(context),
           _buildCheckTile(
-            title: 'Patient Confirmed Identity, Site, Procedure & Consent',
+            title: 'Patient Confirmed Identity, Site & Procedure',
             value: _signIn.patientConfirmed,
             onChanged: (v) => setState(() => _signIn = _signIn.copyWith(patientConfirmed: v)),
           ),
@@ -1655,6 +1671,32 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             onChanged: (v) => setState(() => _signOut = _signOut.copyWith(recoveryKeyConcernsReviewed: v)),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Consent as the record has it: not a tick, and not something this
+  /// checklist can change.
+  Widget _consentLine(BuildContext context) {
+    final consent = _consent;
+    if (consent == null) return const SizedBox.shrink();
+    final record = consent.record;
+    final text = consent.coverage.allows
+        ? record!.summaryLine
+        : '${consent.refusalFor('surgery')} Sign In cannot be completed '
+              'until it is recorded.';
+    return Padding(
+      key: const Key('who-consent-line'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppInset(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(children: [ConsentBadge(consent)]),
+            const SizedBox(height: AppSpacing.xs),
+            Text(text, style: context.text.bodySmall),
+          ],
+        ),
       ),
     );
   }

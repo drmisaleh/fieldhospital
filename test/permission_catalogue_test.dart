@@ -73,6 +73,35 @@ void main() {
     );
   });
 
+  test('consent has its own permissions, granted where operations are', () {
+    final codes = AppPermissions.all.map((p) => p.code).toSet();
+    expect(
+      codes,
+      containsAll([
+        AppPermissions.recordConsent,
+        AppPermissions.cosignEmergencyConsent,
+        AppPermissions.manageConsentTemplates,
+      ]),
+    );
+    // What a patient is told before an operation is clinical content, not
+    // facility configuration.
+    expect(
+      AppPermissions.manageConsentTemplates,
+      isNot(AppPermissions.configureFacility),
+    );
+    // The demo roles hold what 20261116100000 grants: whoever operates or
+    // anaesthetises takes consent, and a nurse does not by default.
+    final roles = {for (final r in MockAuthService.mockRoles) r.id: r};
+    for (final id in ['doctor', 'surgeon', 'anesthetist']) {
+      expect(
+        roles[id]!.hasPermission(AppPermissions.recordConsent),
+        isTrue,
+        reason: id,
+      );
+    }
+    expect(roles['nurse']!.hasPermission(AppPermissions.recordConsent), isFalse);
+  });
+
   test('maintaining the test catalog is its own permission', () {
     final codes = AppPermissions.all.map((p) => p.code).toSet();
     expect(codes, contains(AppPermissions.manageLabCatalog));

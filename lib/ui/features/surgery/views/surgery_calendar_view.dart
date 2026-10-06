@@ -14,6 +14,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../patient/widgets/consents/consent_gate.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
   const SurgeryCalendarView({super.key});
@@ -2203,6 +2204,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            _consentBadgeFor(surgery),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
@@ -3231,6 +3233,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            _consentBadgeFor(s),
                           ],
                         ),
                       ),
@@ -3872,6 +3875,7 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                             runSpacing: 6,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              _consentBadgeFor(surgery),
                               // Patient Badge
                               _buildMetaBadge(
                                 icon: LucideIcons.user,
@@ -6108,3 +6112,17 @@ BoxConstraints _fieldIconBox(BuildContext context, double height) =>
       minHeight: height,
       maxHeight: height,
     );
+
+
+/// Where a case stands for consent, on the board: before theatre, and an
+/// emergency override still waiting for its second doctor after it.
+Widget _consentBadgeFor(SurgeryActionOrder surgery) {
+  const beforeTheatre = {'pending', 'scheduled', 'called', 'preOpCheckedIn'};
+  return Obx(() {
+    final standing = Get.find<SurgeryController>().consentFor(surgery);
+    final show =
+        beforeTheatre.contains(surgery.status) ||
+        (standing.record?.awaitsCosign ?? false);
+    return show ? ConsentBadge(standing) : const SizedBox.shrink();
+  });
+}

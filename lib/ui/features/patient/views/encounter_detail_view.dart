@@ -427,6 +427,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       session.bindEncounterVitals(targetId);
       session.bindEncounterFluidRecords(targetId);
       session.bindEncounterCheckpointResponses(targetId);
+      session.bindEncounterConsents(targetId);
       // The draft workspace is created here, outside any Obx, so the build
       // below only looks it up. It opens nothing until a note is started —
       // or until the entries stream delivers the note this encounter was

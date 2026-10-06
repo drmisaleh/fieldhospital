@@ -74,6 +74,7 @@ import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
 import '../models/lab_draw_schedule.dart';
+import '../models/consent.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -697,6 +698,31 @@ class DelegatingDatabaseService implements DatabaseService {
     sourceType: sourceType,
     sourceId: sourceId,
   );
+
+  @override
+  Stream<List<ConsentTemplate>> getConsentTemplatesStream() =>
+      _sp.db.getConsentTemplatesStream();
+
+  @override
+  Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId) =>
+      _sp.db.getEncounterConsentsStream(encounterId);
+
+  @override
+  Stream<List<ConsentRecord>> getConsentsForEncountersStream(
+    List<String> encounterIds,
+  ) => _sp.db.getConsentsForEncountersStream(encounterIds);
+
+  @override
+  Future<int> getConsentOverrideConfirmHours() =>
+      _sp.db.getConsentOverrideConfirmHours();
+
+  @override
+  Future<String> recordConsent(ConsentDraft draft) =>
+      _sp.db.recordConsent(draft);
+
+  @override
+  Future<void> cosignEmergencyConsent(String consentId) =>
+      _sp.db.cosignEmergencyConsent(consentId);
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() => _sp.db.getDrugProductsStream();
@@ -2254,6 +2280,14 @@ class DelegatingStorageService implements StorageService {
   @override
   Future<Uint8List> downloadData(StoredObject object) =>
       _sp.storage.downloadData(object);
+
+  @override
+  Future<String> uploadPrivate(
+    String bucket,
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) => _sp.storage.uploadPrivate(bucket, path, bytes, contentType);
 }
 
 class DelegatingNotificationService implements NotificationService {

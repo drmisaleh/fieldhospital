@@ -1,6 +1,57 @@
 # Patient Consent — Design & Plan
 
-Status: proposal · 2026-10-04
+Status: phases 1 and 2 built (2026-10-05, migrations `20261116100000`,
+`20261117100000`); phases 3–4 proposed · first written 2026-10-04
+
+**Built in phase 1, and where it differs from the proposal below:**
+
+- `consents` and `consent_templates`, the private `consents` bucket,
+  `record_consent` and `cosign_emergency_consent`, the three permissions,
+  and five seeded templates in English and Arabic (wording for the clinical
+  leads to review). Validated in a scratch database.
+- A consent carries a `reference` (`CN-` and six characters) printed on the
+  paper form before the record exists, so a photograph matches its record.
+- A series consent is a `covers_series` flag copied from its template (the
+  rest of this encounter, until withdrawn), not a `series_until` date.
+- The clinician is the signed-in user (`obtained_by`), so there is no
+  clinician signature pad. On screen, the person deciding signs (signature
+  or drawn mark); for a spoken consent or a refusal to sign, the witness
+  does.
+- Evidence is uploaded with `upsert: false` and checked by the function to
+  be in the bucket under the patient's folder before the row is written.
+- The chart shows a Consents card on the Overview surface and on the ER and
+  OPD views: take consent, view one (its text as shown, the risks ticked,
+  the signatures and photographs), withdraw it, or confirm someone else's
+  emergency override.
+- Not yet: the template editor (phase 3), a printed copy of a recorded
+  consent.
+
+**Built in phase 2 (the block), and where it differs:**
+
+- `consent_coverage(action)`: of the encounter's consents linked to the
+  order, or series consents of its kind (surgery/amputation for an
+  operation, procedure for a procedure), the latest decides - given,
+  refused, emergency, or withdrawn. "Latest" is `consents.seq`, the order
+  they were recorded in (two recorded in one transaction share `now()`).
+  A consent neither linked nor a series covers nothing.
+- `actions_guard_consent` holds an operation at `preOpCheckedIn` and
+  `inProgress` (from pre-op holding too; a stage taken back is not held)
+  and a procedure at `performed` **and `completed`** (the generic status
+  chips can mark a procedure completed). Signed-in users only.
+- The app asks first (`ConsentGate`): check-in, wheels-in, the chart's
+  "Start Surgery" and a procedure's Perform open "Consent needed" -> the
+  sheet (consent, or emergency override) -> the move goes on.
+- Badges: theatre board (Kanban, list, pre-op holding), order rows on the
+  chart, dossier notice. The WHO sign-in reads consent from the record and
+  cannot be completed without it; its tick is identity, site and procedure.
+- The order forms lost their consent ticks.
+- Emergency override from the sheet; the attending is notified (everyone
+  who may confirm, when the attending recorded it or there is none);
+  confirming clears the notification. The Action Centre lists overrides
+  awaiting a second doctor, overdue after
+  `hospital_settings.consent_override_confirm_hours` (24; settable with
+  `set_consent_override_confirm_hours`, no settings screen yet).
+- Transfusion, photography and leaving against advice are still phase 4.
 
 ## Goal
 

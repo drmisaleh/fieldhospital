@@ -85,12 +85,9 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('procedure-indication')), 'Left haemothorax');
-    await tester.tap(find.byKey(const Key('procedure-consent')));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Checkbox>(find.descendant(
-      of: find.byKey(const Key('procedure-consent')),
-      matching: find.byType(Checkbox),
-    )).value, isTrue);
+    // Consent is a record taken on the chart, not a tick on the order
+    // (20261116100000); the form says where.
+    expect(find.byKey(const Key('procedure-consent-note')), findsOneWidget);
 
     final add = find.text('Add Procedure Action');
     await tester.ensureVisible(add);

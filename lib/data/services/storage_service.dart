@@ -20,6 +20,16 @@ abstract class StorageService {
   /// [object]'s bytes, fetched by the storage client with the signed-in
   /// user's session. For objects that are not public.
   Future<Uint8List> downloadData(StoredObject object);
+
+  /// Uploads [bytes] to [path] in the private [bucket] and returns the path,
+  /// never a URL: a private object is read back with [downloadData], under
+  /// the reader's own permissions. Never replaces an object already there.
+  Future<String> uploadPrivate(
+    String bucket,
+    String path,
+    Uint8List bytes,
+    String contentType,
+  );
 }
 
 /// An object in one of the app's storage buckets, recognised from a URL that
@@ -82,6 +92,24 @@ class StoredObject {
 }
 
 class MockStorageService implements StorageService {
+  /// Private objects, by bucket and path, held in memory.
+  final Map<String, Uint8List> _private = {};
+
+  @override
+  Future<String> uploadPrivate(
+    String bucket,
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    final key = '$bucket/$path';
+    if (_private.containsKey(key)) {
+      throw StateError('A file is already stored at $path.');
+    }
+    _private[key] = bytes;
+    return path;
+  }
+
   @override
   Future<String> uploadData(String destination, Uint8List bytes, String contentType) async {
     await Future.delayed(const Duration(milliseconds: 200));
@@ -108,6 +136,7 @@ class MockStorageService implements StorageService {
       throw UnsupportedError('MockStorageService stores no objects');
 
   @override
-  Future<Uint8List> downloadData(StoredObject object) =>
-      throw UnsupportedError('MockStorageService stores no objects');
+  Future<Uint8List> downloadData(StoredObject object) async =>
+      _private['${object.bucket}/${object.path}'] ??
+      (throw UnsupportedError('MockStorageService stores no ${object.path}'));
 }

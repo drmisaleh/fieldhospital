@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/checkpoint_form.dart';
+import '../../../../data/models/consent.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -140,6 +141,10 @@ class PatientSessionController extends GetxController {
   final RxList<CheckpointFormResponse> selectedEncounterCheckpointResponses =
       <CheckpointFormResponse>[].obs;
 
+  /// The consents recorded on the bound encounter, oldest first.
+  final RxList<ConsentRecord> selectedEncounterConsents =
+      <ConsentRecord>[].obs;
+
   /// In-progress form input for this chart, kept across tab switches and
   /// discarded with the chart. See [FormDraftStore].
   ///
@@ -220,6 +225,7 @@ class PatientSessionController extends GetxController {
       _boundEncounterIds['fluidRecords'];
   String? get boundCheckpointResponsesEncounterId =>
       _boundEncounterIds['checkpointResponses'];
+  String? get boundConsentsEncounterId => _boundEncounterIds['consents'];
 
   // --- encounter binding -----------------------------------------------
 
@@ -256,6 +262,13 @@ class PatientSessionController extends GetxController {
     encounterId,
     _repo.getCheckpointFormResponsesStream,
     selectedEncounterCheckpointResponses,
+  );
+
+  void bindEncounterConsents(String encounterId) => _bindEncounter(
+    'consents',
+    encounterId,
+    _repo.getEncounterConsentsStream,
+    selectedEncounterConsents,
   );
 
   void _bindEncounter<T>(

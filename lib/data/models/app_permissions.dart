@@ -85,6 +85,16 @@ class AppPermissions {
   static const amendClinicalNote = 'amend_clinical_note';
   static const readSensitiveNote = 'read_sensitive_note';
 
+  /// Take a patient's consent, record a refusal or a withdrawal, or record
+  /// an emergency override (record_consent). Every role that places orders
+  /// and the anaesthetist hold it; a senior nurse who takes consent for a
+  /// bedside procedure is given it on the roles screen.
+  static const recordConsent = 'record_consent';
+
+  /// Confirm, after the fact, another doctor's emergency override
+  /// (cosign_emergency_consent). Never one's own.
+  static const cosignEmergencyConsent = 'cosign_emergency_consent';
+
   /// Record an allergy or intolerance, say a patient has none (NKDA), and
   /// mark the list reviewed.
   static const recordAllergy = 'record_allergy';
@@ -203,6 +213,12 @@ class AppPermissions {
   /// asks at admission or after an operation are clinical content, and a
   /// required form can stop a patient going home.
   static const manageCheckpointForms = 'manage_checkpoint_forms';
+
+  /// Write the consent forms a patient is shown, in each language, and
+  /// their listed risks. A form that has been used is not edited; a change
+  /// is a new version. Not [configureFacility]: what a patient is told
+  /// before an operation is clinical content.
+  static const manageConsentTemplates = 'manage_consent_templates';
   static const deleteRecords = 'delete_records';
 
   static const List<AppPermissionItem> all = [
@@ -318,6 +334,22 @@ class AppPermissions {
       label: 'Retract & Amend Clinical Notes',
       category: 'Clinical Decisions',
       description: 'Mark a signed note entered in error, with a recorded reason; the note is retained, never deleted',
+    ),
+    AppPermissionItem(
+      code: recordConsent,
+      label: 'Take Consent',
+      category: 'Clinical Decisions',
+      description:
+          "Record a patient's consent, refusal or withdrawal, signed on paper "
+          'or on the screen, or an emergency override',
+    ),
+    AppPermissionItem(
+      code: cosignEmergencyConsent,
+      label: 'Confirm Emergency Overrides',
+      category: 'Clinical Decisions',
+      description:
+          "Confirm, as the second doctor, another doctor's decision to operate "
+          'without consent in an emergency',
     ),
     AppPermissionItem(
       code: readSensitiveNote,
@@ -605,6 +637,14 @@ class AppPermissions {
       description:
           'Add and edit the forms filled in at encounter checkpoints: their '
           'fields, when they fall due, and whether they hold discharge',
+    ),
+    AppPermissionItem(
+      code: manageConsentTemplates,
+      label: 'Write Consent Forms',
+      category: 'Administration & Safety',
+      description:
+          'Write the consent forms patients are shown, in each language, and '
+          'the risks they list',
     ),
     AppPermissionItem(
       code: deleteRecords,

@@ -76,6 +76,7 @@ import '../models/dictionary_word.dart';
 import '../models/follow_up_due.dart';
 import '../models/clinical_action_step.dart';
 import '../models/lab_draw_schedule.dart';
+import '../models/consent.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1788,6 +1789,92 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_source_id': sourceId,
       });
       return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<ConsentTemplate>> getConsentTemplatesStream() {
+    return _db
+        .from('consent_templates')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              ConsentTemplate.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(ConsentTemplate.compare),
+        );
+  }
+
+  @override
+  Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId) {
+    return _db
+        .from('consents')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map(
+          (rows) => [
+            for (final r in rows)
+              ConsentRecord.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(ConsentRecord.compare),
+        );
+  }
+
+  @override
+  Stream<List<ConsentRecord>> getConsentsForEncountersStream(
+    List<String> encounterIds,
+  ) {
+    if (encounterIds.isEmpty) return Stream.value(const []);
+    return _db
+        .from('consents')
+        .stream(primaryKey: ['id'])
+        .inFilter('encounter_id', encounterIds)
+        .map(
+          (rows) => [
+            for (final r in rows)
+              ConsentRecord.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(ConsentRecord.compare),
+        );
+  }
+
+  @override
+  Future<int> getConsentOverrideConfirmHours() async {
+    try {
+      final row = await _db
+          .from('hospital_settings')
+          .select('consent_override_confirm_hours')
+          .maybeSingle();
+      return (row?['consent_override_confirm_hours'] as num?)?.toInt() ?? 24;
+    } on PostgrestException {
+      // A database without 20261117100000 yet: the default.
+      return 24;
+    }
+  }
+
+  @override
+  Future<String> recordConsent(ConsentDraft draft) async {
+    // The only way in (20261116100000): the function copies the text shown
+    // from the template, checks the evidence is in the bucket, and stamps
+    // who and when.
+    try {
+      final id = await _db.rpc(
+        'record_consent',
+        params: {'p_consent': draft.toRpc()},
+      );
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> cosignEmergencyConsent(String consentId) async {
+    try {
+      await _db.rpc(
+        'cosign_emergency_consent',
+        params: {'p_consent_id': consentId},
+      );
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }

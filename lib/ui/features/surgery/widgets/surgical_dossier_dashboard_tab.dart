@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/consent.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
 import 'surgical_dossier_module_editors.dart';
@@ -16,6 +17,9 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
   final List<SurgicalProcedure> procedures;
   final PerioperativeNurseRecord? nurseRecord;
   final PacuRecoveryRecord? pacuRecord;
+
+  /// Where the case stands for consent, read from its record.
+  final ConsentStanding? consent;
   final ValueChanged<int> onNavigateToTab;
   final VoidCallback onRefresh;
 
@@ -28,10 +32,26 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     this.procedures = const [],
     this.nurseRecord,
     this.pacuRecord,
+    this.consent,
     required this.onNavigateToTab,
     required this.onRefresh,
     required this.canWrite,
   });
+
+  /// The case's consent in a word or two, for the sign-in summary.
+  static String consentLabel(ConsentStanding? standing) {
+    if (standing == null) return 'Not known';
+    return switch (standing.coverage) {
+      ConsentCoverage.given => 'Given (${standing.record?.reference})',
+      ConsentCoverage.emergency =>
+        standing.record?.awaitsCosign ?? false
+            ? 'Emergency override, unconfirmed'
+            : 'Emergency override, confirmed',
+      ConsentCoverage.refused => 'Refused',
+      ConsentCoverage.withdrawn => 'Withdrawn',
+      ConsentCoverage.none => 'None recorded',
+    };
+  }
 
   /// Whether the current user may write to the module owning [permission] on
   /// this case. Supplied by the dossier, which owns both the closed-case lock
@@ -563,7 +583,8 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                   icon: LucideIcons.logIn,
                   color: const Color(0xFF06B6D4),
                   keyDetails: [
-                    'Patient ID & Consent: ${signIn?.patientConfirmed == true ? "✓" : "Pending"}',
+                    'Patient ID & Site: ${signIn?.patientConfirmed == true ? "✓" : "Pending"}',
+                    'Consent: ${consentLabel(consent)}',
                     'Site Marked: ${signIn?.siteMarked == true ? "✓" : "Pending"}',
                     // An absent checklist means undocumented, not "no risk".
                     'Allergies: ${signIn == null ? "Not documented" : signIn.knownAllergy ? "Alert (${signIn.allergyDetails ?? 'no plan recorded'})" : "None"}',

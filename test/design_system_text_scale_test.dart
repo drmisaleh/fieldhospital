@@ -155,6 +155,13 @@ void main() {
         const SizedBox(height: AppSpacing.lg),
         const AppSearchField(hintText: 'Search patients by name, MRN or bed'),
         const SizedBox(height: AppSpacing.lg),
+        AppSignaturePad(
+          controller: AppSignaturePadController(),
+          label: 'Signature of the person deciding for the patient',
+          helper: 'A mark is enough; the witness confirms it',
+          errorText: 'The patient or the person deciding for them signs here.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
         const AppEmptyState.card(
           icon: Icons.inbox_outlined,
           title: 'No requests waiting for the bench',

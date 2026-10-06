@@ -23,5 +23,6 @@ export 'app_icon_tile.dart';
 export 'app_page_header.dart';
 export 'app_search_field.dart';
 export 'app_section_header.dart';
+export 'app_signature_pad.dart';
 export 'app_stat_card.dart';
 export 'app_states.dart';

@@ -74,6 +74,7 @@ import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
 import '../models/follow_up_due.dart';
 import '../models/lab_draw_schedule.dart';
+import '../models/consent.dart';
 
 /// What [DatabaseService.updateActionStatus] says when it changed nothing.
 const kActionNotUpdatedMessage =
@@ -432,6 +433,34 @@ abstract class DatabaseService {
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
   });
+
+  /// The consent forms (`consent_templates`), every version, inactive ones
+  /// included: a consent recorded on an old version still names it.
+  Stream<List<ConsentTemplate>> getConsentTemplatesStream();
+
+  /// The consents recorded on one encounter, oldest first: given, refused,
+  /// withdrawn, and emergency overrides.
+  Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId);
+
+  /// The consents of several encounters at once, for a board of operations
+  /// (the theatre list), oldest first.
+  Stream<List<ConsentRecord>> getConsentsForEncountersStream(
+    List<String> encounterIds,
+  );
+
+  /// Hours after which an emergency override not yet confirmed by a second
+  /// doctor shows overdue (hospital_settings; 24 until it is set).
+  Future<int> getConsentOverrideConfirmHours();
+
+  /// Records [draft] (record_consent): checked against its template and its
+  /// evidence, which must already be in the private `consents` bucket.
+  /// Returns the consent's id; a refusal throws [StateError] with the
+  /// server's reason.
+  Future<String> recordConsent(ConsentDraft draft);
+
+  /// A second doctor confirms an emergency override
+  /// (cosign_emergency_consent); not the doctor who recorded it.
+  Future<void> cosignEmergencyConsent(String consentId);
 
   /// The drug formulary (docs/pharmacy-portal-design.md §3.1): every
   /// product, archived ones included, in formulary order. A generic name,
@@ -3238,6 +3267,7 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 300));
     final idx = _surgicalRecords.indexWhere((s) => s.id == record.id);
     if (idx != -1) {
+      _holdForConsent(_surgicalRecords[idx], record.status);
       final before = _surgicalRecords[idx].status;
       _surgicalRecords[idx] = record;
       _syncTheatreFluids(before, record);
@@ -3989,6 +4019,271 @@ class MockDatabaseService implements DatabaseService {
     }
     return response.id;
   }
+
+  /// Three of the forms 20261116100000 seeds, in English and Arabic.
+  final RxList<ConsentTemplate> _consentTemplates = <ConsentTemplate>[
+    const ConsentTemplate(
+      id: 'ct_surgery_general',
+      code: 'surgery_general',
+      kind: ConsentKind.surgery,
+      sortOrder: 10,
+      title: {
+        'en': 'Consent for surgery',
+        'ar': 'الموافقة على العملية الجراحية',
+      },
+      body: {
+        'en':
+            'I have been told, in a language I understand, what operation is '
+            'proposed, why it is needed, and what is likely to happen if I do '
+            'not have it.\n\nI have been able to ask questions, and they have '
+            'been answered. I understand that I can change my mind at any time '
+            'before the operation.',
+        'ar':
+            'شُرح لي، بلغة أفهمها، ما هي العملية المقترحة، ولماذا هي ضرورية، '
+            'وما الذي قد يحدث إذا لم أُجرِها.\n\nأُتيحت لي فرصة طرح الأسئلة، '
+            'وتمت الإجابة عليها. وأفهم أنه يمكنني تغيير رأيي في أي وقت قبل '
+            'العملية.',
+      },
+      risks: {
+        'en': ['Bleeding', 'Infection of the wound', 'Needing another operation'],
+        'ar': ['نزيف', 'التهاب الجرح', 'الحاجة إلى عملية أخرى'],
+      },
+    ),
+    const ConsentTemplate(
+      id: 'ct_amputation',
+      code: 'amputation',
+      kind: ConsentKind.amputation,
+      sortOrder: 30,
+      title: {'en': 'Consent for amputation', 'ar': 'الموافقة على بتر طرف'},
+      body: {
+        'en':
+            'I have been told why the team recommends removing part of my '
+            'limb, which part and at what level, what other options there '
+            'are, and why they are not advised.',
+        'ar':
+            'شُرح لي لماذا يوصي الفريق بإزالة جزء من طرفي، وأي جزء وعلى أي '
+            'مستوى، وما هي الخيارات الأخرى، ولماذا لا يُنصح بها.',
+      },
+      risks: {
+        'en': ['Bleeding', 'Infection', 'Pain, including pain felt in the missing part of the limb'],
+        'ar': ['نزيف', 'التهاب', 'ألم، بما في ذلك ألم يُحسّ به في الجزء المفقود من الطرف'],
+      },
+    ),
+    const ConsentTemplate(
+      id: 'ct_procedure_general',
+      code: 'procedure_general',
+      kind: ConsentKind.procedure,
+      sortOrder: 50,
+      title: {'en': 'Consent for a procedure', 'ar': 'الموافقة على إجراء طبي'},
+      body: {
+        'en':
+            'I have been told what procedure is proposed, why it is needed, '
+            'what it involves, and what other options there are.',
+        'ar':
+            'شُرح لي ما هو الإجراء المقترح، ولماذا هو ضروري، وما الذي يتضمنه، '
+            'وما هي الخيارات الأخرى.',
+      },
+      risks: {
+        'en': ['Pain', 'Bleeding', 'Infection'],
+        'ar': ['ألم', 'نزيف', 'التهاب'],
+      },
+    ),
+  ].obs;
+  final RxList<ConsentRecord> _consents = <ConsentRecord>[].obs;
+  int _consentSeq = 0;
+
+  @override
+  Stream<List<ConsentRecord>> getConsentsForEncountersStream(
+    List<String> encounterIds,
+  ) {
+    final ids = encounterIds.toSet();
+    return _createMockStream(
+      _consents,
+      (list) =>
+          list.where((c) => ids.contains(c.encounterId)).toList()
+            ..sort(ConsentRecord.compare),
+    );
+  }
+
+  @override
+  Future<int> getConsentOverrideConfirmHours() async => 24;
+
+  /// As actions_guard_consent: a signed-in user's operation waits at pre-op
+  /// check-in and wheels-in, and a procedure at being marked done, until a
+  /// consent covers it. Nobody signed in (a seed, a bare test) is not held.
+  void _holdForConsent(ClinicalAction order, String toStatus) {
+    if (_mockUserId == null) return;
+    final category = order.actionCategory.name;
+    if (!ConsentStanding.holds(category, order.status, toStatus)) return;
+    final standing = ConsentStanding.of(
+      actionId: order.id,
+      encounterId: order.encounterId,
+      category: category,
+      consents: _consents,
+    );
+    final refusal = standing.refusalFor(category);
+    if (refusal != null) throw StateError(refusal);
+  }
+
+  @override
+  Stream<List<ConsentTemplate>> getConsentTemplatesStream() =>
+      _createMockStream(
+        _consentTemplates,
+        (list) => [...list]..sort(ConsentTemplate.compare),
+      );
+
+  @override
+  Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId) =>
+      _createMockStream(
+        _consents,
+        (list) =>
+            list.where((c) => c.encounterId == encounterId).toList()
+              ..sort(ConsentRecord.compare),
+      );
+
+  @override
+  Future<String> recordConsent(ConsentDraft draft) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    // As record_consent refuses them.
+    final error = draft.error();
+    if (error != null) throw StateError(error);
+    if (_consents.any((c) => c.reference == draft.reference)) {
+      throw StateError(
+        'The reference ${draft.reference} is already used. Print a new form.',
+      );
+    }
+    final encounter = _encounters.firstWhereOrNull(
+      (e) => e.id == draft.encounterId,
+    );
+    if (encounter == null) throw StateError('The encounter was not found.');
+    final prior = draft.withdrawsId == null
+        ? null
+        : _consents.firstWhereOrNull((c) => c.id == draft.withdrawsId);
+    if (draft.outcome == ConsentOutcome.withdrawn) {
+      if (prior == null || prior.patientId != encounter.patientId) {
+        throw StateError(
+          'The consent being withdrawn was not found for this patient.',
+        );
+      }
+      if (_consents.any((c) => c.withdrawsId == prior.id)) {
+        throw StateError('That consent has already been withdrawn.');
+      }
+    }
+    final template = draft.templateId == null
+        ? null
+        : _consentTemplates.firstWhereOrNull((t) => t.id == draft.templateId);
+    final lang = draft.language;
+    if (prior == null && draft.templateId != null) {
+      if (template == null) throw StateError('The consent form was not found.');
+      if (lang == null || !template.title.containsKey(lang)) {
+        throw StateError('The form "${template.name}" has no text in that language.');
+      }
+      final listed = template.risksIn(lang);
+      if (draft.risksDiscussed.any((r) => !listed.contains(r))) {
+        throw StateError('A risk ticked as discussed is not one the form lists.');
+      }
+    }
+    final now = DateTime.now();
+    final record = ConsentRecord(
+      id: 'cn_${now.microsecondsSinceEpoch}',
+      reference: draft.reference,
+      patientId: encounter.patientId,
+      encounterId: encounter.id,
+      kind: prior?.kind ?? template?.kind ?? draft.kind ?? ConsentKind.other,
+      templateId: prior?.templateId ?? template?.id,
+      templateVersion: prior?.templateVersion ?? template?.version,
+      language: prior?.language ?? (template == null ? null : lang),
+      shownTitle: prior?.shownTitle ?? (lang == null ? null : template?.titleIn(lang)),
+      shownBody: prior?.shownBody ?? (lang == null ? null : template?.bodyIn(lang)),
+      shownRisks: prior?.shownRisks ??
+          (lang == null ? const [] : template?.risksIn(lang) ?? const []),
+      risksDiscussed: prior == null ? draft.risksDiscussed : const [],
+      otherRisks: prior == null ? draft.otherRisks : null,
+      procedureDescription:
+          prior?.procedureDescription ?? draft.procedureDescription.trim(),
+      actionIds: prior?.actionIds ?? draft.actionIds,
+      coversSeries: prior?.coversSeries ?? template?.coversSeries ?? false,
+      outcome: draft.outcome,
+      withdrawsId: prior?.id,
+      decisionMaker: draft.decisionMaker,
+      decisionMakerName: draft.decisionMakerName,
+      relationship: draft.relationship,
+      capacityNote: draft.capacityNote,
+      interpreterName: draft.interpreterName,
+      method: draft.method,
+      mark: draft.mark,
+      witnessName: draft.witnessName,
+      evidence: draft.evidence,
+      emergencyReason: draft.emergencyReason,
+      obtainedById: _mockUserId ?? 'mock',
+      obtainedByName: _mockUserName,
+      obtainedAt: now,
+      seq: ++_consentSeq,
+    );
+    _consents.add(record);
+    return record.id;
+  }
+
+  @override
+  Future<void> cosignEmergencyConsent(String consentId) async {
+    final idx = _consents.indexWhere((c) => c.id == consentId);
+    if (idx == -1) throw StateError('The override was not found.');
+    final c = _consents[idx];
+    if (!c.isEmergency) {
+      throw StateError('Only an emergency override is confirmed by a second doctor.');
+    }
+    if (c.cosignedAt != null) {
+      throw StateError('This override has already been confirmed.');
+    }
+    if (c.obtainedById == (_mockUserId ?? 'mock')) {
+      throw StateError(
+        'A second doctor confirms the override, not the one who recorded it.',
+      );
+    }
+    _consents[idx] = ConsentRecord.fromMap({
+      ..._consentToMap(c),
+      'cosignedByName': _mockUserName,
+      'cosignedAt': DateTime.now().toIso8601String(),
+    }, docId: c.id);
+  }
+
+  Map<String, dynamic> _consentToMap(ConsentRecord c) => {
+    'reference': c.reference,
+    'patientId': c.patientId,
+    'encounterId': c.encounterId,
+    'kind': c.kind.wire,
+    'templateId': c.templateId,
+    'templateVersion': c.templateVersion,
+    'language': c.language,
+    'textShown': {
+      'title': c.shownTitle,
+      'body': c.shownBody,
+      'risks': c.shownRisks,
+    },
+    'risksDiscussed': c.risksDiscussed,
+    'otherRisks': c.otherRisks,
+    'procedureDescription': c.procedureDescription,
+    'actionIds': c.actionIds,
+    'coversSeries': c.coversSeries,
+    'outcome': c.outcome.wire,
+    'withdrawsId': c.withdrawsId,
+    'decisionMaker': c.decisionMaker.wire,
+    'decisionMakerName': c.decisionMakerName,
+    'relationship': c.relationship,
+    'capacityNote': c.capacityNote,
+    'interpreterName': c.interpreterName,
+    'method': c.method?.wire,
+    'mark': c.mark?.wire,
+    'witnessName': c.witnessName,
+    'evidence': [for (final e in c.evidence) e.toWire()],
+    'emergencyReason': c.emergencyReason,
+    'obtainedBy': c.obtainedById,
+    'obtainedByName': c.obtainedByName,
+    'obtainedAt': c.obtainedAt?.toIso8601String(),
+    'cosignedByName': c.cosignedByName,
+    'cosignedAt': c.cosignedAt?.toIso8601String(),
+    'seq': c.seq,
+  };
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() => _createMockStream(
@@ -8813,6 +9108,7 @@ class MockDatabaseService implements DatabaseService {
         'by setting its status.',
       );
     }
+    _holdForConsent(item, newStatus);
     final map = item.toMap();
     map['status'] = newStatus;
     map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());

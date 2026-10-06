@@ -34,6 +34,10 @@ abstract final class AppDimensions {
   static const double tabStripMinHeight = 40;
   static const double tabBarMinHeight = 42;
 
+  /// The drawing area of a signature pad. Fixed: a signature's room does
+  /// not grow with the text size, and the exported image keeps its shape.
+  static const double signaturePadHeight = 160;
+
   // Dialog widths: the values the dialogs already used most.
   static const double dialogSmall = 420;
   static const double dialogMedium = 480;

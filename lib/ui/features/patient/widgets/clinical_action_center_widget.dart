@@ -1,3 +1,4 @@
+import 'consents/consent_gate.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -734,6 +735,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ),
 
         const SizedBox(height: 16),
+
+        // Operated on without consent: a second doctor confirms it.
+        PendingOverridesBanner(encounterId: widget.encounterId),
 
         if (widget.actions != null)
           if (widget.actions!.where((a) => a.isHeld).toList() case final held

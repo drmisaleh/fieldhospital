@@ -323,6 +323,9 @@ class _NotificationTile extends StatelessWidget {
         return LucideIcons.triangleAlert;
       case 'verbal_order':
         return LucideIcons.phoneCall;
+      // notify_consent_override (20261117100000).
+      case 'consent_override':
+        return LucideIcons.siren;
       case 'surgery_requested':
       case 'surgery_scheduled':
         return LucideIcons.scissors;

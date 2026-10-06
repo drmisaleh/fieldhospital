@@ -173,6 +173,7 @@ dashboard tile. `AppShadows.raised` is for a segmented control's thumb.
 | `AppToast` | Feedback after an action | `success`, `error` (stays), `warning`, `info` |
 | `AppButtonStyles` | Button styles the theme can't infer | `destructive`, `filledIn(hue)`, `dense()` |
 | `AppChip.fill` | A chip's own colours | Pass to a chip's `color`: `selected`, `unselected`. Never `selectedColor` (test/app_chip_test.dart). |
+| `AppSignaturePad` + `AppSignaturePadController` | Signing on the screen (consent) | The drawing area keeps `AppDimensions.signaturePadHeight` at every text size; label, hint and Undo/Clear wrap. Takes the stroke from a scrolling dialog. `toPng()` exports dark ink on a light ground in either theme. |
 
 **Buttons.** Use `FilledButton` for the main action of a view, one per view.
 Use `OutlinedButton` for a second action, and `TextButton` for Cancel and for

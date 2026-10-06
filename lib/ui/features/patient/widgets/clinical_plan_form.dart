@@ -5383,19 +5383,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            InkWell(
-              key: const Key('procedure-consent'),
-              onTap: () => setState(() => _procConsent = !_procConsent),
-              borderRadius: AppRadius.buttonAll,
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: _procConsent,
-                    onChanged: (v) => setState(() => _procConsent = v ?? false),
-                  ),
-                  const Expanded(child: Text('Consent obtained')),
-                ],
-              ),
+            // Consent is a record, not a tick on the order (20261116100000):
+            // it is asked for before the procedure is marked done.
+            Text(
+              'Consent is recorded on the chart\'s Consents card, and is '
+              'asked for before the procedure is marked done.',
+              key: const Key('procedure-consent-note'),
+              style: context.text.helper,
             ),
           ],
         );
@@ -5891,19 +5885,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                InkWell(
-                  key: const Key('surgery-consent'),
-                  onTap: () => setState(() => _surgeryConsentObtained = !_surgeryConsentObtained),
-                  borderRadius: AppRadius.buttonAll,
-                  child: Row(
-                    children: [
-                      Checkbox(
-                        value: _surgeryConsentObtained,
-                        onChanged: (v) => setState(() => _surgeryConsentObtained = v ?? false),
-                      ),
-                      const Expanded(child: Text('Consent signed')),
-                    ],
-                  ),
+                // Consent is a record, not a tick on the order
+                // (20261116100000): theatre asks for it at check-in.
+                Text(
+                  'Consent is recorded on the chart\'s Consents card; '
+                  'theatre asks for it before pre-op check-in.',
+                  key: const Key('surgery-consent-note'),
+                  style: context.text.helper,
                 ),
               ],
             ),

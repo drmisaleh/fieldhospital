@@ -15,6 +15,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../controllers/surgery_controller.dart';
 import '../widgets/surgical_dossier_dashboard_tab.dart';
 import '../widgets/surgical_dossier_module_editors.dart';
+import '../../patient/widgets/consents/consent_gate.dart';
 import '../../../../app/routes/app_links.dart';
 
 class SurgicalDossierView extends StatefulWidget {
@@ -215,6 +216,21 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
 
+            // 1c. CONSENT: what stops the case going ahead, or an override
+            // still waiting for its second doctor.
+            if (!_locked)
+              Obx(() {
+                final standing = _surgeryCtrl.consentFor(s);
+                final show =
+                    !standing.coverage.allows ||
+                    (standing.record?.awaitsCosign ?? false);
+                if (!show) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: ConsentNotice(order: s, standing: standing),
+                );
+              }),
+
             // 2. PRIMARY 7-TAB NAVIGATION BAR. Its labels count WHO phases and
             // the Aldrete score, so it observes those two modules only.
             Obx(() => _buildTabStrip(isDark, s)),
@@ -326,6 +342,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           procedures: _proceduresFor(s),
           nurseRecord: _surgeryCtrl.nurseRecordFor(s.id),
           pacuRecord: _surgeryCtrl.pacuRecordFor(s.id),
+          consent: _surgeryCtrl.consentFor(s),
           onNavigateToTab: _tabController.animateTo,
           onRefresh: () {},
           canWrite: _canWrite,
@@ -700,6 +717,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
   Widget _buildWhoChecklistTab(BuildContext context, bool isDark, SurgeryActionOrder s) {
     final who = _surgeryCtrl.whoChecklistFor(s.id);
+    // Consent is read from its record, not ticked (20261117100000).
+    final consent = _surgeryCtrl.consentFor(s);
     // Sign Out's counts item is reported from the nursing record, so it stays
     // true to the reconciliation table even after the checklist was signed.
     final nurse = _surgeryCtrl.nurseRecordFor(s.id);
@@ -893,7 +912,11 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 accentColor: const Color(0xFF06B6D4),
                 isDark: isDark,
                 items: [
-                  _ChecklistItem('Identity, site, procedure & consent confirmed', who.signIn.patientConfirmed),
+                  _ChecklistItem('Identity, site & procedure confirmed', who.signIn.patientConfirmed),
+                  _ChecklistItem(
+                    'Consent: ${consent.record?.summaryLine ?? 'none recorded'}',
+                    consent.coverage.allows,
+                  ),
                   _ChecklistItem('Surgical site marked / NA', who.signIn.siteMarked),
                   _ChecklistItem('Pulse oximeter functioning on patient', who.signIn.pulseOxOn),
                   _ChecklistItem('Anesthesia machine & medication check done', who.signIn.anesthesiaCheckDone),

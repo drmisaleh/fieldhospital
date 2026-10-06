@@ -17,6 +17,7 @@ import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_note_type.dart';
 import '../../../../data/models/checkpoint_form.dart';
+import '../../../../data/models/consent.dart';
 import '../../../../data/repositories/patient_repository.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
@@ -319,6 +320,10 @@ class PatientController extends GetxController {
   /// The checkpoint-form catalogue, inactive forms included.
   final RxList<CheckpointForm> checkpointForms = <CheckpointForm>[].obs;
 
+  /// The consent forms, every version: the sheet offers the active ones, and
+  /// a consent recorded on an old version still finds it.
+  final RxList<ConsentTemplate> consentTemplates = <ConsentTemplate>[].obs;
+
   /// The drug formulary: every product, archived ones included. Prescribing
   /// searches its active ones; an order that names an archived product still
   /// finds it here.
@@ -439,6 +444,7 @@ class PatientController extends GetxController {
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
     checkpointForms.bindStream(_patientRepo.getCheckpointFormsStream());
+    consentTemplates.bindStream(_patientRepo.getConsentTemplatesStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
     drugs.bindStream(_patientRepo.getDrugsStream());
     allergens.bindStream(_patientRepo.getAllergensStream());

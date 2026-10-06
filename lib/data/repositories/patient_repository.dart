@@ -32,6 +32,7 @@ import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
 import '../models/therapy_group_session.dart';
 import '../models/lab_models.dart';
+import '../models/consent.dart';
 
 class PatientRepository {
   final DatabaseService _db;
@@ -345,6 +346,24 @@ class PatientRepository {
     sourceType: sourceType,
     sourceId: sourceId,
   );
+
+  Stream<List<ConsentTemplate>> getConsentTemplatesStream() =>
+      _db.getConsentTemplatesStream();
+
+  Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId) =>
+      _db.getEncounterConsentsStream(encounterId);
+
+  Stream<List<ConsentRecord>> getConsentsForEncountersStream(
+    List<String> encounterIds,
+  ) => _db.getConsentsForEncountersStream(encounterIds);
+
+  Future<int> getConsentOverrideConfirmHours() =>
+      _db.getConsentOverrideConfirmHours();
+
+  Future<String> recordConsent(ConsentDraft draft) => _db.recordConsent(draft);
+
+  Future<void> cosignEmergencyConsent(String consentId) =>
+      _db.cosignEmergencyConsent(consentId);
 
   Stream<List<DrugProduct>> getDrugProductsStream() => _db.getDrugProductsStream();
 

@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/consent.dart';
+import '../../../../data/services/database_service.dart';
+import '../../patient/widgets/consents/consent_gate.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/master_data_audit_event.dart';
@@ -38,6 +42,13 @@ class SurgeryController extends GetxController {
   static const Duration theatreSlot = Duration(minutes: 30);
 
   final RxList<SurgeryActionOrder> surgeries = <SurgeryActionOrder>[].obs;
+
+  /// The consents of the encounters on the board and of the open dossier,
+  /// so each case can show where it stands (consentFor).
+  final RxList<ConsentRecord> consents = <ConsentRecord>[].obs;
+  StreamSubscription<List<ConsentRecord>>? _consentsSub;
+  Set<String> _consentEncounterIds = const {};
+  String? _dossierEncounterId;
   final RxList<SurgeryActionOrder> filteredSurgeries =
       <SurgeryActionOrder>[].obs;
 
@@ -118,6 +129,7 @@ class SurgeryController extends GetxController {
     ever(filterRoom, (_) => _applyFilters());
     ever(filterSurgeon, (_) => _applyFilters());
     ever(filterQuery, (_) => _applyFilters());
+    ever(surgeries, (_) => _followConsents());
 
     // Streams query Supabase tables gated by `auth.uid() is not null` RLS
     // policies. This controller is registered permanent at app boot (see
@@ -729,6 +741,10 @@ class SurgeryController extends GetxController {
     if (surgeryId.isEmpty) return;
     if (_boundDossierSurgeryId == surgeryId) return;
     _boundDossierSurgeryId = surgeryId;
+    _dossierEncounterId = surgeries
+        .firstWhereOrNull((s) => s.id == surgeryId)
+        ?.encounterId;
+    _followConsents();
 
     // Drop the previous case's subscriptions *and* its values before the new
     // streams emit. Otherwise the dossier renders the last case's checklist,
@@ -886,8 +902,36 @@ class SurgeryController extends GetxController {
     }
   }
 
+  /// Follows the consents of every encounter on the board, and the open
+  /// dossier's, re-subscribing only when that set changes.
+  void _followConsents() {
+    final ids = {
+      for (final s in surgeries) s.encounterId,
+      ?_dossierEncounterId,
+    }..removeWhere((id) => id.isEmpty);
+    if (setEquals(ids, _consentEncounterIds)) return;
+    _consentEncounterIds = ids;
+    _consentsSub?.cancel();
+    if (ids.isEmpty || !Get.isRegistered<DatabaseService>()) {
+      consents.clear();
+      return;
+    }
+    _consentsSub = Get.find<DatabaseService>()
+        .getConsentsForEncountersStream(ids.toList())
+        .listen(consents.assignAll, onError: (_) {});
+  }
+
+  /// Where [surgery] stands for consent, as the database will hold it.
+  ConsentStanding consentFor(SurgeryActionOrder surgery) => ConsentStanding.of(
+    actionId: surgery.id,
+    encounterId: surgery.encounterId,
+    category: ActionCategory.surgery.name,
+    consents: consents,
+  );
+
   @override
   void onClose() {
+    _consentsSub?.cancel();
     _cancelDossierSubscriptions();
     _proceduresSubscription?.cancel();
     _queueSubscription?.cancel();
@@ -1115,6 +1159,7 @@ class SurgeryController extends GetxController {
     SurgeryActionOrder surgery,
     SurgeryStatus newStatus,
   ) async {
+    if (!await ConsentGate.ensure(surgery, newStatus.name)) return;
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -1167,6 +1212,9 @@ class SurgeryController extends GetxController {
     SurgeryActionOrder surgery, {
     String? notes,
   }) async {
+    if (!await ConsentGate.ensure(surgery, SurgeryStatus.preOpCheckedIn.name)) {
+      return;
+    }
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -1196,6 +1244,9 @@ class SurgeryController extends GetxController {
     SurgeryActionOrder surgery, {
     String? operatingRoom,
   }) async {
+    if (!await ConsentGate.ensure(surgery, SurgeryStatus.inProgress.name)) {
+      return false;
+    }
     try {
       isLoading.value = true;
       final effectiveRoom = (operatingRoom ?? surgery.operatingRoom)?.trim();

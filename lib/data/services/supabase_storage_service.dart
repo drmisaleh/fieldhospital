@@ -93,4 +93,28 @@ class SupabaseStorageService implements StorageService {
   @override
   Future<Uint8List> downloadData(StoredObject object) =>
       _db.storage.from(object.bucket).download(object.path);
+
+  /// The private buckets: read back by path with the reader's session,
+  /// never through a public URL (20261116100000).
+  static const _privateBuckets = {'consents'};
+
+  @override
+  Future<String> uploadPrivate(
+    String bucket,
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    if (!_privateBuckets.contains(bucket)) {
+      throw ArgumentError('"$bucket" is not a private bucket.');
+    }
+    // upsert:false, unlike uploadData: the bucket has no update policy, and
+    // a consent's evidence is never replaced.
+    await _db.storage.from(bucket).uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType, upsert: false),
+    );
+    return path;
+  }
 }
