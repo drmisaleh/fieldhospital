@@ -33,6 +33,11 @@ class ClinicalModuleRecord {
   final bool isBuiltIn;
   final bool isActive;
   final int sortOrder;
+
+  /// A composed module that keeps a register of its patients, and its
+  /// phases in order (20261208200000). Never a built-in one.
+  final bool keepsRegister;
+  final List<String> registerPhases;
   final DateTime? createdAt;
   final List<MasterDataAuditEvent> history;
 
@@ -47,6 +52,8 @@ class ClinicalModuleRecord {
     this.isBuiltIn = false,
     this.isActive = true,
     this.sortOrder = 0,
+    this.keepsRegister = false,
+    this.registerPhases = const [],
     this.createdAt,
     this.history = const [],
   });
@@ -60,6 +67,8 @@ class ClinicalModuleRecord {
     Set<Gender>? genders,
     bool? isActive,
     int? sortOrder,
+    bool? keepsRegister,
+    List<String>? registerPhases,
     List<MasterDataAuditEvent>? history,
     bool clearIcon = false,
     bool clearColor = false,
@@ -75,6 +84,8 @@ class ClinicalModuleRecord {
       isBuiltIn: isBuiltIn,
       isActive: isActive ?? this.isActive,
       sortOrder: sortOrder ?? this.sortOrder,
+      keepsRegister: keepsRegister ?? this.keepsRegister,
+      registerPhases: registerPhases ?? this.registerPhases,
       createdAt: createdAt,
       history: history ?? this.history,
     );
@@ -100,6 +111,8 @@ class ClinicalModuleRecord {
       'isBuiltIn': isBuiltIn,
       'isActive': isActive,
       'sortOrder': sortOrder,
+      'keepsRegister': keepsRegister,
+      'registerPhases': registerPhases,
       'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
     };
@@ -132,6 +145,12 @@ class ClinicalModuleRecord {
       isBuiltIn: (map['isBuiltIn'] ?? map['is_built_in']) == true,
       isActive: (map['isActive'] ?? map['is_active']) != false,
       sortOrder: ((map['sortOrder'] ?? map['sort_order'] ?? 0) as num).toInt(),
+      keepsRegister: (map['keepsRegister'] ?? map['keeps_register']) == true,
+      registerPhases: [
+        if ((map['registerPhases'] ?? map['register_phases']) case final List raw)
+          for (final p in raw)
+            if (p != null && p.toString().trim().isNotEmpty) p.toString(),
+      ],
       createdAt:
           AppDateTimeUtils.parseToLocal(map['createdAt'] ?? map['created_at']),
       history: rawHistory is List

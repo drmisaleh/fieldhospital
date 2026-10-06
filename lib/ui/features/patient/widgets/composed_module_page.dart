@@ -23,6 +23,7 @@ import '../controllers/encounter_draft_workspace.dart';
 import '../controllers/patient_controller.dart';
 import 'checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import 'clinical_note_composer.dart';
+import 'module_register_card.dart';
 
 /// The page of a module an administrator added. It has no code of its own,
 /// so it is assembled from what the catalogue already lets an administrator
@@ -31,7 +32,9 @@ import 'clinical_note_composer.dart';
 /// - checkpoint forms, filled in here (and still due when their rules say);
 /// - note types, whose notes on this visit are listed, with a button to
 ///   write one;
-/// - order sets, which the plan form also offers first on this chart.
+/// - order sets, which the plan form also offers first on this chart;
+/// - and, when the module keeps a register (20261208200000), the patient's
+///   entry on it, first, since it is what outlives the visit.
 ///
 /// A module with nothing tagged yet says so, and says where to tag things.
 class ComposedModulePage extends StatelessWidget {
@@ -68,6 +71,14 @@ class ComposedModulePage extends StatelessWidget {
           children: [
             _Header(definition: def),
             const SizedBox(height: AppSpacing.section),
+            if (def.keepsRegister) ...[
+              ModuleRegisterCard(
+                module: module,
+                patient: patient,
+                encounter: encounter,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             if (forms.isNotEmpty) ...[
               EncounterCheckpointForms(
                 encounter: encounter,
@@ -88,7 +99,9 @@ class ComposedModulePage extends StatelessWidget {
               module: module,
               encounter: encounter,
               // Only worth an empty state when nothing else is here either.
-              othersShown: forms.isNotEmpty || noteTypes.isNotEmpty,
+              othersShown: forms.isNotEmpty ||
+                  noteTypes.isNotEmpty ||
+                  def.keepsRegister,
             ),
           ],
         );

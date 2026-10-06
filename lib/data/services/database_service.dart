@@ -62,6 +62,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -416,6 +417,17 @@ abstract class DatabaseService {
   Future<void> updateStumpPathway(StumpPathway pathway);
   Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId);
   Future<String> addStumpObservation(StumpObservation observation);
+
+  // --- Module registers (20261208200000) ------------------------------------
+  // A composed module's register: every open entry hospital-wide, read by
+  // the module's page, its register list and the Pathways queue.
+
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream();
+
+  /// Refused by the database when the patient already has an open entry on
+  /// the module's register, or the module keeps none.
+  Future<String> addModuleEpisode(ModuleEpisode episode);
+  Future<void> updateModuleEpisode(ModuleEpisode episode);
 
   // --- Fractures (20261128200000) -------------------------------------------
   // Patient-scoped, like the stump pathway: one patient's whole set, read by
@@ -5913,6 +5925,64 @@ class MockDatabaseService implements DatabaseService {
   final RxList<StumpPathway> _stumpPathways = <StumpPathway>[].obs;
   final RxList<StumpObservation> _stumpObservations = <StumpObservation>[].obs;
   final RxList<Fracture> _fractures = <Fracture>[].obs;
+  final RxList<ModuleEpisode> _moduleEpisodes = <ModuleEpisode>[].obs;
+
+  @override
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() async* {
+    List<ModuleEpisode> open() =>
+        _moduleEpisodes.where((e) => e.isOpen).toList();
+    yield open();
+    await for (final _ in _moduleEpisodes.stream) {
+      yield open();
+    }
+  }
+
+  /// As module_episodes_guard: the module keeps a register, one open entry
+  /// per patient per module, and an end has a reason.
+  ModuleEpisode _storedEpisode(ModuleEpisode e, String id,
+      {ModuleEpisode? before}) {
+    if (e.status.isEnd && (e.closureReason?.trim().isEmpty ?? true)) {
+      throw StateError('A register entry ends with a reason.');
+    }
+    final map = e.toMap()
+      ..['id'] = id
+      ..['createdAt'] =
+          (before?.createdAt ?? DateTime.now()).toIso8601String()
+      ..['updatedAt'] =
+          before == null ? null : DateTime.now().toIso8601String()
+      ..['endedAt'] = e.status.isEnd
+          ? (before?.endedAt ?? DateTime.now()).toIso8601String()
+          : null;
+    if (!e.status.isEnd) {
+      map['closureReason'] = null;
+      map['outcome'] = null;
+    }
+    return ModuleEpisode.fromMap(map);
+  }
+
+  @override
+  Future<String> addModuleEpisode(ModuleEpisode episode) async {
+    if (!episode.module.definition.keepsRegister) {
+      throw StateError('The ${episode.module.wire} module keeps no register.');
+    }
+    if (_moduleEpisodes.any((e) =>
+        e.isOpen &&
+        e.patientId == episode.patientId &&
+        e.module == episode.module)) {
+      throw StateError('This patient is already on the register.');
+    }
+    final id = episode.id.isEmpty ? _mockId('episode') : episode.id;
+    _moduleEpisodes.add(_storedEpisode(episode, id));
+    return id;
+  }
+
+  @override
+  Future<void> updateModuleEpisode(ModuleEpisode episode) async {
+    final idx = _moduleEpisodes.indexWhere((e) => e.id == episode.id);
+    if (idx == -1) return;
+    _moduleEpisodes[idx] = _storedEpisode(episode, episode.id,
+        before: _moduleEpisodes[idx]);
+  }
   final RxList<FractureFixation> _fractureFixations = <FractureFixation>[].obs;
   final RxList<FractureObservation> _fractureObservations =
       <FractureObservation>[].obs;

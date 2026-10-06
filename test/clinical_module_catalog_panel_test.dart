@@ -143,6 +143,38 @@ void main() {
     expect(find.text('Added here'), findsOneWidget);
   });
 
+  testWidgets('an added module may keep a register, with its phases',
+      (tester) async {
+    await pump(tester, AppRoles.admin);
+    await tap(tester, find.byKey(const Key('clinical-module-add')));
+    await tester.enterText(
+        find.byKey(const Key('clinical-module-name')), 'Chronic disease');
+    expect(find.byKey(const Key('clinical-module-register-phases')),
+        findsNothing);
+    await tester.ensureVisible(
+        find.byKey(const Key('clinical-module-keeps-register')));
+    await tap(tester, find.byKey(const Key('clinical-module-keeps-register')));
+    await tester.enterText(
+        find.byKey(const Key('clinical-module-register-phases')),
+        'Newly diagnosed, Controlled ,, Not controlled');
+    await tap(tester, find.byKey(const Key('clinical-module-save')));
+
+    final saved = (await tester.runAsync(
+            () => db.getClinicalModulesStream().first))!
+        .single;
+    expect(saved.keepsRegister, isTrue);
+    expect(saved.registerPhases,
+        ['Newly diagnosed', 'Controlled', 'Not controlled']);
+  });
+
+  testWidgets('a built-in module is not offered a register', (tester) async {
+    await pump(tester, AppRoles.admin);
+    await tap(tester, find.byKey(const Key('clinical-module-edit-burns')));
+    expect(find.byKey(const Key('clinical-module-keeps-register')),
+        findsNothing,
+        reason: 'it has its own page, and the database refuses one');
+  });
+
   testWidgets('a key that is already a chart address is refused',
       (tester) async {
     await pump(tester, AppRoles.admin);

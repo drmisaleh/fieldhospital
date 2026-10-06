@@ -25,6 +25,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -153,6 +154,12 @@ class PatientRepository {
       _db.getFracturesForPatientStream(patientId);
   Stream<List<Fracture>> getOpenFracturesStream() =>
       _db.getOpenFracturesStream();
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() =>
+      _db.getOpenModuleEpisodesStream();
+  Future<String> addModuleEpisode(ModuleEpisode episode) =>
+      _db.addModuleEpisode(episode);
+  Future<void> updateModuleEpisode(ModuleEpisode episode) =>
+      _db.updateModuleEpisode(episode);
   Future<String> addFracture(Fracture fracture) => _db.addFracture(fracture);
   Future<void> updateFracture(Fracture fracture) =>
       _db.updateFracture(fracture);

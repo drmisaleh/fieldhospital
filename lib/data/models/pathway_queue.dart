@@ -2,6 +2,7 @@ import 'clinical_module.dart';
 import 'fracture.dart';
 import 'labour_record.dart';
 import 'mhpss_episode.dart';
+import 'module_episode.dart';
 import 'physio_episode.dart';
 import 'pregnancy.dart';
 import 'stoma_pathway.dart';
@@ -86,6 +87,7 @@ List<PathwayQueueItem> pathwayQueue({
   Iterable<MhpssEpisode> mhpss = const [],
   Iterable<Fracture> fractures = const [],
   Iterable<FractureFixation> fixations = const [],
+  Iterable<ModuleEpisode> moduleEpisodes = const [],
 }) {
   final today = DateTime(now.year, now.month, now.day);
   final items = <PathwayQueueItem>[];
@@ -195,6 +197,22 @@ List<PathwayQueueItem> pathwayQueue({
       if (e.status == PhysioStatus.referred)
         const PathwayReason('Not yet assessed', PathwayUrgency.waiting,
             PathwayTone.neutral),
+    ]);
+  }
+
+  // A composed module's register (20261208200000): the date it set.
+  for (final e in moduleEpisodes) {
+    final due = e.nextDue;
+    final daysOver = due == null
+        ? 0
+        : today.difference(DateTime(due.year, due.month, due.day)).inDays;
+    add(e.module, e.patientId, e.id, e.phase ?? '', e.createdAt, [
+      if (e.isOverdue(now))
+        PathwayReason('Review ${daysOver}d overdue', PathwayUrgency.overdue,
+            PathwayTone.danger),
+      if (e.status == ModuleEpisodeStatus.active && due != null && daysOver == 0)
+        const PathwayReason(
+            'Review due today', PathwayUrgency.ready, PathwayTone.warning),
     ]);
   }
 

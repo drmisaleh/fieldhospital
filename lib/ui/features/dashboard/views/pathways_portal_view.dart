@@ -8,6 +8,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart';
+import '../../../../data/models/module_episode.dart';
 import '../../../../data/models/pathway_queue.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/pregnancy.dart';
@@ -39,7 +40,9 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { queue, stoma, stump, maternity, physio, mhpss, fractures }
+/// [module] is the register of a composed module (20261208200000), which
+/// one is in [_PathwaysPortalTabState._registerModule].
+enum _PathwayList { queue, stoma, stump, maternity, physio, mhpss, fractures, module }
 
 enum _MaternityPhaseFilter {
   all('All pregnancies'),
@@ -63,6 +66,10 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
 
   /// null = every phase.
   PathwayUrgency? _urgency;
+
+  /// The composed module whose register is shown, and its phase filter.
+  ClinicalModule? _registerModule;
+  String? _registerPhase;
   StomaStatus? _stomaPhase;
   StumpStatus? _stumpPhase;
   FractureStatus? _fracturePhase;
@@ -109,6 +116,10 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
       case _PathwayList.maternity:
         _maternityPhase =
             named(_MaternityPhaseFilter.values) ?? _MaternityPhaseFilter.all;
+      case _PathwayList.module:
+        _registerModule = ClinicalModule.fromWire(params['module']);
+        _registerPhase = phase;
+        if (_registerModule == null) _list = _PathwayList.queue;
       case _PathwayList.physio:
       case _PathwayList.mhpss:
         break;
@@ -126,12 +137,19 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
       _PathwayList.maternity => _maternityPhase == _MaternityPhaseFilter.all
           ? null
           : _maternityPhase.name,
+      _PathwayList.module => _registerPhase,
       _PathwayList.physio || _PathwayList.mhpss => null,
     };
+    final module =
+        _list == _PathwayList.module ? _registerModule?.wire : null;
     try {
       context.replace(Uri(
         path: Routes.PATHWAYS_PORTAL,
-        queryParameters: {'list': _list.name, 'phase': ?phase},
+        queryParameters: {
+          'list': _list.name,
+          'module': ?module,
+          'phase': ?phase,
+        },
       ).toString());
     } catch (_) {
       // Without GoRouter (isolated widget tests) there is no URL to keep.
@@ -221,6 +239,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
             const SizedBox(height: 16),
             if (_list == _PathwayList.queue)
               ..._buildQueue(queue)
+            else if (_list == _PathwayList.module && _registerModule != null)
+              ..._buildRegister(_registerModule!)
             else if (_list == _PathwayList.stoma)
               ..._buildStoma(stoma)
             else if (_list == _PathwayList.stump)
@@ -303,6 +323,23 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
           color: AppChip.fill(context, selected: ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18)),
           onSelected: (_) => _show(() => _list = _PathwayList.mhpss),
         ),
+        // The registers of the modules added in Settings, each its own list.
+        for (final m in _registerModules())
+          ChoiceChip(
+            key: ValueKey('pathways-list-module-${m.wire}'),
+            avatar: Icon(m.definition.icon,
+                size: AppDimensions.iconXs, color: m.definition.accent),
+            label: Text('${m.definition.displayName} '
+                '(${patientCtrl.openModuleEpisodes.where((e) => e.module == m).length})'),
+            selected: _list == _PathwayList.module && _registerModule == m,
+            color: AppChip.fill(context,
+                selected: AppColors.tint(m.definition.accent)),
+            onSelected: (_) => _show(() {
+              _list = _PathwayList.module;
+              _registerModule = m;
+              _registerPhase = null;
+            }),
+          ),
         ChoiceChip(
           key: const Key('pathways-list-fractures'),
           avatar: Icon(ClinicalModule.orthopaedics.definition.icon,
@@ -335,6 +372,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
         mhpss: patientCtrl.openMhpssEpisodes,
         fractures: patientCtrl.openFractures,
         fixations: patientCtrl.pinnedFixations,
+        moduleEpisodes: patientCtrl.openModuleEpisodes
+            .where((e) => e.module.definition.isOffered),
       );
 
   int _queueCount() => _allQueue().length;
@@ -416,6 +455,110 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                     : null),
         ],
         onTap: () => _open(item.patientId, item.module),
+      ),
+    );
+  }
+
+  // --- A composed module's register ---------------------------------------
+  //
+  // Every open entry on a module's register (20261208200000): overdue first,
+  // then by the date each is next due, then whoever has been carried
+  // longest. Its phases are the module's, named in Settings.
+
+  List<ClinicalModule> _registerModules() => [
+        for (final m in ClinicalModule.values)
+          if (m.definition.isOffered && m.definition.keepsRegister) m,
+      ];
+
+  List<Widget> _buildRegister(ClinicalModule module) {
+    final colors = context.colors;
+    final def = module.definition;
+    final now = DateTime.now();
+    final all = patientCtrl.openModuleEpisodes
+        .where((e) => e.module == module)
+        .toList();
+    final rows = all
+        .where((e) => _registerPhase == null || e.phase == _registerPhase)
+        .where((e) => _matches(_patientFor(e.patientId),
+            '${e.phase ?? ''} ${e.enrolledFor ?? ''} ${e.notes ?? ''}'))
+        .toList()
+      ..sort((a, b) {
+        final aOver = a.isOverdue(now), bOver = b.isOverdue(now);
+        if (aOver != bOver) return aOver ? -1 : 1;
+        final ad = a.nextDue, bd = b.nextDue;
+        if (ad != null && bd != null && ad != bd) return ad.compareTo(bd);
+        if ((ad == null) != (bd == null)) return ad == null ? 1 : -1;
+        return a.createdAt.compareTo(b.createdAt);
+      });
+    final overdue = all.where((e) => e.isOverdue(now)).length;
+    final paused =
+        all.where((e) => e.status == ModuleEpisodeStatus.paused).length;
+    final unbooked = all
+        .where((e) =>
+            e.status == ModuleEpisodeStatus.active && e.nextDue == null)
+        .length;
+
+    return [
+      _summaryRow([
+        _Tile('On the register', '${all.length}', def.icon, def.accent),
+        _Tile('Review overdue', '$overdue', LucideIcons.triangleAlert,
+            overdue > 0 ? colors.dangerStrong : colors.textMuted),
+        _Tile('No date booked', '$unbooked', LucideIcons.calendarX,
+            unbooked > 0 ? colors.warningStrong : colors.textMuted),
+        _Tile('Paused', '$paused', LucideIcons.pause, colors.textMuted),
+      ]),
+      const SizedBox(height: AppSpacing.lg),
+      if (def.registerPhases.isNotEmpty) ...[
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            _phaseChip('All phases', _registerPhase == null,
+                () => _show(() => _registerPhase = null), def.accent),
+            for (final p in def.registerPhases)
+              _phaseChip(p, _registerPhase == p,
+                  () => _show(() => _registerPhase = p), def.accent),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+      ],
+      if (rows.isEmpty)
+        _Empty('Nobody is on the ${def.displayName} register.')
+      else
+        for (final e in rows) _registerRow(e, now),
+    ];
+  }
+
+  Widget _registerRow(ModuleEpisode e, DateTime now) {
+    final colors = context.colors;
+    final def = e.module.definition;
+    final patient = _patientFor(e.patientId);
+    final overdue = e.isOverdue(now);
+    return KeyedSubtree(
+      key: ValueKey('pathway-register-${e.id}'),
+      child: _PathwayRow(
+        accent: def.accent,
+        icon: def.icon,
+        title: patient?.name ?? 'Unknown patient',
+        subtitle: [
+          if (e.enrolledFor?.isNotEmpty ?? false) e.enrolledFor!,
+          'on the register since ${_date.format(e.createdAt)}',
+        ].join(' · '),
+        waitedDays: _daysSince(e.createdAt),
+        chips: [
+          if (e.phase != null) _RowChip(e.phase!, def.accent, null),
+          if (e.status == ModuleEpisodeStatus.paused)
+            _RowChip(e.status.label, colors.textMuted, LucideIcons.pause),
+          if (e.nextDue != null)
+            _RowChip(
+              overdue
+                  ? 'Review overdue (${_date.format(e.nextDue!)})'
+                  : 'Next ${_date.format(e.nextDue!)}',
+              overdue ? colors.dangerStrong : colors.textMuted,
+              overdue ? LucideIcons.triangleAlert : LucideIcons.calendar,
+            ),
+        ],
+        onTap: () => _open(e.patientId, e.module),
       ),
     );
   }

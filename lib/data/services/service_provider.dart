@@ -58,6 +58,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -380,6 +381,18 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<Fracture>> getFracturesForPatientStream(String patientId) =>
       _sp.db.getFracturesForPatientStream(patientId);
+
+  @override
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() =>
+      _sp.db.getOpenModuleEpisodesStream();
+
+  @override
+  Future<String> addModuleEpisode(ModuleEpisode episode) =>
+      _sp.db.addModuleEpisode(episode);
+
+  @override
+  Future<void> updateModuleEpisode(ModuleEpisode episode) =>
+      _sp.db.updateModuleEpisode(episode);
 
   @override
   Stream<List<Fracture>> getOpenFracturesStream() =>

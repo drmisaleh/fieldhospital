@@ -306,6 +306,14 @@ class ClinicalModuleDefinition {
 
   final int sortOrder;
 
+  /// A composed module that follows its patients between visits, on a
+  /// register of its own (module_episodes, 20261208200000). A built-in
+  /// module has its pathway instead.
+  final bool keepsRegister;
+
+  /// The register's phases, in order; empty when it has none.
+  final List<String> registerPhases;
+
   /// Whether to offer this module unprompted. Advisory only, and never asked
   /// once the chart has made an explicit choice of its own.
   final bool Function(Patient patient, ModuleSuggestionContext context)
@@ -325,6 +333,8 @@ class ClinicalModuleDefinition {
     this.isActive = true,
     this.isKnown = true,
     this.sortOrder = 0,
+    this.keepsRegister = false,
+    this.registerPhases = const [],
     required this.suggestsFor,
   });
 
@@ -524,6 +534,8 @@ abstract final class ClinicalModuleCatalog {
       isActive: row?.isActive ?? true,
       sortOrder: row?.sortOrder ??
           (ClinicalModule.builtIns.indexOf(module) + 1) * 10,
+      keepsRegister: spec == null && (row?.keepsRegister ?? false),
+      registerPhases: spec == null ? (row?.registerPhases ?? const []) : const [],
       suggestsFor: spec?.suggestsFor ?? _never,
     );
   }

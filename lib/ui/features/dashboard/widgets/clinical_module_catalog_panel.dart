@@ -409,6 +409,18 @@ class _ClinicalModuleEditorDialogState
     if (_existing == null) ...ServiceType.values,
   };
   late final Set<Gender> _genders = {...?_existing?.genders};
+  late bool _keepsRegister = _existing?.keepsRegister ?? false;
+  late final _phases = TextEditingController(
+      text: (_existing?.registerPhases ?? const []).join(', '));
+
+  /// A built-in module has its own pathway; only an added one keeps a
+  /// register (20261208200000).
+  bool get _mayKeepRegister => widget.module?.isBuiltIn != true;
+
+  List<String> get _phaseList => [
+        for (final p in _phases.text.split(RegExp(r'[,\n]')))
+          if (p.trim().isNotEmpty) p.trim(),
+      ];
 
   /// The key follows the name until somebody types in it.
   bool _keyTouched = false;
@@ -443,6 +455,7 @@ class _ClinicalModuleEditorDialogState
     _description.dispose();
     _key.dispose();
     _sortOrder.dispose();
+    _phases.dispose();
     super.dispose();
   }
 
@@ -470,6 +483,8 @@ class _ClinicalModuleEditorDialogState
       services: {..._services},
       genders: {..._genders},
       sortOrder: int.tryParse(_sortOrder.text.trim()) ?? base.sortOrder,
+      keepsRegister: _mayKeepRegister && _keepsRegister,
+      registerPhases: _mayKeepRegister && _keepsRegister ? _phaseList : const [],
     );
     final ok = await _ctrl.saveClinicalModule(record, isNew: _isNew);
     if (!mounted) return;
@@ -608,6 +623,32 @@ class _ClinicalModuleEditorDialogState
                     : 'Only these patients can have it on their chart.',
                 style: context.text.helper,
               ),
+            ],
+            if (_mayKeepRegister) ...[
+              const SizedBox(height: AppSpacing.lg),
+              SwitchListTile(
+                key: const Key('clinical-module-keeps-register'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keeps a register'),
+                subtitle: const Text(
+                    'Follows its patients between visits: a phase, a next '
+                    'due date, and a list in the Pathways portal.'),
+                value: _keepsRegister,
+                onChanged: (on) => setState(() => _keepsRegister = on),
+              ),
+              if (_keepsRegister)
+                TextFormField(
+                  key: const Key('clinical-module-register-phases'),
+                  controller: _phases,
+                  decoration: const InputDecoration(
+                    labelText: 'Phases',
+                    hintText: 'e.g. Newly diagnosed, Controlled, Not controlled',
+                    helperText: 'In order, separated by commas. Leave empty '
+                        'for a register without phases.',
+                    helperMaxLines: 2,
+                  ),
+                  textCapitalization: TextCapitalization.sentences,
+                ),
             ],
             const SizedBox(height: AppSpacing.lg),
             Text('Icon', style: context.text.label),

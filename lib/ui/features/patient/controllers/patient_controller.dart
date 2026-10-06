@@ -36,6 +36,7 @@ import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_module_record.dart';
 import '../../../../data/models/fracture.dart';
+import '../../../../data/models/module_episode.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
@@ -139,6 +140,15 @@ class PatientController extends GetxController {
   /// Every device still on with pins and a care interval, hospital-wide:
   /// the ward's pin-site care list (20261129200000).
   final RxList<FractureFixation> pinnedFixations = <FractureFixation>[].obs;
+
+  /// Every open entry on a composed module's register, hospital-wide
+  /// (20261208200000): the module pages, the registers and the queue.
+  final RxList<ModuleEpisode> openModuleEpisodes = <ModuleEpisode>[].obs;
+
+  /// [patientId]'s open entry on [module]'s register; there is at most one.
+  ModuleEpisode? openModuleEpisodeFor(String patientId, ClinicalModule module) =>
+      openModuleEpisodes.firstWhereOrNull(
+          (e) => e.patientId == patientId && e.module == module);
 
   /// Every course of physiotherapy still being carried, hospital-wide.
   /// This IS the caseload the portal will read.
@@ -609,6 +619,8 @@ class PatientController extends GetxController {
     _ReaderStream(openFractures, _patientRepo.getOpenFracturesStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(pinnedFixations, _patientRepo.getPinnedFixationsStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openModuleEpisodes, _patientRepo.getOpenModuleEpisodesStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream,
         readableWith: const [

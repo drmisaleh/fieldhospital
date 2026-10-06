@@ -55,6 +55,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -3541,6 +3542,36 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
   // Fractures (20261128200000)
   // ===========================================================================
+
+  @override
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() => _db
+      .from('module_episodes')
+      .stream(primaryKey: ['id'])
+      .map((rows) => rows
+          .map((r) =>
+              ModuleEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .where((e) => e.isOpen)
+          .toList());
+
+  @override
+  Future<String> addModuleEpisode(ModuleEpisode episode) async {
+    final inserted = await _db
+        .from('module_episodes')
+        .insert(_toRow(episode.toMap()))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateModuleEpisode(ModuleEpisode episode) async {
+    // An entry stays with its patient and module (module_episodes_guard).
+    await _db
+        .from('module_episodes')
+        .update(_toRow(episode.toMap(),
+            drop: {'patientId', 'module', 'encounterId', 'createdByName'}))
+        .eq('id', episode.id);
+  }
 
   List<Fracture> _fractureRows(List<Map<String, dynamic>> rows) => rows
       .map((r) => Fracture.fromMap(_toModelMap(r), docId: r['id'] as String))
