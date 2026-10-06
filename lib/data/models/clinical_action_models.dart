@@ -1770,12 +1770,36 @@ class ConsultSpecialty {
   static bool isDiscipline(String? wire) =>
       wire != null && disciplineWires.contains(wire.trim().toLowerCase());
 
+  /// A consult to one of the hospital's own service lines is written
+  /// `line:<code>`, the code lower-cased: the line's own census reads it back
+  /// (getDisciplineReferralsStream), so it is a stable wire value like the
+  /// disciplines', and a renamed line keeps its consults.
+  static const linePrefix = 'line:';
+
+  static ConsultSpecialty forLine(String code, String name) =>
+      ConsultSpecialty('$linePrefix${code.trim().toLowerCase()}', name);
+
+  /// The service line code [wire] names, lower-cased, or null.
+  static String? lineCodeOf(String wire) {
+    final clean = wire.trim().toLowerCase();
+    return clean.startsWith(linePrefix) && clean.length > linePrefix.length
+        ? clean.substring(linePrefix.length)
+        : null;
+  }
+
+  /// The hospital's line names by lower-cased code, kept up to date by
+  /// PatientController so a consult's title names the team as it is called
+  /// today.
+  static Map<String, String> lineNames = const {};
+
   /// The label for [wire], or [wire] itself when this build knows none.
   ///
   /// The fallback is the point: a specialty typed before the dropdown was the
   /// only writer, or written by a newer build, must still render as itself
   /// rather than as a blank or a guess.
   static String labelFor(String wire) {
+    final code = lineCodeOf(wire);
+    if (code != null) return lineNames[code] ?? code.toUpperCase();
     final clean = wire.trim().toLowerCase();
     for (final s in all) {
       if (s.wire.toLowerCase() == clean) return s.displayName;

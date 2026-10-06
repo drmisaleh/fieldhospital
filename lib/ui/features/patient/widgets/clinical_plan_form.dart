@@ -248,6 +248,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   // Consult form controllers
   String _consultSpecialty = 'General Surgery';
+
+  /// The hospital's service lines a consult may be sent to: every active
+  /// one but the team that already owns this patient.
+  List<ConsultSpecialty> _consultTeams() {
+    if (!Get.isRegistered<PatientController>()) return const [];
+    final own = widget.encounter?.serviceLineId;
+    final lines = Get.find<PatientController>()
+        .serviceLines
+        .where((l) => l.isActive && l.id != own && l.code.trim().isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return [for (final l in lines) ConsultSpecialty.forLine(l.code, l.name)];
+  }
   final _consultReasonController = TextEditingController();
   /// How soon the consult is wanted. Its urgency is this priority's name.
   ActionPriority _consultPriority = ActionPriority.routine;
@@ -5455,7 +5468,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               // A specialty loaded from an older order that the catalogue has
               // never heard of is appended rather than dropped: silently
               // losing it would rewrite somebody's order on edit.
+              //
+              // The hospital's own teams come first: a consult to one of them
+              // is read back on that team's census.
               items: [
+                for (final t in _consultTeams())
+                  DropdownMenuItem(
+                    value: t.wire,
+                    child: Text(t.displayName),
+                  ),
+                if (_consultTeams().isNotEmpty)
+                  DropdownMenuItem(
+                    value: '_other-specialties',
+                    enabled: false,
+                    child: Text('Other specialties',
+                        style: context.text.caption),
+                  ),
                 ...ConsultSpecialty.all.map(
                   (s) => DropdownMenuItem(
                     value: s.wire,
@@ -5463,10 +5491,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                 ),
                 if (!ConsultSpecialty.all
-                    .any((s) => s.wire == _consultSpecialty))
+                        .any((s) => s.wire == _consultSpecialty) &&
+                    !_consultTeams().any((t) => t.wire == _consultSpecialty))
                   DropdownMenuItem(
                     value: _consultSpecialty,
-                    child: Text(_consultSpecialty),
+                    child:
+                        Text(ConsultSpecialty.labelFor(_consultSpecialty)),
                   ),
               ],
               onChanged: (v) => setState(() => _consultSpecialty = v!),

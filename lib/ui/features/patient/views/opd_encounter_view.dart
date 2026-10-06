@@ -30,6 +30,7 @@ import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 import '../widgets/encounter/encounter_module_bar.dart';
+import '../widgets/encounter/consulting_teams.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
@@ -524,6 +525,7 @@ class _VisitHeader extends StatelessWidget {
           encounter: encounter,
           patient: patient,
           canEdit: canEdit,
+          leading: [ConsultingTeams(encounter: encounter)],
           onOpen: (m) => context.go(
             AppLinks.encounterModule(encounter.id, m),
           ),

@@ -20,6 +20,7 @@ import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/data/models/service_line.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
@@ -371,6 +372,57 @@ void main() {
       await settle(tester);
       return db.placed.single.single as ConsultationActionOrder;
     }
+
+    testWidgets("a consult may be sent to one of the hospital's own teams",
+        (tester) async {
+      final db = _OrdersDb();
+      Get.put<DatabaseService>(db);
+      await tester.runAsync(() => db.addServiceLine(ServiceLine(
+            id: 'sl-ortho',
+            name: 'Orthopaedics',
+            code: 'ORTHO',
+            createdAt: DateTime(2026, 10, 6),
+          )));
+      Get.put(PatientController(PatientRepository(db)));
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(
+          uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: ClinicalPlanForm(
+            patientId: 'p1',
+            encounterId: 'e1',
+            initialCategory: ActionCategory.consultation,
+            outsidePlan: true,
+            onExit: (_) {},
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('consult-specialty')));
+      await tester.pumpAndSettle();
+      expect(find.text('Other specialties'), findsWidgets);
+      await tester.tap(find.text('Orthopaedics').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('consult-reason')), 'External fixator review');
+      await tester.tap(
+          find.text('Add ${ActionCategory.consultation.displayName} Action'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+
+      final consult = db.placed.single.single as ConsultationActionOrder;
+      expect(consult.specialty, 'line:ortho',
+          reason: "the team's census reads its consults back by this value");
+      expect(consult.title, 'Consultation: Orthopaedics');
+    });
 
     testWidgets('a routine consult goes in routine', (tester) async {
       final consult = await placeConsult(tester);

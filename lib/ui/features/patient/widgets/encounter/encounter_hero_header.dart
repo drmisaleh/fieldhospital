@@ -13,6 +13,7 @@ import '../../../dashboard/widgets/care_unit_config_panels.dart';
 import '../triage_audit_timeline.dart';
 import 'care_status_strip.dart';
 import 'encounter_module_bar.dart';
+import 'consulting_teams.dart';
 import '../order_history_sheet.dart';
 
 /// The banner pinned above the tabs: who the patient is, how sick they are,
@@ -284,6 +285,7 @@ Widget _buildModuleBar(
       canEdit: canEdit,
       leading: [
         if (encounter.serviceLineId != null) CareTeamChip(encounter: encounter),
+        ConsultingTeams(encounter: encounter),
       ],
     ),
   );

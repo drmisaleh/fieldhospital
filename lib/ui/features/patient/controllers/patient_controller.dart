@@ -523,6 +523,14 @@ class PatientController extends GetxController {
       _bindDataStreams();
     }
 
+    // A consult to a team names it by code (ConsultSpecialty.forLine); its
+    // title names it as the team is called today.
+    ever(serviceLines, (List<ServiceLine> lines) {
+      ConsultSpecialty.lineNames = {
+        for (final l in lines) l.code.trim().toLowerCase(): l.name,
+      };
+    });
+
     // The patients, vitals, orders and caseloads are read by permission
     // (20261025100000-20261029100000; see _readerStreams). They follow the
     // signed-in user rather than the session: a badge switch on a shared

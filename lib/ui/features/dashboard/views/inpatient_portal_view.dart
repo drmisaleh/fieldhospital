@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/encounter/consulting_teams.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/patient.dart';
@@ -230,6 +231,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               effectiveWardId,
             ),
             _buildOutlierStrip(isDark, accessibleWards),
+            if (patientCtrl.serviceLineById(_lineFilter) case final line?)
+              LineConsults(line: line),
             // A maternity line's view leads with who is in labour.
             if (patientCtrl.serviceLineById(_lineFilter)?.usesMaternityRecords == true) ...[
               const SizedBox(height: 12),

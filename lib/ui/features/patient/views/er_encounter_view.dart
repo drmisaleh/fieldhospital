@@ -9,6 +9,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_module_bar.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/consulting_teams.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -604,6 +605,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             encounter: encounter,
             patient: patient,
             canEdit: canEdit,
+            leading: [ConsultingTeams(encounter: encounter)],
             onOpen: (m) => context.go(
               AppLinks.encounterModule(encounter.id, m),
             ),
