@@ -256,6 +256,176 @@ class OpdQuickOrder {
     );
   }
 
+  /// The quick orders a new clinic starts with: opd_default_quick_orders()
+  /// on the server (20261119100000), which seeds every clinic inserted
+  /// without any. Carried here for the mock database;
+  /// test/opd_quick_order_test.dart keeps the two the same.
+  static const String defaultsJson = r'''
+[
+  {
+    "id": "amoxicillin-500",
+    "kind": "medication",
+    "group": "Antibiotics",
+    "label": "Amoxicillin 500 mg",
+    "detail": "PO TDS × 5 days (15 caps)",
+    "drug": "Amoxicillin",
+    "dose": "500 mg",
+    "route": "PO",
+    "frequency": "TID",
+    "duration": "5 days"
+  },
+  {
+    "id": "ciprofloxacin-500",
+    "kind": "medication",
+    "group": "Antibiotics",
+    "label": "Ciprofloxacin 500 mg",
+    "detail": "PO BD × 5 days (10 tabs)",
+    "drug": "Ciprofloxacin",
+    "dose": "500 mg",
+    "route": "PO",
+    "frequency": "BID",
+    "duration": "5 days",
+    "cautions": [
+      "notInPregnancy"
+    ]
+  },
+  {
+    "id": "doxycycline-100",
+    "kind": "medication",
+    "group": "Antibiotics",
+    "label": "Doxycycline 100 mg",
+    "detail": "PO BD × 7 days (14 caps)",
+    "drug": "Doxycycline",
+    "dose": "100 mg",
+    "route": "PO",
+    "frequency": "BID",
+    "duration": "7 days",
+    "cautions": [
+      "notInPregnancy"
+    ]
+  },
+  {
+    "id": "paracetamol-1000",
+    "kind": "medication",
+    "group": "Analgesics",
+    "label": "Paracetamol 1000 mg",
+    "detail": "PO QDS PRN × 5 days (20 tabs)",
+    "drug": "Paracetamol"
+  },
+  {
+    "id": "ibuprofen-400",
+    "kind": "medication",
+    "group": "Analgesics",
+    "label": "Ibuprofen 400 mg",
+    "detail": "PO TDS with food × 5 days (15 tabs)",
+    "drug": "Ibuprofen",
+    "dose": "400 mg",
+    "route": "PO",
+    "frequency": "TID",
+    "duration": "5 days"
+  },
+  {
+    "id": "omeprazole-20",
+    "kind": "medication",
+    "group": "GI",
+    "label": "Omeprazole 20 mg",
+    "detail": "PO OD before breakfast × 14 days",
+    "drug": "Omeprazole",
+    "dose": "20 mg",
+    "route": "PO",
+    "frequency": "QD",
+    "duration": "14 days"
+  },
+  {
+    "id": "ors",
+    "kind": "medication",
+    "group": "GI",
+    "label": "Oral Rehydration Salts (ORS)",
+    "detail": "1 sachet in 1 L water PO PRN (4 pkts)",
+    "drug": "Oral rehydration salts",
+    "dose": "1 sachet",
+    "route": "PO",
+    "frequency": "AD LIB",
+    "indication": "After each loose stool"
+  },
+  {
+    "id": "ferrous-folic",
+    "kind": "medication",
+    "group": "Supplements",
+    "label": "Ferrous Sulfate + Folic Acid",
+    "detail": "200 mg/0.4 mg PO OD × 30 days",
+    "drug": "Ferrous sulfate + folic acid",
+    "dose": "1 tablet",
+    "route": "PO",
+    "frequency": "QD",
+    "duration": "30 days"
+  },
+  {
+    "id": "multivitamins",
+    "kind": "medication",
+    "group": "Supplements",
+    "label": "Multivitamins Tablet",
+    "detail": "PO OD × 30 days (30 tabs)",
+    "drug": "Multivitamins",
+    "dose": "1 tablet",
+    "route": "PO",
+    "frequency": "QD",
+    "duration": "30 days"
+  },
+  {
+    "id": "cbc",
+    "kind": "laboratory",
+    "group": "Labs",
+    "label": "Complete Blood Count (CBC)",
+    "detail": "Haematology routine work-up",
+    "tests": [
+      "Complete Blood Count (CBC)"
+    ]
+  },
+  {
+    "id": "urinalysis",
+    "kind": "laboratory",
+    "group": "Labs",
+    "label": "Urinalysis (Dipstick)",
+    "detail": "Routine urine screening",
+    "tests": [
+      "Urinalysis (Dipstick)"
+    ]
+  },
+  {
+    "id": "malaria-rdt",
+    "kind": "laboratory",
+    "group": "Labs",
+    "label": "Malaria RDT",
+    "detail": "Rapid antigen test",
+    "tests": [
+      "Malaria Rapid Diagnostic Test"
+    ]
+  },
+  {
+    "id": "cxr-pa",
+    "kind": "radiology",
+    "group": "Imaging",
+    "label": "Chest X-Ray (PA view)",
+    "detail": "Outpatient diagnostic radiology",
+    "modality": "X-Ray",
+    "bodySite": "Chest (PA view)"
+  },
+  {
+    "id": "pelvic-us",
+    "kind": "radiology",
+    "group": "Imaging",
+    "label": "Pelvic / Obstetric US",
+    "detail": "Outpatient ultrasound evaluation",
+    "modality": "Ultrasound",
+    "bodySite": "Pelvis / obstetric"
+  }
+]
+''';
+
+  /// [defaultsJson], parsed.
+  static List<OpdQuickOrder> get defaults => listFrom(defaultsJson);
+
   /// The quick orders in a clinic's jsonb [raw]: entries that are not an
   /// object, or are of a kind this version does not know, or have no label,
   /// are left out.

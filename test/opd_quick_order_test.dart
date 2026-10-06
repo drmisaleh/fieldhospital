@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
 import 'package:icrc_fieldhospital/data/models/preset_dose_guard.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
 /// A clinic's quick orders live in its jsonb (outpatient_clinics
 /// .quick_orders), camelCase inside, as the seed writes them.
@@ -162,6 +165,48 @@ void main() {
     test('a test or a study is not a drug', () {
       expect(cbc.formularyMatch(const []).listed, isTrue);
       expect(chest.formularyMatch(const []).listed, isTrue);
+    });
+  });
+
+  group('a new clinic starts with the default quick orders', () {
+    test("the app's list is the server's opd_default_quick_orders()", () {
+      final sql = File(
+        'supabase/migrations/20261119100000_new_clinics_start_with_quick_orders.sql',
+      ).readAsStringSync();
+      final start = sql.indexOf(r'$seed$[') + r'$seed$'.length;
+      final end = sql.indexOf(r']$seed$') + 1;
+      expect(
+        jsonDecode(OpdQuickOrder.defaultsJson),
+        jsonDecode(sql.substring(start, end)),
+      );
+    });
+
+    test('all fourteen parse, a dose-less paracetamol opens the form', () {
+      final d = OpdQuickOrder.defaults;
+      expect(d, hasLength(14));
+      expect(d.map((q) => q.id).toSet(), hasLength(14));
+      expect(d.firstWhere((q) => q.id == 'paracetamol-1000').opensForm, isTrue);
+    });
+
+    test('the mock seeds a clinic created without any, and keeps a chosen list', () async {
+      final db = MockDatabaseService();
+      OutpatientClinic clinic(String name, List<OpdQuickOrder> q) => OutpatientClinic(
+            id: '',
+            name: name,
+            code: name,
+            availableDays: const [1],
+            startTime: '08:00',
+            endTime: '14:00',
+            createdAt: DateTime(2026, 10, 6),
+            quickOrders: q,
+          );
+      final seeded = await db.addOutpatientClinic(clinic('New', const []));
+      final chosen = await db.addOutpatientClinic(
+        clinic('Own', [OpdQuickOrder.defaults.first]),
+      );
+      final all = await db.getOutpatientClinicsStream().first;
+      expect(all.firstWhere((c) => c.id == seeded).quickOrders, hasLength(14));
+      expect(all.firstWhere((c) => c.id == chosen).quickOrders, hasLength(1));
     });
   });
 }

@@ -8,6 +8,7 @@ import '../models/ward.dart';
 import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
+import '../models/opd_quick_order.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
@@ -6064,7 +6065,12 @@ class MockDatabaseService implements DatabaseService {
     final id = clinic.id.isEmpty
         ? 'clinic_${DateTime.now().millisecondsSinceEpoch}'
         : clinic.id;
-    final newClinic = clinic.copyWith(id: id);
+    // As seed_clinic_quick_orders does: a clinic created without quick
+    // orders starts with the default list.
+    final newClinic = clinic.copyWith(
+      id: id,
+      quickOrders: clinic.quickOrders.isEmpty ? OpdQuickOrder.defaults : null,
+    );
     _outpatientClinics.add(newClinic);
     return id;
   }
