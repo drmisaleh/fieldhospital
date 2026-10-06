@@ -51,6 +51,7 @@ class EncounterModuleBar extends StatelessWidget {
   ) =>
       ClinicalModule.values
           .where((m) =>
+              m.definition.isOffered &&
               m.definition.supportsService(encounter.type) &&
               m.definition.availableFor(patient) &&
               !active.contains(m))

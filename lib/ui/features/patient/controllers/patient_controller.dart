@@ -34,6 +34,7 @@ import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
+import '../../../../data/models/clinical_module_record.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
@@ -107,6 +108,12 @@ class PatientController extends GetxController {
 
   /// Every service line and ER room, archived ones included, in sort order.
   final RxList<ServiceLine> serviceLines = <ServiceLine>[].obs;
+
+  /// The clinical module catalogue (20261125200000), as it streams. Each
+  /// emission is loaded into ClinicalModuleCatalog before it lands here, so
+  /// a builder that reads this list re-reads definitions that are current.
+  final RxList<ClinicalModuleRecord> clinicalModules =
+      <ClinicalModuleRecord>[].obs;
   final RxList<ErRoom> erRooms = <ErRoom>[].obs;
 
   /// Active pregnancies, and delivered ones: decides where maternity records
@@ -176,6 +183,9 @@ class PatientController extends GetxController {
   /// find a stoma tab on that chart; they get an offer instead, see
   /// [suggestedModulesFor].
   List<ClinicalModule> modulesFor(ClinicalService encounter, Patient? patient) {
+    // Read so a reactive caller rebuilds when a module is renamed, rescoped
+    // or switched off.
+    clinicalModules.length;
     final chosen = encounter.modules;
     final effective = chosen ??
         <ClinicalModule>{
@@ -184,6 +194,7 @@ class PatientController extends GetxController {
         };
     return ClinicalModule.values
         .where(effective.contains)
+        .where((m) => m.definition.isOffered)
         .where((m) => m.definition.supportsService(encounter.type))
         .where((m) => patient == null || m.definition.availableFor(patient))
         .toList();
@@ -209,6 +220,7 @@ class PatientController extends GetxController {
     final active = modulesFor(encounter, patient).toSet();
     return ClinicalModule.values.where((m) {
       if (active.contains(m)) return false;
+      if (!m.definition.isOffered) return false;
       if (!m.definition.supportsService(encounter.type)) return false;
       if (!m.definition.availableFor(patient)) return false;
       if (dismissedModuleSuggestions.contains(_suggestionKey(encounter.id, m))) {
@@ -440,6 +452,14 @@ class PatientController extends GetxController {
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
+    // Into the catalogue first, so whatever rebuilds on the list reads the
+    // definitions it describes.
+    clinicalModules.bindStream(
+      _patientRepo.getClinicalModulesStream().map((rows) {
+        ClinicalModuleCatalog.load(rows);
+        return rows;
+      }),
+    );
     erRooms.bindStream(_patientRepo.getErRoomsStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
@@ -953,8 +973,19 @@ class PatientController extends GetxController {
   /// Goes through the narrow writer rather than [updateEncounter]: a whole-row
   /// update cannot express the clear, and it would needlessly re-fire the
   /// trigger that derives `is_outlier`.
+  ///
+  /// A set the chart already holds may name modules nobody can see here - a
+  /// switched-off one, or one this build does not know. Every caller builds
+  /// [modules] from what it can see, so those are carried over: taking a
+  /// visible module off must not silently take a hidden one with it.
   Future<void> setEncounterModules(
       ClinicalService encounter, List<ClinicalModule>? modules) async {
+    if (modules != null) {
+      final chosen = modules;
+      final hidden = (encounter.modules ?? const <ClinicalModule>[])
+          .where((m) => !m.definition.isOffered && !chosen.contains(m));
+      modules = [...chosen, ...hidden];
+    }
     try {
       await _patientRepo.setEncounterModules(encounter.id, modules);
       final updated =
@@ -1038,6 +1069,73 @@ class PatientController extends GetxController {
       isLoading.value = false;
     }
   }
+
+  // --- Clinical modules (20261125200000) ----------------------------------
+
+  /// The catalogue row for [module]: its own once there is one, otherwise
+  /// one built from its definition (a built-in before the catalogue loads).
+  ClinicalModuleRecord clinicalModuleRecordFor(ClinicalModule module) {
+    final row = ClinicalModuleCatalog.recordOf(module);
+    if (row != null) return row;
+    final def = module.definition;
+    return ClinicalModuleRecord(
+      key: module.wire,
+      name: def.displayName,
+      description: def.description,
+      icon: def.iconKey,
+      services: def.supportedServices,
+      genders: def.genders,
+      isBuiltIn: module.isBuiltIn,
+      isActive: def.isActive,
+      sortOrder: def.sortOrder,
+    );
+  }
+
+  /// Adds [module] when [isNew], otherwise updates it. Returns whether it
+  /// was saved.
+  Future<bool> saveClinicalModule(
+    ClinicalModuleRecord module, {
+    required bool isNew,
+    String? reason,
+  }) async {
+    final audit = _masterDataAudit(
+      isNew ? 'create' : 'update',
+      reason ?? (isNew ? 'Clinical module created' : 'Clinical module details updated'),
+    );
+    final toSave = module.copyWith(history: [...module.history, audit]);
+    try {
+      isLoading.value = true;
+      if (isNew) {
+        await _patientRepo.addClinicalModule(toSave);
+      } else {
+        await _patientRepo.updateClinicalModule(toSave);
+      }
+      _upsertLocal(clinicalModules, toSave, (m) => m.key == module.key);
+      ClinicalModuleCatalog.load(clinicalModules);
+      clinicalModules.refresh();
+      _showNotification('Success', 'Clinical module "${module.name}" saved');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to save the clinical module: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Switches [module] on or off at this facility. Off hides it everywhere
+  /// and loses nothing: charts and lines keep naming it.
+  Future<bool> setClinicalModuleActive(
+    ClinicalModuleRecord module,
+    bool active, {
+    String? reason,
+  }) =>
+      saveClinicalModule(
+        module.copyWith(isActive: active),
+        isNew: false,
+        reason: reason ??
+            (active ? 'Clinical module switched on' : 'Clinical module switched off'),
+      );
 
   Future<void> setServiceLineActive(ServiceLine line, bool active, {String? reason}) async {
     final audit = _masterDataAudit(

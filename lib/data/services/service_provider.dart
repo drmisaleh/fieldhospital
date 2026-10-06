@@ -48,6 +48,7 @@ import '../models/patient_allergy.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
+import '../models/clinical_module_record.dart';
 import '../models/lab_models.dart';
 import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
@@ -1352,6 +1353,18 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateServiceLine(ServiceLine line) => _sp.db.updateServiceLine(line);
+
+  @override
+  Stream<List<ClinicalModuleRecord>> getClinicalModulesStream() =>
+      _sp.db.getClinicalModulesStream();
+
+  @override
+  Future<String> addClinicalModule(ClinicalModuleRecord module) =>
+      _sp.db.addClinicalModule(module);
+
+  @override
+  Future<void> updateClinicalModule(ClinicalModuleRecord module) =>
+      _sp.db.updateClinicalModule(module);
 
   @override
   Stream<List<ErRoom>> getErRoomsStream() => _sp.db.getErRoomsStream();

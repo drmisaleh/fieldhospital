@@ -111,7 +111,9 @@ void main() {
       expect(legacy.usesMaternityRecords, isTrue);
     });
 
-    test('a module this build has never heard of is ignored, not fatal', () {
+    test('a module this build has never heard of is kept, and not shown', () {
+      // Kept so that saving the line here does not take it off; not shown,
+      // because nothing here can say what it is.
       final future = ServiceLine.fromMap({
         'id': 'sl1',
         'name': 'Future',
@@ -119,7 +121,25 @@ void main() {
         'capabilities': ['maternity', 'orthopaedics_2027'],
         'createdAt': _created.toIso8601String(),
       });
-      expect(future.capabilities, [ClinicalModule.maternity]);
+      expect(future.capabilities.map((m) => m.wire),
+          ['maternity', 'orthopaedics_2027']);
+      expect(ServiceLine.fromMap(future.toMap()).capabilities,
+          future.capabilities,
+          reason: 'a round trip through the row must not lose it');
+      expect(future.capabilitySummary, 'Maternity');
+      expect(ClinicalModule.fromWire('orthopaedics_2027')!.definition.isOffered,
+          isFalse);
+    });
+
+    test('a value that is not a module key at all is dropped', () {
+      final odd = ServiceLine.fromMap({
+        'id': 'sl1',
+        'name': 'Odd',
+        'code': 'ODD',
+        'capabilities': ['maternity', 'Not A Key!', ''],
+        'createdAt': _created.toIso8601String(),
+      });
+      expect(odd.capabilities, [ClinicalModule.maternity]);
     });
 
     test('capabilities survive a round trip through the row', () {

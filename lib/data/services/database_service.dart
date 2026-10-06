@@ -55,6 +55,7 @@ import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/clinical_module_record.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
@@ -353,6 +354,16 @@ abstract class DatabaseService {
   Stream<List<ServiceLine>> getServiceLinesStream();
   Future<String> addServiceLine(ServiceLine line);
   Future<void> updateServiceLine(ServiceLine line);
+
+  // --- Clinical modules (20261125200000) -----------------------------------
+  // A catalogue keyed by the module's key. Switched off, never deleted; the
+  // app adds composed modules only (built-in rows come from migrations).
+
+  Stream<List<ClinicalModuleRecord>> getClinicalModulesStream();
+
+  /// Adds a composed module; returns its key.
+  Future<String> addClinicalModule(ClinicalModuleRecord module);
+  Future<void> updateClinicalModule(ClinicalModuleRecord module);
 
   Stream<List<ErRoom>> getErRoomsStream();
   Future<String> addErRoom(ErRoom room);
@@ -1604,6 +1615,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Ward> _wards = <Ward>[].obs;
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
+  final RxList<ClinicalModuleRecord> _clinicalModules =
+      <ClinicalModuleRecord>[].obs;
   final RxList<ServiceLine> _serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
   final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
@@ -6147,6 +6160,33 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updateServiceLine(ServiceLine line) async {
     final idx = _serviceLines.indexWhere((l) => l.id == line.id);
     if (idx != -1) _serviceLines[idx] = line;
+  }
+
+  @override
+  Stream<List<ClinicalModuleRecord>> getClinicalModulesStream() async* {
+    yield _clinicalModules;
+    await for (final _ in _clinicalModules.stream) {
+      yield _clinicalModules;
+    }
+  }
+
+  @override
+  Future<String> addClinicalModule(ClinicalModuleRecord module) async {
+    // As the primary key and the insert policy would.
+    if (_clinicalModules.any((m) => m.key == module.key)) {
+      throw StateError('A clinical module "${module.key}" already exists.');
+    }
+    if (module.isBuiltIn) {
+      throw StateError('Built-in modules come from migrations.');
+    }
+    _clinicalModules.add(module);
+    return module.key;
+  }
+
+  @override
+  Future<void> updateClinicalModule(ClinicalModuleRecord module) async {
+    final idx = _clinicalModules.indexWhere((m) => m.key == module.key);
+    if (idx != -1) _clinicalModules[idx] = module;
   }
 
   @override

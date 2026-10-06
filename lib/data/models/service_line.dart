@@ -65,8 +65,10 @@ class ServiceLine {
   bool get usesMaternityRecords => hasCapability(ClinicalModule.maternity);
 
   /// e.g. 'Maternity • Stoma Closure', or '' when the line carries none.
-  String get capabilitySummary =>
-      capabilities.map((m) => m.definition.displayName).join(' • ');
+  String get capabilitySummary => capabilities
+      .where((m) => m.definition.isOffered)
+      .map((m) => m.definition.displayName)
+      .join(' • ');
 
   /// Whether a patient of [gender] may belong to this line at all.
   bool admits(Gender gender) =>

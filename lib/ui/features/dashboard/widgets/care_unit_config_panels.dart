@@ -742,7 +742,10 @@ class ServiceLineConfigPanel extends StatelessWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final def in ClinicalModuleDefinition.all)
+                        // Switched-off modules only where the line already
+                        // carries one, so it can be taken off.
+                        for (final def in ClinicalModuleDefinition.all.where(
+                            (d) => d.isOffered || capabilities.contains(d.module)))
                           FilterChip(
                             avatar: Icon(
                               def.icon,
@@ -816,8 +819,10 @@ class ServiceLineConfigPanel extends StatelessWidget {
                         maxAge: maxAge,
                         color: color,
                         sortOrder: int.parse(sortCtrl.text.trim()),
-                        capabilities:
-                            ClinicalModule.values.where(capabilities.contains).toList(),
+                        // parseList keeps keys this build cannot show, so a
+                        // module unknown here is not lost by saving the line.
+                        capabilities: ClinicalModule.parseList(
+                            ClinicalModule.toWire(capabilities)),
                         clearMinAge: minAge == null,
                         clearMaxAge: maxAge == null,
                         clearColor: color == null,

@@ -19,6 +19,7 @@ import '../services/database_service.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/clinical_module_record.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
@@ -300,6 +301,13 @@ class PatientRepository {
   Stream<List<ServiceLine>> getServiceLinesStream() => _db.getServiceLinesStream();
   Future<String> addServiceLine(ServiceLine line) => _db.addServiceLine(line);
   Future<void> updateServiceLine(ServiceLine line) => _db.updateServiceLine(line);
+
+  Stream<List<ClinicalModuleRecord>> getClinicalModulesStream() =>
+      _db.getClinicalModulesStream();
+  Future<String> addClinicalModule(ClinicalModuleRecord module) =>
+      _db.addClinicalModule(module);
+  Future<void> updateClinicalModule(ClinicalModuleRecord module) =>
+      _db.updateClinicalModule(module);
 
   Stream<List<ErRoom>> getErRoomsStream() => _db.getErRoomsStream();
   Future<String> addErRoom(ErRoom room) => _db.addErRoom(room);

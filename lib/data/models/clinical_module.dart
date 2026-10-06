@@ -2,50 +2,90 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/routes/app_links.dart';
+import 'clinical_module_record.dart';
 import 'clinical_service.dart' show ClinicalService, ServiceType;
 import 'patient.dart';
+import 'service_line.dart' show parseHexColor;
 
-/// A documentation layer a chart can carry: the specialised tab, order sets
-/// and flowsheet sections a module adds on top of the base encounter.
+/// A documentation layer a chart can carry: a page of its own, and the order
+/// sets, forms and flowsheet sections that come with it.
 ///
-/// A module's *capability* is code — somebody has to write the tab — but
-/// which service line carries it is a row in `service_lines.capabilities`,
-/// and which chart carries it is a row in `encounters.modules`. So this enum
-/// grows only when a new specialty is actually built, and no line is ever
-/// named in code (see the same rule in `service_line.dart`).
+/// Which modules exist is a catalogue (`clinical_modules`, 20261125200000):
+/// an administrator names them, says where they are used and who they are
+/// for, switches them off, and adds new ones. Eight are built in - their page
+/// is code, and they are the named constants below. Any other key is a
+/// composed module, whose page is assembled from catalogue rows tagged with
+/// it (see [ModulePage.composed]).
 ///
-/// Unknown wire strings are dropped rather than thrown: a newer build in the
-/// field may write a module this one has not been told about, and the older
-/// build must keep opening those charts.
-enum ClinicalModule {
-  maternity('maternity'),
-  stomaClosure('stoma_closure'),
-  stumpRevision('stump_revision'),
-  burns('burns'),
-  pediatrics('pediatrics'),
-  trauma('trauma'),
-  physiotherapy('physiotherapy'),
-  mhpss('mhpss');
+/// One instance per key, so two modules are the same object exactly when
+/// their keys are equal. A key this build has never heard of is still a module: it may be a
+/// row added since, or one a newer build wrote. It is kept, so saving a chart
+/// or a line never loses it, and shown only once the catalogue describes it
+/// ([ClinicalModuleDefinition.isOffered]).
+@immutable
+final class ClinicalModule {
+  const ClinicalModule._(this.wire);
 
-  const ClinicalModule(this.wire);
-
-  /// The value stored in `capabilities` / `modules`. Stable: renaming one
-  /// orphans every row that holds it.
+  /// The key, as `capabilities`, `modules` and `clinical_modules.key` hold
+  /// it. Stable: a module's key never changes.
   final String wire;
 
-  /// The module named by [wire], or null when this build knows none.
+  static const maternity = ClinicalModule._('maternity');
+  static const stomaClosure = ClinicalModule._('stoma_closure');
+  static const stumpRevision = ClinicalModule._('stump_revision');
+  static const burns = ClinicalModule._('burns');
+  static const pediatrics = ClinicalModule._('pediatrics');
+  static const trauma = ClinicalModule._('trauma');
+  static const physiotherapy = ClinicalModule._('physiotherapy');
+  static const mhpss = ClinicalModule._('mhpss');
+
+  /// The modules whose page is code, in the order they were built.
+  static const builtIns = <ClinicalModule>[
+    maternity,
+    stomaClosure,
+    stumpRevision,
+    burns,
+    pediatrics,
+    trauma,
+    physiotherapy,
+    mhpss,
+  ];
+
+  static final Map<String, ClinicalModule> _interned = {
+    for (final m in builtIns) m.wire: m,
+  };
+
+  /// The Dart names the built-ins had as an enum, which
+  /// clinical_plan_templates.clinical_module held until 7eb9268.
+  static const _dartNames = {
+    'stomaclosure': 'stoma_closure',
+    'stumprevision': 'stump_revision',
+  };
+
+  static final _keyPattern = RegExp(r'^[a-z][a-z0-9_]{1,39}$');
+
+  /// Whether [key] is shaped like a module key (the database's own check).
+  static bool isValidKey(String key) => _keyPattern.hasMatch(key);
+
+  /// The module [wire] names, or null when it is not a module key at all.
   static ClinicalModule? fromWire(String? wire) {
     if (wire == null) return null;
-    final clean = wire.trim().toLowerCase();
-    for (final m in values) {
-      if (m.wire == clean || m.name.toLowerCase() == clean) return m;
-    }
-    return null;
+    var clean = wire.trim().toLowerCase();
+    clean = _dartNames[clean] ?? clean;
+    if (!isValidKey(clean)) return null;
+    return _interned.putIfAbsent(clean, () => ClinicalModule._(clean));
   }
 
-  /// Parses a `text[]` column (or any list) into modules, dropping anything
-  /// unknown, de-duplicating, and returning them in enum order so two equal
-  /// sets always compare and render the same way.
+  /// Every module the catalogue or this build describes, in display order -
+  /// switched-off ones included. What to offer on a chart is
+  /// `values.where((m) => m.definition.isOffered)`.
+  static List<ClinicalModule> get values => ClinicalModuleCatalog.modules;
+
+  /// Parses a `text[]` column (or any list) into modules, keeping keys this
+  /// build does not know, de-duplicating, and ordering them so two equal sets
+  /// always compare the same: built-ins first in their own order, then the
+  /// rest by key. Not by the catalogue's order, which an administrator can
+  /// change under a value that has already been read.
   static List<ClinicalModule> parseList(dynamic raw) {
     if (raw is! List) return const [];
     final found = <ClinicalModule>{};
@@ -53,7 +93,18 @@ enum ClinicalModule {
       final m = fromWire(entry?.toString());
       if (m != null) found.add(m);
     }
-    return values.where(found.contains).toList();
+    return found.toList()..sort(_stableOrder);
+  }
+
+  static int _stableOrder(ClinicalModule a, ClinicalModule b) {
+    final ia = builtIns.indexOf(a);
+    final ib = builtIns.indexOf(b);
+    if (ia >= 0 || ib >= 0) {
+      if (ia < 0) return 1;
+      if (ib < 0) return -1;
+      return ia.compareTo(ib);
+    }
+    return a.wire.compareTo(b.wire);
   }
 
   /// The same, but preserving the difference between "no override" (null) and
@@ -65,11 +116,42 @@ enum ClinicalModule {
   static List<String> toWire(Iterable<ClinicalModule> modules) =>
       modules.map((m) => m.wire).toList();
 
-  ClinicalModuleDefinition get definition => ClinicalModuleDefinition.of(this);
+  ClinicalModuleDefinition get definition =>
+      ClinicalModuleCatalog.definitionOf(this);
 
   /// Whether this module is valid for [serviceType].
   bool supportsService(ServiceType serviceType) =>
       definition.supportsService(serviceType);
+
+  bool get isBuiltIn => builtIns.contains(this);
+
+  // No == or hashCode: there is one instance per key (the constants above,
+  // and [fromWire] interning the rest; the constructor is private), so
+  // identity is equality - and const maps and sets may still hold modules.
+
+  @override
+  String toString() => 'ClinicalModule($wire)';
+}
+
+/// The page a module shows on a chart. The built-in ones are code; a
+/// composed page is the same code for every module, filled from the
+/// catalogue rows tagged with the module.
+enum ModulePage {
+  maternity(EncounterTab.maternity),
+  stoma(EncounterTab.stoma),
+  stump(EncounterTab.stump),
+  burns(EncounterTab.burns),
+  trauma(EncounterTab.trauma),
+  pediatrics(EncounterTab.pediatrics),
+  physiotherapy(EncounterTab.physiotherapy),
+  mhpss(EncounterTab.mhpss),
+  composed(null);
+
+  const ModulePage(this.tab);
+
+  /// The chart's own tab for a built-in page. A composed page has none: its
+  /// tab is addressed by the module's key.
+  final EncounterTab? tab;
 }
 
 /// The longitudinal, patient-scoped record a module is a lens onto. A module
@@ -102,7 +184,8 @@ class ModuleSuggestionContext {
   });
 }
 
-/// What one module adds to a chart.
+/// What one module adds to a chart: its catalogue row laid over what the
+/// code knows about it.
 @immutable
 class ClinicalModuleDefinition {
   final ClinicalModule module;
@@ -112,27 +195,37 @@ class ClinicalModuleDefinition {
   final String description;
 
   final IconData icon;
+
+  /// The icon's catalogue name, for an editor to show as picked.
+  final String iconKey;
   final Color accent;
 
-  /// The chart tab this module injects, or null when none is written yet. A
-  /// tab-less module still contributes order sets and flowsheet sections, and
-  /// still shows its chip — it just has no page of its own.
-  final EncounterTab? tab;
+  /// The page the module shows.
+  final ModulePage page;
 
   /// The pathway this module binds today's visit to, or null when it has no
   /// longitudinal record behind it.
   final ClinicalPathwayKind? pathway;
 
   /// The care services (ER, OPD, Inpatient Admission) where this module is
-  /// clinically appropriate.
+  /// used.
   final Set<ServiceType> supportedServices;
 
   /// The genders this module may ever be attached for; empty means anyone.
   /// A hard gate, not advice: maternity records on a man's chart are a data
-  /// error. A value rather than a predicate so it can be shown as well as
-  /// enforced (see [eligibilitySummary]). Age is not here: a window is the
-  /// service line's to set, and only ever advisory.
+  /// error. Age is not here: a window is the service line's to set, and only
+  /// ever advisory.
   final Set<Gender> genders;
+
+  /// Switched on at this facility. A switched-off module stays on the charts
+  /// and lines that name it, hidden, and comes back if switched on again.
+  final bool isActive;
+
+  /// Whether anything describes this module: a catalogue row, or the code
+  /// for a built-in. A key known to neither is kept but never shown.
+  final bool isKnown;
+
+  final int sortOrder;
 
   /// Whether to offer this module unprompted. Advisory only, and never asked
   /// once the chart has made an explicit choice of its own.
@@ -144,17 +237,29 @@ class ClinicalModuleDefinition {
     required this.displayName,
     required this.description,
     required this.icon,
+    required this.iconKey,
     required this.accent,
-    this.tab,
+    required this.page,
     this.pathway,
-    this.supportedServices = const {
-      ServiceType.er,
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    required this.supportedServices,
     this.genders = const {},
+    this.isActive = true,
+    this.isKnown = true,
+    this.sortOrder = 0,
     required this.suggestsFor,
   });
+
+  /// Whether this module may be shown, offered or attached at all.
+  bool get isOffered => isKnown && isActive;
+
+  bool get isComposed => page == ModulePage.composed;
+
+  /// A built-in page's own chart tab; null for a composed page, whose tab is
+  /// [tabSlug].
+  EncounterTab? get tab => page.tab;
+
+  /// The chart tab's address: `/encounters/:id/<tabSlug>`.
+  String get tabSlug => tab?.slug ?? module.wire;
 
   /// Whether this module may ever be attached to [patient].
   bool availableFor(Patient patient) =>
@@ -163,47 +268,248 @@ class ClinicalModuleDefinition {
   /// Who the module may be attached for, e.g. 'Female only' or 'All patients'.
   String get eligibilitySummary => genders.isEmpty
       ? 'All patients'
-      : '${genders.map((g) => g.displayName).join(' / ')} only';
+      : '${Gender.values.where(genders.contains).map((g) => g.displayName).join(' / ')} only';
 
-  /// Whether this module is clinically valid for [serviceType].
+  /// Whether this module is used on [serviceType].
   bool supportsService(ServiceType serviceType) =>
       supportedServices.contains(serviceType);
 
-  /// Human-readable summary of where this module operates (e.g. 'ER • Inpatient').
+  /// Where this module is used, e.g. 'ER • Inpatient'.
   String get serviceScopeSummary {
     if (supportedServices.length == ServiceType.values.length) {
       return 'All Services';
     }
-    return supportedServices.map((s) {
-      switch (s) {
-        case ServiceType.er:
-          return 'ER';
-        case ServiceType.opd:
-          return 'OPD';
-        case ServiceType.admission:
-          return 'Inpatient';
-      }
-    }).join(' • ');
+    return [
+      for (final s in [ServiceType.er, ServiceType.opd, ServiceType.admission])
+        if (supportedServices.contains(s))
+          switch (s) {
+            ServiceType.er => 'ER',
+            ServiceType.opd => 'OPD',
+            ServiceType.admission => 'Inpatient',
+          },
+    ].join(' • ');
   }
 
   static ClinicalModuleDefinition of(ClinicalModule module) =>
-      _registry[module]!;
+      module.definition;
 
-  /// Every module, in enum order.
+  /// Every module the catalogue or this build describes, in display order.
   static List<ClinicalModuleDefinition> get all =>
       ClinicalModule.values.map(of).toList();
 
-  /// Modules valid for [serviceType], in enum order.
+  /// Modules on offer for [serviceType], in display order.
   static List<ClinicalModuleDefinition> forService(ServiceType serviceType) =>
-      all.where((d) => d.supportsService(serviceType)).toList();
+      all.where((d) => d.isOffered && d.supportsService(serviceType)).toList();
 
-  /// The module whose page [tab] is, or null for one of the chart's own tabs.
+  /// The built-in module whose page [tab] is, or null for one of the
+  /// chart's own tabs.
   static ClinicalModule? moduleOfTab(EncounterTab tab) {
-    for (final d in all) {
-      if (d.tab == tab) return d.module;
+    for (final m in ClinicalModule.builtIns) {
+      if (m.definition.tab == tab) return m;
     }
     return null;
   }
+
+  /// The module a chart tab address names: a built-in page's tab, or a
+  /// composed module's key. Null for the chart's own tabs and for anything
+  /// that is not a module key.
+  static ClinicalModule? moduleOfSlug(String? slug) {
+    if (slug == null) return null;
+    final tab = EncounterTab.fromSlug(slug);
+    if (tab != null) return moduleOfTab(tab);
+    final m = ClinicalModule.fromWire(slug);
+    // A built-in's tab is its EncounterTab slug, never its key.
+    if (m == null || m.isBuiltIn) return null;
+    return m;
+  }
+}
+
+/// The catalogue the definitions are read from. Loaded by PatientController
+/// from `clinical_modules` as it streams; until then (or against a database
+/// without the table) the built-ins describe themselves from code.
+///
+/// Static because a definition is read from models with no controller at
+/// hand. Whoever reads definitions in a reactive builder should also read
+/// PatientController.clinicalModules, which changes when this does.
+abstract final class ClinicalModuleCatalog {
+  static Map<String, ClinicalModuleRecord> _records = const {};
+  static final Map<ClinicalModule, ClinicalModuleDefinition> _cache = {};
+  static List<ClinicalModule>? _ordered;
+
+  /// Replaces the catalogue with [records].
+  static void load(Iterable<ClinicalModuleRecord> records) {
+    final next = <String, ClinicalModuleRecord>{};
+    for (final r in records) {
+      final m = ClinicalModule.fromWire(r.key);
+      if (m != null) next[m.wire] = r;
+    }
+    _records = next;
+    _cache.clear();
+    _ordered = null;
+  }
+
+  /// Back to describing only the built-ins, from code. For tests.
+  static void reset() => load(const []);
+
+  /// The row behind [module], or null when there is none.
+  static ClinicalModuleRecord? recordOf(ClinicalModule module) =>
+      _records[module.wire];
+
+  /// The built-ins and every catalogued module, in display order.
+  static List<ClinicalModule> get modules {
+    return _ordered ??= () {
+      final all = <ClinicalModule>{
+        ...ClinicalModule.builtIns,
+        for (final key in _records.keys) ClinicalModule.fromWire(key)!,
+      }.toList();
+      all.sort((a, b) {
+        final da = definitionOf(a);
+        final db = definitionOf(b);
+        final byOrder = da.sortOrder.compareTo(db.sortOrder);
+        return byOrder != 0
+            ? byOrder
+            : da.displayName.toLowerCase().compareTo(db.displayName.toLowerCase());
+      });
+      return List<ClinicalModule>.unmodifiable(all);
+    }();
+  }
+
+  static ClinicalModuleDefinition definitionOf(ClinicalModule module) =>
+      _cache.putIfAbsent(module, () => _build(module));
+
+  static ClinicalModuleDefinition _build(ClinicalModule module) {
+    final spec = _builtIns[module];
+    final row = _records[module.wire];
+
+    // Nothing describes it, or the row says built-in and this build has no
+    // page for it (a newer build's module): keep it, show nothing.
+    if (spec == null && (row == null || row.isBuiltIn)) {
+      return ClinicalModuleDefinition(
+        module: module,
+        displayName: row?.name ?? _titleCase(module.wire),
+        description: row?.description ?? '',
+        icon: ClinicalModuleIcons.fallback,
+        iconKey: ClinicalModuleIcons.fallbackKey,
+        accent: _unknownAccent,
+        page: ModulePage.composed,
+        supportedServices: const {},
+        isActive: false,
+        isKnown: false,
+        sortOrder: 1 << 20,
+        suggestsFor: _never,
+      );
+    }
+
+    final iconKey =
+        row?.icon ?? spec?.iconKey ?? ClinicalModuleIcons.fallbackKey;
+    final name = row?.name.trim() ?? '';
+    return ClinicalModuleDefinition(
+      module: module,
+      displayName:
+          name.isNotEmpty ? name : (spec?.name ?? _titleCase(module.wire)),
+      description: row?.description ?? spec?.description ?? '',
+      icon: ClinicalModuleIcons.of(iconKey),
+      iconKey: iconKey,
+      accent: parseHexColor(row?.color) ?? spec?.accent ?? _composedAccent,
+      page: spec?.page ?? ModulePage.composed,
+      pathway: spec?.pathway,
+      supportedServices: row?.services ?? spec!.services,
+      genders: _genders(spec?.genderFloor ?? const {}, row?.genders),
+      isActive: row?.isActive ?? true,
+      sortOrder: row?.sortOrder ??
+          (ClinicalModule.builtIns.indexOf(module) + 1) * 10,
+      suggestsFor: spec?.suggestsFor ?? _never,
+    );
+  }
+
+  /// A row may narrow a built-in's floor (Maternity's women) but never widen
+  /// it; the database holds the same line.
+  static Set<Gender> _genders(Set<Gender> floor, Set<Gender>? row) {
+    if (row == null || row.isEmpty) return floor;
+    if (floor.isEmpty) return row;
+    final narrowed = row.intersection(floor);
+    return narrowed.isEmpty ? floor : narrowed;
+  }
+
+  static String _titleCase(String key) => key
+      .split('_')
+      .where((w) => w.isNotEmpty)
+      .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+
+  static const _composedAccent = Color(0xFF0D9488);
+  static const _unknownAccent = Color(0xFF64748B);
+}
+
+/// The icons a module may wear, by the name `clinical_modules.icon` stores.
+/// A short list on purpose: an editor shows them all as a picker.
+abstract final class ClinicalModuleIcons {
+  static const fallbackKey = 'blocks';
+  static const fallback = LucideIcons.blocks;
+
+  static const Map<String, IconData> all = {
+    'blocks': LucideIcons.blocks,
+    'baby': LucideIcons.baby,
+    'circle_dot': LucideIcons.circleDot,
+    'person_standing': LucideIcons.personStanding,
+    'flame': LucideIcons.flame,
+    'toy_brick': LucideIcons.toyBrick,
+    'siren': LucideIcons.siren,
+    'activity': LucideIcons.activity,
+    'heart_handshake': LucideIcons.heartHandshake,
+    'bandage': LucideIcons.bandage,
+    'bone': LucideIcons.bone,
+    'stethoscope': LucideIcons.stethoscope,
+    'heart_pulse': LucideIcons.heartPulse,
+    'brain': LucideIcons.brain,
+    'eye': LucideIcons.eye,
+    'ear': LucideIcons.ear,
+    'pill': LucideIcons.pill,
+    'syringe': LucideIcons.syringe,
+    'droplet': LucideIcons.droplet,
+    'apple': LucideIcons.apple,
+    'scale': LucideIcons.scale,
+    'microscope': LucideIcons.microscope,
+    'shield_plus': LucideIcons.shieldPlus,
+    'accessibility': LucideIcons.accessibility,
+    'venus': LucideIcons.venus,
+    'users': LucideIcons.users,
+    'thermometer': LucideIcons.thermometer,
+    'wind': LucideIcons.wind,
+    'footprints': LucideIcons.footprints,
+    'hand': LucideIcons.hand,
+    'clipboard_list': LucideIcons.clipboardList,
+  };
+
+  static IconData of(String? key) => all[key] ?? fallback;
+}
+
+/// What the code knows about a built-in module: its page and pathway, the
+/// floor under its genders, how it suggests itself, and the defaults its
+/// catalogue row was seeded with.
+class _BuiltInSpec {
+  final String name;
+  final String description;
+  final String iconKey;
+  final Color accent;
+  final ModulePage page;
+  final ClinicalPathwayKind? pathway;
+  final Set<ServiceType> services;
+  final Set<Gender> genderFloor;
+  final bool Function(Patient patient, ModuleSuggestionContext context)
+      suggestsFor;
+
+  const _BuiltInSpec({
+    required this.name,
+    required this.description,
+    required this.iconKey,
+    required this.accent,
+    required this.page,
+    this.pathway,
+    required this.services,
+    this.genderFloor = const {},
+    required this.suggestsFor,
+  });
 }
 
 /// The chart a link to [module]'s record should open for [patientId]: their
@@ -232,7 +538,7 @@ ClinicalService? chartForModule(
 // ---------------------------------------------------------------------------
 // Predicates
 //
-// Top-level functions rather than closures so the registry below can stay a
+// Top-level functions rather than closures so the specs below can stay a
 // const map, and so each rule can be named and read on its own.
 // ---------------------------------------------------------------------------
 
@@ -274,128 +580,89 @@ bool _suggestsPhysiotherapy(Patient patient, ModuleSuggestionContext context) =>
 bool _suggestsMhpss(Patient patient, ModuleSuggestionContext context) =>
     context.hasOpenMhpssEpisode;
 
-const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
-  ClinicalModule.maternity: ClinicalModuleDefinition(
-    module: ClinicalModule.maternity,
-    displayName: 'Maternity',
+// The defaults here are what 20261125200000 seeded; the row wins once it
+// has loaded. Where each is used was a clinical call when it was built:
+// stoma, stump and physiotherapy are not ER work (a course of rehabilitation
+// does not start in a resus bay); burns and trauma are not outpatient work;
+// MHPSS is all three - acute distress, a death told to a family, the survivor
+// of sexual violence who arrives at night.
+const Map<ClinicalModule, _BuiltInSpec> _builtIns = {
+  ClinicalModule.maternity: _BuiltInSpec(
+    name: 'Maternity',
     description: 'Pregnancy, partograph, delivery and the newborn',
-    icon: LucideIcons.baby,
+    iconKey: 'baby',
     accent: Color(0xFFDB2777),
-    tab: EncounterTab.maternity,
+    page: ModulePage.maternity,
     pathway: ClinicalPathwayKind.pregnancy,
-    supportedServices: {
-      ServiceType.er,
-      ServiceType.opd,
-      ServiceType.admission,
-    },
-    genders: {Gender.female},
+    services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
+    genderFloor: {Gender.female},
     suggestsFor: _suggestsMaternity,
   ),
-  ClinicalModule.stomaClosure: ClinicalModuleDefinition(
-    module: ClinicalModule.stomaClosure,
-    displayName: 'Stoma Closure',
+  ClinicalModule.stomaClosure: _BuiltInSpec(
+    name: 'Stoma Closure',
     description: 'A diverting stoma, its contrast study and its takedown',
-    icon: LucideIcons.circleDot,
+    iconKey: 'circle_dot',
     accent: Color(0xFF0891B2),
-    tab: EncounterTab.stoma,
+    page: ModulePage.stoma,
     pathway: ClinicalPathwayKind.stoma,
-    supportedServices: {
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    services: {ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsStoma,
   ),
-  ClinicalModule.stumpRevision: ClinicalModuleDefinition(
-    module: ClinicalModule.stumpRevision,
-    displayName: 'Stump Revision',
+  ClinicalModule.stumpRevision: _BuiltInSpec(
+    name: 'Stump Revision',
     description: 'A residual limb, its revision and prosthetic fitting',
-    icon: LucideIcons.personStanding,
+    iconKey: 'person_standing',
     accent: Color(0xFF7C3AED),
-    tab: EncounterTab.stump,
+    page: ModulePage.stump,
     pathway: ClinicalPathwayKind.stump,
-    supportedServices: {
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    services: {ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsStump,
   ),
-  ClinicalModule.burns: ClinicalModuleDefinition(
-    module: ClinicalModule.burns,
-    displayName: 'Burns',
+  ClinicalModule.burns: _BuiltInSpec(
+    name: 'Burns',
     description: 'Burn surface area and fluid resuscitation',
-    icon: LucideIcons.flame,
+    iconKey: 'flame',
     accent: Color(0xFFEA580C),
-    tab: EncounterTab.burns,
-    supportedServices: {
-      ServiceType.er,
-      ServiceType.admission,
-    },
+    page: ModulePage.burns,
+    services: {ServiceType.er, ServiceType.admission},
     suggestsFor: _never,
   ),
-  // Declared, attachable and configurable on a service line, but with no tab
-  // of their own yet. They suggest nothing until they have something to show:
-  // an offer that leads to an empty page is worse than no offer.
-  ClinicalModule.pediatrics: ClinicalModuleDefinition(
-    module: ClinicalModule.pediatrics,
-    displayName: 'Paediatrics',
+  ClinicalModule.pediatrics: _BuiltInSpec(
+    name: 'Paediatrics',
     description: 'Growth, feeding and nutritional status',
-    icon: LucideIcons.toyBrick,
+    iconKey: 'toy_brick',
     accent: Color(0xFF0284C7),
-    tab: EncounterTab.pediatrics,
-    supportedServices: {
-      ServiceType.er,
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    page: ModulePage.pediatrics,
+    services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
     suggestsFor: _never,
   ),
-  ClinicalModule.trauma: ClinicalModuleDefinition(
-    module: ClinicalModule.trauma,
-    displayName: 'Trauma',
+  ClinicalModule.trauma: _BuiltInSpec(
+    name: 'Trauma',
     description: 'Injury pattern, scoring and damage control',
-    icon: LucideIcons.siren,
+    iconKey: 'siren',
     accent: Color(0xFFDC2626),
-    tab: EncounterTab.trauma,
-    supportedServices: {
-      ServiceType.er,
-      ServiceType.admission,
-    },
+    page: ModulePage.trauma,
+    services: {ServiceType.er, ServiceType.admission},
     suggestsFor: _never,
   ),
-  // No ER. A course of rehabilitation cannot start in a resus bay, and chest
-  // physiotherapy on a ventilated patient is inpatient work — so this matches
-  // stomaClosure and stumpRevision rather than burns.
-  ClinicalModule.physiotherapy: ClinicalModuleDefinition(
-    module: ClinicalModule.physiotherapy,
-    displayName: 'Physiotherapy',
+  ClinicalModule.physiotherapy: _BuiltInSpec(
+    name: 'Physiotherapy',
     description: 'Function, goals and the road back to walking',
-    icon: LucideIcons.activity,
+    iconKey: 'activity',
     accent: Color(0xFF059669),
-    tab: EncounterTab.physiotherapy,
+    page: ModulePage.physiotherapy,
     pathway: ClinicalPathwayKind.physiotherapy,
-    supportedServices: {
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    services: {ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsPhysiotherapy,
   ),
-  // All three services, unlike physiotherapy. The ER is a real MHPSS
-  // setting -- acute distress, a death told to a family, psychological first
-  // aid after a mass casualty, the survivor of sexual violence who arrives at
-  // night -- and the ER surface gets a first-aid strip rather than this tab.
-  ClinicalModule.mhpss: ClinicalModuleDefinition(
-    module: ClinicalModule.mhpss,
-    displayName: 'MHPSS',
+  ClinicalModule.mhpss: _BuiltInSpec(
+    name: 'MHPSS',
     description: 'Psychosocial support, risk and safety planning',
-    icon: LucideIcons.heartHandshake,
+    iconKey: 'heart_handshake',
     accent: Color(0xFF6366F1),
-    tab: EncounterTab.mhpss,
+    page: ModulePage.mhpss,
     pathway: ClinicalPathwayKind.mhpss,
-    supportedServices: {
-      ServiceType.er,
-      ServiceType.opd,
-      ServiceType.admission,
-    },
+    services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsMhpss,
   ),
 };

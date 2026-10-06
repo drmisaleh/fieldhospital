@@ -108,7 +108,7 @@ Widget _buildModuleLensCard(ClinicalModule mod, bool isDark,
             ),
             if (def.tab != null)
               TextButton(
-                key: ValueKey('open-${mod.name}-tab-btn'),
+                key: ValueKey('open-${mod.wire}-tab-btn'),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   visualDensity: VisualDensity.compact,

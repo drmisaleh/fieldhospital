@@ -48,6 +48,7 @@ import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/clinical_module_record.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
@@ -3271,6 +3272,51 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('service_lines')
         .update(_toRow(line.toMap(), drop: _serviceLineReadOnly))
         .eq('id', line.id);
+  }
+
+  // ===========================================================================
+  // Clinical modules (20261125200000)
+  // ===========================================================================
+
+  @override
+  Stream<List<ClinicalModuleRecord>> getClinicalModulesStream() {
+    return _db
+        .from('clinical_modules')
+        .stream(primaryKey: ['key'])
+        .order('sort_order')
+        .map(
+          (rows) => rows
+              .map((r) => ClinicalModuleRecord.fromMap(_toModelMap(r)))
+              .toList(),
+        );
+  }
+
+  // createdAt is the column's default (an explicit null would be refused).
+  // On update the key is the row's identity and the guard refuses a change
+  // to it or to isBuiltIn, so neither is sent; updated_at is the guard's.
+  static const Set<String> _clinicalModuleInsertDrop = {'createdAt'};
+  static const Set<String> _clinicalModuleUpdateDrop = {
+    'key',
+    'isBuiltIn',
+    'createdAt',
+  };
+
+  @override
+  Future<String> addClinicalModule(ClinicalModuleRecord module) async {
+    final inserted = await _db
+        .from('clinical_modules')
+        .insert(_toRow(module.toMap(), drop: _clinicalModuleInsertDrop))
+        .select('key')
+        .single();
+    return inserted['key'] as String;
+  }
+
+  @override
+  Future<void> updateClinicalModule(ClinicalModuleRecord module) async {
+    await _db
+        .from('clinical_modules')
+        .update(_toRow(module.toMap(), drop: _clinicalModuleUpdateDrop))
+        .eq('key', module.key);
   }
 
   @override

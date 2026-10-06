@@ -4,6 +4,7 @@ import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import 'burns_tab.dart';
+import 'composed_module_page.dart';
 import 'maternity/maternity_tab.dart';
 import 'pathways/mhpss_pathway_tab.dart';
 import 'pathways/physio_pathway_tab.dart';
@@ -16,10 +17,10 @@ import 'trauma_tab.dart';
 /// same page the OPD screen opens in a dialog. One switch, so the two can
 /// never disagree about where a module's findings are written.
 ///
-/// Only modules whose definition names a tab should reach here, so anything
-/// without one is a bug rather than a blank page - but every module has a
-/// page today, and the switch is exhaustive, so a new module that forgets one
-/// fails to compile rather than throwing in a clinician's face.
+/// The switch is on the definition's page, not the module: a built-in page
+/// is code, and every other module is composed. A new built-in page that
+/// forgets its case fails to compile rather than throwing in a clinician's
+/// face.
 ///
 /// Each page scrolls itself, so give it a bounded height.
 class ClinicalModulePage extends StatelessWidget {
@@ -36,23 +37,29 @@ class ClinicalModulePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    switch (module) {
-      case ClinicalModule.maternity:
+    switch (module.definition.page) {
+      case ModulePage.maternity:
         return MaternityTab(patient: patient, encounter: encounter);
-      case ClinicalModule.stomaClosure:
+      case ModulePage.stoma:
         return StomaPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.stumpRevision:
+      case ModulePage.stump:
         return StumpPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.burns:
+      case ModulePage.burns:
         return BurnsTab(patient: patient, encounter: encounter);
-      case ClinicalModule.trauma:
+      case ModulePage.trauma:
         return TraumaTab(patient: patient, encounter: encounter);
-      case ClinicalModule.pediatrics:
+      case ModulePage.pediatrics:
         return PediatricsTab(patient: patient, encounter: encounter);
-      case ClinicalModule.physiotherapy:
+      case ModulePage.physiotherapy:
         return PhysioPathwayTab(patient: patient, encounter: encounter);
-      case ClinicalModule.mhpss:
+      case ModulePage.mhpss:
         return MhpssPathwayTab(patient: patient, encounter: encounter);
+      case ModulePage.composed:
+        return ComposedModulePage(
+          module: module,
+          patient: patient,
+          encounter: encounter,
+        );
     }
   }
 }
