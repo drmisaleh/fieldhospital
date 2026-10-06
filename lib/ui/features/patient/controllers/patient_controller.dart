@@ -236,12 +236,13 @@ class PatientController extends GetxController {
       if (dismissedModuleSuggestions.contains(_suggestionKey(encounter.id, m))) {
         return false;
       }
-      return m.definition.suggestsFor(patient, _suggestionContextFor(patient, m));
+      return m.definition
+          .suggestsFor(patient, _suggestionContextFor(patient, m, encounter));
     }).toList();
   }
 
   ModuleSuggestionContext _suggestionContextFor(
-      Patient patient, ClinicalModule module) {
+      Patient patient, ClinicalModule module, ClinicalService encounter) {
     return ModuleSuggestionContext(
       // The window lives in the line's row, so "a child under five" stays
       // configuration rather than a constant in code.
@@ -257,6 +258,14 @@ class PatientController extends GetxController {
       hasOpenMhpssEpisode:
           openMhpssEpisodes.any((e) => e.patientId == patient.id),
       hasOpenFracture: openFractures.any((f) => f.patientId == patient.id),
+      // This visit's body map, or the ER visit it was admitted from: the
+      // wounded are mapped in the ER, and that visit has usually closed by
+      // the time they reach the ward.
+      hasRecordedInjuries: [
+        encounter,
+        if (encounter.parentEncounterId case final parent?)
+          ...allEncounters.where((e) => e.id == parent),
+      ].any((e) => e.anatomicalInjuries?.isNotEmpty ?? false),
     );
   }
 

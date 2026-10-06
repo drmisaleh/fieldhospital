@@ -247,6 +247,10 @@ class ModuleSuggestionContext {
   final bool hasOpenMhpssEpisode;
   final bool hasOpenFracture;
 
+  /// Injuries on the body map of this visit, or of the ER visit it was
+  /// admitted from.
+  final bool hasRecordedInjuries;
+
   const ModuleSuggestionContext({
     this.lineWindowFits = false,
     this.hasCurrentPregnancy = false,
@@ -255,6 +259,7 @@ class ModuleSuggestionContext {
     this.hasOpenPhysioEpisode = false,
     this.hasOpenMhpssEpisode = false,
     this.hasOpenFracture = false,
+    this.hasRecordedInjuries = false,
   });
 }
 
@@ -646,15 +651,29 @@ bool _suggestsStoma(Patient patient, ModuleSuggestionContext context) =>
 bool _suggestsStump(Patient patient, ModuleSuggestionContext context) =>
     context.hasOpenStumpPathway;
 
-/// A course already running, or a residual limb on its way to a prosthesis.
+/// A course already running, a residual limb on its way to a prosthesis, or
+/// a fracture being treated.
 ///
-/// The stump clause is the useful half: StumpStatus ends in prostheticFitting
-/// and rehabilitated, which are this discipline's work, so an open limb is a
-/// standing reason to offer the module. Still only an offer — a patient
-/// admitted with malaria who happens to have an old amputation should not
-/// have a physiotherapy tab appear on that chart uninvited.
+/// The stump and fracture clauses are the useful half: StumpStatus ends in
+/// prostheticFitting and rehabilitated, and a fracture ends in getting the
+/// patient weight-bearing again - this discipline's work either way, so
+/// either is a standing reason to offer the module. Orthopaedics no longer
+/// brings it to every chart (20261206200000); this is how it reaches the
+/// ones that need it. Still only an offer - a patient admitted with malaria
+/// who happens to have an old amputation should not have a physiotherapy tab
+/// appear on that chart uninvited.
 bool _suggestsPhysiotherapy(Patient patient, ModuleSuggestionContext context) =>
-    context.hasOpenPhysioEpisode || context.hasOpenStumpPathway;
+    context.hasOpenPhysioEpisode ||
+    context.hasOpenStumpPathway ||
+    context.hasOpenFracture;
+
+/// Injuries on the body map of this visit or the ER visit it came from.
+/// General Surgery no longer
+/// brings Trauma to every chart (20261206200000): a hernia repair does not
+/// need an injury score, and the patient who arrived wounded has their
+/// injuries mapped in the ER before they reach a ward.
+bool _suggestsTrauma(Patient patient, ModuleSuggestionContext context) =>
+    context.hasRecordedInjuries;
 
 /// A course already running, and nothing else.
 ///
@@ -735,7 +754,7 @@ const Map<ClinicalModule, _BuiltInSpec> _builtIns = {
     accent: Color(0xFFDC2626),
     page: ModulePage.trauma,
     services: {ServiceType.er, ServiceType.admission},
-    suggestsFor: _never,
+    suggestsFor: _suggestsTrauma,
   ),
   ClinicalModule.physiotherapy: _BuiltInSpec(
     name: 'Physiotherapy',

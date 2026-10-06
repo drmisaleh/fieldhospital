@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/fracture.dart';
+import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
 import 'package:icrc_fieldhospital/data/models/service_line.dart';
@@ -344,6 +346,75 @@ void main() {
             _encounter(serviceLineId: 'sl-mat'), _patient(Gender.female)),
         isEmpty,
       );
+    });
+  });
+
+  group('Offering what a line no longer brings to every chart', () {
+    // 20261206200000: Orthopaedics stopped bringing Physiotherapy, and General
+    // Surgery Trauma. Each is offered instead when the record says why.
+    late MockDatabaseService db;
+    late PatientController ctrl;
+    final man = _patient(Gender.male);
+
+    setUp(() async {
+      Get.reset();
+      db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      ctrl = Get.put(PatientController(PatientRepository(db)));
+      await Future<void>.delayed(Duration.zero);
+    });
+
+    tearDown(Get.reset);
+
+    test('a fracture being treated offers physiotherapy', () async {
+      final chart = _encounter(modules: const [ClinicalModule.orthopaedics]);
+      expect(ctrl.suggestedModulesFor(chart, man),
+          isNot(contains(ClinicalModule.physiotherapy)));
+
+      await db.addFracture(Fracture(
+        id: '',
+        patientId: man.id,
+        bone: FractureBone.tibia,
+        side: FractureSide.left,
+        status: FractureStatus.healing,
+        injuredOn: _created,
+        createdAt: _created,
+      ));
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.suggestedModulesFor(chart, man),
+          contains(ClinicalModule.physiotherapy));
+    });
+
+    test('injuries mapped in the ER offer trauma on the admission', () async {
+      const injury = AnatomicalInjury(
+          bodyRegion: 'Left thigh', finding: 'Fragment wound');
+      await db.addEncounter(ClinicalService(
+        id: 'er1',
+        patientId: man.id,
+        type: ServiceType.er,
+        timestamp: _created,
+        dischargeDateTime: _created,
+        modules: const [ClinicalModule.trauma],
+        anatomicalInjuries: const [injury],
+      ));
+      await Future<void>.delayed(Duration.zero);
+
+      final admission = ClinicalService(
+        id: 'adm1',
+        patientId: man.id,
+        type: ServiceType.admission,
+        timestamp: _created,
+        parentEncounterId: 'er1',
+        modules: const [],
+      );
+      expect(ctrl.suggestedModulesFor(admission, man),
+          contains(ClinicalModule.trauma),
+          reason: 'the ER visit is closed, but its injuries came with him');
+
+      final elective = admission.copyWith(id: 'adm2', parentEncounterId: 'x');
+      expect(ctrl.suggestedModulesFor(elective, man),
+          isNot(contains(ClinicalModule.trauma)),
+          reason: 'a hernia repair does not need an injury score');
     });
   });
 
