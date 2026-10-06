@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/routes/app_links.dart';
-import 'clinical_service.dart' show ServiceType;
+import 'clinical_service.dart' show ClinicalService, ServiceType;
 import 'patient.dart';
 
 /// A documentation layer a chart can carry: the specialised tab, order sets
@@ -127,9 +127,12 @@ class ClinicalModuleDefinition {
   /// clinically appropriate.
   final Set<ServiceType> supportedServices;
 
-  /// Whether this module may ever be attached to this patient. A hard gate,
-  /// not advice: maternity records on a man's chart are a data error.
-  final bool Function(Patient patient) availableFor;
+  /// The genders this module may ever be attached for; empty means anyone.
+  /// A hard gate, not advice: maternity records on a man's chart are a data
+  /// error. A value rather than a predicate so it can be shown as well as
+  /// enforced (see [eligibilitySummary]). Age is not here: a window is the
+  /// service line's to set, and only ever advisory.
+  final Set<Gender> genders;
 
   /// Whether to offer this module unprompted. Advisory only, and never asked
   /// once the chart has made an explicit choice of its own.
@@ -149,9 +152,18 @@ class ClinicalModuleDefinition {
       ServiceType.opd,
       ServiceType.admission,
     },
-    required this.availableFor,
+    this.genders = const {},
     required this.suggestsFor,
   });
+
+  /// Whether this module may ever be attached to [patient].
+  bool availableFor(Patient patient) =>
+      genders.isEmpty || genders.contains(patient.gender);
+
+  /// Who the module may be attached for, e.g. 'Female only' or 'All patients'.
+  String get eligibilitySummary => genders.isEmpty
+      ? 'All patients'
+      : '${genders.map((g) => g.displayName).join(' / ')} only';
 
   /// Whether this module is clinically valid for [serviceType].
   bool supportsService(ServiceType serviceType) =>
@@ -184,6 +196,37 @@ class ClinicalModuleDefinition {
   /// Modules valid for [serviceType], in enum order.
   static List<ClinicalModuleDefinition> forService(ServiceType serviceType) =>
       all.where((d) => d.supportsService(serviceType)).toList();
+
+  /// The module whose page [tab] is, or null for one of the chart's own tabs.
+  static ClinicalModule? moduleOfTab(EncounterTab tab) {
+    for (final d in all) {
+      if (d.tab == tab) return d.module;
+    }
+    return null;
+  }
+}
+
+/// The chart a link to [module]'s record should open for [patientId]: their
+/// latest visit still under way of a kind the module is used in. A booked
+/// visit has not started and a cancelled one never will, so neither counts;
+/// nor does an ER visit for a module the ER does not use, which would only
+/// open on a tab the chart cannot show.
+///
+/// Null when there is no such visit: between visits the patient's profile is
+/// the place to go.
+ClinicalService? chartForModule(
+  Iterable<ClinicalService> encounters,
+  String patientId,
+  ClinicalModule module,
+) {
+  ClinicalService? best;
+  for (final e in encounters) {
+    if (e.patientId != patientId || !e.isOpen) continue;
+    if (e.isAdmissionScheduled == true) continue;
+    if (!module.supportsService(e.type)) continue;
+    if (best == null || e.timestamp.isAfter(best.timestamp)) best = e;
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
@@ -192,10 +235,6 @@ class ClinicalModuleDefinition {
 // Top-level functions rather than closures so the registry below can stay a
 // const map, and so each rule can be named and read on its own.
 // ---------------------------------------------------------------------------
-
-bool _anyPatient(Patient patient) => true;
-
-bool _femaleOnly(Patient patient) => patient.gender == Gender.female;
 
 bool _never(Patient patient, ModuleSuggestionContext context) => false;
 
@@ -249,7 +288,7 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _femaleOnly,
+    genders: {Gender.female},
     suggestsFor: _suggestsMaternity,
   ),
   ClinicalModule.stomaClosure: ClinicalModuleDefinition(
@@ -264,7 +303,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _suggestsStoma,
   ),
   ClinicalModule.stumpRevision: ClinicalModuleDefinition(
@@ -279,7 +317,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _suggestsStump,
   ),
   ClinicalModule.burns: ClinicalModuleDefinition(
@@ -293,7 +330,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.er,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _never,
   ),
   // Declared, attachable and configurable on a service line, but with no tab
@@ -311,7 +347,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _never,
   ),
   ClinicalModule.trauma: ClinicalModuleDefinition(
@@ -325,7 +360,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.er,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _never,
   ),
   // No ER. A course of rehabilitation cannot start in a resus bay, and chest
@@ -343,7 +377,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _suggestsPhysiotherapy,
   ),
   // All three services, unlike physiotherapy. The ER is a real MHPSS
@@ -363,7 +396,6 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
       ServiceType.opd,
       ServiceType.admission,
     },
-    availableFor: _anyPatient,
     suggestsFor: _suggestsMhpss,
   ),
 };

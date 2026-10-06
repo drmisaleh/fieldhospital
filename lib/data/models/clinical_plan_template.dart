@@ -94,16 +94,11 @@ class ClinicalPlanTemplate {
     final planType = PlanType.fromString(map['plan_type'] ?? map['planType']);
     final category = map['category']?.toString() ?? 'General';
 
-    ClinicalModule? module;
-    final modStr = (map['clinical_module'] ?? map['clinicalModule'])?.toString();
-    if (modStr != null && modStr.isNotEmpty) {
-      for (final m in ClinicalModule.values) {
-        if (m.name.toLowerCase() == modStr.toLowerCase()) {
-          module = m;
-          break;
-        }
-      }
-    }
+    // The wire value, as everywhere else a module is stored. fromWire also
+    // reads the Dart name ('stomaClosure'), which is what this column held
+    // before.
+    final module = ClinicalModule.fromWire(
+        (map['clinical_module'] ?? map['clinicalModule'])?.toString());
 
     final rawDiag = map['matching_diagnoses'] ?? map['matchingDiagnoses'];
     final matchingDiagnoses = (rawDiag is List)
@@ -153,7 +148,7 @@ class ClinicalPlanTemplate {
       if (description != null) 'description': description,
       'plan_type': planType.name,
       'category': category,
-      if (clinicalModule != null) 'clinical_module': clinicalModule!.name,
+      if (clinicalModule != null) 'clinical_module': clinicalModule!.wire,
       'matching_diagnoses': matchingDiagnoses,
       'actions': actions,
       'is_system': isSystem,

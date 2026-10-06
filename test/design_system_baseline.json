@@ -371,7 +371,7 @@
   },
   "lib/ui/features/patient/views/er_encounter_view.dart": {
     "colours": 33,
-    "fontSizes": 19,
+    "fontSizes": 18,
     "radii": 9
   },
   "lib/ui/features/patient/views/patient_detail_view.dart": {
@@ -561,9 +561,9 @@
     "fontSizes": 2
   },
   "lib/ui/features/patient/widgets/encounter/encounter_hero_header.dart": {
-    "colours": 39,
-    "fontSizes": 21,
-    "radii": 12
+    "colours": 31,
+    "fontSizes": 15,
+    "radii": 8
   },
   "lib/ui/features/patient/widgets/encounter/encounter_vitals_section.dart": {
     "colours": 42,

@@ -26,6 +26,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../widgets/clinical_module_page.dart';
+import '../widgets/encounter/encounter_module_bar.dart';
 import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
 import '../../mci/widgets/mci_encounter_orders_disposition_tab.dart';
 import '../models/encounter_timeline_models.dart';
@@ -308,6 +309,19 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     patient: patient,
     encounter: encounter,
   );
+
+  /// The module tab whose "not on this chart" notice was dismissed. Keyed by
+  /// tab, so following another module's link still explains itself.
+  EncounterTab? _dismissedModuleNotice;
+
+  /// [body] with [notice] above it. Always the same Column, so the tabs are
+  /// not torn down and rebuilt when the notice comes or goes.
+  Widget _withModuleNotice(Widget? notice, Widget body) => Column(
+        children: [
+          ?notice,
+          Expanded(key: const ValueKey('chart-tabs'), child: body),
+        ],
+      );
 
   /// Moves to [tab] by its position on screen, not its enum index: the tabs
   /// after the fixed six come and go, so the two are not the same number.
@@ -634,6 +648,23 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       ...moduleTabs,
                     ]);
                   }
+
+                  // A link to a module's tab on a chart without that
+                  // module lands on Overview; say so rather than leave the
+                  // reader wondering. Not while the encounter's line is
+                  // still loading: its modules are not known yet.
+                  final requestedModule = showMciMode
+                      ? null
+                      : ClinicalModuleDefinition.moduleOfTab(widget.tab);
+                  final linesKnown = encounter.serviceLineId == null ||
+                      patientCtrl.serviceLineById(encounter.serviceLineId) !=
+                          null;
+                  final missingModule = requestedModule != null &&
+                          linesKnown &&
+                          !modules.contains(requestedModule) &&
+                          _dismissedModuleNotice != widget.tab
+                      ? requestedModule
+                      : null;
 
                   final screenWidth = MediaQuery.sizeOf(context).width;
 
@@ -980,7 +1011,23 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                         ),
                       ),
-                      body: TabBarView(
+                      body: _withModuleNotice(
+                        missingModule == null
+                            ? null
+                            : ModuleNotOnChartBanner(
+                                module: missingModule,
+                                encounter: encounter,
+                                patient: activePatient,
+                                canEdit: canEdit,
+                                onAdd: () => patientCtrl.setEncounterModules(
+                                  encounter,
+                                  [...modules, missingModule],
+                                ),
+                                onDismiss: () => setState(
+                                  () => _dismissedModuleNotice = widget.tab,
+                                ),
+                              ),
+                        TabBarView(
                         physics: const NeverScrollableScrollPhysics(),
                         controller: _tabController,
                         children: showMciMode
@@ -1201,6 +1248,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       encounter,
                                     ),
                               ],
+                      ),
                       ),
                     ),
                   );

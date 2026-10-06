@@ -21,7 +21,7 @@ import 'package:icrc_fieldhospital/data/models/physio_session.dart';
 
 final _now = DateTime(2026, 9, 22, 10, 30);
 
-/// The physiotherapy module's availableFor is _anyPatient, so nothing in
+/// The physiotherapy module is open to every gender, so nothing in
 /// these tests depends on who the patient is.
 Patient _anyPatient() => Patient(
       id: 'p1',

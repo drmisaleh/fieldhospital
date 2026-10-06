@@ -1332,12 +1332,17 @@ class ClinicalModulesConfigPanel extends StatelessWidget {
               // Eligibility
               _featureBadge(
                 icon: LucideIcons.users,
-                label: def.module == ClinicalModule.maternity ? 'Female Only (12–55)' : 'All Patients',
+                // The module's own hard gate. Any age window belongs to
+                // the lines that carry it, listed below.
+                label: def.eligibilitySummary,
                 color: const Color(0xFF64748B),
                 isDark: isDark,
               ),
             ],
           ),
+
+          const SizedBox(height: AppSpacing.md),
+          _ModuleLinesRow(module: def.module),
 
           // Order Sets if any
           if (orderSets.isNotEmpty) ...[
@@ -1464,5 +1469,52 @@ class ClinicalModulesConfigPanel extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The service lines that bring [module] to every chart on them, each with
+/// its own eligibility - which is where an age window actually lives. Answers
+/// "where is this switched on?" without opening every line.
+class _ModuleLinesRow extends StatelessWidget {
+  final ClinicalModule module;
+  const _ModuleLinesRow({required this.module});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Obx(() {
+      final lines = Get.find<PatientController>()
+          .serviceLines
+          .where((l) => l.isActive && l.hasCapability(module))
+          .toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(LucideIcons.network,
+              size: AppDimensions.iconXs, color: colors.textMuted),
+          const SizedBox(width: AppSpacing.xsPlus),
+          Text('Service lines: ', style: context.text.label),
+          Expanded(
+            child: lines.isEmpty
+                ? Text(
+                    'None by default - added chart by chart',
+                    style: context.text.caption,
+                  )
+                : Wrap(
+                    spacing: AppSpacing.xsPlus,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      for (final line in lines)
+                        AppBadge(
+                          label: '${line.name} · ${line.eligibilitySummary}',
+                          color: line.displayColor ?? colors.accent,
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      );
+    });
   }
 }

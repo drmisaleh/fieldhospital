@@ -25,7 +25,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 
 final _now = DateTime(2026, 9, 22, 10, 30);
 
-/// The module's availableFor is _anyPatient, so nothing here depends on who.
+/// The module is open to every gender, so nothing here depends on who.
 Patient _anyPatient() => Patient(
       id: 'p1',
       name: 'Test Patient',

@@ -10,7 +10,6 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_module.dart';
-import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/physio_session.dart';
@@ -120,11 +119,8 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
 
   /// The chart when a visit is open, the profile when it is not.
   void _open(String patientId) {
-    ClinicalService? open;
-    for (final e in patientCtrl.allEncounters) {
-      if (e.patientId != patientId || e.dischargeDateTime != null) continue;
-      if (open == null || e.timestamp.isAfter(open.timestamp)) open = e;
-    }
+    final open = chartForModule(
+        patientCtrl.allEncounters, patientId, ClinicalModule.physiotherapy);
     if (open != null) {
       context.go(AppLinks.encounter(open.id,
           tab: ClinicalModule.physiotherapy.definition.tab ??

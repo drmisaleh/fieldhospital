@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/clinical_module.dart';
-import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
@@ -101,14 +100,11 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   /// Where tapping a row goes: the patient's open chart on the module's own
   /// tab when they have one, otherwise their profile. Between visits there is
   /// no encounter to open, which is the whole reason this list exists.
-  void _open(String patientId, EncounterTab tab) {
-    ClinicalService? open;
-    for (final e in patientCtrl.allEncounters) {
-      if (e.patientId != patientId || e.dischargeDateTime != null) continue;
-      if (open == null || e.timestamp.isAfter(open.timestamp)) open = e;
-    }
+  void _open(String patientId, ClinicalModule module) {
+    final open = chartForModule(patientCtrl.allEncounters, patientId, module);
     if (open != null) {
-      context.go(AppLinks.encounter(open.id, tab: tab));
+      context.go(AppLinks.encounter(open.id,
+          tab: module.definition.tab ?? EncounterTab.overview));
     } else {
       context.go(AppLinks.patient(patientId));
     }
@@ -313,7 +309,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             LucideIcons.triangleAlert,
           ),
       ],
-      onTap: () => _open(episode.patientId, EncounterTab.mhpss),
+      onTap: () => _open(episode.patientId, ClinicalModule.mhpss),
       actionIcon: LucideIcons.filePen,
     );
   }
@@ -395,7 +391,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         if (episode.isLimbCourse)
           const _RowChip('Limb', Color(0xFF7C3AED), LucideIcons.link),
       ],
-      onTap: () => _open(episode.patientId, EncounterTab.physiotherapy),
+      onTap: () => _open(episode.patientId, ClinicalModule.physiotherapy),
       actionIcon: LucideIcons.filePen,
     );
   }
@@ -484,7 +480,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           _RowChip(pathway.status.displayName, accent, null),
         _clearanceChip(pathway.clearanceStatus),
       ],
-      onTap: () => _open(pathway.patientId, EncounterTab.stoma),
+      onTap: () => _open(pathway.patientId, ClinicalModule.stomaClosure),
       actionIcon: LucideIcons.fileCheck2,
       onActionTap: () => _showUpdateStomaStudyDialog(context, pathway),
     );
@@ -593,7 +589,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           _RowChip('Phantom pain ${pathway.phantomPainSeverity}/10',
               const Color(0xFFEF4444), null),
       ],
-      onTap: () => _open(pathway.patientId, EncounterTab.stump),
+      onTap: () => _open(pathway.patientId, ClinicalModule.stumpRevision),
       actionIcon: LucideIcons.filePen,
       onActionTap: () => _showUpdateStumpDialog(context, pathway),
     );
@@ -775,7 +771,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         for (final rf in pregnancy.riskFactors)
           _RowChip(rf, const Color(0xFFEF4444), LucideIcons.triangleAlert),
       ],
-      onTap: () => _open(pregnancy.patientId, EncounterTab.maternity),
+      onTap: () => _open(pregnancy.patientId, ClinicalModule.maternity),
       actionIcon: LucideIcons.edit3,
       onActionTap: () => _showUpdatePregnancyDialog(context, pregnancy),
     );

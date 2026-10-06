@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_module_bar.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -73,7 +74,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   Timer? _clockTimer;
 
   // Selected section to highlight/scroll or view
-  String _activeSection = 'General';
 
   @override
   void initState() {
@@ -244,14 +244,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
-      final addableModules = ClinicalModule.values
-          .where(
-            (m) =>
-                m.definition.supportsService(ServiceType.er) &&
-                m.definition.availableFor(activePatient) &&
-                !activeModules.contains(m),
-          )
-          .toList();
 
       final triageColor = _getTriageColor(encounter.triageLevel);
       final elapsed = _formatElapsedTime(encounter.timestamp);
@@ -265,14 +257,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           context,
           encounter: encounter,
           patient: activePatient,
-          activeModules: activeModules,
-          addableModules: addableModules,
           triageColor: triageColor,
           elapsed: elapsed,
           elapsedColor: elapsedColor,
           isDark: isDark,
           canEdit: canEdit,
-          patientCtrl: patientCtrl,
         ),
         body: StreamBuilder<List<ClinicalPlan>>(
           stream: _plansStream,
@@ -443,14 +432,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     BuildContext context, {
     required ClinicalService encounter,
     required Patient patient,
-    required List<ClinicalModule> activeModules,
-    required List<ClinicalModule> addableModules,
     required Color triageColor,
     required String elapsed,
     required Color elapsedColor,
     required bool isDark,
     required bool canEdit,
-    required PatientController patientCtrl,
   }) {
     return AppBar(
       backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -613,50 +599,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           ),
           const SizedBox(width: 12),
 
-          // Active Module Chips
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final m in activeModules)
-                InputChip(
-                  label: Text(
-                    m.definition.displayName,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  avatar: Icon(m.definition.icon, size: 14),
-                  selected: _activeSection == m.definition.displayName,
-                  onSelected: (_) =>
-                      setState(() => _activeSection = m.definition.displayName),
-                  onDeleted: canEdit
-                      ? () => patientCtrl.setEncounterModules(
-                          encounter,
-                          activeModules.where((other) => other != m).toList(),
-                        )
-                      : null,
-                  visualDensity: VisualDensity.compact,
-                ),
-              if (addableModules.isNotEmpty && canEdit)
-                PopupMenuButton<ClinicalModule>(
-                  icon: const Icon(LucideIcons.plusCircle, size: 18),
-                  tooltip: 'Add Specialty Module to ER Visit',
-                  itemBuilder: (ctx) => addableModules.map((m) {
-                    return PopupMenuItem(
-                      value: m,
-                      child: Row(
-                        children: [
-                          Icon(m.definition.icon, size: 16),
-                          const SizedBox(width: 8),
-                          Text(m.definition.displayName),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                  onSelected: (m) => patientCtrl.setEncounterModules(
-                    encounter,
-                    [...activeModules, m],
-                  ),
-                ),
-            ],
+          // The modules on this visit, and the controls that change them
+          EncounterModuleBar(
+            encounter: encounter,
+            patient: patient,
+            canEdit: canEdit,
+            onOpen: (m) => context.go(
+              AppLinks.encounter(encounter.id, tab: m.definition.tab!),
+            ),
           ),
         ],
       ),
@@ -1045,7 +995,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           patient: patient,
           canEdit: canEdit,
           onOpenFullMaternity: () {
-            context.go('${AppLinks.encounter(encounter.id)}/maternity');
+            context.go(
+              AppLinks.encounter(encounter.id, tab: EncounterTab.maternity),
+            );
           },
         ),
       );

@@ -5,7 +5,6 @@ import 'package:icrc_fieldhospital/app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -29,6 +28,7 @@ import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
+import '../widgets/encounter/encounter_module_bar.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
@@ -216,14 +216,6 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
-      final addableModules = ClinicalModule.values
-          .where(
-            (m) =>
-                m.definition.supportsService(ServiceType.opd) &&
-                m.definition.availableFor(activePatient) &&
-                !activeModules.contains(m),
-          )
-          .toList();
 
       final diagnoses = diagCtrl?.encounterDiagnoses.toList() ?? [];
       final problems = diagCtrl?.patientChronicProblems.toList() ?? [];
@@ -293,10 +285,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   _VisitHeader(
                     encounter: encounter,
                     patient: activePatient,
-                    activeModules: activeModules,
-                    addableModules: addableModules,
                     canEdit: canEdit,
-                    patientCtrl: patientCtrl,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   if (state != OpdVisitState.inConsultation)
@@ -489,18 +478,12 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 class _VisitHeader extends StatelessWidget {
   final ClinicalService encounter;
   final Patient patient;
-  final List<ClinicalModule> activeModules;
-  final List<ClinicalModule> addableModules;
   final bool canEdit;
-  final PatientController patientCtrl;
 
   const _VisitHeader({
     required this.encounter,
     required this.patient,
-    required this.activeModules,
-    required this.addableModules,
     required this.canEdit,
-    required this.patientCtrl,
   });
 
   @override
@@ -529,37 +512,14 @@ class _VisitHeader extends StatelessWidget {
               : null,
         ),
         Text(opdVisitTimeLine(encounter), style: context.text.caption),
-        for (final m in activeModules)
-          InputChip(
-            label: Text(m.definition.displayName),
-            avatar: Icon(m.definition.icon, size: AppDimensions.iconXs),
-            onDeleted: canEdit
-                ? () => patientCtrl.setEncounterModules(
-                    encounter,
-                    activeModules.where((other) => other != m).toList(),
-                  )
-                : null,
-            visualDensity: VisualDensity.compact,
+        EncounterModuleBar(
+          encounter: encounter,
+          patient: patient,
+          canEdit: canEdit,
+          onOpen: (m) => context.go(
+            AppLinks.encounter(encounter.id, tab: m.definition.tab!),
           ),
-        if (addableModules.isNotEmpty && canEdit)
-          PopupMenuButton<ClinicalModule>(
-            icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconMd),
-            tooltip: 'Add a clinical module to this visit',
-            itemBuilder: (ctx) => addableModules.map((m) {
-              return PopupMenuItem(
-                value: m,
-                child: Row(
-                  children: [
-                    Icon(m.definition.icon, size: AppDimensions.iconSm),
-                    const SizedBox(width: AppSpacing.sm),
-                    Flexible(child: Text(m.definition.displayName)),
-                  ],
-                ),
-              );
-            }).toList(),
-            onSelected: (m) =>
-                patientCtrl.setEncounterModules(encounter, [...activeModules, m]),
-          ),
+        ),
       ],
     );
   }
