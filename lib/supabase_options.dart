@@ -1,20 +1,22 @@
-// Phase 4: Supabase project connection constants, mirroring the pattern
-// firebase_options.dart already uses for Firebase's config. The anon key is
-// designed to be public/client-embedded (protected by RLS, not secrecy) —
-// same trust model as Firebase's apiKey already committed in
-// firebase_options.dart. Never put the service_role key here.
+// Supabase connection constants, mirroring the pattern firebase_options.dart
+// already uses for Firebase's config. The anon key is designed to be
+// public/client-embedded (protected by RLS, not secrecy). Never put the
+// service_role key here.
 //
-// Project: FieldHospital (ref isfkngmyywqzephvfqxt, Singapore region).
+// The backend is the local Supabase stack (`supabase start` on the hospital
+// laptop). The defaults reach it from the same machine: macOS, the iOS
+// simulator, a web build on localhost. The key is the local stack's standard
+// anon key, the same on every `supabase start`. The hosted project
+// (isfkngmyywqzephvfqxt) was retired on 2026-10-06.
 //
-// A build can point elsewhere — the local stack on a laptop, reached by
-// tablets on the same Wi-Fi — with
+// Phones and tablets on the same Wi-Fi reach the laptop through Caddy with
 // `--dart-define-from-file=local_lan.env` (SUPABASE_URL, SUPABASE_ANON_KEY).
 const String supabaseUrl = String.fromEnvironment(
   'SUPABASE_URL',
-  defaultValue: 'https://isfkngmyywqzephvfqxt.supabase.co',
+  defaultValue: 'http://127.0.0.1:54321',
 );
 const String supabaseAnonKey = String.fromEnvironment(
   'SUPABASE_ANON_KEY',
   defaultValue:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzZmtuZ215eXdxemVwaHZmcXh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODczNjI0MzMsImV4cCI6MjEwMjkzODQzM30.ro_CciD29_4O6QabyrFZtlUbe5Uih4DNVvyQ8q-Lyc4',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0',
 );

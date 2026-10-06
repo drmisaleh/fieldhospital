@@ -298,8 +298,8 @@ Reading needs `view_patient_chart` (as every chart table since `20261025`).
 | `roles.permissions` | 3 new permissions | yes | grant to clinical roles | — | — | no |
 | `consentObtained` / `consentRecorded` in `actions.details` | none; left in place, no longer written or read | — | — | — | — | no |
 
-Validate in a scratch database first; push to hosted only when the app side
-ships in the same change, because the `actions` guard breaks any client still
+Validate in a scratch database first; apply to the local stack only when the
+app side ships in the same change, because the `actions` guard breaks any client still
 toggling a boolean.
 
 ---
@@ -320,4 +320,4 @@ toggling a boolean.
    leaving against advice at discharge, procedure note prefill.
 
 Phase 1 is safe to ship on its own because nothing blocks yet. Phase 2's
-`actions` guard goes to hosted together with the app change that uses it.
+`actions` guard goes to the database together with the app change that uses it.

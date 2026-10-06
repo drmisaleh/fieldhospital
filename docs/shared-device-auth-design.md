@@ -568,15 +568,12 @@ following the pharmacy portal's cadence.
 
 ### 10.4 Deploying
 
-Production has the migration applied and `badge-auth` deployed with
-`verify_jwt = false` as of 2026-09-12. Probes against it confirm that the
-anonymous role is refused on the new functions and that the edge function
-answers. To redeploy after a change:
-
-```bash
-supabase db push
-supabase functions deploy badge-auth --no-verify-jwt
-```
+The backend is the local Supabase stack (the hosted project was retired on
+2026-10-06). Its edge runtime serves `badge-auth` straight from
+`supabase/functions/`, with `verify_jwt = false` set in `supabase/config.toml`,
+so there is no deploy step: a change to the function is live on the next
+request, and a config change on the next `supabase stop && supabase start`.
+Migrations go in with `supabase migration up --local`.
 
 The mobile builds need the camera permission, which is already declared for
 Android, iOS and macOS. On the tablet itself, open Settings and switch on

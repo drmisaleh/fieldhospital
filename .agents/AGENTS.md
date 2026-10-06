@@ -26,6 +26,7 @@
   4. **Data preservation & backfills**: Prefer adding structure, backfilling, updating code, and deprecating later over dropping data. Never drop tables or columns as shortcuts. Warn before destructive changes.
   5. **Pre-Implementation Check**: Report the DATABASE IMPACT matrix (Affected model/table, Schema change required, Migration, Data migration, RLS impact, Index impact, Breaking change) before implementing changes.
   6. **Atomic Change Requirement**: Dart model ↔ Serialization ↔ Repository ↔ Supabase API ↔ PostgreSQL Schema ↔ RLS/Indexes must all be delivered and verified consistently together.
+  7. **The local stack is the only backend**: the database is the local Supabase stack (`supabase start`, container `supabase_db_icrc_fieldhospital`). The hosted project was retired on 2026-10-06; never `supabase db push`, `supabase link` or deploy functions to a hosted project. Back up first (`docker exec supabase_db_icrc_fieldhospital pg_dump -U postgres -Fc`), validate in a scratch database, then apply with `supabase migration up --local`. Never `supabase db reset`: it wipes the hospital's data.
 
 ## 5. UI & Design System
 - **The design system is the source of truth for UI.** Read `docs/design_system.md` before adding or changing a screen. Import `package:icrc_fieldhospital/ui/design_system/design_system.dart`.

@@ -3,7 +3,8 @@
 //
 // See docs/shared-device-auth-design.md.
 //
-// Deploy with: supabase functions deploy badge-auth --no-verify-jwt
+// Served by the local stack's edge runtime (`supabase start`); no deploy step.
+// verify_jwt = false is set for it in supabase/config.toml.
 //
 // It has to be callable without a session (verify_jwt = false): a tablet on
 // the idle-lock screen, or on the login screen after a hard sign-out, has no

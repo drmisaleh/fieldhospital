@@ -8,7 +8,7 @@
 // environment (SUPABASE_SERVICE_ROLE_KEY, set automatically by Supabase for
 // every Edge Function; never pass it through request bodies or logs).
 //
-// Deploy with: supabase functions deploy create-user-account
+// Served by the local stack's edge runtime (`supabase start`); no deploy step.
 //
 // Improvement over the original: if the profiles insert fails after the
 // auth user was created, this rolls the auth user back — the Firebase

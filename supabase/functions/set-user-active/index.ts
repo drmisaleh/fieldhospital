@@ -9,7 +9,7 @@
 // and refuses refresh, which caps the stale-token window at jwt_expiry
 // (3600s in config.toml) instead of leaving the session alive indefinitely.
 //
-// Deploy with: supabase functions deploy set-user-active
+// Served by the local stack's edge runtime (`supabase start`); no deploy step.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
