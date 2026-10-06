@@ -445,4 +445,75 @@ void main() {
     expect(dialog.pendingDispositionOrder.id, 'disp-new');
     expect(db.executedOrderId, isNull, reason: 'carried out from the dialog, not behind it');
   });
+
+  group('signing off is one transaction', () {
+    DispositionActionOrder order() => DispositionActionOrder(
+          id: '',
+          patientId: 'p1',
+          encounterId: 'e1',
+          planId: '',
+          createdAt: _now,
+          updatedAt: _now,
+          disposition: EncounterDisposition.dischargeHome,
+        );
+
+    Future<List<DispositionActionOrder>> dispositions(MockDatabaseService db) async =>
+        (await db.getActionsForEncounterStream('e1').first)
+            .whereType<DispositionActionOrder>()
+            .toList();
+
+    test('the order placed is the one carried out', () async {
+      final db = _SignOffDb();
+      await db.signOffOpdVisit(
+        encounterId: 'e1',
+        patientId: 'p1',
+        order: order(),
+        executedById: 'u1',
+      );
+      expect(db.executedOrderId, 'disp-new');
+    });
+
+    test('a refused discharge leaves no order behind', () async {
+      final db = _RefusingSignOffDb();
+      await expectLater(
+        db.signOffOpdVisit(
+          encounterId: 'e1',
+          patientId: 'p1',
+          order: order(),
+          executedById: 'u1',
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(await dispositions(db), isEmpty);
+    });
+  });
+}
+
+/// Places as the sign-off double does, then refuses the discharge.
+class _RefusingSignOffDb extends _SignOffDb {
+  @override
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    required String dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    DispositionExecution? execution,
+    required String executedById,
+  }) async =>
+      throw StateError('Choose what happens to each open follow-up.');
 }

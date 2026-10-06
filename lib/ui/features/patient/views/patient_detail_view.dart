@@ -26,6 +26,7 @@ import '../../../widgets/edit_anthropometrics_dialog.dart';
 import 'clinical_plan_form_view.dart';
 import '../widgets/discharge_encounter_dialog.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../dashboard/widgets/schedule_visit_dialog.dart';
 
 class TimelineEvent {
   final String id;
@@ -590,10 +591,9 @@ class PatientDetailView extends StatelessWidget {
             'label': 'Log OPD Visit',
             'icon': LucideIcons.stethoscope,
             'color': const Color(0xFF0D9488),
-            'action': () => context.push(
-              AppLinks.newEncounter(patient.id),
-              extra: {'patientId': patient.id, 'type': ServiceType.opd},
-            ),
+            // Through the booking dialog: it asks for the clinic and the
+            // attending, which the encounter form never filed.
+            'action': () => showScheduleOpdVisitDialog(context, patient: patient),
           },
           {
             'label': 'Log ER Visit',

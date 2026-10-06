@@ -400,6 +400,33 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.deleteEncounter(encounterId);
 
   @override
+  Future<void> signOffOpdVisit({
+    required String encounterId,
+    required String patientId,
+    required DispositionActionOrder order,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    DispositionExecution? execution,
+    required String executedById,
+  }) => _sp.db.signOffOpdVisit(
+        encounterId: encounterId,
+        patientId: patientId,
+        order: order,
+        dischargeDateTime: dischargeDateTime,
+        dischargeSummary: dischargeSummary,
+        clinicId: clinicId,
+        clinicName: clinicName,
+        opdFollowUpDate: opdFollowUpDate,
+        opdReason: opdReason,
+        execution: execution,
+        executedById: executedById,
+      );
+
+  @override
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,

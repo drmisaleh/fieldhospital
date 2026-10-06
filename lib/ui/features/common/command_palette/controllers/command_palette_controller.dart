@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/schedule_visit_dialog.dart';
 import '../config/command_palette_config.dart';
 import '../models/command_item.dart';
 import '../services/command_registry_service.dart';
@@ -261,7 +262,19 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFF3B82F6),
             keywords: const ['encounter', 'visit', 'new', 'admit', 'triage'],
             onExecute: () {
-              context.push(AppLinks.newEncounter(patientId));
+              // The encounter form, given no type, files an outpatient visit
+              // with no clinic; the booking dialog asks for the clinic and
+              // the attending.
+              final patient = Get.isRegistered<PatientController>()
+                  ? Get.find<PatientController>()
+                      .patients
+                      .firstWhereOrNull((p) => p.id == patientId)
+                  : null;
+              if (patient != null) {
+                showScheduleOpdVisitDialog(context, patient: patient);
+              } else {
+                context.push(AppLinks.newEncounter(patientId));
+              }
             },
           ),
           CommandItem(

@@ -4978,6 +4978,49 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> signOffOpdVisit({
+    required String encounterId,
+    required String patientId,
+    required DispositionActionOrder order,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    DispositionExecution? execution,
+    required String executedById,
+  }) async {
+    // sign_off_opd_visit: the order as place_orders takes it, then the
+    // discharge, in one transaction.
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final (actionRows, _) = _planItemRows([order], user);
+    try {
+      await _db.rpc(
+        'sign_off_opd_visit',
+        params: {
+          'p_encounter_id': encounterId,
+          'p_disposition': order.disposition.name,
+          'p_order': actionRows.single,
+          'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
+          'p_discharge_summary': dischargeSummary,
+          'p_execution': execution?.toMap(),
+          'p_clinic_id': clinicId,
+          'p_clinic_name': clinicName,
+          'p_opd_follow_up_at': AppDateTimeUtils.toUtcIso(opdFollowUpDate),
+          'p_opd_reason': opdReason,
+        },
+      );
+    } on PostgrestException catch (e) {
+      final refusal = _allergyRefusal(e);
+      if (refusal != null) throw refusal;
+      throw StateError('${e.message} The visit was not signed off.');
+    }
+  }
+
+  @override
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,

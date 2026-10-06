@@ -142,6 +142,24 @@ abstract class DatabaseService {
 
   Future<void> deleteEncounter(String encounterId);
 
+  /// Signs outpatient visit [encounterId] off (sign_off_opd_visit): places
+  /// the disposition [order] - home, or back to the clinic - and carries it
+  /// out as [executeEncounterDischarge] does, in one transaction. A refusal
+  /// leaves neither the order nor the discharge behind.
+  Future<void> signOffOpdVisit({
+    required String encounterId,
+    required String patientId,
+    required DispositionActionOrder order,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    DispositionExecution? execution,
+    required String executedById,
+  });
+
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
@@ -8254,6 +8272,55 @@ class MockDatabaseService implements DatabaseService {
         .toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return children.firstOrNull;
+  }
+
+  @override
+  Future<void> signOffOpdVisit({
+    required String encounterId,
+    required String patientId,
+    required DispositionActionOrder order,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    DispositionExecution? execution,
+    required String executedById,
+  }) async {
+    // As sign_off_opd_visit: the order placed, then carried out; when that
+    // is refused, the order goes too, as the transaction would take it.
+    final before = (await getActionsForEncounterStream(encounterId).first)
+        .whereType<DispositionActionOrder>()
+        .map((a) => a.id)
+        .toSet();
+    await placeOrders(patientId: patientId, encounterId: encounterId, actions: [order]);
+    final List<ClinicalAction> after = await getActionsForEncounterStream(encounterId).first;
+    final placed = after
+        .whereType<DispositionActionOrder>()
+        .where((a) => !before.contains(a.id))
+        .firstOrNull;
+    if (placed == null) throw StateError('The disposition order was not placed.');
+    try {
+      await executeEncounterDischarge(
+        encounterId: encounterId,
+        patientId: patientId,
+        dispositionOrderId: placed.id,
+        disposition: order.disposition,
+        dischargeDateTime: dischargeDateTime,
+        dischargeSummary: dischargeSummary,
+        clinicId: clinicId,
+        clinicName: clinicName,
+        opdFollowUpDate: opdFollowUpDate,
+        opdReason: opdReason,
+        execution: execution,
+        executedById: executedById,
+      );
+    } catch (_) {
+      _clinicalActions.removeWhere((a) => a.id == placed.id);
+      _clinicalActions.refresh();
+      rethrow;
+    }
   }
 
   @override

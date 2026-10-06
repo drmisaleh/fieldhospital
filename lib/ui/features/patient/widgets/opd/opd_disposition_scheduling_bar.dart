@@ -331,10 +331,22 @@ class _OpdDispositionSchedulingBarState
       final at = DateTime.now();
       final user = authCtrl.user.value;
 
-      // 1. The order: what the clinician decided, as every discharge has.
-      final order = await _placeDisposition(
-        db,
-        DispositionActionOrder(
+      // What the clinician decided, as every discharge has, and the plan
+      // given to the patient as the visit's summary.
+      final summary = [
+        'Follow-up: ${interval.label}'
+            '${returnDate == null ? '' : ' (${DateFormat('MMM d, yyyy').format(returnDate)})'}',
+        if (notes.isNotEmpty) 'Instructions: $notes',
+      ].join('\n');
+
+      // The order placed and carried out together (sign_off_opd_visit),
+      // with what becomes of each open follow-up. It was two requests, and
+      // a refused discharge left an open disposition order behind, which a
+      // second attempt doubled.
+      await db.signOffOpdVisit(
+        encounterId: encounterId,
+        patientId: widget.patient.id,
+        order: DispositionActionOrder(
           id: '',
           patientId: widget.patient.id,
           encounterId: encounterId,
@@ -350,23 +362,6 @@ class _OpdDispositionSchedulingBarState
           targetClinicName: widget.encounter.clinicName,
           instructions: notes.isEmpty ? null : notes,
         ),
-      );
-
-      // 2. Carried out at once, with what becomes of each open follow-up,
-      // and the plan given to the patient written as the visit's summary in
-      // the same transaction - it used to be a second request after the
-      // visit had closed, which could fail and report the whole sign-off
-      // as failed.
-      final summary = [
-        'Follow-up: ${interval.label}'
-            '${returnDate == null ? '' : ' (${DateFormat('MMM d, yyyy').format(returnDate)})'}',
-        if (notes.isNotEmpty) 'Instructions: $notes',
-      ].join('\n');
-      await db.executeEncounterDischarge(
-        encounterId: encounterId,
-        patientId: widget.patient.id,
-        dispositionOrderId: order.id,
-        disposition: disp,
         dischargeDateTime: at,
         dischargeSummary: summary,
         clinicId: widget.encounter.clinicId,
