@@ -24,6 +24,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/fracture.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -143,6 +144,26 @@ class PatientRepository {
       _db.getStumpObservationsStream(pathwayId);
   Future<String> addStumpObservation(StumpObservation observation) =>
       _db.addStumpObservation(observation);
+
+  Stream<List<Fracture>> getFracturesForPatientStream(String patientId) =>
+      _db.getFracturesForPatientStream(patientId);
+  Stream<List<Fracture>> getOpenFracturesStream() =>
+      _db.getOpenFracturesStream();
+  Future<String> addFracture(Fracture fracture) => _db.addFracture(fracture);
+  Future<void> updateFracture(Fracture fracture) =>
+      _db.updateFracture(fracture);
+  Stream<List<FractureFixation>> getFractureFixationsForPatientStream(
+          String patientId) =>
+      _db.getFractureFixationsForPatientStream(patientId);
+  Future<String> addFractureFixation(FractureFixation fixation) =>
+      _db.addFractureFixation(fixation);
+  Future<void> updateFractureFixation(FractureFixation fixation) =>
+      _db.updateFractureFixation(fixation);
+  Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
+          String patientId) =>
+      _db.getFractureObservationsForPatientStream(patientId);
+  Future<String> addFractureObservation(FractureObservation observation) =>
+      _db.addFractureObservation(observation);
 
   Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(String patientId) =>
       _db.getPhysioEpisodesForPatientStream(patientId);

@@ -159,9 +159,9 @@ void main() {
         () {
       ClinicalModuleCatalog.load([
         const ClinicalModuleRecord(
-            key: 'orthopaedics', name: 'Orthopaedics', isBuiltIn: true),
+            key: 'ophthalmology', name: 'Ophthalmology', isBuiltIn: true),
       ]);
-      final def = ClinicalModule.fromWire('orthopaedics')!.definition;
+      final def = ClinicalModule.fromWire('ophthalmology')!.definition;
       expect(def.isKnown, isFalse,
           reason: 'a newer build has its page; this one would show nothing');
     });
@@ -339,7 +339,7 @@ void main() {
       expect(
         await ctrl.saveClinicalModule(
           const ClinicalModuleRecord(
-              key: 'orthopaedics', name: 'Ortho', isBuiltIn: true),
+              key: 'ophthalmology', name: 'Eyes', isBuiltIn: true),
           isNew: true,
         ),
         isFalse,

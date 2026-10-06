@@ -53,6 +53,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/fracture.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -3498,6 +3499,110 @@ class SupabaseDatabaseService implements DatabaseService {
     final inserted = await _db
         .from('stump_observations')
         .insert(row)
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  // ===========================================================================
+  // Fractures (20261128200000)
+  // ===========================================================================
+
+  List<Fracture> _fractureRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => Fracture.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Stream<List<Fracture>> getFracturesForPatientStream(String patientId) => _db
+      .from('fractures')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_fractureRows);
+
+  @override
+  Stream<List<Fracture>> getOpenFracturesStream() => _db
+      .from('fractures')
+      .stream(primaryKey: ['id'])
+      .map((rows) => _fractureRows(rows).where((f) => f.isActive).toList());
+
+  @override
+  Future<String> addFracture(Fracture fracture) async {
+    final inserted = await _db
+        .from('fractures')
+        .insert(_toRow(fracture.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateFracture(Fracture fracture) async {
+    // The patient a fracture belongs to is not something an edit changes.
+    await _db
+        .from('fractures')
+        .update(_toRow(fracture.toMap(), drop: {'id', 'patientId'}))
+        .eq('id', fracture.id);
+  }
+
+  @override
+  Stream<List<FractureFixation>> getFractureFixationsForPatientStream(
+    String patientId,
+  ) => _db
+      .from('fracture_fixations')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .order('applied_at')
+      .map(
+        (rows) => rows
+            .map((r) => FractureFixation.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ))
+            .toList(),
+      );
+
+  @override
+  Future<String> addFractureFixation(FractureFixation fixation) async {
+    final inserted = await _db
+        .from('fracture_fixations')
+        .insert(_toRow(fixation.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateFractureFixation(FractureFixation fixation) async {
+    await _db
+        .from('fracture_fixations')
+        .update(_toRow(fixation.toMap(),
+            drop: {'id', 'fractureId', 'patientId'}))
+        .eq('id', fixation.id);
+  }
+
+  @override
+  Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
+    String patientId,
+  ) => _db
+      .from('fracture_observations')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .order('observed_at')
+      .map(
+        (rows) => rows
+            .map((r) => FractureObservation.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ))
+            .toList(),
+      );
+
+  @override
+  Future<String> addFractureObservation(FractureObservation observation) async {
+    final inserted = await _db
+        .from('fracture_observations')
+        .insert(_toRow(observation.toMap(), drop: {'id'}))
         .select('id')
         .single();
     return inserted['id'] as String;

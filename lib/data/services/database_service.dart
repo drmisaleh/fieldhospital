@@ -60,6 +60,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/fracture.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -400,6 +401,22 @@ abstract class DatabaseService {
   Future<void> updateStumpPathway(StumpPathway pathway);
   Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId);
   Future<String> addStumpObservation(StumpObservation observation);
+
+  // --- Fractures (20261128200000) -------------------------------------------
+  // Patient-scoped, like the stump pathway: one patient's whole set, read by
+  // the Orthopaedics page, and every open fracture, for suggestions.
+
+  Stream<List<Fracture>> getFracturesForPatientStream(String patientId);
+  Stream<List<Fracture>> getOpenFracturesStream();
+  Future<String> addFracture(Fracture fracture);
+  Future<void> updateFracture(Fracture fracture);
+  Stream<List<FractureFixation>> getFractureFixationsForPatientStream(
+      String patientId);
+  Future<String> addFractureFixation(FractureFixation fixation);
+  Future<void> updateFractureFixation(FractureFixation fixation);
+  Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
+      String patientId);
+  Future<String> addFractureObservation(FractureObservation observation);
 
   // Physiotherapy. Sessions carry a nullable encounterId on purpose: a
   // physiotherapist sees camp outpatients who have no booked visit, and
@@ -5836,6 +5853,10 @@ class MockDatabaseService implements DatabaseService {
   final RxList<StomaObservation> _stomaObservations = <StomaObservation>[].obs;
   final RxList<StumpPathway> _stumpPathways = <StumpPathway>[].obs;
   final RxList<StumpObservation> _stumpObservations = <StumpObservation>[].obs;
+  final RxList<Fracture> _fractures = <Fracture>[].obs;
+  final RxList<FractureFixation> _fractureFixations = <FractureFixation>[].obs;
+  final RxList<FractureObservation> _fractureObservations =
+      <FractureObservation>[].obs;
   final RxList<PhysioEpisode> _physioEpisodes = <PhysioEpisode>[].obs;
   final RxList<PhysioSession> _physioSessions = <PhysioSession>[].obs;
   final RxList<PhysioGoal> _physioGoals = <PhysioGoal>[].obs;
@@ -5946,6 +5967,109 @@ class MockDatabaseService implements DatabaseService {
   Future<String> addStumpObservation(StumpObservation observation) async {
     final id = observation.id.isEmpty ? _mockId('stump_obs') : observation.id;
     _stumpObservations.add(observation.copyWith(id: id));
+    return id;
+  }
+
+  /// A row as the database would hold it: an id, and the guard's say on
+  /// when the fracture's course ended.
+  Fracture _storedFracture(Fracture f, String id, {Fracture? before}) {
+    final map = f.toMap()
+      ..['id'] = id
+      ..['createdAt'] = (before?.createdAt ?? DateTime.now()).toIso8601String()
+      ..['updatedAt'] = before == null ? null : DateTime.now().toIso8601String()
+      ..['endedAt'] = f.status.isEnd
+          ? (before?.endedAt ?? DateTime.now()).toIso8601String()
+          : null;
+    return Fracture.fromMap(map);
+  }
+
+  @override
+  Stream<List<Fracture>> getFracturesForPatientStream(String patientId) async* {
+    List<Fracture> mine() =>
+        _fractures.where((f) => f.patientId == patientId).toList();
+    yield mine();
+    await for (final _ in _fractures.stream) {
+      yield mine();
+    }
+  }
+
+  @override
+  Stream<List<Fracture>> getOpenFracturesStream() async* {
+    List<Fracture> open() => _fractures.where((f) => f.isActive).toList();
+    yield open();
+    await for (final _ in _fractures.stream) {
+      yield open();
+    }
+  }
+
+  @override
+  Future<String> addFracture(Fracture fracture) async {
+    final id = fracture.id.isEmpty ? _mockId('fracture') : fracture.id;
+    _fractures.add(_storedFracture(fracture, id));
+    return id;
+  }
+
+  @override
+  Future<void> updateFracture(Fracture fracture) async {
+    final idx = _fractures.indexWhere((f) => f.id == fracture.id);
+    if (idx == -1) return;
+    _fractures[idx] =
+        _storedFracture(fracture, fracture.id, before: _fractures[idx]);
+  }
+
+  @override
+  Stream<List<FractureFixation>> getFractureFixationsForPatientStream(
+      String patientId) async* {
+    List<FractureFixation> mine() =>
+        _fractureFixations.where((x) => x.patientId == patientId).toList();
+    yield mine();
+    await for (final _ in _fractureFixations.stream) {
+      yield mine();
+    }
+  }
+
+  @override
+  Future<String> addFractureFixation(FractureFixation fixation) async {
+    final id = fixation.id.isEmpty ? _mockId('fixation') : fixation.id;
+    _fractureFixations
+        .add(FractureFixation.fromMap({...fixation.toMap(), 'id': id}));
+    return id;
+  }
+
+  @override
+  Future<void> updateFractureFixation(FractureFixation fixation) async {
+    final idx = _fractureFixations.indexWhere((x) => x.id == fixation.id);
+    if (idx == -1) return;
+    if (fixation.removedAt != null &&
+        fixation.removedAt!.isBefore(fixation.appliedAt)) {
+      throw StateError('A fixation cannot come off before it went on.');
+    }
+    _fractureFixations[idx] = fixation;
+  }
+
+  @override
+  Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
+      String patientId) async* {
+    List<FractureObservation> mine() => _fractureObservations
+        .where((o) => o.patientId == patientId)
+        .toList()
+      ..sort((a, b) => a.observedAt.compareTo(b.observedAt));
+    yield mine();
+    await for (final _ in _fractureObservations.stream) {
+      yield mine();
+    }
+  }
+
+  @override
+  Future<String> addFractureObservation(FractureObservation observation) async {
+    // As fracture_observations_pin_site_device would.
+    if (observation.kind == FractureObservationKind.pinSite &&
+        observation.fixationId == null) {
+      throw StateError('Pin-site care names the device it was for.');
+    }
+    final id = observation.id.isEmpty ? _mockId('fracture_obs') : observation.id;
+    _fractureObservations
+        .add(FractureObservation.fromMap({...observation.toMap(), 'id': id}));
     return id;
   }
 

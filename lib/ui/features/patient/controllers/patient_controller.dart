@@ -35,6 +35,7 @@ import 'patient_session_registry.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_module_record.dart';
+import '../../../../data/models/fracture.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
@@ -130,6 +131,10 @@ class PatientController extends GetxController {
   /// view over them needs no new plumbing.
   final RxList<StomaPathway> openStomaPathways = <StomaPathway>[].obs;
   final RxList<StumpPathway> openStumpPathways = <StumpPathway>[].obs;
+
+  /// Every fracture still being treated, hospital-wide: what offers the
+  /// Orthopaedics module (20261128200000).
+  final RxList<Fracture> openFractures = <Fracture>[].obs;
 
   /// Every course of physiotherapy still being carried, hospital-wide.
   /// This IS the caseload the portal will read.
@@ -246,6 +251,7 @@ class PatientController extends GetxController {
           openPhysioEpisodes.any((e) => e.patientId == patient.id),
       hasOpenMhpssEpisode:
           openMhpssEpisodes.any((e) => e.patientId == patient.id),
+      hasOpenFracture: openFractures.any((f) => f.patientId == patient.id),
     );
   }
 
@@ -258,6 +264,11 @@ class PatientController extends GetxController {
   List<StomaPathway> openStomaPathwaysFor(String patientId) =>
       openStomaPathways.where((p) => p.patientId == patientId).toList()
         ..sort((a, b) => b.creationDate.compareTo(a.creationDate));
+
+  /// This patient's fractures still being treated, most recent first.
+  List<Fracture> openFracturesFor(String patientId) =>
+      openFractures.where((f) => f.patientId == patientId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   List<StumpPathway> openStumpPathwaysFor(String patientId) =>
       openStumpPathways.where((p) => p.patientId == patientId).toList()
@@ -505,6 +516,8 @@ class PatientController extends GetxController {
     _ReaderStream(openStomaPathways, _patientRepo.getOpenStomaPathwaysStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(openStumpPathways, _patientRepo.getOpenStumpPathwaysStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openFractures, _patientRepo.getOpenFracturesStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream,
         readableWith: const [

@@ -6,6 +6,7 @@ import '../../../../data/models/patient.dart';
 import 'burns_tab.dart';
 import 'composed_module_page.dart';
 import 'maternity/maternity_tab.dart';
+import 'orthopaedics/orthopaedics_tab.dart';
 import 'pathways/mhpss_pathway_tab.dart';
 import 'pathways/physio_pathway_tab.dart';
 import 'pathways/stoma_pathway_tab.dart';
@@ -54,6 +55,8 @@ class ClinicalModulePage extends StatelessWidget {
         return PhysioPathwayTab(patient: patient, encounter: encounter);
       case ModulePage.mhpss:
         return MhpssPathwayTab(patient: patient, encounter: encounter);
+      case ModulePage.orthopaedics:
+        return OrthopaedicsTab(patient: patient, encounter: encounter);
       case ModulePage.composed:
         return ComposedModulePage(
           module: module,

@@ -56,6 +56,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/fracture.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
@@ -371,6 +372,43 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<String> addStumpObservation(StumpObservation observation) =>
       _sp.db.addStumpObservation(observation);
+
+  @override
+  Stream<List<Fracture>> getFracturesForPatientStream(String patientId) =>
+      _sp.db.getFracturesForPatientStream(patientId);
+
+  @override
+  Stream<List<Fracture>> getOpenFracturesStream() =>
+      _sp.db.getOpenFracturesStream();
+
+  @override
+  Future<String> addFracture(Fracture fracture) => _sp.db.addFracture(fracture);
+
+  @override
+  Future<void> updateFracture(Fracture fracture) =>
+      _sp.db.updateFracture(fracture);
+
+  @override
+  Stream<List<FractureFixation>> getFractureFixationsForPatientStream(
+          String patientId) =>
+      _sp.db.getFractureFixationsForPatientStream(patientId);
+
+  @override
+  Future<String> addFractureFixation(FractureFixation fixation) =>
+      _sp.db.addFractureFixation(fixation);
+
+  @override
+  Future<void> updateFractureFixation(FractureFixation fixation) =>
+      _sp.db.updateFractureFixation(fixation);
+
+  @override
+  Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
+          String patientId) =>
+      _sp.db.getFractureObservationsForPatientStream(patientId);
+
+  @override
+  Future<String> addFractureObservation(FractureObservation observation) =>
+      _sp.db.addFractureObservation(observation);
 
   @override
   Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(

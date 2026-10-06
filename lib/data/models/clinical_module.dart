@@ -38,6 +38,7 @@ final class ClinicalModule {
   static const trauma = ClinicalModule._('trauma');
   static const physiotherapy = ClinicalModule._('physiotherapy');
   static const mhpss = ClinicalModule._('mhpss');
+  static const orthopaedics = ClinicalModule._('orthopaedics');
 
   /// The modules whose page is code, in the order they were built.
   static const builtIns = <ClinicalModule>[
@@ -49,6 +50,7 @@ final class ClinicalModule {
     trauma,
     physiotherapy,
     mhpss,
+    orthopaedics,
   ];
 
   static final Map<String, ClinicalModule> _interned = {
@@ -170,6 +172,7 @@ enum ModulePage {
   pediatrics(EncounterTab.pediatrics),
   physiotherapy(EncounterTab.physiotherapy),
   mhpss(EncounterTab.mhpss),
+  orthopaedics(EncounterTab.orthopaedics),
   composed(null);
 
   const ModulePage(this.tab);
@@ -198,6 +201,7 @@ class ModuleSuggestionContext {
   final bool hasOpenStumpPathway;
   final bool hasOpenPhysioEpisode;
   final bool hasOpenMhpssEpisode;
+  final bool hasOpenFracture;
 
   const ModuleSuggestionContext({
     this.lineWindowFits = false,
@@ -206,6 +210,7 @@ class ModuleSuggestionContext {
     this.hasOpenStumpPathway = false,
     this.hasOpenPhysioEpisode = false,
     this.hasOpenMhpssEpisode = false,
+    this.hasOpenFracture = false,
   });
 }
 
@@ -618,6 +623,11 @@ bool _suggestsPhysiotherapy(Patient patient, ModuleSuggestionContext context) =>
 bool _suggestsMhpss(Patient patient, ModuleSuggestionContext context) =>
     context.hasOpenMhpssEpisode;
 
+/// A fracture still being treated. Only an offer, like the stoma: a patient
+/// with a healing wrist admitted for something else need not have the tab.
+bool _suggestsOrthopaedics(Patient patient, ModuleSuggestionContext context) =>
+    context.hasOpenFracture;
+
 // The defaults here are what 20261125200000 seeded; the row wins once it
 // has loaded. Where each is used was a clinical call when it was built:
 // stoma, stump and physiotherapy are not ER work (a course of rehabilitation
@@ -702,5 +712,17 @@ const Map<ClinicalModule, _BuiltInSpec> _builtIns = {
     pathway: ClinicalPathwayKind.mhpss,
     services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsMhpss,
+  ),
+  // All three services: a backslab goes on in the ER, a fixator is nursed
+  // on the ward, and the clinic advances the weight bearing.
+  ClinicalModule.orthopaedics: _BuiltInSpec(
+    name: 'Orthopaedics',
+    description:
+        'Fractures, their fixation, pin-site care and neurovascular checks',
+    iconKey: 'bone',
+    accent: Color(0xFF2563EB),
+    page: ModulePage.orthopaedics,
+    services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
+    suggestsFor: _suggestsOrthopaedics,
   ),
 };

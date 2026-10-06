@@ -312,7 +312,8 @@ enum EncounterTab {
   trauma('trauma'),
   pediatrics('pediatrics'),
   physiotherapy('physio'),
-  mhpss('mhpss');
+  mhpss('mhpss'),
+  orthopaedics('ortho');
 
   const EncounterTab(this.slug);
 
