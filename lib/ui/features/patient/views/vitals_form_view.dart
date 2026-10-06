@@ -15,6 +15,7 @@ import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class VitalsFormView extends StatefulWidget {
   final String? encounterIdParam;
@@ -421,13 +422,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   }
 
   void _navigateBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      // `/vital` only ever hangs off the encounter chart now, so stripping
-      // the suffix and building the chart link are the same thing.
-      context.go(AppLinks.encounter(encounter.id));
-    }
+    // `/vital` only ever hangs off the encounter chart now, so stripping
+    // the suffix and building the chart link are the same thing.
+    context.goBack(fallback: AppLinks.encounter(encounter.id));
   }
 
   @override

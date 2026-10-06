@@ -369,6 +369,108 @@ void main() {
     });
   });
 
+  group('back returns to where a tab was opened from', () {
+    String portalId(String key) =>
+        tabs.tabs.firstWhere((t) => t.recordId == key).id;
+
+    test('a chart opened from a portal goes back to it, filters and all', () {
+      tabs.syncLocation('/er-portal?date=2026-10-06&triage=immediate');
+      tabs.syncLocation('/encounters/e1');
+      navigated.clear();
+
+      expect(tabs.back(), isTrue);
+
+      expect(tabs.active?.recordId, '/er-portal');
+      expect(navigated, ['/er-portal?date=2026-10-06&triage=immediate']);
+      expect(tabs.tabs, hasLength(2), reason: 'the chart stays open');
+    });
+
+    test("the tab's own history comes first", () {
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p1/timeline');
+      navigated.clear();
+
+      expect(tabs.back(), isTrue);
+      expect(navigated, ['/patients/p1']);
+
+      expect(tabs.back(), isTrue);
+      expect(tabs.active?.recordId, '/lab-portal');
+    });
+
+    test('a chart opened from another chart goes back to that chart', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+
+      tabs.back();
+
+      expect(tabs.active?.patientId, 'p1');
+    });
+
+    test('a chart opened from a section goes back to the section', () {
+      tabs.syncLocation('/results?folder=critical');
+      tabs.syncLocation('/encounters/e1');
+      navigated.clear();
+
+      expect(tabs.back(), isTrue);
+      expect(navigated, ['/results?folder=critical']);
+    });
+
+    test('with its opener closed, the screen falls back to its own "up"', () {
+      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/encounters/e1');
+      tabs.close(portalId('/er-portal'));
+      navigated.clear();
+
+      expect(tabs.back(), isFalse);
+      expect(navigated, isEmpty, reason: 'a closed tab is not reopened');
+    });
+
+    test('a chart reached again from another portal starts a new trail', () {
+      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p1/timeline');
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/encounters/e9?patientId=p1');
+      navigated.clear();
+
+      tabs.back();
+
+      expect(tabs.active?.recordId, '/lab-portal',
+          reason: 'where the clinician just came from, not the old trail');
+    });
+
+    test('moving between tabs through the strip is not arriving', () {
+      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/lab-portal');
+      tabs.activate(idOf('p1'));
+      tabs.syncLocation('/patients/p1');
+
+      tabs.back();
+
+      expect(tabs.active?.recordId, '/er-portal',
+          reason: 'the strip changes focus, not where p1 was opened from');
+    });
+
+    test('nothing focused, nothing to go back through', () {
+      tabs.syncLocation('/dashboard');
+      expect(tabs.back(), isFalse);
+    });
+
+    test('a tab put back after a restart was opened from nothing', () {
+      final before = newController();
+      before.syncLocation('/er-portal');
+      before.syncLocation('/patients/p1');
+
+      final after = newController();
+      after.syncLocation('/patients/p1');
+
+      expect(after.active?.openerId, isNull);
+      expect(after.back(), isFalse);
+    });
+  });
+
   group('per-patient accent colour', () {
     test('is stable for a patient and differs between patients', () {
       tabs.syncLocation('/patients/p1');

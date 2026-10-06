@@ -35,6 +35,7 @@ import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -235,8 +236,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             title: const Text('ER Encounter Record'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () =>
-                  context.canPop() ? context.pop() : context.go('/dashboard'),
+              onPressed: () => context.goBack(fallback: '/dashboard'),
             ),
           ),
           body: const Center(child: CircularProgressIndicator()),
@@ -444,8 +444,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       elevation: 1,
       leading: IconButton(
         icon: const Icon(LucideIcons.arrowLeft),
-        onPressed: () =>
-            context.canPop() ? context.pop() : context.go('/dashboard'),
+        onPressed: () => context.goBack(fallback: '/dashboard'),
       ),
       titleSpacing: 0,
       title: Row(

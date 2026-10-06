@@ -17,6 +17,7 @@ import '../widgets/surgical_dossier_dashboard_tab.dart';
 import '../widgets/surgical_dossier_module_editors.dart';
 import '../../patient/widgets/consents/consent_gate.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class SurgicalDossierView extends StatefulWidget {
   final SurgeryActionOrder? surgery;
@@ -460,19 +461,15 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
       foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
       leading: IconButton(
         icon: const Icon(LucideIcons.arrowLeft, size: 20),
-        tooltip: 'Back to OT Portal',
+        tooltip: 'Back',
         onPressed: () {
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            final currentUri = GoRouterState.of(context).uri;
-            final queryParams = Map<String, String>.from(currentUri.queryParameters)..remove('tab');
-            final otUri = Uri(
-              path: Routes.OT_PORTAL,
-              queryParameters: queryParams.isEmpty ? null : queryParams,
-            );
-            context.go(otUri.toString());
-          }
+          final currentUri = GoRouterState.of(context).uri;
+          final queryParams = Map<String, String>.from(currentUri.queryParameters)..remove('tab');
+          final otUri = Uri(
+            path: Routes.OT_PORTAL,
+            queryParameters: queryParams.isEmpty ? null : queryParams,
+          );
+          context.goBack(fallback: otUri.toString());
         },
       ),
       title: Row(

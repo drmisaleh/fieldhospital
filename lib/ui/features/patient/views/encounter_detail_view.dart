@@ -39,6 +39,7 @@ import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/notes/encounter_notes_tab.dart';
 import '../widgets/encounter/overview/encounter_overview_tab.dart';
 import '../widgets/encounter/disposition/encounter_disposition_tab.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class EncounterDetailView extends StatefulWidget {
   final String? encounterId;
@@ -550,13 +551,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             title: const Text('Encounter Record'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.go('/dashboard');
-                }
-              },
+              onPressed: () => context.goBack(fallback: '/dashboard'),
             ),
           ),
           body: const Center(child: CircularProgressIndicator()),
@@ -697,20 +692,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         titleSpacing: 0,
                         leading: IconButton(
                           icon: const Icon(LucideIcons.arrowLeft),
-                          onPressed: () {
-                            if (context.canPop()) {
-                              context.pop();
-                            } else if (encounter.mciIncidentId != null) {
-                              context.go(Routes.MCI_PORTAL);
-                            } else if (encounter.type == ServiceType.er) {
-                              context.go(Routes.ER_PORTAL);
-                            } else {
-                              // Nothing below reaches a null patient: the
-                              // builder returns the spinner above until both
-                              // the encounter and the patient have resolved.
-                              context.go(AppLinks.patient(patient.id));
-                            }
-                          },
+                          // Back to where the chart was opened from; the
+                          // fallback is for a chart reached by a link or a
+                          // restart, which was opened from nothing.
+                          onPressed: () => context.goBack(
+                            fallback: encounter.mciIncidentId != null
+                                ? Routes.MCI_PORTAL
+                                : encounter.type == ServiceType.er
+                                ? Routes.ER_PORTAL
+                                // Nothing below reaches a null patient: the
+                                // builder returns the spinner above until
+                                // both the encounter and the patient have
+                                // resolved.
+                                : AppLinks.patient(patient.id),
+                          ),
                         ),
                         title: EncounterAppBarTitle(
                           patient: activePatient,

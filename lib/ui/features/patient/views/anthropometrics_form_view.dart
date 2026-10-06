@@ -16,6 +16,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class AnthropometricsFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -208,19 +209,15 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
   }
 
   void _navigateBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      // The record the measurements belong to, rather than whatever the
-      // path happened to spell.
-      if (encounter != null) {
-        context.go(AppLinks.encounter(encounter!.id));
-      } else if (patient != null) {
-        context.go(AppLinks.patient(patient!.id));
-      } else {
-        context.go(AppLinks.patients);
-      }
-    }
+    // With nothing to go back to, the record the measurements belong to,
+    // rather than whatever the path happened to spell.
+    context.goBack(
+      fallback: encounter != null
+          ? AppLinks.encounter(encounter!.id)
+          : patient != null
+          ? AppLinks.patient(patient!.id)
+          : AppLinks.patients,
+    );
   }
 
   Future<void> _saveAnthropometrics() async {

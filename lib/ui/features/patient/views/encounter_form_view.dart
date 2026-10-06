@@ -16,6 +16,7 @@ import '../../../widgets/attachment_section.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class EncounterFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -649,13 +650,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(LucideIcons.arrowLeft),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard);
-            }
-          },
+          onPressed: () => context.goBack(
+            fallback: patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard,
+          ),
         ),
       ),
       body: patient == null
@@ -2063,13 +2060,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           ),
           onPressed: _isSaving
               ? null
-              : () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard);
-                  }
-                },
+              : () => context.goBack(
+                  fallback: patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard,
+                ),
         ),
         const SizedBox(width: 14),
         ElevatedButton.icon(

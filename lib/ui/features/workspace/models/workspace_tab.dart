@@ -62,6 +62,16 @@ class WorkspaceTab {
   /// back navigation; [location] is not included.
   final List<String> history;
 
+  /// The tab that was in front when this one opened - the ER portal a chart
+  /// was opened from, say. Back returns to it once [history] is used up.
+  /// Null when nothing was, and for a tab put back after a restart.
+  final String? openerId;
+
+  /// Where the workspace was when this tab opened. Back returns there when it
+  /// was a section with no tab of its own (the results inbox, the patient
+  /// directory) and [openerId] names none.
+  final String? openedFrom;
+
   final String title;
   final String? subtitle;
 
@@ -84,6 +94,8 @@ class WorkspaceTab {
     this.kind = TabKind.patient,
     this.recordId,
     this.history = const [],
+    this.openerId,
+    this.openedFrom,
     this.subtitle,
     this.pinned = false,
     this.dirty = false,
@@ -149,6 +161,11 @@ class WorkspaceTab {
     bool? pinned,
     bool? dirty,
     DateTime? lastActiveAt,
+    // Replaces the opener with [openerId] and [openedFrom] as given, nulls
+    // included, rather than keeping the old one.
+    bool newOpener = false,
+    String? openerId,
+    String? openedFrom,
   }) {
     return WorkspaceTab(
       id: id,
@@ -158,6 +175,8 @@ class WorkspaceTab {
       recordId: recordId ?? this.recordId,
       location: location ?? this.location,
       history: history ?? this.history,
+      openerId: newOpener ? openerId : this.openerId,
+      openedFrom: newOpener ? openedFrom : this.openedFrom,
       title: title ?? this.title,
       subtitle: subtitle ?? this.subtitle,
       pinned: pinned ?? this.pinned,

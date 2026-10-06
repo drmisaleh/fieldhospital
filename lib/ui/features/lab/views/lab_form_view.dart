@@ -21,6 +21,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 /// The value entered for [componentCode] of [orderedTest], from the field the
 /// form keeps it in.
@@ -632,8 +633,10 @@ class _LabFormViewState extends State<LabFormView> {
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop(result);
-    } else {
-      GoRouter.maybeOf(context)?.go(Routes.LAB_PORTAL);
+    } else if (GoRouter.maybeOf(context) != null) {
+      // Back to the tab it was opened from (the lab portal, where it was
+      // left), else the portal itself.
+      context.goBack(fallback: Routes.LAB_PORTAL);
     }
   }
 

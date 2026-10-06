@@ -357,6 +357,29 @@ N open tabs means N sets of live Supabase subscriptions. This is inherent to the
 ### 5.4 URL and history semantics
 One URL, many open tabs. The active tab owns the URL. Browser back navigates within the active tab's `history`, and only pops to a previous tab when the active tab's history is exhausted. This needs explicit test coverage; it is the most likely source of subtle bugs.
 
+**The in-app back arrow** (2026-10-06) is a tab's idea too. Portals open a
+chart with `go`, replacing the screen, and a tab switch replaces the whole
+stack, so a plain pop almost never had anywhere to go: each screen guessed
+instead (an ER encounter went to the ER portal whichever portal it came
+from, an OPD visit to the patient profile). Every back arrow now calls
+`context.goBack(fallback:)` (`workspace/widgets/workspace_back.dart`), which
+tries, in order:
+
+1. a screen pushed on top within the tab (a form);
+2. the tab's own `history` (`TabsController.goBackWithin`);
+3. the tab it was opened from (`WorkspaceTab.openerId`), focused where it was
+   left, filters and all; or the section it was opened from
+   (`openedFrom`, e.g. the results inbox), which has no tab to focus;
+4. the screen's own fallback, for a tab opened from nothing (a link, a
+   restart). A closed opener is not reopened.
+
+The tab going back stays open, as a browser tab does. A tab that is reached
+again by a link from another tab - a chart already open, clicked from a
+different portal - starts a new trail: its history is dropped and its opener
+becomes where the clinician just came from. Moving between tabs through the
+strip is not arriving, and changes neither. Openers are kept in memory only;
+a tab put back after a restart has none.
+
 ### 5.4a Writes that assume a single selected patient
 Any code that *writes* `selectedPatient` unconditionally becomes a corruption
 bug the moment those writes land in a focused session. `registerPatient` did

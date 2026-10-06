@@ -96,6 +96,9 @@ class TabsController extends GetxController {
   /// showed. Restoring is not something to do twice.
   bool _restored = false;
 
+  /// Putting the remembered tabs back, which opens them from nothing.
+  bool _restoring = false;
+
   /// Patient the currently routed screen belongs to, and the location that
   /// answer was computed for.
   ///
@@ -187,6 +190,8 @@ class TabsController extends GetxController {
   /// Must be called outside the build phase — the workspace shell defers it to
   /// a post-frame callback.
   void syncLocation(String location) {
+    // Where the workspace was until now: the opener of a tab this creates.
+    final cameFrom = _lastLocation;
     if (!_restored) {
       _restored = true;
       final active = _restoreRemembered();
@@ -221,6 +226,12 @@ class TabsController extends GetxController {
           existing.patientId == null && subject.patientId != null;
       final learnedEncounter =
           existing.encounterId == null && subject.encounterId != null;
+      // Reached by a link from another tab or a section - a portal opening a
+      // chart that is already open - rather than through the strip. That
+      // starts a new trail: back should lead to where the clinician just
+      // came from, not through what the tab walked before. Not on the first
+      // location of a run, which came from nowhere.
+      final arrived = focusing && moved && cameFrom != null;
 
       // Write only on a real change. This runs from a post-frame callback on
       // every build, so an unconditional write (a fresh lastActiveAt, say)
@@ -233,13 +244,17 @@ class TabsController extends GetxController {
           // a step to walk back through.
           // A portal's moves are its filters changing, written into the URL
           // as they change; none is a step back.
-          history:
-              moved &&
-                  existing.kind != TabKind.portal &&
-                  AppLinks.screenOf(existing.location) !=
-                      AppLinks.screenOf(location)
+          history: arrived
+              ? const []
+              : moved &&
+                    existing.kind != TabKind.portal &&
+                    AppLinks.screenOf(existing.location) !=
+                        AppLinks.screenOf(location)
               ? [...existing.history, existing.location]
               : existing.history,
+          newOpener: arrived,
+          openerId: activeId.value,
+          openedFrom: cameFrom,
           lastActiveAt: DateTime.now(),
           // A route naming the patient fills in a tab opened on a bare encounter.
           patientId: existing.patientId ?? subject.patientId,
@@ -275,7 +290,13 @@ class TabsController extends GetxController {
       return;
     }
 
-    final tab = _buildTab(subject: subject, location: location);
+    final tab = _buildTab(
+      subject: subject,
+      location: location,
+      // A tab put back after a restart was opened from nothing in this run.
+      openerId: _restoring ? null : activeId.value,
+      openedFrom: _restoring ? null : cameFrom,
+    );
     if (isPortal) {
       tabs.insert(portalTabs.length, tab);
     } else {
@@ -410,6 +431,30 @@ class TabsController extends GetxController {
   void setDirty(String tabId, bool dirty) =>
       _update(tabId, (t) => t.copyWith(dirty: dirty));
 
+  /// The in-app back arrow, for the focused tab: a step back through the
+  /// tab's own history, then to the tab it was opened from (focused where it
+  /// was left, filters and all), or the section it was opened from. Returns
+  /// false when none applies, and the screen falls back to its own "up".
+  ///
+  /// The tab going back stays open, as a browser tab does.
+  bool back() {
+    final tab = active;
+    if (tab == null) return false;
+    if (goBackWithin(tab.id)) return true;
+    final opener = tabs.firstWhereOrNull((t) => t.id == tab.openerId);
+    if (opener != null) {
+      activate(opener.id);
+      return true;
+    }
+    // A section, which has no tab to focus. A closed tab is not reopened.
+    final from = tab.openedFrom;
+    if (from != null && LocationSubject.parse(from).isEmpty) {
+      _navigate(from);
+      return true;
+    }
+    return false;
+  }
+
   /// Step back within a tab's own history. Returns false when the tab has none
   /// left, so the caller can fall back to normal router behaviour.
   bool goBackWithin(String tabId) {
@@ -449,15 +494,18 @@ class TabsController extends GetxController {
     if (!rememberTabs || tabs.isNotEmpty) return null;
     final memory = WorkspaceTabMemory.load();
     if (memory.isEmpty) return null;
-    for (final location in memory.locations) {
-      syncLocation(location);
-      if (memory.pinned.contains(location)) {
-        // Not the last tab: a portal goes in ahead of the charts.
-        final tab = tabs.firstWhereOrNull((t) => t.location == location);
-        if (tab != null && tab.location == location && !tab.pinned) {
-          togglePinned(tab.id);
+    _restoring = true;
+    try {
+      for (final location in memory.locations) {
+        syncLocation(location);
+        if (memory.pinned.contains(location)) {
+          // Not the last tab: a portal goes in ahead of the charts.
+          final tab = tabs.firstWhereOrNull((t) => t.location == location);
+          if (tab != null && !tab.pinned) togglePinned(tab.id);
         }
       }
+    } finally {
+      _restoring = false;
     }
     final active = memory.active;
     if (active != null) {
@@ -493,6 +541,8 @@ class TabsController extends GetxController {
   WorkspaceTab _buildTab({
     required LocationSubject subject,
     required String location,
+    String? openerId,
+    String? openedFrom,
   }) {
     // An encounter or record route still names a patient, indirectly.
     // Resolving it now means the tab gets a real session rather than sharing
@@ -521,6 +571,8 @@ class TabsController extends GetxController {
       kind: subject.kind,
       recordId: subject.recordId,
       location: location,
+      openerId: openerId,
+      openedFrom: openedFrom,
       title: label.$1,
       subtitle: label.$2,
       lastActiveAt: DateTime.now(),

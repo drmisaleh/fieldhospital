@@ -27,6 +27,7 @@ import 'clinical_plan_form_view.dart';
 import '../widgets/discharge_encounter_dialog.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 class TimelineEvent {
   final String id;
@@ -162,22 +163,17 @@ class PatientDetailView extends StatelessWidget {
             icon: const Icon(LucideIcons.arrowLeft),
             onPressed: () {
               // No global selection to clear any more; the chart stays open in
-              // its tab until the tab itself is closed.
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                // Back to the encounter this chart was opened from, when the
-                // link said so. That used to be a path segment; it is the
-                // `parentEncounterId` query parameter now.
-                final parent = GoRouterState.of(
-                  context,
-                ).uri.queryParameters['parentEncounterId'];
-                if (parent != null && parent.isNotEmpty) {
-                  context.go(AppLinks.encounter(parent));
-                } else {
-                  context.go(AppLinks.patients);
-                }
-              }
+              // its tab until the tab itself is closed. With nothing to go
+              // back to, the encounter this chart was opened from when the
+              // link said so (the `parentEncounterId` query parameter).
+              final parent = GoRouterState.of(
+                context,
+              ).uri.queryParameters['parentEncounterId'];
+              context.goBack(
+                fallback: parent != null && parent.isNotEmpty
+                    ? AppLinks.encounter(parent)
+                    : AppLinks.patients,
+              );
             },
           ),
         ),

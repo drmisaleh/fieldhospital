@@ -35,6 +35,7 @@ import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
 import '../widgets/opd/opd_history_card.dart';
 import '../widgets/opd/care_gaps_card.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -154,13 +155,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     }
   }
 
-  void _leave() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/dashboard');
-    }
-  }
+  void _leave() => context.goBack(fallback: '/dashboard');
 
   @override
   Widget build(BuildContext context) {

@@ -19,6 +19,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../workspace/widgets/workspace_back.dart';
 
 enum TimelineEventType { encounter, clinicalPlan, action, medicationAdministration }
 
@@ -80,13 +81,7 @@ class PatientTimelineView extends StatelessWidget {
             title: const Text('Patient Timeline'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.go(AppLinks.patients);
-                }
-              },
+              onPressed: () => context.goBack(fallback: AppLinks.patients),
             ),
           ),
           body: const Center(
@@ -114,13 +109,8 @@ class PatientTimelineView extends StatelessWidget {
           title: Text('${activePatient.name} - Timeline'),
           leading: IconButton(
             icon: const Icon(LucideIcons.arrowLeft),
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go(AppLinks.patient(activePatient.id));
-              }
-            },
+            onPressed: () =>
+                context.goBack(fallback: AppLinks.patient(activePatient.id)),
           ),
         ),
         body: SingleChildScrollView(
