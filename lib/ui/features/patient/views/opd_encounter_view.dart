@@ -32,6 +32,7 @@ import '../widgets/encounter/encounter_attending_line.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
+import '../widgets/opd/opd_history_card.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -225,6 +226,11 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
           .toList();
 
       final diagnoses = diagCtrl?.encounterDiagnoses.toList() ?? [];
+      final problems = diagCtrl?.patientChronicProblems.toList() ?? [];
+      final lastVisit = OpdHistoryCard.lastVisitBefore(
+        encounter,
+        dashCtrl.allEncounters.where((e) => e.patientId == encounter.patientId),
+      );
 
       // The visit's latest vitals, which the bar used never to be given: it
       // showed dashes after every save.
@@ -325,11 +331,21 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                     patient: activePatient,
                     margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                   ),
+                  OpdHistoryCard(
+                    encounter: encounter,
+                    problems: problems,
+                    lastVisit: lastVisit,
+                    results: allResults,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
                   OpdSoapNoteSection(
                     encounter: encounter,
                     patient: activePatient,
                     diagnoses: diagnoses,
                     canEdit: canEdit,
+                    onAddToProblemList: diagCtrl == null
+                        ? null
+                        : (d) => diagCtrl.convertToChronicProblem(d.id),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   OpdSpecialtyLensCard(

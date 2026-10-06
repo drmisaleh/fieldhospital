@@ -16,12 +16,17 @@ class OpdSoapNoteSection extends StatefulWidget {
   final List<DiagnosisModel> diagnoses;
   final bool canEdit;
 
+  /// Puts a visit diagnosis on the patient's problem list, where it
+  /// outlives the visit; null hides the action.
+  final void Function(DiagnosisModel diagnosis)? onAddToProblemList;
+
   const OpdSoapNoteSection({
     super.key,
     required this.encounter,
     required this.patient,
     this.diagnoses = const [],
     this.canEdit = true,
+    this.onAddToProblemList,
   });
 
   @override
@@ -29,6 +34,33 @@ class OpdSoapNoteSection extends StatefulWidget {
 }
 
 class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
+  /// A visit diagnosis; one on the problem list says so, and one that is
+  /// not offers to go on it.
+  Widget _diagnosis(BuildContext context, DiagnosisModel d) {
+    final colors = context.colors;
+    final label = d.icd10Code == null ? d.diagnosisName : '${d.diagnosisName} (${d.icd10Code})';
+    final onList = d.scope == DiagnosisScope.chronicProblem;
+    final badge = AppBadge(
+      label: onList ? '$label · on problem list' : label,
+      color: onList ? colors.info : colors.warningStrong,
+      icon: onList ? LucideIcons.listChecks : LucideIcons.activity,
+    );
+    final add = widget.onAddToProblemList;
+    if (onList || add == null || !widget.canEdit) return badge;
+    return PopupMenuButton<String>(
+      key: Key('opd-diagnosis-menu-${d.id}'),
+      tooltip: 'Diagnosis options',
+      onSelected: (_) => add(d),
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: 'problem-list',
+          child: Text('Add to Problem List'),
+        ),
+      ],
+      child: badge,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -61,14 +93,7 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
                   ),
                 )
               else
-                for (final d in widget.diagnoses)
-                  AppBadge(
-                    label: d.icd10Code == null
-                        ? d.diagnosisName
-                        : '${d.diagnosisName} (${d.icd10Code})',
-                    color: colors.warningStrong,
-                    icon: LucideIcons.activity,
-                  ),
+                for (final d in widget.diagnoses) _diagnosis(context, d),
               if (widget.canEdit)
                 TextButton.icon(
                   onPressed: () {
