@@ -247,8 +247,10 @@ void main() {
       expect(subjectNoSlash.encounterId, equals('e1'));
       expect(subjectNoSlash.kind, equals(TabKind.encounter));
 
+      // The board itself is the MCI portal's tab, not an encounter.
       final portalSubject = LocationSubject.parse('/mci-portal');
-      expect(portalSubject, equals(LocationSubject.none));
+      expect(portalSubject.kind, equals(TabKind.portal));
+      expect(portalSubject.encounterId, isNull);
     });
 
     test(

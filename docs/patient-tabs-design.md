@@ -388,15 +388,45 @@ In the strip a record tab carries a kind glyph instead of the plain colour dot,
 and the full label is on hover. Without that, two dossiers for one patient read
 identically, since both are titled with the patient's name.
 
-Sections — dashboard, portals, settings, user management — deliberately stay
-untabbed. The sidebar is how you move between them; tabbing them would make the
-strip accumulate entries from routine navigation and push against the tab cap.
-Only a record *under* a portal opens a tab, never the portal itself.
+Portals open as tabs too (`TabKind.portal`, 2026-10-06), reversing the first
+decision that only records under them would. A clinician working from the lab
+worklist and the ward board wants to step between them as they step between
+charts. The two worries that kept them out are answered by keeping portals a
+group of their own:
+
+- **One tab per portal.** Coming back to the Laboratory portal focuses its tab,
+  wherever it was left; the tab key is the portal root
+  (`WorkspacePortal.keyFor`), and a service line's entry
+  (`/opd-portal?line=…`) is a tab of its own because the portal reads its line
+  filter once. Filters the portal writes into the URL are the tab's location,
+  never back steps.
+- **A cap of their own.** `maxPortalTabs` (5), with least-recently-used
+  eviction among portals only. Moving between departments never pushes a chart
+  out of the strip, and charts never push out a portal.
+- **Grouped ahead of the charts**, set apart by a gap, with the portal's
+  sidebar icon and a neutral mark. The per-patient hues are a safety signal and
+  a portal wearing one would read as a patient. A drag never mixes the groups,
+  and "close all" leaves the portals.
+- **Not the sidebar's job to collapse.** Opening a chart puts the sidebar away;
+  opening a portal does not, since the clinician is still moving between
+  departments.
+- **A badge switch closes the portals the new user may not open**
+  (`TabsController.dropForbiddenPortals`); a sign-out empties the strip as
+  before.
+
+`WorkspacePortal` is the one table of portals, read by the sidebar and the
+strip alike. The dashboard, patient directory, results inbox, roster, settings
+and user management stay untabbed sections.
+
+Switching to a portal tab re-navigates to its location, so a portal keeps what
+it writes to the URL (date, clinic, search, grouping) and loses only what lives
+in widget state.
 
 ## 6. Open questions
 
 1. ~~Should non-patient screens be tabbable?~~ **Decided.** Records (dossier,
-   lab, radiology) open as tabs; sections stay as navigation. See §3.9.
+   lab, radiology) and portals open as tabs; the remaining sections stay as
+   navigation. See §3.9.
 2. **Tab persistence across sessions**, or only across page refresh? Restoring yesterday's tabs may be undesirable in a shared-workstation setting.
 3. ~~**Shared workstations and handover.** If several clinicians use one terminal, open tabs should almost certainly be cleared on logout.~~ **Decided.** A sign-out empties the strip and releases every chart session (`TabsController.clearForSignOut`, fired when the signed-in user becomes null); the on-disk memory goes with the form drafts. A badge switch (`docs/shared-device-auth-design.md`) never passes through "nobody signed in", so it keeps the tabs open, which is its purpose.
 4. **Should `dirty` block logout**, not just tab close?

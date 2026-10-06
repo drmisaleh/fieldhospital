@@ -6,16 +6,12 @@ import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.da
 /// tab gets focus — see docs/patient-tabs-design.md §5.1.
 void main() {
   group('LocationSubject.parse — workspace screens own no record', () {
-    test('sections and portals', () {
+    test('sections', () {
       for (final location in const [
         '/dashboard',
         '/patients',
-        '/opd-portal',
-        '/er-portal',
-        '/ot-portal',
-        '/inpatient-portal',
-        '/lab-portal',
-        '/radiology-portal',
+        '/results',
+        '/roster',
         '/user-management',
         '/settings',
         '/profile',
@@ -156,17 +152,16 @@ void main() {
       expect(radiology.recordId, 'r9');
     });
 
-    test('the portals themselves stay untabbed navigation', () {
-      // Only a record *under* a portal opens a tab; the portal is where you
-      // navigate, not something you keep open.
-      for (final location in const [
-        '/lab-portal',
-        '/radiology-portal',
-        '/ot-portal',
-      ]) {
-        expect(LocationSubject.parse(location), LocationSubject.none,
-            reason: location);
-      }
+    test('a record under a portal is the record, not the portal', () {
+      expect(LocationSubject.parse('/lab-portal/r1').kind, TabKind.labRequest);
+      expect(
+        LocationSubject.parse('/radiology-portal/r1').kind,
+        TabKind.radiologyRequest,
+      );
+      expect(
+        LocationSubject.parse('/ot-portal/dossier/s1').kind,
+        TabKind.surgery,
+      );
     });
 
     test('a record route is not mistaken for a patient chart', () {
@@ -197,6 +192,71 @@ void main() {
       );
       expect(const LocationSubject(encounterId: 'e1').tabId, 'e1');
       expect(LocationSubject.none.tabId, isNull);
+    });
+  });
+
+  group('LocationSubject.parse — portals are tabs of their own', () {
+    test('every portal root is a portal, keyed by its root', () {
+      for (final location in const [
+        '/opd-portal',
+        '/er-portal',
+        '/mci-portal',
+        '/ot-portal',
+        '/inpatient-portal',
+        '/pathways-portal',
+        '/physio-portal',
+        '/mhpss-portal',
+        '/lab-portal',
+        '/radiology-portal',
+        '/pharmacy-portal',
+        '/blood-bank',
+      ]) {
+        final subject = LocationSubject.parse(location);
+        expect(subject.kind, TabKind.portal, reason: location);
+        expect(subject.recordId, location, reason: location);
+        expect(subject.patientId, isNull, reason: location);
+      }
+    });
+
+    test('filters and sub-pages stay in the one portal tab', () {
+      const portalOf = {
+        '/lab-portal?mode=catalog': '/lab-portal',
+        '/pharmacy-portal/stock': '/pharmacy-portal',
+        '/opd-portal?date=2026-10-06&grouping=clinic': '/opd-portal',
+        '/ot-portal?tab=1': '/ot-portal',
+      };
+      portalOf.forEach((location, key) {
+        final subject = LocationSubject.parse(location);
+        expect(subject.kind, TabKind.portal, reason: location);
+        expect(subject.recordId, key, reason: location);
+      });
+    });
+
+    test("a service line's entry is a portal tab of its own", () {
+      expect(
+        LocationSubject.parse('/opd-portal?line=mat&date=2026-10-06').recordId,
+        '/opd-portal?line=mat',
+      );
+      expect(
+        LocationSubject.parse('/opd-portal?line=mat'),
+        isNot(LocationSubject.parse('/opd-portal')),
+      );
+    });
+
+    test('a chart under a portal is the chart', () {
+      expect(LocationSubject.parse('/er-portal/e1').kind, TabKind.encounter);
+      expect(
+        LocationSubject.parse('/mci-portal/e1/triage').kind,
+        TabKind.encounter,
+      );
+      expect(
+        LocationSubject.parse('/er-portal/e0/patient/p1').kind,
+        TabKind.patient,
+      );
+    });
+
+    test('a portal is not a chart, so the chart gate never asks of it', () {
+      expect(LocationSubject.parse('/lab-portal').kind.isChart, isFalse);
     });
   });
 }

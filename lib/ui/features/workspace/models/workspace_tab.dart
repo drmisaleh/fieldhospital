@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'workspace_portal.dart';
+
 /// What kind of record a tab holds.
 ///
 /// [patient] and [encounter] are two views of the same chart and collapse into
@@ -12,7 +14,13 @@ enum TabKind {
   encounter,
   surgery,
   labRequest,
-  radiologyRequest;
+  radiologyRequest,
+
+  /// A department's worklist (`/lab-portal`, `/opd-portal?line=…`), keyed by
+  /// [WorkspacePortal.keyFor]. Grouped ahead of the records in the strip,
+  /// with a cap of its own, so moving between portals never pushes a chart
+  /// out. See `docs/patient-tabs-design.md` §3.9.
+  portal;
 
   /// Whether this kind is just another way of looking at the patient chart.
   bool get isChart => this == TabKind.patient || this == TabKind.encounter;
@@ -43,7 +51,8 @@ class WorkspaceTab {
   /// What this tab holds.
   final TabKind kind;
 
-  /// Surgery or request id, for the record kinds.
+  /// Surgery or request id, for the record kinds; the portal key
+  /// ([WorkspacePortal.keyFor]) for a portal.
   final String? recordId;
 
   /// Location currently shown. Updated as the user navigates within the tab.
@@ -192,7 +201,8 @@ class LocationSubject {
   });
 
   /// Identity of the tab that should own this location, or null when the
-  /// location is not about a specific record (dashboard, portals, settings).
+  /// location is a section that opens no tab (dashboard, patient directory,
+  /// settings).
   String? get tabId => kind.isChart ? (patientId ?? encounterId) : recordId;
 
   bool get isEmpty => tabId == null;
@@ -265,7 +275,14 @@ class LocationSubject {
     // `/patients/:patientId/encounters/new` names no encounter.
     if (encounterId == 'new') encounterId = null;
 
-    if (patientId == null && encounterId == null) return none;
+    if (patientId == null && encounterId == null) {
+      // Last, so `/lab-portal/:id` (a record) and `/er-portal/:encounterId`
+      // (a chart) never read as their portal.
+      final portal = WorkspacePortal.keyFor(location);
+      return portal == null
+          ? none
+          : LocationSubject(kind: TabKind.portal, recordId: portal);
+    }
 
     return LocationSubject(
       patientId: patientId,

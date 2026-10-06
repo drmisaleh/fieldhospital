@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../common/command_palette/widgets/command_palette_trigger_button.dart';
 import '../../notifications/widgets/notification_bell.dart';
 import '../controllers/tabs_controller.dart';
+import '../models/workspace_portal.dart';
 import '../models/workspace_tab.dart';
 
 /// The row of open charts above the workspace content, and the workspace's
@@ -18,7 +19,8 @@ import '../models/workspace_tab.dart';
 /// be told a result had come back. An alerting surface that disappears during
 /// clinical work is not an alerting surface.
 ///
-/// With nothing open the bar is empty apart from the bell.
+/// Portals open as tabs too, grouped at the front and set apart from the
+/// charts by a gap. With nothing open the bar is empty apart from the bell.
 class TabStrip extends StatelessWidget {
   final bool showMenuButton;
   final bool showCommandPalette;
@@ -83,11 +85,18 @@ class TabStrip extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (var i = 0; i < tabsCtrl.tabs.length; i++)
+                      for (var i = 0; i < tabsCtrl.tabs.length; i++) ...[
+                        // Between the portals and the charts.
+                        if (i > 0 &&
+                            tabsCtrl.tabs[i - 1].kind == TabKind.portal &&
+                            tabsCtrl.tabs[i].kind != TabKind.portal)
+                          const SizedBox(width: AppSpacing.sm),
                         _DraggableTab(
                           key: ValueKey(tabsCtrl.tabs[i].id),
                           tab: tabsCtrl.tabs[i],
-                          index: i,
+                          startsGroup: i == 0 ||
+                              (tabsCtrl.tabs[i - 1].kind == TabKind.portal) !=
+                                  (tabsCtrl.tabs[i].kind == TabKind.portal),
                           isActive: tabsCtrl.tabs[i].id == activeId,
                           isDirty: tabsCtrl.isDirty(tabsCtrl.tabs[i]),
                           onSelect: () => tabsCtrl.activate(tabsCtrl.tabs[i].id),
@@ -98,6 +107,7 @@ class TabStrip extends StatelessWidget {
                           onDropped: (draggedId) =>
                               tabsCtrl.moveToIndex(draggedId, i),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -123,7 +133,7 @@ class TabStrip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (tabsCtrl.tabs.length > 1)
+                  if (tabsCtrl.recordTabs.length > 1)
                     IconButton(
                       iconSize: 16,
                       visualDensity: VisualDensity.compact,
@@ -206,14 +216,21 @@ class TabStrip extends StatelessWidget {
   }
 }
 
-/// Glyph distinguishing a record tab from a patient chart. Charts get the
-/// plain colour dot instead.
-IconData? _kindIcon(TabKind kind) => switch (kind) {
+/// Glyph distinguishing a record or portal tab from a patient chart. Charts
+/// get the plain colour dot instead.
+IconData? _kindIcon(WorkspaceTab tab) => switch (tab.kind) {
   TabKind.surgery => LucideIcons.scissors,
   TabKind.labRequest => LucideIcons.beaker,
   TabKind.radiologyRequest => LucideIcons.eye,
+  TabKind.portal =>
+    WorkspacePortal.forKey(tab.recordId ?? '')?.icon ?? LucideIcons.layoutGrid,
   TabKind.patient || TabKind.encounter => null,
 };
+
+/// The colour a tab is marked with. A portal's is neutral: the per-patient
+/// hues tell charts apart, and a portal wearing one would read as a patient.
+Color _accentOf(BuildContext context, WorkspaceTab tab) =>
+    tab.kind == TabKind.portal ? context.colors.textSecondary : tab.accent;
 
 /// A boxy tab that can be picked up and dropped onto another to reorder.
 ///
@@ -226,7 +243,7 @@ IconData? _kindIcon(TabKind kind) => switch (kind) {
 /// does not exist.
 class _DraggableTab extends StatelessWidget {
   final WorkspaceTab tab;
-  final int index;
+  final bool startsGroup;
   final bool isActive;
   final bool isDirty;
   final VoidCallback onSelect;
@@ -237,7 +254,7 @@ class _DraggableTab extends StatelessWidget {
   const _DraggableTab({
     super.key,
     required this.tab,
-    required this.index,
+    required this.startsGroup,
     required this.isActive,
     required this.isDirty,
     required this.onSelect,
@@ -250,7 +267,7 @@ class _DraggableTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tabBox = _TabBox(
       tab: tab,
-      index: index,
+      startsGroup: startsGroup,
       isActive: isActive,
       isDirty: isDirty,
       onSelect: onSelect,
@@ -273,7 +290,7 @@ class _DraggableTab extends StatelessWidget {
               width: candidate.isEmpty ? 0 : 3,
               margin: EdgeInsets.symmetric(horizontal: candidate.isEmpty ? 0 : 1),
               decoration: BoxDecoration(
-                color: tab.accent,
+                color: _accentOf(context, tab),
               ),
             ),
             Draggable<String>(
@@ -299,7 +316,7 @@ class _DraggableTab extends StatelessWidget {
 
 class _TabBox extends StatefulWidget {
   final WorkspaceTab tab;
-  final int index;
+  final bool startsGroup;
   final bool isActive;
   final bool isDirty;
   final VoidCallback onSelect;
@@ -308,7 +325,7 @@ class _TabBox extends StatefulWidget {
 
   const _TabBox({
     required this.tab,
-    required this.index,
+    required this.startsGroup,
     required this.isActive,
     required this.isDirty,
     required this.onSelect,
@@ -327,7 +344,8 @@ class _TabBoxState extends State<_TabBox> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final accent = widget.tab.accent;
+    final accent = _accentOf(context, widget.tab);
+    final isPortal = widget.tab.kind == TabKind.portal;
 
     final colors = context.colors;
     final borderColor = colors.tabStripBorder;
@@ -361,7 +379,8 @@ class _TabBoxState extends State<_TabBox> {
             child: Container(
               height: TabStrip.heightOf(context),
               constraints: BoxConstraints(
-                minWidth: AppDimensions.scaled(context, 120),
+                // A portal's title is one short word; a chart's is a name.
+                minWidth: AppDimensions.scaled(context, isPortal ? 72 : 120),
                 maxWidth: AppDimensions.scaled(context, 220),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -377,8 +396,8 @@ class _TabBoxState extends State<_TabBox> {
                     color: borderColor,
                     width: 1,
                   ),
-                  // Left vertical divider for the first tab
-                  left: widget.index == 0
+                  // Left vertical divider for the first tab of each group
+                  left: widget.startsGroup
                       ? BorderSide(
                           color: borderColor,
                           width: 1,
@@ -396,7 +415,7 @@ class _TabBoxState extends State<_TabBox> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Per-patient colour / kind icon
-                  if (_kindIcon(widget.tab.kind) case final icon?)
+                  if (_kindIcon(widget.tab) case final icon?)
                     Icon(icon, size: 13, color: accent)
                   else
                     Container(

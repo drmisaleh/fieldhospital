@@ -11,6 +11,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
 import '../../surgery/controllers/surgery_controller.dart';
+import '../models/workspace_portal.dart';
 import '../models/workspace_tab.dart';
 import 'workspace_tab_memory.dart';
 
@@ -44,12 +45,18 @@ class TabsController extends GetxController {
   /// or closing, so a half-written note is never discarded silently.
   final bool Function(String patientId) _hasUnsavedWork;
 
+  /// Whether the signed-in user holds a permission. Asked of portal tabs when
+  /// the badge changes hands, so the next user is not shown a portal they
+  /// cannot open.
+  final bool Function(String permission) _can;
+
   TabsController({
     void Function(String location)? navigate,
     void Function(String title, String message)? notify,
     void Function(String? patientId)? focusSession,
     void Function(String patientId)? releaseSession,
     bool Function(String patientId)? hasUnsavedWork,
+    bool Function(String permission)? can,
     this.rememberTabs = true,
   }) // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
     // the router while InitialBinding is still registering dependencies.
@@ -65,13 +72,19 @@ class TabsController extends GetxController {
        _hasUnsavedWork =
            hasUnsavedWork ??
            ((patientId) =>
-               Get.find<PatientSessionRegistry>().hasUnsavedDrafts(patientId));
+               Get.find<PatientSessionRegistry>().hasUnsavedDrafts(patientId)),
+       _can =
+           can ??
+           ((permission) =>
+               !Get.isRegistered<AuthController>() ||
+               Get.find<AuthController>().can(permission));
 
-  /// Open tabs, in strip order.
+  /// Open tabs, in strip order: portals first, then charts and records. The
+  /// two groups never interleave.
   final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
 
-  /// Id of the focused tab, or null while a workspace screen (dashboard, a
-  /// portal, settings) is showing. Tabs stay open in that case.
+  /// Id of the focused tab, or null while a section with no tab (dashboard,
+  /// patient directory, settings) is showing. Tabs stay open in that case.
   final RxnString activeId = RxnString();
 
   /// Whether the open charts are kept on the device and put back after a
@@ -102,6 +115,18 @@ class TabsController extends GetxController {
   /// much as a UI one.
   static const int maxTabs = 8;
 
+  /// Upper bound on open portal tabs, counted apart from [maxTabs]: moving
+  /// between departments must never push a chart out of the strip.
+  static const int maxPortalTabs = 5;
+
+  /// The portal group, at the front of the strip.
+  Iterable<WorkspaceTab> get portalTabs =>
+      tabs.where((t) => t.kind == TabKind.portal);
+
+  /// Charts and records, after the portals.
+  Iterable<WorkspaceTab> get recordTabs =>
+      tabs.where((t) => t.kind != TabKind.portal);
+
   WorkspaceTab? get active =>
       tabs.firstWhereOrNull((t) => t.id == activeId.value);
 
@@ -126,6 +151,8 @@ class TabsController extends GetxController {
       ever(patientCtrl.allEncounters, (_) => _resolveOwners());
       ever(patientCtrl.allLabRequests, (_) => _resolveOwners());
       ever(patientCtrl.allRadiologyRequests, (_) => _resolveOwners());
+      // A service line's portal tab is titled with the line's name.
+      ever(patientCtrl.serviceLines, (_) => _refreshTitles());
     }
     if (Get.isRegistered<SurgeryController>()) {
       ever(Get.find<SurgeryController>().surgeries, (_) => _resolveOwners());
@@ -135,7 +162,11 @@ class TabsController extends GetxController {
     // So this fires only for a real sign-out, whichever path called it.
     if (Get.isRegistered<AuthController>()) {
       ever(Get.find<AuthController>().user, (user) {
-        if (user == null) clearForSignOut();
+        if (user == null) {
+          clearForSignOut();
+        } else {
+          dropForbiddenPortals();
+        }
       });
     }
   }
@@ -189,8 +220,11 @@ class TabsController extends GetxController {
           // Another view of the same screen - a chart tab, a plan form
           // section - changes where this workspace tab returns to, but is not
           // a step to walk back through.
+          // A portal's moves are its filters changing, written into the URL
+          // as they change; none is a step back.
           history:
               moved &&
+                  existing.kind != TabKind.portal &&
                   AppLinks.screenOf(existing.location) !=
                       AppLinks.screenOf(location)
               ? [...existing.history, existing.location]
@@ -204,7 +238,7 @@ class TabsController extends GetxController {
       if (focusing) {
         activeId.value = existing.id;
         _focusSession(existing.patientId);
-        _autoCollapseSidebar();
+        _autoCollapseSidebar(existing);
       } else if (learnedPatient) {
         // The chart just learned which patient it is; point the shims at it.
         _focusSession(subject.patientId);
@@ -212,22 +246,33 @@ class TabsController extends GetxController {
       return;
     }
 
-    if (!_makeRoom()) {
+    final isPortal = subject.kind == TabKind.portal;
+    if (!_makeRoom(portal: isPortal)) {
       // Every tab is pinned or dirty. Focus nothing rather than silently
       // discarding someone's unsaved work.
+      if (activeId.value != null) {
+        activeId.value = null;
+        _focusSession(null);
+      }
       _notify(
-        'Too many open charts',
-        'Close a tab before opening another. Tabs with unsaved work are '
-            'never closed automatically.',
+        isPortal ? 'Too many open portals' : 'Too many open charts',
+        isPortal
+            ? 'Unpin or close a portal tab to keep this one open.'
+            : 'Close a tab before opening another. Tabs with unsaved work '
+                  'are never closed automatically.',
       );
       return;
     }
 
     final tab = _buildTab(subject: subject, location: location);
-    tabs.add(tab);
+    if (isPortal) {
+      tabs.insert(portalTabs.length, tab);
+    } else {
+      tabs.add(tab);
+    }
     activeId.value = tab.id;
     _focusSession(tab.patientId);
-    _autoCollapseSidebar();
+    _autoCollapseSidebar(tab);
   }
 
   /// Focus [tabId] and navigate to the location it was last showing.
@@ -238,7 +283,7 @@ class TabsController extends GetxController {
     activeId.value = tabId;
     _focusSession(tab.patientId);
     _navigate(tab.location);
-    _autoCollapseSidebar();
+    _autoCollapseSidebar(tab);
   }
 
   /// Close [tabId]. Callers are responsible for confirming when the tab is
@@ -266,8 +311,10 @@ class TabsController extends GetxController {
     _navigate(next.location);
   }
 
+  /// Close every unpinned chart and record. Portal tabs are where the
+  /// clinician works from, not what they opened, and stay.
   void closeAll({bool keepDirty = true}) {
-    final removed = tabs
+    final removed = recordTabs
         .where((t) => !t.pinned && (!keepDirty || !isDirty(t)))
         .toList();
     tabs.removeWhere(removed.contains);
@@ -305,11 +352,15 @@ class TabsController extends GetxController {
   ///
   /// Stated as a final position rather than as a pair of before/after indices,
   /// because the drop target knows where the tab should land and should not
-  /// have to compensate for the removal.
+  /// have to compensate for the removal. A tab stays in its own group: a
+  /// chart dropped on a portal lands first among the charts.
   void moveToIndex(String tabId, int targetIndex) {
     final from = tabs.indexWhere((t) => t.id == tabId);
     if (from < 0) return;
-    final target = targetIndex.clamp(0, tabs.length - 1);
+    final portals = portalTabs.length;
+    final target = tabs[from].kind == TabKind.portal
+        ? targetIndex.clamp(0, portals - 1)
+        : targetIndex.clamp(portals, tabs.length - 1);
     if (target == from) return;
     final tab = tabs.removeAt(from);
     tabs.insert(target, tab);
@@ -321,6 +372,19 @@ class TabsController extends GetxController {
     if (tab.dirty) return true;
     final patientId = tab.patientId;
     return patientId != null && _hasUnsavedWork(patientId);
+  }
+
+  /// Close the portal tabs the signed-in user may not open. A badge switch
+  /// keeps the strip, which is its purpose, but the portals in it were the
+  /// previous user's.
+  void dropForbiddenPortals() {
+    final forbidden = portalTabs.where((t) {
+      final portal = WorkspacePortal.forKey(t.recordId ?? '');
+      return portal != null && !_can(portal.permission);
+    }).toList();
+    for (final tab in forbidden) {
+      close(tab.id);
+    }
   }
 
   void togglePinned(String tabId) =>
@@ -373,7 +437,8 @@ class TabsController extends GetxController {
     for (final location in memory.locations) {
       syncLocation(location);
       if (memory.pinned.contains(location)) {
-        final tab = tabs.lastOrNull;
+        // Not the last tab: a portal goes in ahead of the charts.
+        final tab = tabs.firstWhereOrNull((t) => t.location == location);
         if (tab != null && tab.location == location && !tab.pinned) {
           togglePinned(tab.id);
         }
@@ -451,6 +516,8 @@ class TabsController extends GetxController {
     final patientName = _patientName(subject.patientId);
 
     switch (subject.kind) {
+      case TabKind.portal:
+        return _portalLabel(subject.recordId ?? '');
       case TabKind.surgery:
         final surgery = _surgery(subject.recordId);
         return (
@@ -479,6 +546,26 @@ class TabsController extends GetxController {
         if (patient == null) return ('Patient', null);
         return (patient.name, '${patient.age}y ${patient.gender.symbol}');
     }
+  }
+
+  /// (title, subtitle) for a portal tab. A service line's entry is titled as
+  /// the sidebar titles it, "Maternity OPD", once the lines have loaded.
+  (String, String?) _portalLabel(String key) {
+    final portal = WorkspacePortal.forKey(key);
+    if (portal == null) return ('Portal', null);
+    final lineId = WorkspacePortal.lineOf(key);
+    if (lineId == null || portal.lineLabel == null) {
+      return (portal.tabLabel, portal.label);
+    }
+    final line = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().serviceLines.firstWhereOrNull(
+            (l) => l.id == lineId,
+          )
+        : null;
+    final title = line == null
+        ? portal.tabLabel
+        : '${line.name} ${portal.lineLabel}';
+    return (title, portal.label);
   }
 
   Patient? _patient(String patientId) => Get.isRegistered<PatientController>()
@@ -521,6 +608,8 @@ class TabsController extends GetxController {
         return _labRequest(subject.recordId)?.patientId;
       case TabKind.radiologyRequest:
         return _radiologyRequest(subject.recordId)?.patientId;
+      case TabKind.portal:
+        return null;
       case TabKind.patient:
       case TabKind.encounter:
         return subject.patientId;
@@ -620,11 +709,13 @@ class TabsController extends GetxController {
     }
   }
 
-  /// Ensure there is room for one more tab, evicting the least recently active
-  /// tab that is neither pinned nor dirty. Returns false when none qualifies.
-  bool _makeRoom() {
-    if (tabs.length < maxTabs) return true;
-    final evictable = tabs.where((t) => !t.pinned && !isDirty(t)).toList()
+  /// Ensure there is room for one more tab in its group, evicting that
+  /// group's least recently active tab that is neither pinned nor dirty.
+  /// Returns false when none qualifies.
+  bool _makeRoom({required bool portal}) {
+    final group = (portal ? portalTabs : recordTabs).toList();
+    if (group.length < (portal ? maxPortalTabs : maxTabs)) return true;
+    final evictable = group.where((t) => !t.pinned && !isDirty(t)).toList()
       ..sort((a, b) => a.lastActiveAt.compareTo(b.lastActiveAt));
     if (evictable.isEmpty) return false;
     final evicted = evictable.first;
@@ -633,7 +724,10 @@ class TabsController extends GetxController {
     return true;
   }
 
-  void _autoCollapseSidebar() {
+  /// Put the sidebar away when a chart or record comes to the front. Not for
+  /// a portal: a clinician opening one is still moving between departments.
+  void _autoCollapseSidebar(WorkspaceTab tab) {
+    if (tab.kind == TabKind.portal) return;
     if (Get.isRegistered<DashboardController>()) {
       Get.find<DashboardController>().collapseSidebar();
     }

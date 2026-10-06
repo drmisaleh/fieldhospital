@@ -16,6 +16,7 @@ import '../../notifications/widgets/critical_alert_host.dart';
 import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
+import '../models/workspace_portal.dart';
 import '../models/workspace_tab.dart';
 import '../../../widgets/authorized.dart';
 import '../../../widgets/attachment_section.dart';
@@ -369,8 +370,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       2,
-                      LucideIcons.clipboardList,
-                      'OPD Portal',
+                      WorkspacePortal.opd.icon,
+                      WorkspacePortal.opd.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -378,8 +379,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       3,
-                      LucideIcons.stethoscope,
-                      'ER Portal',
+                      WorkspacePortal.er.icon,
+                      WorkspacePortal.er.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -407,8 +408,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       4,
-                      LucideIcons.scissors,
-                      'OT Portal',
+                      WorkspacePortal.ot.icon,
+                      WorkspacePortal.ot.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -416,8 +417,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       5,
-                      LucideIcons.hotel,
-                      'Inpatient Portal',
+                      WorkspacePortal.inpatient.icon,
+                      WorkspacePortal.inpatient.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -434,8 +435,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       13,
-                      LucideIcons.milestone,
-                      'Pathways',
+                      WorkspacePortal.pathways.icon,
+                      WorkspacePortal.pathways.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -443,8 +444,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       16,
-                      LucideIcons.activity,
-                      'Physiotherapy',
+                      WorkspacePortal.physio.icon,
+                      WorkspacePortal.physio.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -452,8 +453,8 @@ class WorkspaceShell extends StatelessWidget {
                     _sidebarItem(
                       context,
                       17,
-                      LucideIcons.heartHandshake,
-                      'MHPSS',
+                      WorkspacePortal.mhpss.icon,
+                      WorkspacePortal.mhpss.label,
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
@@ -476,8 +477,8 @@ class WorkspaceShell extends StatelessWidget {
                       _sidebarItem(
                         context,
                         7,
-                        LucideIcons.beaker,
-                        'Laboratory Portal',
+                        WorkspacePortal.lab.icon,
+                        WorkspacePortal.lab.label,
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),
@@ -485,8 +486,8 @@ class WorkspaceShell extends StatelessWidget {
                       _sidebarItem(
                         context,
                         8,
-                        LucideIcons.eye,
-                        'Radiology Portal',
+                        WorkspacePortal.radiology.icon,
+                        WorkspacePortal.radiology.label,
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),
@@ -494,8 +495,8 @@ class WorkspaceShell extends StatelessWidget {
                       _sidebarItem(
                         context,
                         12,
-                        LucideIcons.pill,
-                        'Pharmacy Portal',
+                        WorkspacePortal.pharmacy.icon,
+                        WorkspacePortal.pharmacy.label,
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),
@@ -503,8 +504,8 @@ class WorkspaceShell extends StatelessWidget {
                       _sidebarItem(
                         context,
                         14,
-                        LucideIcons.droplet,
-                        'Blood Bank',
+                        WorkspacePortal.bloodBank.icon,
+                        WorkspacePortal.bloodBank.label,
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),
@@ -583,20 +584,24 @@ class WorkspaceShell extends StatelessWidget {
 
     final widgets = <Widget>[];
     for (final line in lines) {
-      final entries = <(String, int, IconData, String)>[
-        if (authCtrl.can(AppPermissions.accessOpdPortal) &&
+      final entries = <(WorkspacePortal, int)>[
+        if (authCtrl.can(WorkspacePortal.opd.permission) &&
             ctrl.outpatientClinics.any((c) => c.isActive && c.serviceLineId == line.id))
-          (Routes.OPD_PORTAL, 2, LucideIcons.clipboardList, '${line.name} OPD'),
-        if (authCtrl.can(AppPermissions.accessErPortal) &&
+          (WorkspacePortal.opd, 2),
+        if (authCtrl.can(WorkspacePortal.er.permission) &&
             ctrl.erRooms.any((r) => r.isActive && r.serviceLineId == line.id))
-          (Routes.ER_PORTAL, 3, LucideIcons.shieldAlert, '${line.name} ER'),
-        if (authCtrl.can(AppPermissions.accessInpatientPortal) &&
+          (WorkspacePortal.er, 3),
+        if (authCtrl.can(WorkspacePortal.inpatient.permission) &&
             ctrl.wards.any((w) => w.isActive && w.serviceLineId == line.id))
-          (Routes.INPATIENT_PORTAL, 5, LucideIcons.hotel, '${line.name} Ward'),
+          (WorkspacePortal.inpatient, 5),
       ];
       if (entries.isEmpty) continue;
       widgets.add(_buildCategoryHeader(line.name, isCollapsed));
-      for (final (route, index, icon, label) in entries) {
+      for (final (portal, index) in entries) {
+        final route = portal.path;
+        final icon = portal.icon;
+        // Matches the tab this entry opens; see TabsController._portalLabel.
+        final label = '${line.name} ${portal.lineLabel}';
         widgets.add(_sidebarItem(
           context,
           index,

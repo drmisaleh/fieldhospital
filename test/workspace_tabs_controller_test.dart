@@ -62,17 +62,17 @@ void main() {
       expect(tabs.activeId.value, idOf('p1'));
     });
 
-    test('workspace screens open no tab', () {
-      for (final location in const ['/dashboard', '/patients', '/er-portal']) {
+    test('sections open no tab', () {
+      for (final location in const ['/dashboard', '/patients', '/settings']) {
         tabs.syncLocation(location);
       }
       expect(tabs.tabs, isEmpty);
       expect(tabs.activeId.value, isNull);
     });
 
-    test('leaving a chart for a portal keeps the tab but focuses nothing', () {
+    test('leaving a chart for a section keeps the tab but focuses nothing', () {
       tabs.syncLocation('/patients/p1');
-      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/dashboard');
 
       expect(tabs.tabs, hasLength(1));
       expect(tabs.activeId.value, isNull);
@@ -586,12 +586,12 @@ void main() {
       ]);
     });
 
-    test('a portal itself opens no tab and focuses nothing', () {
+    test('a portal opens its own tab, ahead of the record', () {
       tabs.syncLocation('/dossier/s1');
       tabs.syncLocation('/ot-portal');
 
-      expect(tabs.tabs, hasLength(1), reason: 'the dossier stays open');
-      expect(tabs.activeId.value, isNull, reason: 'the portal is not a tab');
+      expect(tabs.tabs.map((t) => t.kind), [TabKind.portal, TabKind.surgery]);
+      expect(tabs.active?.kind, TabKind.portal);
     });
 
     test('record tabs count against the cap like any other', () {
@@ -606,6 +606,204 @@ void main() {
       expect(tabs.tabs.map((t) => t.recordId), isNot(contains('s0')));
     });
   });
+  group('portal tabs', () {
+    String portalId(String key) =>
+        tabs.tabs.firstWhere((t) => t.recordId == key).id;
+
+    test('a portal opens one tab, focused, titled with its short name', () {
+      tabs.syncLocation('/lab-portal');
+
+      expect(tabs.tabs.single.kind, TabKind.portal);
+      expect(tabs.tabs.single.title, 'Laboratory');
+      expect(tabs.active?.recordId, '/lab-portal');
+      expect(focused.last, isNull, reason: 'a portal is no patient session');
+    });
+
+    test('returning to a portal reuses its tab, wherever it was left', () {
+      tabs.syncLocation('/pharmacy-portal/queue');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/pharmacy-portal/stock');
+
+      expect(tabs.portalTabs, hasLength(1));
+      expect(tabs.portalTabs.single.location, '/pharmacy-portal/stock');
+    });
+
+    test('a filter written into the URL is remembered but not a back step', () {
+      tabs.syncLocation('/opd-portal?date=2026-10-05');
+      tabs.syncLocation('/opd-portal?date=2026-10-06&q=ahmed');
+
+      final tab = tabs.portalTabs.single;
+      expect(tab.location, '/opd-portal?date=2026-10-06&q=ahmed');
+      expect(tab.history, isEmpty);
+
+      tabs.syncLocation('/patients/p1');
+      navigated.clear();
+      tabs.activate(tab.id);
+      expect(navigated, ['/opd-portal?date=2026-10-06&q=ahmed']);
+    });
+
+    test("a service line's portal is a tab apart from the general one", () {
+      tabs.syncLocation('/opd-portal');
+      tabs.syncLocation('/opd-portal?line=mat');
+
+      expect(tabs.portalTabs.map((t) => t.recordId), [
+        '/opd-portal',
+        '/opd-portal?line=mat',
+      ]);
+    });
+
+    test('portals group ahead of charts, in the order they were opened', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/dossier/s1');
+      tabs.syncLocation('/er-portal');
+
+      expect(tabs.tabs.map((t) => t.recordId ?? t.patientId), [
+        '/lab-portal',
+        '/er-portal',
+        'p1',
+        's1',
+      ]);
+    });
+
+    test('portals have their own cap and never push a chart out', () {
+      for (var i = 0; i < TabsController.maxTabs; i++) {
+        tabs.syncLocation('/patients/p$i');
+      }
+      const portals = [
+        '/opd-portal',
+        '/er-portal',
+        '/ot-portal',
+        '/inpatient-portal',
+        '/lab-portal',
+        '/radiology-portal',
+      ];
+      for (final portal in portals) {
+        tabs.syncLocation(portal);
+      }
+
+      expect(tabs.recordTabs, hasLength(TabsController.maxTabs));
+      expect(tabs.portalTabs, hasLength(TabsController.maxPortalTabs));
+      expect(
+        tabs.portalTabs.map((t) => t.recordId),
+        isNot(contains('/opd-portal')),
+        reason: 'the least recently used portal makes way',
+      );
+      expect(notices, isEmpty);
+    });
+
+    test('a pinned portal is never evicted; a full pinned set says so', () {
+      const portals = [
+        '/opd-portal',
+        '/er-portal',
+        '/ot-portal',
+        '/inpatient-portal',
+        '/lab-portal',
+      ];
+      for (final portal in portals) {
+        tabs.syncLocation(portal);
+        tabs.togglePinned(portalId(portal));
+      }
+      tabs.syncLocation('/radiology-portal');
+
+      expect(tabs.portalTabs.map((t) => t.recordId), portals);
+      expect(notices, ['Too many open portals']);
+      expect(
+        tabs.activeId.value,
+        isNull,
+        reason: 'no tab claims a screen it is not showing',
+      );
+    });
+
+    test('closeAll leaves the portals open', () {
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+
+      tabs.closeAll();
+
+      expect(tabs.tabs.map((t) => t.recordId), ['/lab-portal']);
+    });
+
+    test('closing the focused portal focuses the neighbour', () {
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.activate(portalId('/lab-portal'));
+      navigated.clear();
+
+      tabs.close(portalId('/lab-portal'));
+
+      expect(tabs.active?.patientId, 'p1');
+      expect(navigated, ['/patients/p1']);
+    });
+
+    test('a drag never mixes the groups', () {
+      tabs.syncLocation('/lab-portal');
+      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+
+      tabs.moveToIndex(idOf('p2'), 0);
+      expect(tabs.tabs.map((t) => t.recordId ?? t.patientId), [
+        '/lab-portal',
+        '/er-portal',
+        'p2',
+        'p1',
+      ]);
+
+      tabs.moveToIndex(portalId('/lab-portal'), 3);
+      expect(tabs.tabs.map((t) => t.recordId ?? t.patientId), [
+        '/er-portal',
+        '/lab-portal',
+        'p2',
+        'p1',
+      ]);
+    });
+
+    test('a badge switch closes the portals the new user may not open', () {
+      var labAllowed = true;
+      final ctrl = TabsController(
+        navigate: navigated.add,
+        notify: (title, _) => notices.add(title),
+        focusSession: focused.add,
+        releaseSession: released.add,
+        hasUnsavedWork: unsaved.contains,
+        can: (permission) => permission != 'access_lab_portal' || labAllowed,
+        rememberTabs: false,
+      );
+      ctrl.syncLocation('/lab-portal');
+      ctrl.syncLocation('/er-portal');
+      ctrl.syncLocation('/patients/p1');
+
+      labAllowed = false;
+      ctrl.dropForbiddenPortals();
+
+      expect(ctrl.tabs.map((t) => t.recordId ?? t.patientId), [
+        '/er-portal',
+        'p1',
+      ]);
+    });
+
+    test('portals come back after a restart, pinned as they were', () {
+      final before = newController();
+      before.syncLocation('/patients/p1');
+      before.syncLocation('/lab-portal?mode=catalog');
+      before.togglePinned(before.portalTabs.single.id);
+      navigated.clear();
+
+      final after = newController();
+      after.syncLocation('/dashboard');
+
+      expect(after.tabs.map((t) => t.recordId ?? t.patientId), [
+        '/lab-portal',
+        'p1',
+      ]);
+      expect(after.portalTabs.single.pinned, isTrue);
+      expect(after.recordTabs.single.pinned, isFalse);
+      expect(navigated.last, '/lab-portal?mode=catalog');
+    });
+  });
+
   group('what was open comes back after a restart', () {
     test('the strip is kept as it changes, and cleared when empty', () {
       final live = newController();
