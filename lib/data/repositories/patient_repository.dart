@@ -113,9 +113,12 @@ class PatientRepository {
     );
   }
 
-  Future<void> setEncounterModules(String encounterId,
-      List<ClinicalModule> modules, Map<String, ModuleSource> sources) {
-    return _db.setEncounterModules(encounterId, modules, sources);
+  Future<void> setEncounterModules(
+      String encounterId,
+      List<ClinicalModule> modules,
+      Map<String, ModuleSource> sources,
+      Map<String, String> reasons) {
+    return _db.setEncounterModules(encounterId, modules, sources, reasons);
   }
 
   // --- Longitudinal pathways -------------------------------------------

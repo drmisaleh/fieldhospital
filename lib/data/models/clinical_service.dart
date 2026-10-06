@@ -304,6 +304,11 @@ class ClinicalService {
   /// [modules] through setEncounterModules, never by a whole-row update.
   final Map<String, ModuleSource> moduleSources;
 
+  /// A clinician's reason for a module, keyed by module wire value: required
+  /// where the module is not usually for this patient. Written with
+  /// [modules]; the database drops a reason whose module is taken off.
+  final Map<String, String> moduleReasons;
+
   /// The active MCI (Mass Casualty Incident) this encounter was admitted under.
   final String? mciIncidentId;
 
@@ -372,6 +377,7 @@ class ClinicalService {
     this.isOutlier = false,
     this.modules,
     this.moduleSources = const {},
+    this.moduleReasons = const {},
     this.mciIncidentId,
     this.mciEventId,
     this.casualtyTag,
@@ -463,6 +469,7 @@ class ClinicalService {
     bool? isOutlier,
     List<ClinicalModule>? modules,
     Map<String, ModuleSource>? moduleSources,
+    Map<String, String>? moduleReasons,
     String? mciIncidentId,
     String? mciEventId,
     String? casualtyTag,
@@ -529,6 +536,7 @@ class ClinicalService {
       isOutlier: isOutlier ?? this.isOutlier,
       modules: clearModules ? null : (modules ?? this.modules),
       moduleSources: moduleSources ?? this.moduleSources,
+      moduleReasons: moduleReasons ?? this.moduleReasons,
       anatomicalInjuries: anatomicalInjuries ?? this.anatomicalInjuries,
       mciIncidentId: clearMciIncidentId ? null : (mciIncidentId ?? this.mciIncidentId),
       mciEventId: clearMciEventId ? null : (mciEventId ?? this.mciEventId),
@@ -605,6 +613,13 @@ class ClinicalService {
     return map;
   }
 
+  static Map<String, String> _stringMap(dynamic raw) => raw is Map
+      ? {
+          for (final e in raw.entries)
+            if (e.value is String) e.key.toString(): e.value as String,
+        }
+      : const {};
+
   factory ClinicalService.fromMap(Map<String, dynamic> map, {String? docId}) {
     return ClinicalService(
       id: docId ?? map['id'] ?? '',
@@ -656,6 +671,7 @@ class ClinicalService {
       modules: ClinicalModule.parseNullableList(map['modules']),
       moduleSources:
           ModuleSource.parseMap(map['moduleSources'] ?? map['module_sources']),
+      moduleReasons: _stringMap(map['moduleReasons'] ?? map['module_reasons']),
     );
   }
 }

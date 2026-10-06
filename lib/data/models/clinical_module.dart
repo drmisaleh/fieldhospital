@@ -8,7 +8,7 @@ import 'patient.dart';
 import 'service_line.dart' show parseHexColor;
 
 /// A documentation layer a chart can carry: a page of its own, and the order
-/// sets, forms and flowsheet sections that come with it.
+/// sets, checkpoint forms and note types that come with it.
 ///
 /// Which modules exist is a catalogue (`clinical_modules`, 20261125200000):
 /// an administrator names them, says where they are used and who they are
@@ -341,8 +341,22 @@ class ClinicalModuleDefinition {
   String get tabSlug => tab?.slug ?? module.wire;
 
   /// Whether this module may ever be attached to [patient].
+  ///
+  /// A patient recorded as other is never kept out: that is where the
+  /// recorded sex does not settle the anatomy (20261207200000).
   bool availableFor(Patient patient) =>
-      genders.isEmpty || genders.contains(patient.gender);
+      genders.isEmpty ||
+      genders.contains(patient.gender) ||
+      patient.gender == Gender.other;
+
+  /// Whether a clinician may still put this module on [patient]'s chart,
+  /// with a reason, although it is not usually for them.
+  ///
+  /// Not Maternity, or any module whose records hang on a pregnancy: one
+  /// cannot be recorded for a patient recorded as male, so the recorded sex
+  /// is corrected first.
+  bool allowsReasonFor(Patient patient) =>
+      !availableFor(patient) && pathway != ClinicalPathwayKind.pregnancy;
 
   /// Who the module may be attached for, e.g. 'Female only' or 'All patients'.
   String get eligibilitySummary => genders.isEmpty

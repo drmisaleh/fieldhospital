@@ -158,6 +158,11 @@ class Patient {
     }
   }
 
+  /// Whether the recorded sex leaves a pregnancy possible: female, or other
+  /// - where the recorded sex does not settle the anatomy, so every
+  /// pregnancy check takes the stricter branch (20261207200000).
+  bool get mayBePregnant => gender != Gender.male;
+
   bool get isPediatric => age < 18;
   bool get isNeonate => DateTime.now().difference(dateOfBirth).inDays <= 28;
   bool get isInfant => age < 1;

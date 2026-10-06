@@ -100,15 +100,18 @@ abstract class DatabaseService {
   Future<String> addEncounter(ClinicalService encounter);
   Future<void> updateEncounter(ClinicalService encounter);
 
-  /// Sets the chart's clinical modules and why each is there ([sources],
-  /// keyed by module wire value, removals included).
+  /// Sets the chart's clinical modules, why each is there ([sources], keyed
+  /// by module wire value, removals included) and any clinician's reasons.
   ///
   /// The only way a chart's modules change: a whole-encounter update leaves
   /// them alone, so a stale copy of the row cannot undo a module somebody
   /// else just added, and does not re-fire `encounters_sync_unit`, which
   /// watches the ward and service-line columns and re-derives `is_outlier`.
-  Future<void> setEncounterModules(String encounterId,
-      List<ClinicalModule> modules, Map<String, ModuleSource> sources);
+  Future<void> setEncounterModules(
+      String encounterId,
+      List<ClinicalModule> modules,
+      Map<String, ModuleSource> sources,
+      Map<String, String> reasons);
 
   /// Replaces the body-map findings on an encounter.
   ///
@@ -2906,12 +2909,22 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> setEncounterModules(String encounterId,
-      List<ClinicalModule> modules, Map<String, ModuleSource> sources) async {
+  Future<void> setEncounterModules(
+      String encounterId,
+      List<ClinicalModule> modules,
+      Map<String, ModuleSource> sources,
+      Map<String, String> reasons) async {
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) return;
-    _encounters[idx] =
-        _encounters[idx].copyWith(modules: modules, moduleSources: sources);
+    // As encounters_take_modules: a reason goes with its module.
+    _encounters[idx] = _encounters[idx].copyWith(
+      modules: modules,
+      moduleSources: sources,
+      moduleReasons: {
+        for (final e in reasons.entries)
+          if (modules.any((m) => m.wire == e.key)) e.key: e.value,
+      },
+    );
   }
 
   @override
@@ -2938,6 +2951,7 @@ class MockDatabaseService implements DatabaseService {
             ? null
             : ClinicalModule.toWire(stored.modules!),
         'moduleSources': ModuleSource.toWireMap(stored.moduleSources),
+        'moduleReasons': stored.moduleReasons,
       }, docId: encounter.id);
 
       // Update patient updatedAt
@@ -7689,7 +7703,7 @@ class MockDatabaseService implements DatabaseService {
     final patient = _patients.firstWhereOrNull((p) => p.id == patientId);
     if (patient == null) return true;
     final age = DateTime.now().difference(patient.dateOfBirth).inDays ~/ 365;
-    return patient.gender == Gender.female &&
+    return patient.mayBePregnant &&
         age < BloodCompatibility.childbearingUpperAge;
   }
 

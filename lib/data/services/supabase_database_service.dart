@@ -724,6 +724,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String encounterId,
     List<ClinicalModule> modules,
     Map<String, ModuleSource> sources,
+    Map<String, String> reasons,
   ) async {
     // encounters_take_modules makes the two agree and encounters_audit_modules
     // records the change, whoever wrote it.
@@ -732,6 +733,7 @@ class SupabaseDatabaseService implements DatabaseService {
         .update({
           'modules': ClinicalModule.toWire(modules),
           'module_sources': ModuleSource.toWireMap(sources),
+          'module_reasons': reasons,
         })
         .eq('id', encounterId);
   }

@@ -325,9 +325,12 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getOpdVisitReasons(encounterIds);
 
   @override
-  Future<void> setEncounterModules(String encounterId,
-          List<ClinicalModule> modules, Map<String, ModuleSource> sources) =>
-      _sp.db.setEncounterModules(encounterId, modules, sources);
+  Future<void> setEncounterModules(
+          String encounterId,
+          List<ClinicalModule> modules,
+          Map<String, ModuleSource> sources,
+          Map<String, String> reasons) =>
+      _sp.db.setEncounterModules(encounterId, modules, sources, reasons);
 
   @override
   Future<void> setEncounterAnatomicalInjuries(

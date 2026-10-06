@@ -207,14 +207,19 @@ class PatientController extends GetxController {
         .where(effective.contains)
         .where((m) => m.definition.isOffered)
         .where((m) => m.definition.supportsService(encounter.type))
-        .where((m) => patient == null || m.definition.availableFor(patient))
+        .where((m) =>
+            patient == null ||
+            m.definition.availableFor(patient) ||
+            // Not usually for this patient, but put here with a reason.
+            (m.definition.allowsReasonFor(patient) &&
+                encounter.moduleReasons.containsKey(m.wire)))
         .toList();
   }
 
   /// What the patient's own record says they need, regardless of any line.
   Set<ClinicalModule> _modulesImpliedBy(Patient? patient) {
     if (patient == null) return const {};
-    if (patient.gender == Gender.female && hasCurrentPregnancy(patient.id)) {
+    if (patient.mayBePregnant && hasCurrentPregnancy(patient.id)) {
       return const {ClinicalModule.maternity};
     }
     return const {};
@@ -1082,12 +1087,15 @@ class PatientController extends GetxController {
   ///
   /// A module added is recorded as coming from [source]; one taken off is
   /// recorded as removed, so neither the line nor a suggestion brings it
-  /// back. The database writes the change to the audit trail.
+  /// back. [reason] is kept with each module added - required where the
+  /// module is not usually for this patient. The database writes the change
+  /// to the audit trail.
   Future<void> setEncounterModules(
     ClinicalService encounter,
     List<ClinicalModule> modules, {
     ModuleSource source = ModuleSource.manual,
     Patient? patient,
+    String? reason,
   }) async {
     final shown = patient != null
         ? modulesFor(encounter, patient).toSet()
@@ -1122,9 +1130,20 @@ class PatientController extends GetxController {
       }
     }
 
+    final before = encounter.modules ?? const <ClinicalModule>[];
+    final reasons = {
+      for (final e in encounter.moduleReasons.entries)
+        if (next.any((m) => m.wire == e.key)) e.key: e.value,
+      if (reason != null && reason.trim().isNotEmpty)
+        for (final m in next)
+          if (!before.contains(m)) m.wire: reason.trim(),
+    };
+
     try {
-      await _patientRepo.setEncounterModules(encounter.id, next, sources);
-      final updated = encounter.copyWith(modules: next, moduleSources: sources);
+      await _patientRepo.setEncounterModules(
+          encounter.id, next, sources, reasons);
+      final updated = encounter.copyWith(
+          modules: next, moduleSources: sources, moduleReasons: reasons);
       final encIdx = allEncounters.indexWhere((e) => e.id == encounter.id);
       if (encIdx != -1) {
         allEncounters[encIdx] = updated;

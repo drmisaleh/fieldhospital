@@ -7,6 +7,7 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../design_system/design_system.dart';
 import '../../controllers/patient_controller.dart';
+import '../order_reason_dialog.dart';
 
 /// The clinical modules on a chart, and the controls that change them.
 ///
@@ -61,6 +62,43 @@ class EncounterModuleBar extends StatelessWidget {
               !active.contains(m))
           .toList();
 
+  /// What [patient] could have attached only with a reason: right for the
+  /// service, but not usually for them (a module limited by sex).
+  static List<ClinicalModule> reasonedModules(
+    ClinicalService encounter,
+    Patient patient,
+    List<ClinicalModule> active,
+  ) =>
+      ClinicalModule.values
+          .where((m) =>
+              m.definition.isOffered &&
+              m.definition.supportsService(encounter.type) &&
+              m.definition.allowsReasonFor(patient) &&
+              !active.contains(m))
+          .toList();
+
+  /// Asks why [module] belongs on a chart it is not usually for; null when
+  /// the clinician backs out.
+  static Future<String?> askReason(
+      BuildContext context, ClinicalModule module, Patient patient) {
+    final def = module.definition;
+    return showDialog<String>(
+      context: context,
+      builder: (_) => OrderReasonDialog(
+        title: 'Add ${def.displayName}?',
+        message: '${def.displayName} is not usually for this patient '
+            '(${def.eligibilitySummary.toLowerCase()}; recorded as '
+            '${patient.gender.displayName.toLowerCase()}). Say why it is '
+            'needed: the reason is kept with the chart.',
+        hint: 'e.g. Recorded sex differs from anatomy; pelvic mass on scan',
+        confirmLabel: 'Add',
+        keepLabel: 'Back',
+        fieldKey: const Key('module-reason-field'),
+        confirmKey: const Key('module-reason-confirm'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = Get.find<PatientController>();
@@ -76,7 +114,8 @@ class EncounterModuleBar extends StatelessWidget {
           ? ctrl.suggestedModulesFor(encounter, patient)
           : const <ClinicalModule>[];
       final addable = addableModules(encounter, patient, modules);
-      final showMenu = canEdit && addable.isNotEmpty;
+      final reasoned = reasonedModules(encounter, patient, modules);
+      final showMenu = canEdit && (addable.isNotEmpty || reasoned.isNotEmpty);
       final line = ctrl.serviceLineById(encounter.serviceLineId);
       final update = canEdit &&
               line != null &&
@@ -103,7 +142,10 @@ class EncounterModuleBar extends StatelessWidget {
           for (final m in modules)
             _ModuleChip(
               module: m,
-              reason: sourceLabel(ctrl.moduleSourceOf(encounter, m)),
+              reason: [
+                sourceLabel(ctrl.moduleSourceOf(encounter, m)),
+                encounter.moduleReasons[m.wire],
+              ].nonNulls.join(': '),
               onOpen: onOpen == null ? null : () => onOpen!(m),
               onRemove: canEdit
                   ? () => ctrl.setEncounterModules(
@@ -141,11 +183,22 @@ class EncounterModuleBar extends StatelessWidget {
           if (showMenu)
             _AddModuleMenu(
               addable: addable,
+              reasoned: reasoned,
               onAdd: (m) => ctrl.setEncounterModules(
                 encounter,
                 [...modules, m],
                 patient: patient,
               ),
+              onAddWithReason: (m) async {
+                final why = await askReason(context, m, patient);
+                if (why == null || why.isEmpty) return;
+                await ctrl.setEncounterModules(
+                  encounter,
+                  [...modules, m],
+                  patient: patient,
+                  reason: why,
+                );
+              },
             ),
         ],
       );
@@ -215,7 +268,7 @@ class _ModuleChip extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        if (reason != null)
+        if (reason != null && reason!.isNotEmpty)
           PopupMenuItem(
             enabled: false,
             child: _MenuRow(icon: LucideIcons.info, title: reason!),
@@ -320,9 +373,18 @@ class _OfferChip extends StatelessWidget {
 
 class _AddModuleMenu extends StatelessWidget {
   final List<ClinicalModule> addable;
-  final ValueChanged<ClinicalModule> onAdd;
 
-  const _AddModuleMenu({required this.addable, required this.onAdd});
+  /// Listed apart, under their own heading: each asks for a reason.
+  final List<ClinicalModule> reasoned;
+  final ValueChanged<ClinicalModule> onAdd;
+  final ValueChanged<ClinicalModule> onAddWithReason;
+
+  const _AddModuleMenu({
+    required this.addable,
+    required this.reasoned,
+    required this.onAdd,
+    required this.onAddWithReason,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -332,7 +394,8 @@ class _AddModuleMenu extends StatelessWidget {
       position: PopupMenuPosition.under,
       onSelected: (value) {
         final m = ClinicalModule.fromWire(value);
-        if (m != null) onAdd(m);
+        if (m == null) return;
+        reasoned.contains(m) ? onAddWithReason(m) : onAdd(m);
       },
       itemBuilder: (context) => [
         for (final m in addable)
@@ -345,6 +408,25 @@ class _AddModuleMenu extends StatelessWidget {
               subtitle: m.definition.description,
             ),
           ),
+        if (reasoned.isNotEmpty) ...[
+          if (addable.isNotEmpty) const PopupMenuDivider(),
+          PopupMenuItem<String>(
+            enabled: false,
+            child: Text('Not usually for this patient',
+                style: context.text.caption),
+          ),
+          for (final m in reasoned)
+            PopupMenuItem<String>(
+              value: m.wire,
+              child: _MenuRow(
+                icon: m.definition.icon,
+                iconColor: m.definition.accent,
+                title: m.definition.displayName,
+                subtitle: '${m.definition.eligibilitySummary} - '
+                    'asks for a reason',
+              ),
+            ),
+        ],
       ],
       child: AppBadge(
         label: 'Module',
@@ -446,8 +528,12 @@ class ModuleNotOnChartBanner extends StatelessWidget {
           '${_visits(encounter.type)}, only on $where. '
           "Its record is on the patient's chart for one of those.";
     } else if (!fitsPatient) {
-      message = '${def.displayName} is not available for this patient '
-          '(${def.eligibilitySummary.toLowerCase()}).';
+      message = def.allowsReasonFor(patient) && canEdit
+          ? '${def.displayName} is not usually for this patient '
+              '(${def.eligibilitySummary.toLowerCase()}). It can still be '
+              'added from + Module, with a reason.'
+          : '${def.displayName} is not available for this patient '
+              '(${def.eligibilitySummary.toLowerCase()}).';
     } else if (canEdit) {
       message = '${def.displayName} is not on this chart yet.';
     } else {

@@ -19,7 +19,8 @@ enum PresetCaution {
 const adultPresetMinAgeYears = 12;
 const adultPresetMinWeightKg = 40.0;
 
-/// The ages across which a woman's pregnancy is not excluded without asking.
+/// The ages across which a pregnancy is not excluded without asking, for a
+/// patient recorded as female or other.
 const _childbearingYears = (from: 12, to: 50);
 
 /// Why a fixed adult dose from a preset is not to be placed for [patient],
@@ -44,7 +45,7 @@ String? adultPresetRefusal({
   }
   if (cautions.contains(PresetCaution.notInPregnancy)) {
     if (pregnant) return 'it is avoided in pregnancy, and this patient is pregnant';
-    if (patient.gender == Gender.female &&
+    if (patient.mayBePregnant &&
         age >= _childbearingYears.from &&
         age <= _childbearingYears.to) {
       return 'it is avoided in pregnancy, which is not excluded';
