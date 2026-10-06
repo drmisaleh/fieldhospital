@@ -181,6 +181,7 @@ String _pathwayLabel(ClinicalPathwayKind k) => switch (k) {
   ClinicalPathwayKind.stump => 'Stump',
   ClinicalPathwayKind.physiotherapy => 'Physiotherapy',
   ClinicalPathwayKind.mhpss => 'MHPSS',
+  ClinicalPathwayKind.fracture => 'Fracture',
 };
 
 class _CheckpointFormEditorDialogState

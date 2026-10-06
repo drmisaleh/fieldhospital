@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/app/routes/app_links.dart';
+import 'package:icrc_fieldhospital/data/models/checkpoint_form.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/fracture.dart';
@@ -280,6 +281,18 @@ void main() {
             patient, const ModuleSuggestionContext(hasOpenFracture: true)),
         isTrue,
       );
+    });
+
+    test('is the fracture pathway a checkpoint form can fall due on', () {
+      expect(ClinicalModule.orthopaedics.definition.pathway,
+          ClinicalPathwayKind.fracture);
+      const rule = CheckpointTrigger(
+        event: CheckpointEvent.pathwayStarted,
+        pathwayKinds: [ClinicalPathwayKind.fracture],
+      );
+      // 'fracture' is what checkpoint_forms_due_for matches (20261130200000).
+      expect(rule.toMap()['pathway_kinds'], ['fracture']);
+      expect(CheckpointTrigger.fromMap(rule.toMap()), rule);
     });
 
     test('its tab address is not a key a composed module may take', () {

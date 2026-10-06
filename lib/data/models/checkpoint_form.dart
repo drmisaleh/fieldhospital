@@ -471,7 +471,8 @@ enum CheckpointEvent {
   pathwayStarted(
     'pathway_started',
     'When a pathway starts',
-    'Stoma, stump, pregnancy, physiotherapy or MHPSS; once per pathway',
+    'Stoma, stump, pregnancy, fracture, physiotherapy or MHPSS; once per '
+        'pathway',
   ),
   dischargePlanned(
     'discharge_planned',

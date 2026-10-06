@@ -184,7 +184,7 @@ enum ModulePage {
 
 /// The longitudinal, patient-scoped record a module is a lens onto. A module
 /// with no pathway documents only the visit in front of you.
-enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy, mhpss }
+enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy, mhpss, fracture }
 
 /// The facts a suggestion may consult. Deliberately plain booleans rather
 /// than the models they came from: it keeps this file free of service lines
@@ -722,6 +722,7 @@ const Map<ClinicalModule, _BuiltInSpec> _builtIns = {
     iconKey: 'bone',
     accent: Color(0xFF2563EB),
     page: ModulePage.orthopaedics,
+    pathway: ClinicalPathwayKind.fracture,
     services: {ServiceType.er, ServiceType.opd, ServiceType.admission},
     suggestsFor: _suggestsOrthopaedics,
   ),
