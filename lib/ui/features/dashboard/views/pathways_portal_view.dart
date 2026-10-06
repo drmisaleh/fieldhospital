@@ -8,6 +8,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart';
+import '../../../../data/models/pathway_queue.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
@@ -27,7 +28,9 @@ import '../../workspace/widgets/remembers_portal_view.dart';
 /// limb on its way to a prosthesis outlives every dressing clinic, and a pregnancy
 /// outlives any single antenatal consultation or labour visit.
 ///
-/// The order is clinical priority: bookable stomas first, complicated stumps first,
+/// It opens on one queue across every register - what wants doing first,
+/// whichever pathway it is on - and keeps each register a tap away, in its
+/// own clinical order: bookable stomas first, complicated stumps first,
 /// active labour and high-risk pregnancies first.
 class PathwaysPortalTab extends StatefulWidget {
   const PathwaysPortalTab({super.key});
@@ -36,7 +39,7 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { stoma, stump, maternity, physio, mhpss, fractures }
+enum _PathwayList { queue, stoma, stump, maternity, physio, mhpss, fractures }
 
 enum _MaternityPhaseFilter {
   all('All pregnancies'),
@@ -54,11 +57,12 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
     with RemembersPortalView {
   final PatientController patientCtrl = Get.find<PatientController>();
 
-  _PathwayList _list = _PathwayList.stoma;
+  _PathwayList _list = _PathwayList.queue;
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
 
   /// null = every phase.
+  PathwayUrgency? _urgency;
   StomaStatus? _stomaPhase;
   StumpStatus? _stumpPhase;
   FractureStatus? _fracturePhase;
@@ -94,6 +98,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
     T? named<T extends Enum>(List<T> values) =>
         values.firstWhereOrNull((v) => v.name == phase);
     switch (_list) {
+      case _PathwayList.queue:
+        _urgency = named(PathwayUrgency.values);
       case _PathwayList.stoma:
         _stomaPhase = named(StomaStatus.values);
       case _PathwayList.stump:
@@ -113,6 +119,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
   void _show(VoidCallback change) {
     setState(change);
     final phase = switch (_list) {
+      _PathwayList.queue => _urgency?.name,
       _PathwayList.stoma => _stomaPhase?.name,
       _PathwayList.stump => _stumpPhase?.name,
       _PathwayList.fractures => _fracturePhase?.name,
@@ -172,6 +179,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
     final theme = Theme.of(context);
 
     return Obx(() {
+      final queue = _queueRows();
       final stoma = _stomaRows();
       final stump = _stumpRows();
       final maternity = _maternityRows();
@@ -192,8 +200,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 20),
-            _listPicker(stoma.length, stump.length, maternity.length,
-                _physioRows().length, _mhpssRows().length, fractures.length),
+            _listPicker(_queueCount(), stoma.length, stump.length,
+                maternity.length, _physioRows().length, _mhpssRows().length,
+                fractures.length),
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
@@ -210,7 +219,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
               ),
             ),
             const SizedBox(height: 16),
-            if (_list == _PathwayList.stoma)
+            if (_list == _PathwayList.queue)
+              ..._buildQueue(queue)
+            else if (_list == _PathwayList.stoma)
               ..._buildStoma(stoma)
             else if (_list == _PathwayList.stump)
               ..._buildStump(stump)
@@ -228,13 +239,24 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
     });
   }
 
-  Widget _listPicker(int stomaCount, int stumpCount, int maternityCount,
-      int physioCount, int mhpssCount, int fractureCount) {
+  Widget _listPicker(int queueCount, int stomaCount, int stumpCount,
+      int maternityCount, int physioCount, int mhpssCount, int fractureCount) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         ChoiceChip(
+          key: const Key('pathways-list-queue'),
+          avatar: Icon(LucideIcons.listChecks,
+              size: AppDimensions.iconXs, color: context.colors.accent),
+          label: Text('Needs attention ($queueCount)'),
+          selected: _list == _PathwayList.queue,
+          color: AppChip.fill(context,
+              selected: AppColors.tint(context.colors.accent)),
+          onSelected: (_) => _show(() => _list = _PathwayList.queue),
+        ),
+        ChoiceChip(
+          key: const Key('pathways-list-stoma'),
           avatar: Icon(ClinicalModule.stomaClosure.definition.icon,
               size: 15, color: ClinicalModule.stomaClosure.definition.accent),
           label: Text('Stoma takedown ($stomaCount)'),
@@ -294,6 +316,107 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
           onSelected: (_) => _show(() => _list = _PathwayList.fractures),
         ),
       ],
+    );
+  }
+
+  // --- Needs attention ----------------------------------------------------
+  //
+  // One queue across every register (pathway_queue.dart): only the records
+  // with a reason to act, most urgent first, then whoever has been carried
+  // longest. A record with nothing to do is on its register, not here.
+
+  List<PathwayQueueItem> _allQueue() => pathwayQueue(
+        now: DateTime.now(),
+        stomas: patientCtrl.openStomaPathways,
+        stumps: patientCtrl.openStumpPathways,
+        pregnancies: patientCtrl.currentPregnancies,
+        labours: patientCtrl.openLabours,
+        physio: patientCtrl.openPhysioEpisodes,
+        mhpss: patientCtrl.openMhpssEpisodes,
+        fractures: patientCtrl.openFractures,
+        fixations: patientCtrl.pinnedFixations,
+      );
+
+  int _queueCount() => _allQueue().length;
+
+  List<PathwayQueueItem> _queueRows() => _allQueue()
+      .where((i) => _urgency == null || i.urgency == _urgency)
+      .where((i) => _matches(_patientFor(i.patientId),
+          '${i.module.definition.displayName} ${i.summary} '
+          '${i.reasons.map((r) => r.label).join(' ')}'))
+      .toList();
+
+  Color _toneColor(PathwayTone tone) => switch (tone) {
+        PathwayTone.danger => context.colors.dangerStrong,
+        PathwayTone.warning => context.colors.warningStrong,
+        PathwayTone.success => context.colors.successStrong,
+        PathwayTone.neutral => context.colors.textMuted,
+      };
+
+  List<Widget> _buildQueue(List<PathwayQueueItem> rows) {
+    final colors = context.colors;
+    final all = _allQueue();
+    int count(PathwayUrgency u) => all.where((i) => i.urgency == u).length;
+    final accent = colors.accent;
+
+    return [
+      _summaryRow([
+        _Tile(PathwayUrgency.actNow.label, '${count(PathwayUrgency.actNow)}',
+            LucideIcons.siren,
+            count(PathwayUrgency.actNow) > 0
+                ? colors.dangerStrong
+                : colors.textMuted),
+        _Tile('Overdue / stuck', '${count(PathwayUrgency.overdue)}',
+            LucideIcons.triangleAlert,
+            count(PathwayUrgency.overdue) > 0
+                ? colors.warningStrong
+                : colors.textMuted),
+        _Tile('Ready for next step', '${count(PathwayUrgency.ready)}',
+            LucideIcons.check, colors.successStrong),
+        _Tile(PathwayUrgency.waiting.label, '${count(PathwayUrgency.waiting)}',
+            LucideIcons.hourglass, colors.textMuted),
+      ]),
+      const SizedBox(height: AppSpacing.lg),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          _phaseChip('All', _urgency == null,
+              () => _show(() => _urgency = null), accent),
+          for (final u in PathwayUrgency.values)
+            _phaseChip(u.label, _urgency == u,
+                () => _show(() => _urgency = u), accent),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      if (rows.isEmpty)
+        const _Empty('Nothing on any pathway needs attention.')
+      else
+        for (final i in rows) _queueRow(i),
+    ];
+  }
+
+  Widget _queueRow(PathwayQueueItem item) {
+    final def = item.module.definition;
+    final patient = _patientFor(item.patientId);
+    return KeyedSubtree(
+      key: ValueKey('pathway-queue-${item.module.wire}-${item.recordId}'),
+      child: _PathwayRow(
+        accent: def.accent,
+        icon: def.icon,
+        title: patient?.name ?? 'Unknown patient',
+        subtitle: [def.displayName, if (item.summary.isNotEmpty) item.summary]
+            .join(' · '),
+        waitedDays: _daysSince(item.since),
+        chips: [
+          for (final r in item.reasons)
+            _RowChip(r.label, _toneColor(r.tone),
+                r.urgency == PathwayUrgency.actNow
+                    ? LucideIcons.triangleAlert
+                    : null),
+        ],
+        onTap: () => _open(item.patientId, item.module),
+      ),
     );
   }
 

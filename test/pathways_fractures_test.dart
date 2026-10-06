@@ -182,6 +182,32 @@ void main() {
     expect(find.text('Still Acute'), findsNothing);
   });
 
+  testWidgets('the portal opens on what needs attention, across registers',
+      (tester) async {
+    await pump(tester);
+    final routine = await seedPatient(tester, 'Healing Quietly');
+    final pinned = await seedPatient(tester, 'Pins Overdue');
+    await seed(tester, () async {
+      await db.addFracture(_fracture(routine, daysAgo: 300));
+      final id = await db.addFracture(_fracture(pinned, daysAgo: 10));
+      await db.addFractureFixation(FractureFixation(
+        id: 'x1',
+        fractureId: id,
+        patientId: pinned,
+        method: FixationMethod.externalFixator,
+        appliedAt: _now.subtract(const Duration(days: 3)),
+        pinCount: 6,
+        pinCareEveryHours: 24,
+      ));
+    });
+
+    expect(find.text('Needs attention (1)'), findsOneWidget);
+    expect(find.text('Pins Overdue'), findsOneWidget);
+    expect(find.text('Pin care overdue'), findsWidgets);
+    expect(find.text('Healing Quietly'), findsNothing,
+        reason: 'nothing to do: it is on the fracture register, not here');
+  });
+
   testWidgets('the list and phase are kept in the URL, and come back from it',
       (tester) async {
     await pump(tester);

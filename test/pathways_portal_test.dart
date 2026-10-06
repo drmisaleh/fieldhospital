@@ -136,6 +136,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
+      // The portal opens on the queue across every register; these tests
+      // read the registers themselves, starting from the takedown list.
+      await tester.tap(find.byKey(const Key('pathways-list-stoma')));
+      await tester.pump();
     }
 
     /// The mock's addPatient sleeps 200ms and mints its own id. A real delay
@@ -284,6 +288,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
+      // The portal opens on the queue across every register; these tests
+      // read the registers themselves, starting from the takedown list.
+      await tester.tap(find.byKey(const Key('pathways-list-stoma')));
+      await tester.pump();
     }
 
     Future<String> seedPatient(WidgetTester tester, String name) async {
@@ -421,6 +429,10 @@ void main() {
         const MaterialApp(home: Scaffold(body: PathwaysPortalTab())),
       );
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      // The portal opens on the queue across every register; these tests
+      // read the registers themselves, starting from the takedown list.
+      await tester.tap(find.byKey(const Key('pathways-list-stoma')));
       await tester.pump();
     }
 
