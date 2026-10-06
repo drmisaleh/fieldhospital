@@ -774,6 +774,16 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, String>> getOpdVisitReasons(List<String> encounterIds) async {
+    if (encounterIds.isEmpty) return const {};
+    final rows = await _db.rpc('opd_visit_reasons', params: {'p_encounter_ids': encounterIds});
+    return {
+      for (final r in rows as List)
+        (r as Map)['encounter_id'].toString(): r['reason'].toString(),
+    };
+  }
+
+  @override
   Future<OpdVisitState> restoreOpdVisit(String encounterId) async {
     try {
       final result = await _db.rpc('set_opd_visit_state', params: {

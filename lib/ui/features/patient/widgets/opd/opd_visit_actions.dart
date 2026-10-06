@@ -102,6 +102,31 @@ List<ClinicalService> missedOpdVisits(
   return missed;
 }
 
+/// How a wait stands against the clinic's limits.
+enum OpdWaitLevel { ok, long, tooLong }
+
+/// Waiting since arrival: long from [waitLong], too long from [waitTooLong].
+/// Ready for the doctor - roomed, the next step the doctor's - is held to
+/// the shorter [readyLong] and [readyTooLong]. Anything else is not waiting.
+const waitLong = Duration(minutes: 30);
+const waitTooLong = Duration(minutes: 60);
+const readyLong = Duration(minutes: 10);
+const readyTooLong = Duration(minutes: 20);
+
+OpdWaitLevel opdWaitLevel(ClinicalService visit, {DateTime? now}) {
+  final at = now ?? DateTime.now();
+  final (since, long, tooLong) = switch (visit.opdState) {
+    OpdVisitState.waiting => (visit.timestamp, waitLong, waitTooLong),
+    OpdVisitState.ready => (visit.readyAt!, readyLong, readyTooLong),
+    _ => (at, Duration.zero, Duration.zero),
+  };
+  if (long == Duration.zero) return OpdWaitLevel.ok;
+  final waited = at.difference(since);
+  if (waited >= tooLong) return OpdWaitLevel.tooLong;
+  if (waited >= long) return OpdWaitLevel.long;
+  return OpdWaitLevel.ok;
+}
+
 /// How long ago [since] was, as a clinic reads a wait: "8 min", "1 h 25 min".
 String opdWaitLabel(DateTime since, {DateTime? now}) {
   final d = (now ?? DateTime.now()).difference(since);

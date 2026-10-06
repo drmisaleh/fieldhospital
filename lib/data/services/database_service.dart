@@ -140,6 +140,11 @@ abstract class DatabaseService {
   /// Undoes a no-show or a cancellation, putting the visit back where it was.
   Future<OpdVisitState> restoreOpdVisit(String encounterId);
 
+  /// Why each of [encounterIds] came (opd_visit_reasons): the latest
+  /// non-empty chief complaint of its initialAssessment notes, by visit id.
+  /// A visit with none is left out.
+  Future<Map<String, String>> getOpdVisitReasons(List<String> encounterIds);
+
   Future<void> deleteEncounter(String encounterId);
 
   /// Signs outpatient visit [encounterId] off (sign_off_opd_visit): places
@@ -2789,6 +2794,22 @@ class MockDatabaseService implements DatabaseService {
     _encounters[idx] = next;
     _encounters.refresh();
     return next.opdState;
+  }
+
+  @override
+  Future<Map<String, String>> getOpdVisitReasons(List<String> encounterIds) async {
+    // As opd_visit_reasons.
+    final wanted = encounterIds.toSet();
+    final List<ClinicalEntry> entries = _clinicalEntries
+        .where((e) => wanted.contains(e.encounterId) && e.type == ClinicalEntryType.initialAssessment)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final reasons = <String, String>{};
+    for (final e in entries) {
+      final reason = e.initialAssessment?.chiefComplaint.trim() ?? '';
+      if (reason.isNotEmpty) reasons.putIfAbsent(e.encounterId, () => reason);
+    }
+    return reasons;
   }
 
   @override

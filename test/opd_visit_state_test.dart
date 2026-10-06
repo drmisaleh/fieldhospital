@@ -8,6 +8,7 @@
 // database, and the mock mirrors set_opd_visit_state (20261121100000).
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
@@ -224,6 +225,23 @@ void main() {
       },
     );
 
+    test('a wait is long, then too long; a ready patient sooner', () {
+      final arrived = _visit('w', at: _at);
+      expect(opdWaitLevel(arrived, now: _at.add(const Duration(minutes: 29))), OpdWaitLevel.ok);
+      expect(opdWaitLevel(arrived, now: _at.add(const Duration(minutes: 30))), OpdWaitLevel.long);
+      expect(opdWaitLevel(arrived, now: _at.add(const Duration(minutes: 60))), OpdWaitLevel.tooLong);
+
+      final ready = _visit('r', at: _at, ready: _at);
+      expect(opdWaitLevel(ready, now: _at.add(const Duration(minutes: 10))), OpdWaitLevel.long);
+      expect(opdWaitLevel(ready, now: _at.add(const Duration(minutes: 20))), OpdWaitLevel.tooLong);
+
+      // Being seen, or still to come, is not waiting.
+      final inRoom = _visit('i', at: _at, called: _at);
+      expect(opdWaitLevel(inRoom, now: _at.add(const Duration(hours: 3))), OpdWaitLevel.ok);
+      expect(opdWaitLevel(_visit('b', booked: true, at: _at), now: _at.add(const Duration(hours: 3))),
+          OpdWaitLevel.ok);
+    });
+
     test('a wait reads in minutes, then hours', () {
       expect(
         opdWaitLabel(_at, now: _at.add(const Duration(minutes: 8))),
@@ -425,6 +443,30 @@ void main() {
         () => db.setOpdVisitState(seen.id, OpdVisitState.cancelled, reason: 'Opened in error'),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('a visit\'s reason is its latest complaint that says something', () async {
+      final v = await add(_visit(''));
+      Future<void> complaint(String text, DateTime at) => db.addClinicalEntry(ClinicalEntry(
+            id: '',
+            encounterId: v.id,
+            patientId: 'p1',
+            type: ClinicalEntryType.initialAssessment,
+            authorId: 'u1',
+            authorName: 'Nurse',
+            authorRole: 'nurse',
+            createdAt: at,
+            initialAssessment: InitialAssessmentData(
+              chiefComplaint: text,
+              hpi: '',
+              pastMedicalHistory: '',
+              physicalExam: PhysicalExamData(generalAppearance: ''),
+            ),
+          ));
+      await complaint('Fever for 3 days', _at);
+      await complaint('Fever and cough', _at.add(const Duration(minutes: 10)));
+      await complaint('  ', _at.add(const Duration(minutes: 20)));
+      expect(await db.getOpdVisitReasons([v.id, 'none']), {v.id: 'Fever and cough'});
     });
 
     test('a signed-off visit and a non-OPD encounter are not moved', () async {

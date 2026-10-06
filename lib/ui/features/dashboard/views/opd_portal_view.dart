@@ -13,6 +13,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -50,6 +51,13 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
   DateTime _selectedDate = DateTime.now();
   String? _selectedClinicId; // null = All Clinics
   String? _lineFilter; // null = all, 'general' = on no service line
+  bool _mineOnly = false; // the visits the viewer is attending
+
+  /// Why each visit on screen came (opd_visit_reasons), by visit id; asked
+  /// again when the visits on screen change, or after two minutes.
+  Map<String, String> _reasons = const {};
+  String _reasonsKey = '';
+  DateTime _reasonsAt = DateTime(0);
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
@@ -77,6 +85,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
           _selectedClinicId = queryParams['clinicId'];
         }
         _lineFilter = queryParams['line'];
+        _mineOnly = queryParams['mine'] == '1';
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
           if (parsed != null) _selectedDate = parsed;
@@ -117,6 +126,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     if (_lineFilter != null) params['line'] = _lineFilter!;
     params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
     if (_searchQuery.isNotEmpty) params['q'] = _searchQuery;
+    if (_mineOnly) params['mine'] = '1';
     params['grouping'] = switch (_groupingMode) {
       OpdGroupingMode.groupByClinic => 'clinic',
       OpdGroupingMode.groupByDate => 'date',
@@ -207,8 +217,10 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
 
       // Every OPD visit the filters keep, on any day; the queue views take
       // their days from it, the missed list its no-shows.
+      final me = auth.user.value?.uid;
       final filtered = dashCtrl.allEncounters.where((e) {
         if (e.type != ServiceType.opd) return false;
+        if (_mineOnly && (me == null || e.attendingId != me)) return false;
         if (_lineFilter != null &&
             (e.serviceLineId ?? 'general') != _lineFilter) {
           return false;
@@ -247,6 +259,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
       final missed = filtered.where((v) => missedIds.contains(v.id)).toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       final showMissed = _groupingMode == OpdGroupingMode.missed;
+      _askReasons([...visits, ...missed]);
 
       int count(OpdVisitState s) => visits.where((v) => v.opdState == s).length;
 
@@ -284,6 +297,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   ready: count(OpdVisitState.ready),
                   inConsultation: count(OpdVisitState.inConsultation),
                   done: count(OpdVisitState.done),
+                  noShow: count(OpdVisitState.noShow),
+                  cancelled: count(OpdVisitState.cancelled),
                 ),
                 const SizedBox(height: AppSpacing.xxl),
                 if (visits.isEmpty)
@@ -457,6 +472,20 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilterChip(
+              key: const Key('opd-filter-mine'),
+              avatar: const Icon(LucideIcons.userCheck, size: AppDimensions.iconXs),
+              label: const Text('My patients'),
+              selected: _mineOnly,
+              onSelected: (on) {
+                setState(() => _mineOnly = on);
+                _updateUrl();
+              },
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
           AppSearchField(
             controller: _searchCtrl,
             hintText: 'Search patient name, ICRC ID, clinic or clinician…',
@@ -470,12 +499,33 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     );
   }
 
+  /// Asks for the reasons of [visits] when they are not the ones last asked
+  /// about, or those answers are two minutes old. The answer arrives after
+  /// this build; nothing observable changes here.
+  void _askReasons(List<ClinicalService> visits) {
+    final ids = [for (final v in visits) v.id]..sort();
+    final key = ids.join(',');
+    final stale = DateTime.now().difference(_reasonsAt) > const Duration(minutes: 2);
+    if (key == _reasonsKey && !stale) return;
+    _reasonsKey = key;
+    _reasonsAt = DateTime.now();
+    if (ids.isEmpty || !Get.isRegistered<DatabaseService>()) return;
+    Get.find<DatabaseService>().getOpdVisitReasons(ids).then((reasons) {
+      if (mounted && key == _reasonsKey) setState(() => _reasons = reasons);
+    }).catchError((Object _) {
+      // The board works without them; the next change asks again.
+      _reasonsKey = '';
+    });
+  }
+
   Widget _buildMetrics({
     required int booked,
     required int waiting,
     required int ready,
     required int inConsultation,
     required int done,
+    required int noShow,
+    required int cancelled,
   }) {
     final colors = context.colors;
     final tiles = [
@@ -509,14 +559,27 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         icon: opdVisitStateIcon(OpdVisitState.done),
         color: opdVisitStateHue(colors, OpdVisitState.done),
       ),
+      AppStatCard(
+        title: 'No-show',
+        value: '$noShow',
+        icon: opdVisitStateIcon(OpdVisitState.noShow),
+        color: opdVisitStateHue(colors, OpdVisitState.noShow),
+      ),
+      AppStatCard(
+        title: 'Cancelled',
+        value: '$cancelled',
+        icon: opdVisitStateIcon(OpdVisitState.cancelled),
+        color: opdVisitStateHue(colors, OpdVisitState.cancelled),
+      ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Four to a row: the queue as it stands, then how the day ended.
         final perRow =
             constraints.maxWidth / AppDimensions.textFactor(context) <
                 AppBreakpoints.phone
             ? 2
-            : tiles.length;
+            : 4;
         final rows = <Widget>[];
         for (var i = 0; i < tiles.length; i += perRow) {
           if (rows.isNotEmpty) rows.add(const SizedBox(height: AppSpacing.md));
@@ -774,6 +837,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                 child: _VisitCard(
                   visit: visit,
                   patient: patientsById[visit.patientId],
+                  reason: _reasons[visit.id],
                   showClinic: showClinic,
                   canEdit: canEdit,
                   writesPlans: Get.find<AuthController>().can(
@@ -796,6 +860,9 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
 class _VisitCard extends StatelessWidget {
   final ClinicalService visit;
   final Patient? patient;
+
+  /// Why the patient came, when the visit says (opd_visit_reasons).
+  final String? reason;
   final bool showClinic;
   final bool canEdit;
 
@@ -808,6 +875,7 @@ class _VisitCard extends StatelessWidget {
   const _VisitCard({
     required this.visit,
     required this.patient,
+    this.reason,
     required this.showClinic,
     required this.canEdit,
     this.writesPlans = true,
@@ -932,6 +1000,11 @@ class _VisitCard extends StatelessWidget {
                     ? context.text.cardTitle.copyWith(color: colors.textMuted)
                     : context.text.cardTitle,
               ),
+              if (patient != null)
+                Text(
+                  '${patient!.ageString} · ${patient!.gender.displayName}',
+                  style: context.text.caption,
+                ),
               OpdVisitStateBadge(state: state),
               if (patient != null && !finished)
                 AllergyBannerChip(patient: patient!, compact: true),
@@ -945,8 +1018,18 @@ class _VisitCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (reason != null && reason!.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              reason!.trim(),
+              key: Key('opd-visit-reason-${visit.id}'),
+              style: finished
+                  ? context.text.body.copyWith(color: colors.textMuted)
+                  : context.text.body,
+            ),
+          ],
           const SizedBox(height: AppSpacing.xs),
-          Text(opdVisitTimeLine(visit), style: context.text.caption),
+          _timeLine(context),
           if (steps.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
             Wrap(
@@ -957,6 +1040,35 @@ class _VisitCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+extension on _VisitCard {
+  /// The time line, amber once the wait is long and red once it is too
+  /// long (opdWaitLevel), with a clock so it is not read by colour alone.
+  Widget _timeLine(BuildContext context) {
+    final colors = context.colors;
+    final level = opdWaitLevel(visit);
+    final hue = switch (level) {
+      OpdWaitLevel.ok => null,
+      OpdWaitLevel.long => colors.warningStrong,
+      OpdWaitLevel.tooLong => colors.dangerStrong,
+    };
+    final line = Text(
+      opdVisitTimeLine(visit),
+      key: Key('opd-visit-time-${visit.id}'),
+      style: hue == null
+          ? context.text.caption
+          : context.text.caption.copyWith(color: hue, fontWeight: FontWeight.w600),
+    );
+    if (hue == null) return line;
+    return Row(
+      children: [
+        Icon(LucideIcons.alarmClock, size: AppDimensions.iconXs, color: hue),
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(child: line),
+      ],
     );
   }
 }
