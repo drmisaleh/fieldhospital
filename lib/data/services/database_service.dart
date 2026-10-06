@@ -100,15 +100,15 @@ abstract class DatabaseService {
   Future<String> addEncounter(ClinicalService encounter);
   Future<void> updateEncounter(ClinicalService encounter);
 
-  /// Sets the chart's own clinical modules, or clears them back to the
-  /// service line's when [modules] is null.
+  /// Sets the chart's clinical modules and why each is there ([sources],
+  /// keyed by module wire value, removals included).
   ///
-  /// Narrow on purpose. A whole-encounter update cannot express the clear -
-  /// `ClinicalService.toMap` drops nulls, so the column would silently keep
-  /// its old value - and it would also re-fire `encounters_sync_unit`, which
+  /// The only way a chart's modules change: a whole-encounter update leaves
+  /// them alone, so a stale copy of the row cannot undo a module somebody
+  /// else just added, and does not re-fire `encounters_sync_unit`, which
   /// watches the ward and service-line columns and re-derives `is_outlier`.
-  Future<void> setEncounterModules(
-      String encounterId, List<ClinicalModule>? modules);
+  Future<void> setEncounterModules(String encounterId,
+      List<ClinicalModule> modules, Map<String, ModuleSource> sources);
 
   /// Replaces the body-map findings on an encounter.
   ///
@@ -2906,12 +2906,12 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> setEncounterModules(
-      String encounterId, List<ClinicalModule>? modules) async {
+  Future<void> setEncounterModules(String encounterId,
+      List<ClinicalModule> modules, Map<String, ModuleSource> sources) async {
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) return;
-    _encounters[idx] = _encounters[idx]
-        .copyWith(modules: modules, clearModules: modules == null);
+    _encounters[idx] =
+        _encounters[idx].copyWith(modules: modules, moduleSources: sources);
   }
 
   @override
@@ -2928,10 +2928,16 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _encounters.indexWhere((e) => e.id == encounter.id);
     if (idx != -1) {
-      // The attending is not the app's to write here (set_encounter_attending).
+      // The attending is not the app's to write here (set_encounter_attending),
+      // nor the modules (setEncounterModules).
+      final stored = _encounters[idx];
       _encounters[idx] = ClinicalService.fromMap({
         ...encounter.toMap(),
-        'attendingId': _encounters[idx].attendingId,
+        'attendingId': stored.attendingId,
+        'modules': stored.modules == null
+            ? null
+            : ClinicalModule.toWire(stored.modules!),
+        'moduleSources': ModuleSource.toWireMap(stored.moduleSources),
       }, docId: encounter.id);
 
       // Update patient updatedAt

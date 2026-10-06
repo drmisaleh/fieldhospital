@@ -307,11 +307,39 @@ void main() {
 
       await tester.tap(find.text('Take off this chart'));
       await tester.pumpAndSettle();
-      expect((await tester.runAsync(() => stored(id!)))!.modules, isEmpty);
+      final after = (await tester.runAsync(() => stored(id!)))!;
+      expect(after.modules, isEmpty);
+      expect(after.moduleSources, {'physiotherapy': ModuleSource.removed},
+          reason: 'taken off, so neither the line nor a chip brings it back');
     });
 
-    testWidgets('names the line a chart can go back to following',
+    testWidgets(
+        "offers a line's changed modules, and applies them only when asked",
         (tester) async {
+      // Opened before Orthopaedics carried Physiotherapy.
+      final id = await tester.runAsync(() => db.addEncounter(_visit(
+          'e1', ServiceType.admission,
+          serviceLineId: 'sl-ortho', modules: const [])));
+      final encounter = (await tester.runAsync(() => stored(id!)))!;
+
+      await tester.pumpWidget(_app(EncounterModuleBar(
+        encounter: encounter,
+        patient: _patient(Gender.male),
+        canEdit: true,
+      )));
+
+      expect(find.text('Physiotherapy'), findsNothing,
+          reason: 'a change to the line does not reach the chart by itself');
+      expect(find.text('Orthopaedics: add Physiotherapy'), findsOneWidget);
+
+      await tester.tap(find.text('Orthopaedics: add Physiotherapy'));
+      await tester.pumpAndSettle();
+      final after = (await tester.runAsync(() => stored(id!)))!;
+      expect(after.modules, [ClinicalModule.physiotherapy]);
+      expect(after.moduleSources, {'physiotherapy': ModuleSource.line});
+    });
+
+    testWidgets('the offer can be waved away', (tester) async {
       await tester.pumpWidget(_app(EncounterModuleBar(
         encounter: _visit('e1', ServiceType.admission,
             serviceLineId: 'sl-ortho', modules: const []),
@@ -319,25 +347,27 @@ void main() {
         canEdit: true,
       )));
 
-      await tester.tap(find.text('Module'));
+      await tester.tap(find.byTooltip('Not now'));
       await tester.pumpAndSettle();
-      expect(find.text('Follow Orthopaedics again'), findsOneWidget);
+      expect(find.byKey(const Key('line-module-update')), findsNothing);
     });
 
-    testWidgets('offers no reset to a chart already following its line',
-        (tester) async {
+    testWidgets("a module's menu says why it is on the chart", (tester) async {
       await tester.pumpWidget(_app(EncounterModuleBar(
-        encounter:
-            _visit('e1', ServiceType.admission, serviceLineId: 'sl-ortho'),
+        encounter: _visit('e1', ServiceType.admission,
+                serviceLineId: 'sl-ortho',
+                modules: const [ClinicalModule.physiotherapy])
+            .copyWith(
+                moduleSources: const {'physiotherapy': ModuleSource.line}),
         patient: _patient(Gender.male),
         canEdit: true,
       )));
 
-      await tester.tap(find.text('Module'));
+      expect(find.byKey(const Key('line-module-update')), findsNothing,
+          reason: 'the chart already matches its line');
+      await tester.tap(find.text('Physiotherapy'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('again'), findsNothing);
-      expect(find.text('Burns'), findsOneWidget,
-          reason: 'what the chart could still take is listed');
+      expect(find.text('From the service line'), findsOneWidget);
     });
 
     testWidgets('a reader who cannot edit sees the modules and no controls',
@@ -359,8 +389,9 @@ void main() {
         EncounterModuleBar(
           encounter: _visit('e1', ServiceType.admission,
               serviceLineId: 'sl-ortho',
+              // No Physiotherapy, so the line's offer is on the bar too.
               modules: const [
-                ClinicalModule.physiotherapy,
+                ClinicalModule.burns,
                 ClinicalModule.stumpRevision,
                 ClinicalModule.trauma,
               ]),
@@ -371,6 +402,7 @@ void main() {
         width: 360,
       ));
       expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('line-module-update')), findsOneWidget);
     });
   });
 }

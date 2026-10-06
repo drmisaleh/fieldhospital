@@ -181,11 +181,13 @@ class PatientController extends GetxController {
 
   /// The clinical modules in force on [encounter].
   ///
-  /// The chart's own set when it has one - that is a decision, and it wins
-  /// outright. Otherwise the service line's, plus anything the patient's own
-  /// record already implies: a woman with a pregnancy on file gets the
-  /// maternity records whether or not anyone put her on the Maternity line,
-  /// which is how the chart has always behaved.
+  /// The chart's own set: resolved by the database when the chart was opened
+  /// and kept since (20261205200000), so a later change to the service line
+  /// never reaches back into it. Only a chart the database never resolved
+  /// (the in-memory test database) follows the line live, plus what the
+  /// patient's own record implies - a woman with a pregnancy on file gets
+  /// the maternity records whether or not anyone put her on the Maternity
+  /// line.
   ///
   /// An open stoma or stump pathway deliberately does NOT imply its module.
   /// A patient admitted with malaria who happens to carry a stoma should not
@@ -220,15 +222,14 @@ class PatientController extends GetxController {
 
   /// Modules worth offering on [encounter] that it does not already carry.
   ///
-  /// Empty once the chart has a set of its own: a decision the clinician has
-  /// already made is not re-litigated by a chip. Empty, too, for anything
-  /// waved away this session.
+  /// Never one a clinician took off this chart: that decision is not
+  /// re-litigated by a chip. Nor anything waved away this session.
   List<ClinicalModule> suggestedModulesFor(
       ClinicalService encounter, Patient patient) {
-    if (encounter.modules != null) return const [];
     final active = modulesFor(encounter, patient).toSet();
     return ClinicalModule.values.where((m) {
       if (active.contains(m)) return false;
+      if (encounter.moduleSources[m.wire] == ModuleSource.removed) return false;
       if (!m.definition.isOffered) return false;
       if (!m.definition.supportsService(encounter.type)) return false;
       if (!m.definition.availableFor(patient)) return false;
@@ -319,6 +320,75 @@ class PatientController extends GetxController {
 
   void dismissModuleSuggestion(String encounterId, ClinicalModule module) {
     dismissedModuleSuggestions.add(_suggestionKey(encounterId, module));
+  }
+
+  /// The service line's changed modules, waved away on [encounterId] for
+  /// this session. Kept with the suggestions, and for the same reason.
+  void dismissLineModuleUpdate(String encounterId) =>
+      dismissedModuleSuggestions.add('$encounterId:_line');
+
+  bool isLineModuleUpdateDismissed(String encounterId) =>
+      dismissedModuleSuggestions.contains('$encounterId:_line');
+
+  /// Why [module] is on [encounter], or null when it is not.
+  ModuleSource? moduleSourceOf(ClinicalService encounter, ClinicalModule module) {
+    final stored = encounter.moduleSources[module.wire];
+    if (stored != null && stored != ModuleSource.removed) return stored;
+    if (encounter.modules != null) {
+      // On the chart with no reason: written by a build that sent none.
+      return encounter.modules!.contains(module) ? ModuleSource.manual : null;
+    }
+    final line = serviceLineById(encounter.serviceLineId);
+    return (line?.capabilities.contains(module) ?? false)
+        ? ModuleSource.line
+        : ModuleSource.record;
+  }
+
+  /// What applying the service line's modules would change on [encounter]
+  /// now: the line's modules the chart lacks, and the ones the chart took
+  /// from a line that no longer carries them.
+  ///
+  /// Empty on a chart that matches its line, and on one that follows its
+  /// line live. This is how a change to a line in Settings, or a transfer
+  /// to another team, reaches a chart already open: offered, never imposed.
+  /// A module a clinician took off is not offered back - it can still be
+  /// added by hand - and nothing anybody added by hand is taken away.
+  ({List<ClinicalModule> adds, List<ClinicalModule> drops}) lineModuleUpdate(
+      ClinicalService encounter, Patient patient) {
+    clinicalModules.length;
+    final stored = encounter.modules;
+    final line = serviceLineById(encounter.serviceLineId);
+    if (stored == null || line == null) return (adds: const [], drops: const []);
+    bool usable(ClinicalModule m) =>
+        m.definition.isOffered &&
+        m.definition.supportsService(encounter.type) &&
+        m.definition.availableFor(patient);
+    final adds = line.capabilities
+        .where((m) =>
+            !stored.contains(m) &&
+            encounter.moduleSources[m.wire] != ModuleSource.removed &&
+            usable(m))
+        .toList();
+    final drops = stored
+        .where((m) =>
+            !line.capabilities.contains(m) &&
+            encounter.moduleSources[m.wire] == ModuleSource.line &&
+            usable(m))
+        .toList();
+    return (adds: adds, drops: drops);
+  }
+
+  /// Brings [encounter] in line with its service line's modules, as
+  /// [lineModuleUpdate] describes.
+  Future<void> applyLineModules(ClinicalService encounter, Patient patient) {
+    final update = lineModuleUpdate(encounter, patient);
+    final shown = modulesFor(encounter, patient);
+    return setEncounterModules(
+      encounter,
+      [...shown.where((m) => !update.drops.contains(m)), ...update.adds],
+      source: ModuleSource.line,
+      patient: patient,
+    );
   }
 
   ServiceLine? serviceLineById(String? id) {
@@ -995,21 +1065,57 @@ class PatientController extends GetxController {
   /// trigger that derives `is_outlier`.
   ///
   /// A set the chart already holds may name modules nobody can see here - a
-  /// switched-off one, or one this build does not know. Every caller builds
-  /// [modules] from what it can see, so those are carried over: taking a
-  /// visible module off must not silently take a hidden one with it.
+  /// switched-off one, one this build does not know, one the line brought
+  /// that does not run on this kind of visit. Every caller builds [modules]
+  /// from what it can see (on [patient]'s chart, when given), so those are
+  /// carried over: taking a visible module off must not silently take a
+  /// hidden one with it.
+  ///
+  /// A module added is recorded as coming from [source]; one taken off is
+  /// recorded as removed, so neither the line nor a suggestion brings it
+  /// back. The database writes the change to the audit trail.
   Future<void> setEncounterModules(
-      ClinicalService encounter, List<ClinicalModule>? modules) async {
-    if (modules != null) {
-      final chosen = modules;
-      final hidden = (encounter.modules ?? const <ClinicalModule>[])
-          .where((m) => !m.definition.isOffered && !chosen.contains(m));
-      modules = [...chosen, ...hidden];
+    ClinicalService encounter,
+    List<ClinicalModule> modules, {
+    ModuleSource source = ModuleSource.manual,
+    Patient? patient,
+  }) async {
+    final shown = patient != null
+        ? modulesFor(encounter, patient).toSet()
+        : null;
+    final hidden = (encounter.modules ?? const <ClinicalModule>[]).where((m) =>
+        !modules.contains(m) &&
+        (shown != null
+            ? !shown.contains(m)
+            : !m.definition.isOffered ||
+                !m.definition.supportsService(encounter.type)));
+    final next = [...modules, ...hidden];
+
+    final sources = Map<String, ModuleSource>.of(encounter.moduleSources);
+    for (final m in modules) {
+      // On a chart that followed its line live, what it already showed came
+      // from the line or the record, not from this call.
+      final had = sources[m.wire] ??
+          (encounter.modules == null && (shown?.contains(m) ?? false)
+              ? moduleSourceOf(encounter, m)
+              : null);
+      sources[m.wire] =
+          (had == null || had == ModuleSource.removed) ? source : had;
     }
+    for (final key in sources.keys.toList()) {
+      if (!next.any((m) => m.wire == key)) sources[key] = ModuleSource.removed;
+    }
+    // A chart that followed its line live: what it showed and lost is a
+    // removal too, or the next read would put it straight back.
+    if (encounter.modules == null && patient != null) {
+      for (final m in modulesFor(encounter, patient)) {
+        if (!next.contains(m)) sources[m.wire] = ModuleSource.removed;
+      }
+    }
+
     try {
-      await _patientRepo.setEncounterModules(encounter.id, modules);
-      final updated =
-          encounter.copyWith(modules: modules, clearModules: modules == null);
+      await _patientRepo.setEncounterModules(encounter.id, next, sources);
+      final updated = encounter.copyWith(modules: next, moduleSources: sources);
       final encIdx = allEncounters.indexWhere((e) => e.id == encounter.id);
       if (encIdx != -1) {
         allEncounters[encIdx] = updated;

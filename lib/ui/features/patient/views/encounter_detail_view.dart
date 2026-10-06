@@ -1023,6 +1023,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 onAdd: () => patientCtrl.setEncounterModules(
                                   encounter,
                                   [...modules, missingModule],
+                                  patient: activePatient,
                                 ),
                                 onDismiss: () => setState(
                                   () => _dismissedModuleNotice = widget.tab,

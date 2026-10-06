@@ -3,10 +3,11 @@
 // and let a chart carry a set of its own that overrides the line - which is
 // how a module is attached to one visit without moving the patient's team.
 //
-// These tests defend the three things that are easy to get wrong: that a row
-// written before the migration still reads, that an empty override is a
-// decision rather than an absence, and that clearing an override really does
-// go back to following the line.
+// These tests defend the things that are easy to get wrong: that a row
+// written before the migration still reads, that an empty set is a decision
+// rather than an absence, and - since a chart keeps the modules it was opened
+// with (20261205200000) - that a change to its line is offered, never
+// imposed, and that a module taken off stays off.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -308,11 +309,19 @@ void main() {
       );
     });
 
-    test('a chart that has already chosen is offered nothing', () {
+    test('a module taken off the chart is not offered back', () {
+      final woman = _patient(Gender.female);
+      expect(ctrl.suggestedModulesFor(_encounter(modules: const []), woman),
+          contains(ClinicalModule.maternity),
+          reason: 'a chart with a set of its own is still told what fits');
       expect(
         ctrl.suggestedModulesFor(
-            _encounter(modules: const []), _patient(Gender.female)),
+          _encounter(modules: const []).copyWith(
+              moduleSources: const {'maternity': ModuleSource.removed}),
+          woman,
+        ),
         isEmpty,
+        reason: 'but a clinician who took it off has decided',
       );
     });
 
@@ -338,35 +347,160 @@ void main() {
     });
   });
 
-  group('Clearing a chart back to its service line', () {
-    test('goes through the narrow writer, which can express a null', () async {
+  group('A chart keeps its modules', () {
+    late MockDatabaseService db;
+    late PatientController ctrl;
+    final man = _patient(Gender.male);
+
+    ClinicalService frozen(String line, List<ClinicalModule> modules,
+            [Map<String, ModuleSource>? sources]) =>
+        _encounter(serviceLineId: line, modules: modules).copyWith(
+            moduleSources: sources ??
+                {for (final m in modules) m.wire: ModuleSource.line});
+
+    Future<ClinicalService> stored(String id) async =>
+        (await db.getAllEncountersStream().first).firstWhere((e) => e.id == id);
+
+    setUp(() async {
       Get.reset();
-      final db = MockDatabaseService();
+      db = MockDatabaseService();
       Get.put<DatabaseService>(db);
-      final ctrl = Get.put(PatientController(PatientRepository(db)));
+      ctrl = Get.put(PatientController(PatientRepository(db)));
       await _seedLines(db, [
-        _line('sl-mat', 'Maternity',
-            capabilities: const [ClinicalModule.maternity]),
+        _line('sl-ortho', 'Orthopaedics', capabilities: const [
+          ClinicalModule.trauma,
+          ClinicalModule.physiotherapy,
+        ]),
+        _line('sl-surg', 'General Surgery',
+            capabilities: const [ClinicalModule.burns]),
       ]);
+    });
 
-      final woman = _patient(Gender.female);
-      final id = await db.addEncounter(_encounter(serviceLineId: 'sl-mat'));
-      Future<ClinicalService> stored() async =>
-          (await db.getAllEncountersStream().first)
-              .firstWhere((e) => e.id == id);
+    tearDown(Get.reset);
 
-      await ctrl.setEncounterModules(await stored(), const []);
-      expect((await stored()).modules, isEmpty,
-          reason: 'an empty override is a decision and must be stored');
+    test('a change to the line does not reach a chart already open', () async {
+      final chart = frozen('sl-ortho', const [ClinicalModule.trauma]);
+      expect(ctrl.modulesFor(chart, man), [ClinicalModule.trauma],
+          reason: 'the line now also carries Physiotherapy, but this chart '
+              'was opened before it did');
+      final update = ctrl.lineModuleUpdate(chart, man);
+      expect(update.adds, [ClinicalModule.physiotherapy]);
+      expect(update.drops, isEmpty);
+    });
 
-      await ctrl.setEncounterModules(await stored(), null);
-      final reset = await stored();
-      expect(reset.modules, isNull,
-          reason: 'toMap strips nulls, so only the narrow writer can do this');
-      expect(ctrl.modulesFor(reset, woman), [ClinicalModule.maternity],
-          reason: 'and it must really go back to following the line');
+    test('a chart that matches its line is offered nothing', () {
+      final chart = frozen('sl-ortho',
+          const [ClinicalModule.trauma, ClinicalModule.physiotherapy]);
+      final update = ctrl.lineModuleUpdate(chart, man);
+      expect(update.adds, isEmpty);
+      expect(update.drops, isEmpty);
+    });
 
-      Get.reset();
+    test('a transfer offers the new line, and keeps what was added by hand',
+        () {
+      final chart = frozen(
+        'sl-surg',
+        const [ClinicalModule.trauma, ClinicalModule.mhpss],
+        const {'trauma': ModuleSource.line, 'mhpss': ModuleSource.manual},
+      );
+      final update = ctrl.lineModuleUpdate(chart, man);
+      expect(update.adds, [ClinicalModule.burns]);
+      expect(update.drops, [ClinicalModule.trauma],
+          reason: 'Trauma came from the old line; MHPSS was a clinician\'s '
+              'decision and is never taken away by a line');
+    });
+
+    test('a module taken off is not offered back by the line', () {
+      final chart = frozen(
+        'sl-ortho',
+        const [ClinicalModule.trauma],
+        const {
+          'trauma': ModuleSource.line,
+          'physiotherapy': ModuleSource.removed,
+        },
+      );
+      expect(ctrl.lineModuleUpdate(chart, man).adds, isEmpty);
+    });
+
+    test('applying the line records where each module came from', () async {
+      final id = await db.addEncounter(frozen(
+        'sl-surg',
+        const [ClinicalModule.trauma, ClinicalModule.mhpss],
+        const {'trauma': ModuleSource.line, 'mhpss': ModuleSource.manual},
+      ));
+      await ctrl.applyLineModules(await stored(id), man);
+
+      final after = await stored(id);
+      expect(after.modules,
+          unorderedEquals(const [ClinicalModule.mhpss, ClinicalModule.burns]));
+      expect(after.moduleSources, {
+        'mhpss': ModuleSource.manual,
+        'burns': ModuleSource.line,
+        'trauma': ModuleSource.removed,
+      });
+    });
+
+    test('taking one off is recorded, and an empty set is stored', () async {
+      final id = await db
+          .addEncounter(frozen('sl-ortho', const [ClinicalModule.trauma]));
+      await ctrl.setEncounterModules(await stored(id), const [],
+          patient: man);
+
+      final after = await stored(id);
+      expect(after.modules, isEmpty,
+          reason: 'an empty set is a decision and must be stored');
+      expect(after.moduleSources, {'trauma': ModuleSource.removed});
+    });
+
+    test('an accepted suggestion says so', () async {
+      final id = await db
+          .addEncounter(frozen('sl-ortho', const [ClinicalModule.trauma]));
+      await ctrl.setEncounterModules(
+        await stored(id),
+        const [ClinicalModule.trauma, ClinicalModule.mhpss],
+        source: ModuleSource.suggested,
+        patient: man,
+      );
+
+      final after = await stored(id);
+      expect(ctrl.moduleSourceOf(after, ClinicalModule.trauma),
+          ModuleSource.line);
+      expect(ctrl.moduleSourceOf(after, ClinicalModule.mhpss),
+          ModuleSource.suggested);
+    });
+
+    test('a module the line brought but this visit does not show is kept',
+        () async {
+      // Trauma is not outpatient work: an OPD chart on Orthopaedics holds it
+      // without showing it. Adding a module from what is shown must not
+      // quietly record it as taken off.
+      final id = await db.addEncounter(
+          frozen('sl-ortho', const [ClinicalModule.trauma])
+              .copyWith(type: ServiceType.opd));
+      final chart = await stored(id);
+      expect(ctrl.modulesFor(chart, man), isEmpty);
+
+      await ctrl.setEncounterModules(chart, const [ClinicalModule.mhpss],
+          patient: man);
+      final after = await stored(id);
+      expect(after.modules,
+          unorderedEquals(const [ClinicalModule.mhpss, ClinicalModule.trauma]));
+      expect(after.moduleSources['trauma'], ModuleSource.line);
+    });
+
+    test('a whole-row update leaves the modules alone', () async {
+      final id = await db
+          .addEncounter(frozen('sl-ortho', const [ClinicalModule.trauma]));
+      final stale = await stored(id);
+      await ctrl.setEncounterModules(
+          stale, const [ClinicalModule.trauma, ClinicalModule.mhpss],
+          patient: man);
+
+      await db.updateEncounter(stale.copyWith(bedNumber: '4'));
+      expect((await stored(id)).modules,
+          unorderedEquals(const [ClinicalModule.trauma, ClinicalModule.mhpss]),
+          reason: 'a stale copy of the row must not undo a module somebody '
+              'else just added');
     });
   });
 

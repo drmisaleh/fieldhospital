@@ -12,8 +12,12 @@ import '../../controllers/patient_controller.dart';
 ///
 /// One widget for the full chart, the OPD sheet and the ER board, so a module
 /// is added, offered, taken off and put back the same way wherever the chart
-/// is open. It used to be three: only the full chart offered suggestions or
-/// let a chart follow its service line again.
+/// is open.
+///
+/// A chart keeps the modules it was opened with (20261205200000). When its
+/// service line's modules have moved on since - edited in Settings, or the
+/// patient transferred to another team - the bar offers the change; it never
+/// makes it by itself.
 ///
 /// Tapping a module opens a menu rather than removing it. Taking one off
 /// loses nothing - every note and vital stays - but a tab vanishing under a
@@ -72,12 +76,20 @@ class EncounterModuleBar extends StatelessWidget {
           ? ctrl.suggestedModulesFor(encounter, patient)
           : const <ClinicalModule>[];
       final addable = addableModules(encounter, patient, modules);
-      final canReset = encounter.modules != null;
-      final showMenu = canEdit && (addable.isNotEmpty || canReset);
+      final showMenu = canEdit && addable.isNotEmpty;
+      final line = ctrl.serviceLineById(encounter.serviceLineId);
+      final update = canEdit &&
+              line != null &&
+              !ctrl.isLineModuleUpdateDismissed(encounter.id)
+          ? ctrl.lineModuleUpdate(encounter, patient)
+          : null;
+      final hasUpdate = update != null &&
+          (update.adds.isNotEmpty || update.drops.isNotEmpty);
 
       if (leading.isEmpty &&
           modules.isEmpty &&
           suggestions.isEmpty &&
+          !hasUpdate &&
           !showMenu) {
         return const SizedBox.shrink();
       }
@@ -91,52 +103,93 @@ class EncounterModuleBar extends StatelessWidget {
           for (final m in modules)
             _ModuleChip(
               module: m,
+              reason: sourceLabel(ctrl.moduleSourceOf(encounter, m)),
               onOpen: onOpen == null ? null : () => onOpen!(m),
               onRemove: canEdit
                   ? () => ctrl.setEncounterModules(
                         encounter,
                         modules.where((other) => other != m).toList(),
+                        patient: patient,
                       )
                   : null,
             ),
           for (final m in suggestions)
-            _SuggestionChip(
-              module: m,
-              onAccept: () =>
-                  ctrl.setEncounterModules(encounter, [...modules, m]),
+            _OfferChip(
+              icon: m.definition.icon,
+              color: m.definition.accent,
+              label: 'Suggested: Add ${m.definition.displayName}',
+              tooltip: m.definition.description,
+              onAccept: () => ctrl.setEncounterModules(
+                encounter,
+                [...modules, m],
+                source: ModuleSource.suggested,
+                patient: patient,
+              ),
               onDismiss: () => ctrl.dismissModuleSuggestion(encounter.id, m),
+            ),
+          if (hasUpdate && line != null)
+            _OfferChip(
+              key: const Key('line-module-update'),
+              icon: LucideIcons.refreshCw,
+              color: line.displayColor ?? context.colors.textMuted,
+              label: lineUpdateLabel(line.name, update.adds, update.drops),
+              tooltip: '${line.name} has changed its modules since this '
+                  'chart was opened. Nothing recorded is lost.',
+              onAccept: () => ctrl.applyLineModules(encounter, patient),
+              onDismiss: () => ctrl.dismissLineModuleUpdate(encounter.id),
             ),
           if (showMenu)
             _AddModuleMenu(
               addable: addable,
-              resetLabel: canReset
-                  ? _resetLabel(ctrl.serviceLineById(encounter.serviceLineId)
-                      ?.name)
-                  : null,
-              onAdd: (m) =>
-                  ctrl.setEncounterModules(encounter, [...modules, m]),
-              onReset: () => ctrl.setEncounterModules(encounter, null),
+              onAdd: (m) => ctrl.setEncounterModules(
+                encounter,
+                [...modules, m],
+                patient: patient,
+              ),
             ),
         ],
       );
     });
   }
 
-  /// A chart on a line goes back to that line's modules; one on no line goes
-  /// back to what the patient's own record brings (a pregnancy).
-  static String _resetLabel(String? lineName) => lineName == null
-      ? 'Back to the default modules'
-      : 'Follow $lineName again';
+  /// Why a module is on the chart, in the words its menu shows.
+  static String? sourceLabel(ModuleSource? source) => switch (source) {
+        ModuleSource.line => 'From the service line',
+        ModuleSource.record => 'From the patient record',
+        ModuleSource.suggested => 'Added from a suggestion',
+        ModuleSource.manual => 'Added on this chart',
+        ModuleSource.removed || null => null,
+      };
+
+  /// The offer to bring a chart in line with its service line, e.g.
+  /// "Orthopaedics: add Physiotherapy, take off Trauma".
+  static String lineUpdateLabel(String lineName, List<ClinicalModule> adds,
+      List<ClinicalModule> drops) {
+    String names(List<ClinicalModule> ms) =>
+        ms.map((m) => m.definition.displayName).join(', ');
+    return '$lineName: ${[
+      if (adds.isNotEmpty) 'add ${names(adds)}',
+      if (drops.isNotEmpty) 'take off ${names(drops)}',
+    ].join(', ')}';
+  }
 }
 
 enum _ModuleAction { open, remove }
 
 class _ModuleChip extends StatelessWidget {
   final ClinicalModule module;
+
+  /// Why it is on the chart, shown at the top of its menu.
+  final String? reason;
   final VoidCallback? onOpen;
   final VoidCallback? onRemove;
 
-  const _ModuleChip({required this.module, this.onOpen, this.onRemove});
+  const _ModuleChip({
+    required this.module,
+    this.reason,
+    this.onOpen,
+    this.onRemove,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -162,6 +215,11 @@ class _ModuleChip extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
+        if (reason != null)
+          PopupMenuItem(
+            enabled: false,
+            child: _MenuRow(icon: LucideIcons.info, title: reason!),
+          ),
         if (onOpen != null)
           PopupMenuItem(
             value: _ModuleAction.open,
@@ -185,34 +243,41 @@ class _ModuleChip extends StatelessWidget {
   }
 }
 
-/// An offer, not a decision: tapping it attaches, the cross says not now.
-/// Either way it is gone for this chart for the rest of the session.
-class _SuggestionChip extends StatelessWidget {
-  final ClinicalModule module;
+/// An offer, not a decision: a suggested module, or the service line's
+/// changed modules. Tapping it accepts, the cross says not now. Either way it
+/// is gone for this chart for the rest of the session.
+class _OfferChip extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String tooltip;
   final VoidCallback onAccept;
   final VoidCallback onDismiss;
 
-  const _SuggestionChip({
-    required this.module,
+  const _OfferChip({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.tooltip,
     required this.onAccept,
     required this.onDismiss,
   });
 
   @override
   Widget build(BuildContext context) {
-    final def = module.definition;
     final muted = context.colors.textMuted;
     return Container(
       decoration: BoxDecoration(
         borderRadius: AppRadius.badgeAll,
-        border: Border.all(color: AppColors.tintBorder(def.accent)),
+        border: Border.all(color: AppColors.tintBorder(color)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: Tooltip(
-              message: def.description,
+              message: tooltip,
               child: InkWell(
                 borderRadius: AppRadius.badgeAll,
                 onTap: onAccept,
@@ -221,12 +286,11 @@ class _SuggestionChip extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(def.icon,
-                          size: AppDimensions.iconXs, color: def.accent),
+                      Icon(icon, size: AppDimensions.iconXs, color: color),
                       const SizedBox(width: AppSpacing.xs),
                       Flexible(
                         child: Text(
-                          'Suggested: Add ${def.displayName}',
+                          label,
                           style: AppTypography.badge.copyWith(color: muted),
                         ),
                       ),
@@ -256,30 +320,17 @@ class _SuggestionChip extends StatelessWidget {
 
 class _AddModuleMenu extends StatelessWidget {
   final List<ClinicalModule> addable;
-
-  /// The reset item's label, or null when the chart already follows its
-  /// line and there is nothing to go back to.
-  final String? resetLabel;
   final ValueChanged<ClinicalModule> onAdd;
-  final VoidCallback onReset;
 
-  const _AddModuleMenu({
-    required this.addable,
-    required this.resetLabel,
-    required this.onAdd,
-    required this.onReset,
-  });
+  const _AddModuleMenu({required this.addable, required this.onAdd});
 
   @override
   Widget build(BuildContext context) {
-    // A module goes by its wire value. PopupMenuButton treats a null pick as
-    // a dismissal, so the reset item needs a value of its own.
-    const reset = '_follow-the-line';
+    // A module goes by its wire value.
     return PopupMenuButton<String>(
       tooltip: 'Add a clinical module to this chart',
       position: PopupMenuPosition.under,
       onSelected: (value) {
-        if (value == reset) return onReset();
         final m = ClinicalModule.fromWire(value);
         if (m != null) onAdd(m);
       },
@@ -294,13 +345,6 @@ class _AddModuleMenu extends StatelessWidget {
               subtitle: m.definition.description,
             ),
           ),
-        if (resetLabel != null) ...[
-          if (addable.isNotEmpty) const PopupMenuDivider(),
-          PopupMenuItem<String>(
-            value: reset,
-            child: _MenuRow(icon: LucideIcons.rotateCcw, title: resetLabel!),
-          ),
-        ],
       ],
       child: AppBadge(
         label: 'Module',

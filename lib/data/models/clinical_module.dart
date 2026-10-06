@@ -186,6 +186,50 @@ enum ModulePage {
 /// with no pathway documents only the visit in front of you.
 enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy, mhpss, fracture }
 
+/// Why a module is on a chart, as `encounters.module_sources` holds it
+/// (20261205200000). The database keeps it consistent with the chart's
+/// modules, so an older build that writes the modules alone cannot leave
+/// one without a reason.
+enum ModuleSource {
+  /// The service line's default when the chart was opened.
+  line,
+
+  /// The patient's own record: a pregnancy on file.
+  record,
+
+  /// A suggestion the clinician accepted.
+  suggested,
+
+  /// Added by hand.
+  manual,
+
+  /// Taken off by a clinician. Not offered again on this chart, and not put
+  /// back by the line or the record.
+  removed;
+
+  String get wire => name;
+
+  static ModuleSource? fromWire(Object? raw) {
+    for (final s in values) {
+      if (s.wire == raw) return s;
+    }
+    return null;
+  }
+
+  /// Keyed by module wire value, so a module this build does not know keeps
+  /// its reason through a save.
+  static Map<String, ModuleSource> parseMap(dynamic raw) {
+    if (raw is! Map) return const {};
+    return {
+      for (final e in raw.entries)
+        if (fromWire(e.value) case final source?) e.key.toString(): source,
+    };
+  }
+
+  static Map<String, String> toWireMap(Map<String, ModuleSource> sources) =>
+      {for (final e in sources.entries) e.key: e.value.wire};
+}
+
 /// The facts a suggestion may consult. Deliberately plain booleans rather
 /// than the models they came from: it keeps this file free of service lines
 /// and pathways, and keeps the predicates pure and trivially testable.

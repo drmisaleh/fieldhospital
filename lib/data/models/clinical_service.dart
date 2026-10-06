@@ -285,18 +285,24 @@ class ClinicalService {
   /// the owning service line's ward.
   final bool isOutlier;
 
-  /// The clinician's own choice of clinical modules for this chart.
+  /// The clinical modules on this chart.
   ///
-  /// Null means "whatever the service line carries", which is every chart
-  /// until somebody decides otherwise. A list - the empty one included - is a
-  /// decision, and it overrides the line. That is what lets a module be put
-  /// away without taking the patient off the team, and what lets a general
-  /// patient be given one their line has never heard of.
+  /// Resolved by the database when the chart is opened - the service line's
+  /// modules, and Maternity for a woman with a pregnancy on file - and kept:
+  /// a later change to the line does not reach a chart already open, still
+  /// less a signed one (20261205200000). Null only on a chart that never
+  /// passed through that trigger (the in-memory test database); it follows
+  /// the line live, as every chart used to.
   ///
   /// Separate from [serviceLineId] on purpose: a module is a lens on the
   /// record, not a team, and detaching one hides its tab without touching a
   /// single note, vital or order taken during the visit.
   final List<ClinicalModule>? modules;
+
+  /// Why each module is on the chart, keyed by module wire value; a
+  /// [ModuleSource.removed] entry is one a clinician took off. Written with
+  /// [modules] through setEncounterModules, never by a whole-row update.
+  final Map<String, ModuleSource> moduleSources;
 
   /// The active MCI (Mass Casualty Incident) this encounter was admitted under.
   final String? mciIncidentId;
@@ -365,6 +371,7 @@ class ClinicalService {
     this.serviceLineId,
     this.isOutlier = false,
     this.modules,
+    this.moduleSources = const {},
     this.mciIncidentId,
     this.mciEventId,
     this.casualtyTag,
@@ -455,6 +462,7 @@ class ClinicalService {
     String? serviceLineId,
     bool? isOutlier,
     List<ClinicalModule>? modules,
+    Map<String, ModuleSource>? moduleSources,
     String? mciIncidentId,
     String? mciEventId,
     String? casualtyTag,
@@ -520,6 +528,7 @@ class ClinicalService {
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       isOutlier: isOutlier ?? this.isOutlier,
       modules: clearModules ? null : (modules ?? this.modules),
+      moduleSources: moduleSources ?? this.moduleSources,
       anatomicalInjuries: anatomicalInjuries ?? this.anatomicalInjuries,
       mciIncidentId: clearMciIncidentId ? null : (mciIncidentId ?? this.mciIncidentId),
       mciEventId: clearMciEventId ? null : (mciEventId ?? this.mciEventId),
@@ -584,10 +593,13 @@ class ClinicalService {
       'anatomicalInjuries': anatomicalInjuries == null
           ? null
           : AnatomicalInjury.toWire(anatomicalInjuries!),
-      // Null is stripped below, which is correct for an insert or a whole-row
-      // update: it must not clobber an override somebody else set. Clearing
-      // one back to the service line goes through setEncounterModules.
+      // Sent on an insert only (the Supabase service drops both from a
+      // whole-row update): a chart's modules change through
+      // setEncounterModules, so a stale copy of the row cannot undo a
+      // module somebody else just added.
       'modules': modules == null ? null : ClinicalModule.toWire(modules!),
+      'moduleSources':
+          moduleSources.isEmpty ? null : ModuleSource.toWireMap(moduleSources),
     };
     map.removeWhere((key, value) => value == null);
     return map;
@@ -639,9 +651,11 @@ class ClinicalService {
       anatomicalInjuries: AnatomicalInjury.parseNullableList(
         map['anatomicalInjuries'] ?? map['anatomical_injuries'],
       ),
-      // An absent key and a null value both mean "no choice made"; an empty
-      // array is a choice, and must not collapse into null.
+      // An empty array is a chart with no modules, and must not collapse
+      // into null (a chart the database never resolved).
       modules: ClinicalModule.parseNullableList(map['modules']),
+      moduleSources:
+          ModuleSource.parseMap(map['moduleSources'] ?? map['module_sources']),
     );
   }
 }

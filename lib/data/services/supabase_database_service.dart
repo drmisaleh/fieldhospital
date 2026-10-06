@@ -690,13 +690,17 @@ class SupabaseDatabaseService implements DatabaseService {
     'readyAt',
     'opdRoom',
     'noShowAt',
+    'modules',
+    'moduleSources',
   };
 
   /// An insert may name the attending (the booking dialog does); the
   /// server's guard checks they write plans, or names the creator. After
-  /// that it changes only through set_encounter_attending.
+  /// that it changes only through set_encounter_attending. The same for the
+  /// modules: an insert may name them (left out, the database resolves the
+  /// line's), and after that only setEncounterModules changes them.
   static final Set<String> _encounterInsertReadOnly =
-      _encounterReadOnly.difference({'attendingId'});
+      _encounterReadOnly.difference({'attendingId', 'modules', 'moduleSources'});
 
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
@@ -718,15 +722,16 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> setEncounterModules(
     String encounterId,
-    List<ClinicalModule>? modules,
+    List<ClinicalModule> modules,
+    Map<String, ModuleSource> sources,
   ) async {
-    // Built by hand rather than from toMap, which strips nulls: sending an
-    // explicit null is the whole point, it is how a chart goes back to
-    // following its service line.
+    // encounters_take_modules makes the two agree and encounters_audit_modules
+    // records the change, whoever wrote it.
     await _db
         .from('encounters')
         .update({
-          'modules': modules == null ? null : ClinicalModule.toWire(modules),
+          'modules': ClinicalModule.toWire(modules),
+          'module_sources': ModuleSource.toWireMap(sources),
         })
         .eq('id', encounterId);
   }
