@@ -12,6 +12,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/models/opd_wait_report.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
@@ -31,6 +32,9 @@ enum OpdGroupingMode {
 
   /// Bookings nobody kept, to rebook or close: the clinic's recall list.
   missed,
+
+  /// How long patients waited, a week at a time, overall and per clinic.
+  waits,
 }
 
 /// How far back the missed list looks.
@@ -98,6 +102,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
           _groupingMode = OpdGroupingMode.groupByDate;
         } else if (queryParams['grouping'] == 'missed') {
           _groupingMode = OpdGroupingMode.missed;
+        } else if (queryParams['grouping'] == 'waits') {
+          _groupingMode = OpdGroupingMode.waits;
         } else if (queryParams['grouping'] == 'clinic') {
           _groupingMode = OpdGroupingMode.groupByClinic;
         }
@@ -131,6 +137,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
       OpdGroupingMode.groupByClinic => 'clinic',
       OpdGroupingMode.groupByDate => 'date',
       OpdGroupingMode.missed => 'missed',
+      OpdGroupingMode.waits => 'waits',
     };
     context.replace(
       Uri(path: Routes.OPD_PORTAL, queryParameters: params).toString(),
@@ -290,6 +297,8 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
               const SizedBox(height: AppSpacing.xl),
               if (showMissed)
                 ..._buildMissed(context, missed, patientsById, canEdit)
+              else if (_groupingMode == OpdGroupingMode.waits)
+                ..._buildWaits(context, visits, configuredClinics, from, to)
               else ...[
                 _buildMetrics(
                   booked: count(OpdVisitState.booked),
@@ -364,6 +373,11 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                     value: OpdGroupingMode.groupByDate,
                     label: 'Week by Date',
                     icon: LucideIcons.calendarDays,
+                  ),
+                  const AppTabItem(
+                    value: OpdGroupingMode.waits,
+                    label: 'Waits',
+                    icon: LucideIcons.timer,
                   ),
                   AppTabItem(
                     value: OpdGroupingMode.missed,
@@ -572,9 +586,14 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         color: opdVisitStateHue(colors, OpdVisitState.cancelled),
       ),
     ];
+    // Four to a row: the queue as it stands, then how the day ended.
+    return _tileGrid(tiles);
+  }
+
+  /// [tiles] four to a row, two on a phone, each row as tall as its tallest.
+  Widget _tileGrid(List<Widget> tiles) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Four to a row: the queue as it stands, then how the day ended.
         final perRow =
             constraints.maxWidth / AppDimensions.textFactor(context) <
                 AppBreakpoints.phone
@@ -599,6 +618,91 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         }
         return Column(children: rows);
       },
+    );
+  }
+
+  // ── How long patients waited ──────────────────────────────────────────
+  List<Widget> _buildWaits(
+    BuildContext context,
+    List<ClinicalService> visits,
+    List<OutpatientClinic> configuredClinics,
+    DateTime from,
+    DateTime to,
+  ) {
+    final period = 'Week of ${DateFormat('MMM d').format(from)} – '
+        '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
+    final overall = OpdWaitReport.of(visits);
+    if (overall.arrived == 0 && overall.missed == 0) {
+      return [
+        AppEmptyState.card(
+          icon: LucideIcons.timer,
+          title: 'No Visits That Week',
+          message: 'Nobody was checked in at the clinics shown in the $period.',
+        ),
+      ];
+    }
+    final byClinic = <String?, List<ClinicalService>>{};
+    for (final v in visits) {
+      byClinic.putIfAbsent(v.clinicId, () => []).add(v);
+    }
+    return [
+      _waitsCard(context, 'All clinics shown', period, overall, key: const Key('opd-waits-all')),
+      for (final clinic in configuredClinics)
+        if (byClinic[clinic.id] case final list?)
+          _waitsCard(context, clinic.name, period, OpdWaitReport.of(list),
+              key: Key('opd-waits-${clinic.id}')),
+    ];
+  }
+
+  Widget _waitsCard(
+    BuildContext context,
+    String title,
+    String period,
+    OpdWaitReport r, {
+    Key? key,
+  }) {
+    final colors = context.colors;
+    String span(Duration? d) {
+      if (d == null) return '–';
+      if (d.inMinutes < 60) return '${d.inMinutes} min';
+      final m = d.inMinutes % 60;
+      return m == 0 ? '${d.inHours} h' : '${d.inHours} h $m min';
+    }
+
+    Widget tile(String name, IconData icon, OpdWaitStat s) => AppStatCard(
+          title: name,
+          value: span(s.median),
+          icon: icon,
+          color: colors.accent,
+          subtitle: s.count == 0
+              ? 'No visits yet'
+              : '9 in 10 within ${span(s.p90)} · ${s.count} visit${s.count == 1 ? '' : 's'}',
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: AppCard(
+        key: key,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppSectionHeader(title: title, icon: LucideIcons.timer, tintTitle: false),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '$period · median times. ${r.arrived} arrived · ${r.seen} seen · '
+              '${r.signedOff} signed off · ${r.leftUnseen} left unseen · ${r.missed} missed.',
+              style: context.text.caption,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _tileGrid([
+              tile('Arrival to doctor', LucideIcons.hourglass, r.toDoctor),
+              tile('With the doctor', LucideIcons.stethoscope, r.withDoctor),
+              tile('Arrival to sign-off', LucideIcons.clock, r.total),
+              tile('Arrival to ready', opdVisitStateIcon(OpdVisitState.ready), r.toReady),
+            ]),
+          ],
+        ),
+      ),
     );
   }
 
