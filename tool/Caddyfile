@@ -1,0 +1,38 @@
+# The app and Supabase behind one HTTPS address, as on a field server.
+#
+#     EMR_HOST=mohammeds-macbook-pro.local caddy run --config tool/Caddyfile
+#
+# Run from the repository root. SUPABASE_UPSTREAM is the Supabase gateway:
+# 127.0.0.1:54321 for the `supabase start` stack (the default), :8000 for
+# self-hosted Supabase. Devices trust Caddy's own root certificate, kept in
+# Caddy's data directory as pki/authorities/local/root.crt.
+{
+	# Never touch this machine's keychain; devices are given the root by hand
+	# or by MDM.
+	skip_install_trust
+	# Port 80 may be someone else's; tablets are given the https address.
+	auto_https disable_redirects
+}
+
+{$EMR_HOST:localhost} {
+	tls internal
+
+	encode zstd gzip
+
+	# The Supabase client calls <SUPABASE_URL>/rest/v1, /auth/v1, and so on.
+	@supabase path /rest/v1/* /auth/v1/* /storage/v1/* /functions/v1/* /realtime/v1/* /graphql/v1/*
+	handle @supabase {
+		reverse_proxy {$SUPABASE_UPSTREAM:127.0.0.1:54321}
+	}
+
+	handle {
+		root * build/web
+		# Path URLs: a reload on /patients/... is the app, not a 404.
+		try_files {path} /index.html
+		file_server
+		# The files that name a release are always re-checked, so a device
+		# picks up a new build on its next load.
+		@shell path / /index.html /flutter_bootstrap.js /flutter_service_worker.js /manifest.json
+		header @shell Cache-Control "no-cache"
+	}
+}
