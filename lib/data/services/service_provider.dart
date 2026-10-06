@@ -516,6 +516,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.cosignClinicalNote(noteId);
 
   @override
+  Future<List<NoteAwaitingCosign>> getNotesAwaitingCosign() =>
+      _sp.db.getNotesAwaitingCosign();
+
+  @override
   Future<ClinicalEntry> markNoteEnteredInError(String noteId, String reason) =>
       _sp.db.markNoteEnteredInError(noteId, reason);
 

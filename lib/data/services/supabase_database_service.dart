@@ -925,6 +925,15 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<NoteAwaitingCosign>> getNotesAwaitingCosign() async {
+    final rows = await _db
+        .from('clinical_notes_awaiting_cosign')
+        .select()
+        .order('signed_at', ascending: true);
+    return [for (final r in rows) NoteAwaitingCosign.fromRow(Map<String, dynamic>.from(r))];
+  }
+
+  @override
   Future<ClinicalEntry> cosignClinicalNote(String noteId) async {
     final row = await _db.rpc(
       'cosign_clinical_note',

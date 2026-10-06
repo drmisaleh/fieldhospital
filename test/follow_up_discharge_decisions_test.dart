@@ -367,13 +367,20 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('no signed note and no diagnosis is signed off only when the clinician says so',
-        (tester) async {
-      final db = await pump(tester);
+    testWidgets('no diagnosis stops sign-off before anything is asked', (tester) async {
+      final db = await pump(tester, signed: true);
+      await tester.tap(find.text('Complete & Sign Off'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('opd-sign-off-confirm')), findsNothing);
+      expect(db.placed, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('no signed note is signed off only when the clinician says so', (tester) async {
+      final db = await pump(tester, diagnoses: const ['Cellulitis']);
       await tester.tap(find.text('Complete & Sign Off'));
       await tester.pumpAndSettle();
       expect(find.text('No signed consultation note'), findsOneWidget);
-      expect(find.text('No diagnosis recorded'), findsOneWidget);
       final confirm = tester.widget<FilledButton>(
         find.ancestor(
           of: find.text('Sign Off & Complete'),

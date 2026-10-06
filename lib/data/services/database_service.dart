@@ -261,6 +261,11 @@ abstract class DatabaseService {
   /// unsigned, already cosigned, or was signed by this same user.
   Future<ClinicalEntry> cosignClinicalNote(String noteId);
 
+  /// The cosign queue (clinical_notes_awaiting_cosign): signed notes whose
+  /// type needs a second signature that none has given, oldest first, as
+  /// far as the reader may see them.
+  Future<List<NoteAwaitingCosign>> getNotesAwaitingCosign();
+
   /// Retracts a note, keeping it. The row stays, struck through, with its
   /// reason; nothing deletes clinical documentation.
   Future<ClinicalEntry> markNoteEnteredInError(String noteId, String reason);
@@ -2686,7 +2691,7 @@ class MockDatabaseService implements DatabaseService {
     String? reason,
     String? room,
   }) async {
-    // Mirrors set_opd_visit_state (20261121100000).
+    // Mirrors set_opd_visit_state (20261124100000).
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) throw StateError('Visit $encounterId was not found.');
     final enc = _encounters[idx];
@@ -2757,8 +2762,20 @@ class MockDatabaseService implements DatabaseService {
           OpdVisitState.noShow,
           OpdVisitState.waiting,
           OpdVisitState.ready,
+          OpdVisitState.inConsultation,
         }.contains(from)) {
           throw StateError('A visit that is ${from.wire} cannot be cancelled.');
+        }
+        // Opened in error: only while nothing clinical is on it.
+        if (from == OpdVisitState.inConsultation &&
+            (_clinicalActions.any((a) =>
+                    a.encounterId == encounterId &&
+                    !{'cancelled', 'discontinued'}.contains(a.status.toLowerCase())) ||
+                _clinicalEntries.any((e) =>
+                    e.encounterId == encounterId && e.status == ClinicalNoteStatus.signed) ||
+                _diagnoses.any((d) => d.encounterId == encounterId))) {
+          throw StateError(
+              'This visit has orders, a signed note or a diagnosis on it; sign it off instead.');
         }
         next = enc.copyWith(
           cancelledAt: now,
@@ -2945,6 +2962,32 @@ class MockDatabaseService implements DatabaseService {
     _clinicalEntries.refresh();
     _recordNoteVersion(signed, ClinicalNoteChangeType.signed);
     return signed;
+  }
+
+  @override
+  Future<List<NoteAwaitingCosign>> getNotesAwaitingCosign() async {
+    // As clinical_notes_awaiting_cosign.
+    final needs = {
+      for (final t in _noteTypes)
+        if (t.requiresCosign) t.code: t.name,
+    };
+    final List<ClinicalEntry> entries = _clinicalEntries.toList();
+    return [
+      for (final e in entries)
+        if (e.status == ClinicalNoteStatus.signed &&
+            e.cosignedAt == null &&
+            needs.containsKey(e.typeCode))
+          NoteAwaitingCosign(
+            id: e.id,
+            encounterId: e.encounterId,
+            patientId: e.patientId,
+            typeName: needs[e.typeCode]!,
+            authorName: e.authorName,
+            signedBy: e.signedBy,
+            signedById: e.signedById,
+            signedAt: e.signedAt ?? e.createdAt,
+          ),
+    ]..sort((a, b) => a.signedAt.compareTo(b.signedAt));
   }
 
   @override

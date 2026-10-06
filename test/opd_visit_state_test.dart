@@ -9,6 +9,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
@@ -395,6 +396,35 @@ void main() {
       );
       expect((await reload(v.id)).cancelReason, 'Booked in error');
       expect(await db.restoreOpdVisit(v.id), OpdVisitState.booked);
+    });
+
+    test('a visit opened in error is closed while nothing clinical is on it', () async {
+      final empty = await add(_visit(''));
+      await db.setOpdVisitState(empty.id, OpdVisitState.inConsultation);
+      expect(
+        await db.setOpdVisitState(empty.id, OpdVisitState.cancelled, reason: 'Opened in error'),
+        OpdVisitState.cancelled,
+      );
+
+      final seen = await add(_visit(''));
+      await db.setOpdVisitState(seen.id, OpdVisitState.inConsultation);
+      await db.addDiagnosis(DiagnosisModel(
+        id: '',
+        patientId: 'p1',
+        encounterId: seen.id,
+        scope: DiagnosisScope.encounter,
+        diagnosisName: 'Cellulitis',
+        stage: DiagnosisStage.working,
+        status: DiagnosisClinicalStatus.active,
+        diagnosedById: 'u1',
+        diagnosedByName: 'Dr Omar',
+        createdAt: _at,
+        updatedAt: _at,
+      ));
+      expect(
+        () => db.setOpdVisitState(seen.id, OpdVisitState.cancelled, reason: 'Opened in error'),
+        throwsA(isA<StateError>()),
+      );
     });
 
     test('a signed-off visit and a non-OPD encounter are not moved', () async {

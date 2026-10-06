@@ -272,6 +272,17 @@ class _OpdDispositionSchedulingBarState
       return;
     }
 
+    // Every visit is signed off with what was found: a visit with nothing
+    // to say was opened in error, and is closed as one.
+    if (widget.diagnoses.isEmpty) {
+      AppToast.warning(
+        'Add a diagnosis first',
+        'A visit is signed off with its diagnosis. Add one beside the note, '
+            'or close the visit as opened in error.',
+      );
+      return;
+    }
+
     final authCtrl = Get.find<AuthController>();
     final currentUid = authCtrl.user.value?.uid ?? 'unknown';
     final db = Get.find<DatabaseService>();
@@ -313,7 +324,6 @@ class _OpdDispositionSchedulingBarState
         mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
         missing: [
           if (!widget.hasSignedNote) 'No signed consultation note',
-          if (widget.diagnoses.isEmpty) 'No diagnosis recorded',
         ],
       ),
     );
@@ -397,6 +407,65 @@ class _OpdDispositionSchedulingBarState
     // Leaving the screen is the caller's: popping here as well took the
     // clinician back two screens.
     widget.onConsultationCompleted?.call();
+  }
+
+  /// Closes a visit opened by mistake - the wrong patient, a duplicate - as
+  /// cancelled, not signed off: no disposition, no return visit. The server
+  /// allows it only while nothing clinical is on the visit
+  /// (set_opd_visit_state, 20261124100000).
+  Future<void> _handleOpenedInError() async {
+    if (widget.unsignedDraftCount > 0) {
+      AppToast.warning(
+        'Discard the draft first',
+        'A note in draft would be left on a closed visit. Discard it, then close the visit.',
+      );
+      return;
+    }
+    final close = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: 'Opened in Error',
+        subtitle: 'Closes this visit as one that did not happen: no disposition, '
+            'no return visit, no summary.',
+        icon: LucideIcons.fileX,
+        color: ctx.colors.dangerStrong,
+        maxWidth: AppDimensions.dialogSmall,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Visit'),
+          ),
+          FilledButton(
+            key: const Key('opd-opened-in-error-confirm'),
+            style: AppButtonStyles.destructive(ctx),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Close Visit'),
+          ),
+        ],
+        child: Text(
+          'Only a visit with no orders, signed note or diagnosis on it can be '
+          'closed this way; one with any of those is signed off.',
+          style: ctx.text.caption,
+        ),
+      ),
+    );
+    if (close != true || !mounted) return;
+    setState(() => _isSubmitting = true);
+    var closed = false;
+    try {
+      await Get.find<PatientController>().patientRepo.setOpdVisitState(
+            widget.encounter.id,
+            OpdVisitState.cancelled,
+            reason: 'Opened in error',
+          );
+      closed = true;
+      AppToast.success('Visit closed', 'Closed as opened in error.');
+    } catch (e) {
+      AppToast.error('Visit not closed', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+    if (closed) widget.onConsultationCompleted?.call();
   }
 
   /// Asks whether to print the visit summary for the patient, and prints it.
@@ -533,6 +602,12 @@ class _OpdDispositionSchedulingBarState
                           'Discharge/Follow-up instructions (e.g. return if fever > 38.5, keep dressing dry)...',
                     ),
                   ),
+                ),
+                TextButton.icon(
+                  key: const Key('opd-opened-in-error'),
+                  onPressed: _isSubmitting ? null : _handleOpenedInError,
+                  icon: const Icon(LucideIcons.fileX, size: AppDimensions.iconSm),
+                  label: const Text('Opened in Error'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _isSubmitting ? null : _handleEscalate,

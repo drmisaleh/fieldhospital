@@ -16,6 +16,12 @@ import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/order_row.dart';
 import '../controllers/dashboard_controller.dart';
+import '../../../design_system/design_system.dart' show AppTabBar, AppTabItem, AppSpacing;
+import '../widgets/inbox_folders.dart';
+
+/// The inbox's folders: results to sign off, visits still open, notes to
+/// cosign (Epic's Results, My Open Charts and Cosign).
+enum InboxFolder { results, openVisits, cosign }
 
 /// Every result waiting for a clinician to sign it off, across patients.
 ///
@@ -31,6 +37,9 @@ class ResultsInboxTab extends StatefulWidget {
 }
 
 class _ResultsInboxTabState extends State<ResultsInboxTab> {
+  InboxFolder _folder = InboxFolder.results;
+  int? _cosignCount;
+
   /// The lab orders whose values are streamed, and that stream. Opened again
   /// only when the set of results waiting changes.
   Set<String> _boundLabIds = const {};
@@ -61,6 +70,7 @@ class _ResultsInboxTabState extends State<ResultsInboxTab> {
         for (final a in waiting)
           if (a is LabActionOrder) a.id,
       };
+      final openVisits = myOpenVisits(dashCtrl.allEncounters, uid);
       return StreamBuilder<List<LabResult>>(
         stream: _valuesFor(labIds),
         builder: (context, values) => SingleChildScrollView(
@@ -68,12 +78,53 @@ class _ResultsInboxTabState extends State<ResultsInboxTab> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1100),
-              child: ResultsInbox(
-                results: waiting,
-                labResults: values.data ?? const [],
-                patients: patients,
-                encounters: encounters,
-                currentUserId: uid,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppTabBar<InboxFolder>(
+                    fitContent: true,
+                    items: [
+                      AppTabItem(
+                        value: InboxFolder.results,
+                        label: 'Results (${waiting.length})',
+                        icon: LucideIcons.inbox,
+                      ),
+                      AppTabItem(
+                        value: InboxFolder.openVisits,
+                        label: 'Open Visits (${openVisits.length})',
+                        icon: LucideIcons.clipboardList,
+                      ),
+                      AppTabItem(
+                        value: InboxFolder.cosign,
+                        label: _cosignCount == null ? 'To Cosign' : 'To Cosign ($_cosignCount)',
+                        icon: LucideIcons.penLine,
+                      ),
+                    ],
+                    selectedValue: _folder,
+                    onSelected: (f) => setState(() => _folder = f),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  switch (_folder) {
+                    InboxFolder.results => ResultsInbox(
+                        results: waiting,
+                        labResults: values.data ?? const [],
+                        patients: patients,
+                        encounters: encounters,
+                        currentUserId: uid,
+                      ),
+                    InboxFolder.openVisits => OpenVisitsFolder(
+                        visits: openVisits,
+                        patients: patients,
+                        now: DateTime.now(),
+                      ),
+                    InboxFolder.cosign => CosignFolder(
+                        patients: patients,
+                        onCount: (n) {
+                          if (mounted && n != _cosignCount) setState(() => _cosignCount = n);
+                        },
+                      ),
+                  },
+                ],
               ),
             ),
           ),

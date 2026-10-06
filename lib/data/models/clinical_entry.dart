@@ -1282,3 +1282,40 @@ class ClinicalEntry {
     }, docId: identity.id);
   }
 }
+
+/// A signed note whose type needs a second signature and has none yet: one
+/// row of clinical_notes_awaiting_cosign, the cosign queue.
+class NoteAwaitingCosign {
+  final String id;
+  final String encounterId;
+  final String patientId;
+  final String typeName;
+  final String authorName;
+  final String? signedBy;
+  final String? signedById;
+  final DateTime signedAt;
+
+  const NoteAwaitingCosign({
+    required this.id,
+    required this.encounterId,
+    required this.patientId,
+    required this.typeName,
+    required this.authorName,
+    this.signedBy,
+    this.signedById,
+    required this.signedAt,
+  });
+
+  factory NoteAwaitingCosign.fromRow(Map<String, dynamic> row) => NoteAwaitingCosign(
+        id: row['id'].toString(),
+        encounterId: row['encounter_id'].toString(),
+        patientId: row['patient_id'].toString(),
+        typeName: (row['type_name'] ?? row['type'] ?? 'Note').toString(),
+        authorName: (row['author_name'] ?? '').toString(),
+        signedBy: row['signed_by']?.toString(),
+        signedById: row['signed_by_id']?.toString(),
+        signedAt: AppDateTimeUtils.parseToLocal(row['signed_at']) ??
+            AppDateTimeUtils.parseToLocal(row['created_at']) ??
+            DateTime.now(),
+      );
+}

@@ -426,7 +426,7 @@ class WorkspaceShell extends StatelessWidget {
                       context,
                       18,
                       LucideIcons.inbox,
-                      'Results to Review',
+                      'Inbox',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

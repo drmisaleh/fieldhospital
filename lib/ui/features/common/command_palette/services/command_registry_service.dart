@@ -245,7 +245,7 @@ class CommandRegistryService extends GetxService {
       if (mayOpen(Routes.RESULTS_INBOX))
         CommandItem(
           id: 'nav_results_inbox',
-          title: 'Go to Results to Review',
+          title: 'Go to Inbox: results, open visits, cosign',
           subtitle: 'Lab and imaging results waiting for sign-off, across patients',
           icon: LucideIcons.inbox,
           category: CommandCategory.navigation,
