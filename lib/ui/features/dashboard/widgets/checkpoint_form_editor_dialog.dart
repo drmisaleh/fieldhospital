@@ -10,6 +10,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/surgical_procedure.dart';
 import '../../../design_system/design_system.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'clinical_module_field.dart';
 
 /// Adds or edits one checkpoint form: its name, its fields (label, type,
 /// options, limits), the rules for when it falls due, and whether it holds
@@ -197,6 +198,9 @@ class _CheckpointFormEditorDialogState
   String? _error;
   bool _saving = false;
 
+  /// The module whose page lists this form.
+  ClinicalModule? _module;
+
   bool get _editing => widget.form != null;
   bool get _mayBeAnswered => _editing && _answered != false;
 
@@ -208,6 +212,7 @@ class _CheckpointFormEditorDialogState
     _description = TextEditingController(text: form?.description ?? '');
     _holdsDischarge = form?.requiredForDischarge ?? false;
     _active = form?.active ?? true;
+    _module = form?.clinicalModule;
     _fields = form == null
         ? [_FieldDraft()]
         : [for (final f in form.fields) _FieldDraft.of(f)];
@@ -339,6 +344,7 @@ class _CheckpointFormEditorDialogState
       active: _active,
       sortOrder: previous?.sortOrder ?? widget.nextSortOrder,
       version: previous?.version ?? 1,
+      clinicalModule: _module,
       createdAt: previous?.createdAt,
     );
     final error = form.schemaError();
@@ -431,6 +437,15 @@ class _CheckpointFormEditorDialogState
             decoration: const InputDecoration(
               labelText: 'Description (optional)',
             ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          ClinicalModuleField(
+            key: const Key('checkpoint-form-clinical-module'),
+            value: _module,
+            helperText:
+                "Listed on that module's page, to fill in at any time. When "
+                'it falls due is still the rules below.',
+            onChanged: (m) => setState(() => _module = m),
           ),
           const SizedBox(height: AppSpacing.sm),
           SwitchListTile(

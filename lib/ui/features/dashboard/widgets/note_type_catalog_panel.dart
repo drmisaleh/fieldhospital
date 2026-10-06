@@ -5,9 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_note_type.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'clinical_module_field.dart';
 
 /// The catalogue grouped for display: the seeded categories in their order,
 /// then any category a facility invented, then the uncategorised under
@@ -362,6 +364,9 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
   late String _category;
   late bool _requiresCosign;
   late bool _isSensitive;
+
+  /// The module whose page lists notes of this type.
+  ClinicalModule? _module;
   final List<_SectionRow> _sections = [];
   String? _error;
 
@@ -388,6 +393,7 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
     }
     _requiresCosign = e?.requiresCosign ?? false;
     _isSensitive = e?.isSensitive ?? false;
+    _module = e?.clinicalModule;
 
     final shape = _shape;
     final initial = e == null
@@ -543,6 +549,7 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
         active: e?.active ?? true,
         sortOrder: sortOrder!,
         sections: sections,
+        clinicalModule: _module,
         createdAt: e?.createdAt,
         updatedAt: e?.updatedAt,
       ),
@@ -791,6 +798,15 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
                 ),
                 value: _isSensitive,
                 onChanged: (v) => setState(() => _isSensitive = v),
+              ),
+              const SizedBox(height: 8),
+              ClinicalModuleField(
+                key: const Key('nt-clinical-module'),
+                value: _module,
+                helperText:
+                    "The module's page lists these notes and offers to write "
+                    'one',
+                onChanged: (m) => setState(() => _module = m),
               ),
               const SizedBox(height: 8),
               TextField(

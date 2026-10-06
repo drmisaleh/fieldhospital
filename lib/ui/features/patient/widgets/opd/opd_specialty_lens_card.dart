@@ -83,7 +83,6 @@ class _ModuleRecordRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final definition = module.definition;
-    final tab = definition.tab;
     return AppInset(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,16 +124,15 @@ class _ModuleRecordRow extends StatelessWidget {
                 ),
                 label: Text('Open ${definition.displayName} record'),
               ),
-              if (tab != null)
-                TextButton.icon(
-                  onPressed: () =>
-                      context.go(AppLinks.encounter(encounter.id, tab: tab)),
-                  icon: const Icon(
-                    LucideIcons.externalLink,
-                    size: AppDimensions.iconSm,
-                  ),
-                  label: const Text('Open chart tab'),
+              TextButton.icon(
+                onPressed: () =>
+                    context.go(AppLinks.encounterModule(encounter.id, module)),
+                icon: const Icon(
+                  LucideIcons.externalLink,
+                  size: AppDimensions.iconSm,
                 ),
+                label: const Text('Open chart tab'),
+              ),
             ],
           ),
         ],

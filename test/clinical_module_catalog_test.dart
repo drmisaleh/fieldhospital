@@ -8,11 +8,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/app/routes/app_links.dart';
+import 'package:icrc_fieldhospital/data/models/checkpoint_form.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module_record.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_template.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/clinical_plan_templates.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
@@ -193,6 +197,78 @@ void main() {
           same(ClinicalModule.stomaClosure));
       expect(ClinicalModule.fromWire('stump_revision'),
           same(ClinicalModule.stumpRevision));
+    });
+  });
+
+  group('What a module is made of', () {
+    final wound = ClinicalModule.fromWire('wound_care')!;
+    // Order sets follow only modules something here describes.
+    setUp(() => ClinicalModuleCatalog.load([_woundCare]));
+
+    test('a checkpoint form keeps its module through the row', () {
+      final form = CheckpointForm(
+        id: 'f1',
+        code: 'wound_check',
+        name: 'Wound check',
+        clinicalModule: wound,
+      );
+      expect(form.toMap()['clinicalModule'], 'wound_care');
+      expect(CheckpointForm.fromMap(form.toMap()).clinicalModule, wound);
+      expect(
+        CheckpointForm.fromMap({...form.toMap(), 'clinicalModule': null})
+            .clinicalModule,
+        isNull,
+      );
+      expect(form.copyWith(clearClinicalModule: true).toMap()['clinicalModule'],
+          isNull,
+          reason: 'taking the tag off must reach the column');
+    });
+
+    test('a note type keeps its module through the row', () {
+      final type = ClinicalNoteTypeDefinition(
+        code: 'woundReview',
+        name: 'Wound review',
+        clinicalModule: wound,
+      );
+      expect(ClinicalNoteTypeDefinition.fromMap(type.toMap()).clinicalModule,
+          wound);
+      expect(
+        ClinicalNoteTypeDefinition.fromMap({
+          ...type.toMap(),
+          'clinicalModule': null,
+          'clinical_module': 'wound_care',
+        }).clinicalModule,
+        wound,
+        reason: 'the snake_case column reads too',
+      );
+    });
+
+    test("a saved order set tagged with a module joins that module's sets",
+        () {
+      OrderSetTemplate saved(String title, ClinicalModule? module) =>
+          OrderSetTemplate.fromPlanTemplate(ClinicalPlanTemplate(
+            id: title,
+            title: title,
+            clinicalModule: module,
+            createdAt: _t0,
+            updatedAt: _t0,
+          ));
+      final sets = ClinicalPlanTemplates.getModuleOrderSets(
+        [ClinicalModule.stomaClosure, wound],
+        saved: [
+          saved('Stoma teaching', ClinicalModule.stomaClosure),
+          saved('Daily dressing', wound),
+          saved('Sepsis bundle', null),
+        ],
+      );
+      // In the catalogue's order: wound care's row has order 0.
+      expect(sets.map((s) => s.title), [
+        'Daily dressing',
+        'Distal Contrast Loopogram Workup',
+        'Stoma teaching',
+      ]);
+      expect(sets[1].module, ClinicalModule.stomaClosure,
+          reason: 'a built-in set carries its module too, for grouping');
     });
   });
 

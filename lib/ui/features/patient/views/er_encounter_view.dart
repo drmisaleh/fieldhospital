@@ -605,7 +605,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             patient: patient,
             canEdit: canEdit,
             onOpen: (m) => context.go(
-              AppLinks.encounter(encounter.id, tab: m.definition.tab!),
+              AppLinks.encounterModule(encounter.id, m),
             ),
           ),
         ],

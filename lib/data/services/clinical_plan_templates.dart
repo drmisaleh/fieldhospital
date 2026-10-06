@@ -10,6 +10,9 @@ class OrderSetTemplate {
   final String description;
   final PlanType planType;
   final List<String> matchingDiagnoses;
+
+  /// The module whose charts are offered this set first, or null.
+  final ClinicalModule? module;
   final List<ClinicalAction> Function({
     required String patientId,
     required String encounterId,
@@ -23,7 +26,18 @@ class OrderSetTemplate {
     required this.planType,
     required this.matchingDiagnoses,
     required this.actionBuilder,
+    this.module,
   });
+
+  /// The same set, offered first on charts that carry [module].
+  OrderSetTemplate forModule(ClinicalModule module) => OrderSetTemplate(
+        title: title,
+        description: description,
+        planType: planType,
+        matchingDiagnoses: matchingDiagnoses,
+        actionBuilder: actionBuilder,
+        module: module,
+      );
 
   factory OrderSetTemplate.fromPlanTemplate(ClinicalPlanTemplate t) {
     return OrderSetTemplate(
@@ -31,6 +45,7 @@ class OrderSetTemplate {
       description: t.description ?? '',
       planType: t.planType,
       matchingDiagnoses: t.matchingDiagnoses,
+      module: t.clinicalModule,
       actionBuilder: ({
         required patientId,
         required encounterId,
@@ -249,12 +264,23 @@ class ClinicalPlanTemplates {
   ///
   /// [matchingDiagnoses] is empty throughout: the module IS the statement
   /// about what this patient is, so there is nothing for a diagnosis to add.
+  ///
+  /// [saved] are the hospital's own sets (clinical_plan_templates); those
+  /// tagged with one of [modules] join that module's built-in ones, which is
+  /// how a module an administrator added gets order sets at all.
   static List<OrderSetTemplate> getModuleOrderSets(
-      Iterable<ClinicalModule> modules) {
+    Iterable<ClinicalModule> modules, {
+    Iterable<OrderSetTemplate> saved = const [],
+  }) {
     final wanted = modules.toSet();
     return [
       for (final module in ClinicalModule.values)
-        if (wanted.contains(module)) ...?_moduleOrderSets[module],
+        if (wanted.contains(module)) ...[
+          for (final set in _moduleOrderSets[module] ?? const <OrderSetTemplate>[])
+            set.forModule(module),
+          for (final set in saved)
+            if (set.module == module) set,
+        ],
     ];
   }
 

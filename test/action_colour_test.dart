@@ -39,7 +39,6 @@ void main() {
     'common/widgets/app_toast.dart': 1, // info toast
     'dashboard/views/dashboard_view.dart': 4, // admissions
     'dashboard/views/inpatient_portal_view.dart': 14, // admitted, male, scope, SBAR
-    'dashboard/widgets/care_unit_config_panels.dart': 1, // admission service
     'dashboard/widgets/dashboard_home_widgets.dart': 1, // admissions
     'dashboard/widgets/er_visit_card.dart': 2, // admitted
     'lib/ui/widgets/anthropometric_trend_chart.dart': 1, // weight

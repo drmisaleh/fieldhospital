@@ -676,6 +676,10 @@ class CheckpointForm {
 
   /// Bumped by the database whenever [fields] change.
   final int version;
+
+  /// The module whose page lists this form, or null. Where the form is
+  /// found, not when it falls due: [triggers] say that.
+  final ClinicalModule? clinicalModule;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -690,6 +694,7 @@ class CheckpointForm {
     this.active = true,
     this.sortOrder = 0,
     this.version = 1,
+    this.clinicalModule,
     this.createdAt,
     this.updatedAt,
   });
@@ -742,6 +747,8 @@ class CheckpointForm {
     bool? active,
     int? sortOrder,
     int? version,
+    ClinicalModule? clinicalModule,
+    bool clearClinicalModule = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => CheckpointForm(
@@ -755,6 +762,9 @@ class CheckpointForm {
     active: active ?? this.active,
     sortOrder: sortOrder ?? this.sortOrder,
     version: version ?? this.version,
+    clinicalModule: clearClinicalModule
+        ? null
+        : (clinicalModule ?? this.clinicalModule),
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -773,6 +783,8 @@ class CheckpointForm {
     'requiredForDischarge': requiredForDischarge,
     'active': active,
     'sortOrder': sortOrder,
+    // Always sent, so taking the tag off reaches the column.
+    'clinicalModule': clinicalModule?.wire,
   };
 
   factory CheckpointForm.fromMap(Map<String, dynamic> map, {String? docId}) {
@@ -791,6 +803,9 @@ class CheckpointForm {
       active: map['active'] != false,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
       version: (map['version'] as num?)?.toInt() ?? 1,
+      clinicalModule: ClinicalModule.fromWire(
+        (map['clinicalModule'] ?? map['clinical_module'])?.toString(),
+      ),
       createdAt: when(map['createdAt']),
       updatedAt: when(map['updatedAt']),
     );

@@ -2478,12 +2478,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   Map<ClinicalModule, List<OrderSetTemplate>> _templatesByModule(
       List<OrderSetTemplate> templates) {
     final grouped = <ClinicalModule, List<OrderSetTemplate>>{};
-    for (final module in ClinicalModule.values) {
-      final mine = ClinicalPlanTemplates.getModuleOrderSets([module]);
-      final titles = mine.map((t) => t.title).toSet();
-      final matching =
-          templates.where((t) => titles.contains(t.title)).toList();
-      if (matching.isNotEmpty) grouped[module] = matching;
+    for (final t in templates) {
+      final module = t.module;
+      if (module != null) (grouped[module] ??= []).add(t);
     }
     return grouped;
   }
@@ -3521,6 +3518,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final diagnoses = widget.activeDiagnoses;
     bool fits(OrderSetTemplate t) => ClinicalPlanTemplates.matchesDiagnoses(t, diagnoses);
     final builtIn = ClinicalPlanTemplates.getAvailableOrderSets();
+    // A saved set this chart's module brings is offered under the module,
+    // once, not again among the saved sets.
+    final underModule = moduleTemplates.toSet();
+    savedTemplates =
+        savedTemplates.where((t) => !underModule.contains(t)).toList();
     return [
       for (final entry in _templatesByModule(moduleTemplates).entries)
         OrderSetGroup(
@@ -4431,6 +4433,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ? const <ClinicalModule>[]
           : Get.find<PatientController>()
               .modulesFor(widget.encounter!, widget.patient),
+      saved: convertedDynamic,
     );
 
     return Column(

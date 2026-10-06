@@ -1,4 +1,5 @@
 import '../../data/models/clinical_action_models.dart';
+import '../../data/models/clinical_module.dart';
 import '../../data/models/clinical_plan_model.dart';
 import 'app_routes.dart';
 
@@ -77,6 +78,46 @@ abstract class AppLinks {
         : '${Routes.MCI_PORTAL}/$encounterId/${tab.slug}';
   }
 
+  /// An encounter chart open on [module]'s page: a built-in module's own
+  /// tab, or a composed module's, which is addressed by its key.
+  static String encounterModule(
+    String? encounterId,
+    ClinicalModule module, {
+    String? parentEncounterId,
+  }) => _encounter(
+    encounterId,
+    suffix: '/${module.definition.tabSlug}',
+    query: {'parentEncounterId': parentEncounterId},
+  );
+
+  /// [chartTab] of an encounter chart, under the MCI portal when [mci].
+  static String encounterChartTab(
+    String? encounterId,
+    ChartTab chartTab, {
+    bool mci = false,
+    String? parentEncounterId,
+  }) {
+    final core = chartTab.tab;
+    if (core != null) {
+      return mci
+          ? mciEncounter(encounterId, tab: core)
+          : encounter(
+              encounterId,
+              tab: core,
+              parentEncounterId: parentEncounterId,
+            );
+    }
+    if (mci) {
+      if (encounterId == null || encounterId.isEmpty) return Routes.MCI_PORTAL;
+      return '${Routes.MCI_PORTAL}/$encounterId/${chartTab.slug}';
+    }
+    return _encounter(
+      encounterId,
+      suffix: '/${chartTab.slug}',
+      query: {'parentEncounterId': parentEncounterId},
+    );
+  }
+
   /// The screen [location] shows, with the parts that only pick a view of it
   /// removed: the chart's tab, the plan form's section.
   ///
@@ -111,7 +152,7 @@ abstract class AppLinks {
     final segments = uri.pathSegments;
     if (segments.length != 3 ||
         (segments[0] != 'encounters' && segments[0] != 'mci-portal') ||
-        EncounterTab.fromSlug(segments[2]) == null) {
+        ChartTab.fromSlug(segments[2]) == null) {
       return location;
     }
     // `path:`, not `pathSegments:` - on a relative URI the latter drops the
@@ -284,4 +325,61 @@ enum EncounterTab {
     }
     return null;
   }
+}
+
+/// A tab of the encounter chart: one of [EncounterTab] (the chart's own, and
+/// the built-in modules' pages), or the page of a module an administrator
+/// added, which no enum can name and which is addressed by its key.
+///
+/// Equal when the address is, so a list of these compares the way the
+/// TabController needs.
+class ChartTab {
+  /// One of the chart's own tabs, or a built-in module's.
+  final EncounterTab? tab;
+
+  /// A composed module's page; null for an [EncounterTab].
+  final ClinicalModule? module;
+
+  const ChartTab(EncounterTab this.tab) : module = null;
+  const ChartTab._composed(ClinicalModule this.module) : tab = null;
+
+  /// [module]'s page: its built-in tab, or its key.
+  factory ChartTab.forModule(ClinicalModule module) {
+    final tab = module.definition.tab;
+    return tab != null ? ChartTab(tab) : ChartTab._composed(module);
+  }
+
+  /// The tab [slug] names, or null when it names none: an [EncounterTab]
+  /// slug, or a composed module's key.
+  ///
+  /// A key the loaded catalogue does not know names nothing - a mistyped
+  /// link lands on the chart. Before the catalogue arrives (a link opened as
+  /// the app starts) it is given the benefit of the doubt, and the chart
+  /// says so if the module turns out not to exist.
+  static ChartTab? fromSlug(String? slug) {
+    final tab = EncounterTab.fromSlug(slug);
+    if (tab != null) return ChartTab(tab);
+    final module = ClinicalModuleDefinition.moduleOfSlug(slug);
+    if (module == null) return null;
+    if (ClinicalModuleCatalog.isLoaded && !module.definition.isKnown) {
+      return null;
+    }
+    return ChartTab._composed(module);
+  }
+
+  String get slug => tab?.slug ?? module!.wire;
+
+  /// The module whose page this is, built-in or composed; null for one of
+  /// the chart's own tabs.
+  ClinicalModule? get pageModule =>
+      module ?? (tab == null ? null : ClinicalModuleDefinition.moduleOfTab(tab!));
+
+  @override
+  bool operator ==(Object other) => other is ChartTab && other.slug == slug;
+
+  @override
+  int get hashCode => slug.hashCode;
+
+  @override
+  String toString() => 'ChartTab($slug)';
 }

@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_module_record.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
@@ -385,6 +387,16 @@ void main() {
       expect(redirectOf('/encounters/e1/medications'), isNull);
       expect(redirectOf('/encounters/e1/disposition'), isNull);
       expect(redirectOf('/encounters/e1/overview'), '/encounters/e1');
+      expect(redirectOf('/encounters/e1/no-such-tab'), '/encounters/e1');
+
+      // A name shaped like a module key may be a module an administrator
+      // added: kept until the catalogue says otherwise, then redirected.
+      expect(redirectOf('/encounters/e1/nonsense'), isNull);
+      ClinicalModuleCatalog.load(const [
+        ClinicalModuleRecord(key: 'wound_care', name: 'Wound care'),
+      ]);
+      addTearDown(ClinicalModuleCatalog.reset);
+      expect(redirectOf('/encounters/e1/wound_care'), isNull);
       expect(redirectOf('/encounters/e1/nonsense'), '/encounters/e1');
       expect(
         redirectOf('/encounters/e1/overview?parentEncounterId=e0'),
@@ -416,8 +428,8 @@ void main() {
         // than a view. What the route still owes is the tab, threaded intact.
         EncounterChartDispatcher chartOf(Page<dynamic> page) =>
             (page as NoTransitionPage).child as EncounterChartDispatcher;
-        expect(chartOf(bare).tab, EncounterTab.overview);
-        expect(chartOf(charts).tab, EncounterTab.charts);
+        expect(chartOf(bare).tab.tab, EncounterTab.overview);
+        expect(chartOf(charts).tab.tab, EncounterTab.charts);
 
         // A tab is a view of the whole record, not of one visit, so naming one
         // asks for the full chart whatever service the encounter belongs to.

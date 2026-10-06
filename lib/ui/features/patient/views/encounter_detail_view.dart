@@ -45,12 +45,12 @@ class EncounterDetailView extends StatefulWidget {
 
   /// The tab the location names. The URL owns it: picking a tab rewrites the
   /// location, and a new location moves the tab.
-  final EncounterTab tab;
+  final ChartTab tab;
 
   const EncounterDetailView({
     super.key,
     this.encounterId,
-    this.tab = EncounterTab.overview,
+    this.tab = const ChartTab(EncounterTab.overview),
   });
 
   @override
@@ -240,7 +240,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// The invariant every reader depends on: the fixed seven come first, and
   /// every conditional tab after them. Break it and the enum index and the
   /// screen index stop agreeing, which is why nothing may use the former.
-  List<EncounterTab> _visibleTabs = EncounterTab.values.take(7).toList();
+  List<ChartTab> _visibleTabs = [
+    for (final t in EncounterTab.values.take(7)) ChartTab(t),
+  ];
   bool? _userMciModeOverride;
 
   /// The tab this chart was last left on, to go to once it is on screen.
@@ -248,7 +250,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// Set once, when the location named no tab; cleared as soon as the tab is
   /// among the visible ones. A module tab (maternity, burns) is visible only
   /// after the encounter resolves, so the move can wait a build or two.
-  EncounterTab? _pendingRestoreTab;
+  ChartTab? _pendingRestoreTab;
   bool _restoreChecked = false;
 
   /// Writes the tab the clinician picked into the location.
@@ -265,14 +267,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final state = GoRouterState.of(context);
     final encId = widget.encounterId ?? state.pathParameters['encounterId'];
     if (encId != null) EncounterTabMemory.save(encId, selected);
-    final isMciPath = state.uri.path.startsWith('/mci-portal');
-    final link = isMciPath
-        ? AppLinks.mciEncounter(encId, tab: selected)
-        : AppLinks.encounter(
-            encId,
-            tab: selected,
-            parentEncounterId: state.uri.queryParameters['parentEncounterId'],
-          );
+    final link = AppLinks.encounterChartTab(
+      encId,
+      selected,
+      mci: state.uri.path.startsWith('/mci-portal'),
+      parentEncounterId: state.uri.queryParameters['parentEncounterId'],
+    );
     // Carry `extra` over: the chart falls back to the encounter it was handed
     // while the shared encounter list is still loading.
     Router.neglect(context, () => context.go(link, extra: state.extra));
@@ -312,7 +312,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
   /// The module tab whose "not on this chart" notice was dismissed. Keyed by
   /// tab, so following another module's link still explains itself.
-  EncounterTab? _dismissedModuleNotice;
+  ChartTab? _dismissedModuleNotice;
 
   /// [body] with [notice] above it. Always the same Column, so the tabs are
   /// not torn down and rebuilt when the notice comes or goes.
@@ -327,20 +327,22 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// after the fixed six come and go, so the two are not the same number.
   /// Silently does nothing when the tab is not on screen - a module tab can
   /// be detached while something still holds a jump to it.
-  void _goToTab(EncounterTab tab) {
+  void _goToTab(EncounterTab tab) => _goToChartTab(ChartTab(tab));
+
+  void _goToChartTab(ChartTab tab) {
     final index = _visibleTabs.indexOf(tab);
     if (index < 0 || index == _tabController.index) return;
     _tabController.animateTo(index);
   }
 
-  void _ensureTabController(List<EncounterTab> tabs) {
+  void _ensureTabController(List<ChartTab> tabs) {
     final restore = _pendingRestoreTab;
     if (restore != null && tabs.contains(restore)) {
       _pendingRestoreTab = null;
       // After this build: moving the controller rewrites the location, and
       // that is not something to do from inside a build.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _goToTab(restore);
+        if (mounted) _goToChartTab(restore);
       });
     }
     final changed =
@@ -394,9 +396,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     if (!_restoreChecked && targetId != null && targetId.isNotEmpty) {
       _restoreChecked = true;
       if (routerState.pathParameters['tab'] == null &&
-          widget.tab == EncounterTab.overview) {
+          widget.tab.tab == EncounterTab.overview) {
         final remembered = EncounterTabMemory.load(targetId);
-        if (remembered != null && remembered != EncounterTab.overview) {
+        if (remembered != null && remembered.tab != EncounterTab.overview) {
           _pendingRestoreTab = remembered;
         }
       }
@@ -619,9 +621,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     encounter,
                     activePatient,
                   );
+                  // Every module has a page: a built-in one, or the
+                  // composed page an administrator's module gets.
                   final moduleTabs = [
-                    for (final m in modules)
-                      if (m.definition.tab != null) m.definition.tab!,
+                    for (final m in modules) ChartTab.forModule(m),
                   ];
 
                   final isMciEncounter =
@@ -630,21 +633,22 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           encounter.casualtyTag!.trim().isNotEmpty) ||
                       activePatient.isUnidentified;
                   final isDeepLinkedToOtherTab =
-                      widget.tab != EncounterTab.overview &&
-                      widget.tab != EncounterTab.orders;
+                      widget.tab.tab != EncounterTab.overview &&
+                      widget.tab.tab != EncounterTab.orders;
                   final showMciMode =
                       isMciEncounter &&
                       (_userMciModeOverride ?? !isDeepLinkedToOtherTab);
 
                   if (showMciMode) {
-                    _ensureTabController([
-                      EncounterTab.overview,
-                      EncounterTab.orders,
+                    _ensureTabController(const [
+                      ChartTab(EncounterTab.overview),
+                      ChartTab(EncounterTab.orders),
                     ]);
                   } else {
                     _ensureTabController([
-                      ...EncounterTab.values.take(7),
-                      if (hasDispositionAction) EncounterTab.disposition,
+                      for (final t in EncounterTab.values.take(7)) ChartTab(t),
+                      if (hasDispositionAction)
+                        const ChartTab(EncounterTab.disposition),
                       ...moduleTabs,
                     ]);
                   }
@@ -655,7 +659,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                   // still loading: its modules are not known yet.
                   final requestedModule = showMciMode
                       ? null
-                      : ClinicalModuleDefinition.moduleOfTab(widget.tab);
+                      : widget.tab.pageModule;
                   final linesKnown = encounter.serviceLineId == null ||
                       patientCtrl.serviceLineById(encounter.serviceLineId) !=
                           null;
@@ -676,7 +680,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     workspace: draftWorkspace,
                     // In MCI rapid mode there is no Notes tab to dock into;
                     // a docked draft would be unreachable.
-                    canDock: _visibleTabs.contains(EncounterTab.notes),
+                    canDock: _visibleTabs.contains(
+                      const ChartTab(EncounterTab.notes),
+                    ),
                     onDock: () => _goToTab(EncounterTab.notes),
                     child: Scaffold(
                       resizeToAvoidBottomInset: true,
@@ -995,11 +1001,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                                 'Disposition / Referral',
                                               ),
                                             for (final m in modules)
-                                              if (m.definition.tab != null)
-                                                _buildCompactTab(
-                                                  m.definition.icon,
-                                                  m.definition.displayName,
-                                                ),
+                                              _buildCompactTab(
+                                                m.definition.icon,
+                                                m.definition.displayName,
+                                              ),
                                           ],
                                   ),
                                 ),
@@ -1238,15 +1243,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                     ),
                                   ),
 
-                                // MODULE TABS: one per attached module that
-                                // brings a page of its own.
+                                // MODULE TABS: one per attached module.
                                 for (final m in modules)
-                                  if (m.definition.tab != null)
-                                    _buildModuleTab(
-                                      m,
-                                      activePatient,
-                                      encounter,
-                                    ),
+                                  _buildModuleTab(
+                                    m,
+                                    activePatient,
+                                    encounter,
+                                  ),
                               ],
                       ),
                       ),

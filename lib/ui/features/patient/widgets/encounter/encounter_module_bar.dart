@@ -91,9 +91,7 @@ class EncounterModuleBar extends StatelessWidget {
           for (final m in modules)
             _ModuleChip(
               module: m,
-              onOpen: onOpen == null || m.definition.tab == null
-                  ? null
-                  : () => onOpen!(m),
+              onOpen: onOpen == null ? null : () => onOpen!(m),
               onRemove: canEdit
                   ? () => ctrl.setEncounterModules(
                         encounter,
@@ -391,10 +389,14 @@ class ModuleNotOnChartBanner extends StatelessWidget {
     final def = module.definition;
     final fitsService = def.supportsService(encounter.type);
     final fitsPatient = def.availableFor(patient);
-    final canAdd = canEdit && fitsService && fitsPatient;
+    final canAdd = canEdit && def.isOffered && fitsService && fitsPatient;
 
     final String message;
-    if (!fitsService) {
+    if (!def.isKnown) {
+      message = 'There is no "${module.wire}" module at this facility.';
+    } else if (!def.isActive) {
+      message = '${def.displayName} is switched off at this facility.';
+    } else if (!fitsService) {
       final where = def.supportedServices.map(_visits).join(' and ');
       message = '${def.displayName} is not used on '
           '${_visits(encounter.type)}, only on $where. '

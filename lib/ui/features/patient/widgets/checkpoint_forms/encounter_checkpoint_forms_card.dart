@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../data/models/checkpoint_form.dart';
+import '../../../../../data/models/clinical_module.dart';
 import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/services/database_service.dart';
@@ -370,11 +371,16 @@ class EncounterCheckpointForms extends StatefulWidget {
   final bool showWhenEmpty;
   final EdgeInsetsGeometry margin;
 
+  /// Only the forms tagged with this module - its page's share of them -
+  /// or every form when null.
+  final ClinicalModule? module;
+
   const EncounterCheckpointForms({
     super.key,
     required this.encounter,
     this.showWhenEmpty = false,
     this.margin = EdgeInsets.zero,
+    this.module,
   });
 
   @override
@@ -456,12 +462,31 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
     final canFill =
         Get.isRegistered<AuthController>() &&
         Get.find<AuthController>().can(AppPermissions.editEncounter);
-    return Obx(
-      () => CheckpointFormsCard(
+    final module = widget.module;
+    return Obx(() {
+      var forms = patientCtrl.checkpointForms.toList();
+      var responses = session.selectedEncounterCheckpointResponses.toList();
+      var due = _due;
+      if (module != null) {
+        forms = [
+          for (final f in forms)
+            if (f.clinicalModule == module) f,
+        ];
+        final ids = {for (final f in forms) f.id};
+        responses = [
+          for (final r in responses)
+            if (ids.contains(r.formId)) r,
+        ];
+        due = [
+          for (final d in due)
+            if (ids.contains(d.formId)) d,
+        ];
+      }
+      return CheckpointFormsCard(
         encounter: widget.encounter,
-        forms: patientCtrl.checkpointForms.toList(),
-        responses: session.selectedEncounterCheckpointResponses.toList(),
-        due: _due,
+        forms: forms,
+        responses: responses,
+        due: due,
         canFill: canFill,
         showWhenEmpty: widget.showWhenEmpty,
         margin: widget.margin,
@@ -474,7 +499,7 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
           sourceId: due?.sourceId,
           sourceLabel: due?.sourceLabel,
         ),
-      ),
-    );
+      );
+    });
   }
 }

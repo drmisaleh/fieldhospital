@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../../data/models/clinical_module.dart';
+import 'clinical_module_field.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -54,6 +57,10 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
   late List<Map<String, dynamic>> _actions;
   late bool _shared;
   late bool _isSystem;
+
+  /// The module whose charts are offered this set first. Kept through an
+  /// edit: the save below builds a fresh template, which used to drop it.
+  ClinicalModule? _module;
   bool _isSaving = false;
 
   bool get _canConfigureFacility =>
@@ -85,6 +92,7 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
         .toList();
     _shared = isClone ? false : (t?.shared ?? false);
     _isSystem = isClone ? false : (t?.isSystem ?? false);
+    _module = t?.clinicalModule;
   }
 
   @override
@@ -335,6 +343,7 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
         description: _descController.text.trim().isEmpty ? null : _descController.text.trim(),
         planType: _selectedPlanType,
         category: _categoryController.text.trim().isEmpty ? 'General' : _categoryController.text.trim(),
+        clinicalModule: _module,
         matchingDiagnoses: _matchingDiagnoses,
         actions: _actions,
         isSystem: _canConfigureFacility ? _isSystem : false,
@@ -487,6 +496,16 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        ClinicalModuleField(
+                          key: const Key('template-clinical-module'),
+                          value: _module,
+                          helperText:
+                              'Offered first on charts that carry it, and '
+                              "listed on the module's page",
+                          onChanged: (m) => setState(() => _module = m),
                         ),
                         const SizedBox(height: 14),
 

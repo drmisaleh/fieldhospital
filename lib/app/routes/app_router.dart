@@ -147,7 +147,8 @@ class AppRouter {
       key: _encounterChartKey,
       child: EncounterChartDispatcher(
         encounterId: encId,
-        tab: EncounterTab.fromSlug(tabSlug) ?? EncounterTab.overview,
+        tab: ChartTab.fromSlug(tabSlug) ??
+            const ChartTab(EncounterTab.overview),
         forceFullChart: forceFullChart,
       ),
     );
@@ -749,8 +750,10 @@ class AppRouter {
           // matches, and `:tab` would otherwise claim those as tab names.
           path: '/encounters/:encounterId/:tab',
           redirect: (context, state) {
-            final tab = EncounterTab.fromSlug(state.pathParameters['tab']);
-            if (tab != null && tab != EncounterTab.overview) return null;
+            // A chart tab, or a composed module's key (its page is addressed
+            // beside the chart's own tabs).
+            final tab = ChartTab.fromSlug(state.pathParameters['tab']);
+            if (tab != null && tab.tab != EncounterTab.overview) return null;
             // The default tab has one spelling, the bare chart. An unknown
             // name - a tab since renamed, a mistyped link - lands there too
             // rather than on a not-found page.
@@ -820,7 +823,7 @@ class AppRouter {
 /// holding, and cannot be seen through a private type.
 class EncounterChartDispatcher extends StatelessWidget {
   final String? encounterId;
-  final EncounterTab tab;
+  final ChartTab tab;
   final bool forceFullChart;
 
   const EncounterChartDispatcher({

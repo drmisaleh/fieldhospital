@@ -343,8 +343,11 @@ class ClinicalModuleDefinition {
     final tab = EncounterTab.fromSlug(slug);
     if (tab != null) return moduleOfTab(tab);
     final m = ClinicalModule.fromWire(slug);
-    // A built-in's tab is its EncounterTab slug, never its key.
-    if (m == null || m.isBuiltIn) return null;
+    // A built-in's tab is its EncounterTab slug, never its key; and the
+    // chart's other addresses (vital, plan, ...) are not modules.
+    if (m == null || m.isBuiltIn || ClinicalModule.keyProblem(m.wire) != null) {
+      return null;
+    }
     return m;
   }
 }
@@ -360,9 +363,15 @@ abstract final class ClinicalModuleCatalog {
   static Map<String, ClinicalModuleRecord> _records = const {};
   static final Map<ClinicalModule, ClinicalModuleDefinition> _cache = {};
   static List<ClinicalModule>? _ordered;
+  static bool _loaded = false;
+
+  /// Whether the catalogue has arrived. Until it has, a key nobody
+  /// describes may yet be described, so it is not ruled out.
+  static bool get isLoaded => _loaded;
 
   /// Replaces the catalogue with [records].
   static void load(Iterable<ClinicalModuleRecord> records) {
+    _loaded = true;
     final next = <String, ClinicalModuleRecord>{};
     for (final r in records) {
       final m = ClinicalModule.fromWire(r.key);
@@ -373,8 +382,12 @@ abstract final class ClinicalModuleCatalog {
     _ordered = null;
   }
 
-  /// Back to describing only the built-ins, from code. For tests.
-  static void reset() => load(const []);
+  /// Back to describing only the built-ins, from code, as before the
+  /// catalogue arrives. For tests.
+  static void reset() {
+    load(const []);
+    _loaded = false;
+  }
 
   /// The row behind [module], or null when there is none.
   static ClinicalModuleRecord? recordOf(ClinicalModule module) =>

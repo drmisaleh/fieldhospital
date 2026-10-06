@@ -517,7 +517,7 @@ class _VisitHeader extends StatelessWidget {
           patient: patient,
           canEdit: canEdit,
           onOpen: (m) => context.go(
-            AppLinks.encounter(encounter.id, tab: m.definition.tab!),
+            AppLinks.encounterModule(encounter.id, m),
           ),
         ),
       ],

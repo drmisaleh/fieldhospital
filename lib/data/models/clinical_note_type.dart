@@ -1,4 +1,5 @@
 import 'clinical_entry.dart';
+import 'clinical_module.dart';
 
 /// One section of a note type: the key its text is stored under, the
 /// heading a clinician sees, and an optional hint.
@@ -203,6 +204,10 @@ class ClinicalNoteTypeDefinition {
   /// built-in list for the code, which is what every row had before the
   /// column existed.
   final List<NoteSectionSpec> sections;
+
+  /// The module whose page lists notes of this type, and offers to start
+  /// one, or null.
+  final ClinicalModule? clinicalModule;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -218,6 +223,7 @@ class ClinicalNoteTypeDefinition {
     this.active = true,
     this.sortOrder = 1000,
     this.sections = const [],
+    this.clinicalModule,
     this.createdAt,
     this.updatedAt,
   });
@@ -261,6 +267,8 @@ class ClinicalNoteTypeDefinition {
     bool? active,
     int? sortOrder,
     List<NoteSectionSpec>? sections,
+    ClinicalModule? clinicalModule,
+    bool clearClinicalModule = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => ClinicalNoteTypeDefinition(
@@ -275,6 +283,9 @@ class ClinicalNoteTypeDefinition {
     active: active ?? this.active,
     sortOrder: sortOrder ?? this.sortOrder,
     sections: sections ?? this.sections,
+    clinicalModule: clearClinicalModule
+        ? null
+        : (clinicalModule ?? this.clinicalModule),
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -291,6 +302,8 @@ class ClinicalNoteTypeDefinition {
     'active': active,
     'sortOrder': sortOrder,
     'sections': [for (final s in sections) s.toMap()],
+    // Always sent, so taking the tag off reaches the column.
+    'clinicalModule': clinicalModule?.wire,
     'createdAt': createdAt?.toIso8601String(),
     'updatedAt': updatedAt?.toIso8601String(),
   };
@@ -318,6 +331,9 @@ class ClinicalNoteTypeDefinition {
       active: map['active'] != false,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 1000,
       sections: NoteSectionSpec.listFrom(map['sections']),
+      clinicalModule: ClinicalModule.fromWire(
+        (map['clinicalModule'] ?? map['clinical_module'])?.toString(),
+      ),
       createdAt: date(map['createdAt']),
       updatedAt: date(map['updatedAt']),
     );

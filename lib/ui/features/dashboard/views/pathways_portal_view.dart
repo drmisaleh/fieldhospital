@@ -103,8 +103,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   void _open(String patientId, ClinicalModule module) {
     final open = chartForModule(patientCtrl.allEncounters, patientId, module);
     if (open != null) {
-      context.go(AppLinks.encounter(open.id,
-          tab: module.definition.tab ?? EncounterTab.overview));
+      context.go(AppLinks.encounterModule(open.id, module));
     } else {
       context.go(AppLinks.patient(patientId));
     }

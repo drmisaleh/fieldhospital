@@ -122,9 +122,8 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
     final open = chartForModule(
         patientCtrl.allEncounters, patientId, ClinicalModule.physiotherapy);
     if (open != null) {
-      context.go(AppLinks.encounter(open.id,
-          tab: ClinicalModule.physiotherapy.definition.tab ??
-              EncounterTab.overview));
+      context.go(
+          AppLinks.encounterModule(open.id, ClinicalModule.physiotherapy));
     } else {
       context.go(AppLinks.patient(patientId));
     }

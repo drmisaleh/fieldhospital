@@ -23,19 +23,20 @@ class EncounterTabMemory {
 
   static String scopeFor(String encounterId) => 'encounter_tab.$encounterId';
 
-  /// The tab to open on, or null for a chart never left on one here.
-  static EncounterTab? load(String encounterId) {
+  /// The tab to open on, or null for a chart never left on one here. A
+  /// composed module's page comes back too while the module exists here;
+  /// whether this chart still carries it is the chart's to check.
+  static ChartTab? load(String encounterId) {
     final raw = DraftPersistence.instance.read(
       scopeFor(encounterId),
     )[_form]?[_field];
-    if (raw is! String) return null;
-    for (final tab in EncounterTab.values) {
-      if (tab.slug == raw) return tab;
-    }
-    return null;
+    final tab = raw is String ? ChartTab.fromSlug(raw) : null;
+    final module = tab?.module;
+    if (module != null && !module.definition.isOffered) return null;
+    return tab;
   }
 
-  static void save(String encounterId, EncounterTab tab) =>
+  static void save(String encounterId, ChartTab tab) =>
       _put(encounterId, _form, {_field: tab.slug});
 
   /// How far the timeline feed was scrolled, or 0.
