@@ -136,6 +136,10 @@ class PatientController extends GetxController {
   /// Orthopaedics module (20261128200000).
   final RxList<Fracture> openFractures = <Fracture>[].obs;
 
+  /// Every device still on with pins and a care interval, hospital-wide:
+  /// the ward's pin-site care list (20261129200000).
+  final RxList<FractureFixation> pinnedFixations = <FractureFixation>[].obs;
+
   /// Every course of physiotherapy still being carried, hospital-wide.
   /// This IS the caseload the portal will read.
   final RxList<PhysioEpisode> openPhysioEpisodes = <PhysioEpisode>[].obs;
@@ -518,6 +522,8 @@ class PatientController extends GetxController {
     _ReaderStream(openStumpPathways, _patientRepo.getOpenStumpPathwaysStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(openFractures, _patientRepo.getOpenFracturesStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(pinnedFixations, _patientRepo.getPinnedFixationsStream,
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream,
         readableWith: const [

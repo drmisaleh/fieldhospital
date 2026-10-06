@@ -1,5 +1,6 @@
 import '../../app/utils/app_datetime_utils.dart';
 import 'master_data_audit_event.dart';
+import 'standing_order_schedule.dart' show DueState;
 
 // A fracture, what holds it, and the checks it needs (20261128200000).
 //
@@ -440,6 +441,12 @@ class FractureFixation {
   final String? notes;
   final String? appliedByName;
 
+  /// When the pin sites were last cared for, and the grade found, kept on
+  /// the row by the database (20261129200000) so the ward can list what is
+  /// due without every observation. Read, never written.
+  final DateTime? lastPinCareAt;
+  final int? lastPinSiteGrade;
+
   const FractureFixation({
     required this.id,
     required this.fractureId,
@@ -453,9 +460,20 @@ class FractureFixation {
     this.pinCareEveryHours,
     this.notes,
     this.appliedByName,
+    this.lastPinCareAt,
+    this.lastPinSiteGrade,
   });
 
   bool get isOn => removedAt == null;
+
+  /// Still on, with pins whose care has an interval.
+  bool get owesPinCare =>
+      isOn && method.hasPins && pinCareEveryHours != null;
+
+  /// When the next pin-site care falls due, counted from the last.
+  DateTime? get pinCareDueAt => owesPinCare
+      ? (lastPinCareAt ?? appliedAt).add(Duration(hours: pinCareEveryHours!))
+      : null;
 
   /// e.g. 'External fixator, 6 pins' or 'Skeletal traction, 5 kg'.
   String get summary => [
@@ -481,8 +499,11 @@ class FractureFixation {
         pinCareEveryHours: pinCareEveryHours,
         notes: notes,
         appliedByName: appliedByName,
+        lastPinCareAt: lastPinCareAt,
+        lastPinSiteGrade: lastPinSiteGrade,
       );
 
+  /// The database keeps lastPinCareAt and lastPinSiteGrade; never sent.
   Map<String, dynamic> toMap() => {
         'id': id,
         'fractureId': fractureId,
@@ -518,6 +539,11 @@ class FractureFixation {
       notes: map['notes']?.toString(),
       appliedByName:
           _pick(map, 'appliedByName', 'applied_by_name')?.toString(),
+      lastPinCareAt: AppDateTimeUtils.parseToLocal(
+          _pick(map, 'lastPinCareAt', 'last_pin_care_at')),
+      lastPinSiteGrade:
+          (_pick(map, 'lastPinSiteGrade', 'last_pin_site_grade') as num?)
+              ?.toInt(),
     );
   }
 }
@@ -762,8 +788,13 @@ List<FractureCheckDue> fractureChecksDue(
     if (x.fractureId != fracture.id || !x.isOn || !x.method.hasPins) continue;
     final pinEvery = x.pinCareEveryHours;
     if (pinEvery == null) continue;
-    final from = lastOf((o) =>
-            o.kind == FractureObservationKind.pinSite && o.fixationId == x.id) ??
+    // The device's own record of its last care, or a later one this
+    // device has seen and the row has not caught up with.
+    final seen = lastOf((o) =>
+        o.kind == FractureObservationKind.pinSite && o.fixationId == x.id);
+    final kept = x.lastPinCareAt;
+    final from = [?seen, ?kept].fold<DateTime?>(
+            null, (a, b) => a == null || b.isAfter(a) ? b : a) ??
         x.appliedAt;
     due.add(FractureCheckDue(
       kind: FractureObservationKind.pinSite,
@@ -772,4 +803,52 @@ List<FractureCheckDue> fractureChecksDue(
     ));
   }
   return due..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+}
+
+
+/// One device on the ward whose pin sites fall due for care.
+class PinCareDue {
+  final FractureFixation fixation;
+  final Fracture fracture;
+  final DateTime dueAt;
+
+  const PinCareDue({
+    required this.fixation,
+    required this.fracture,
+    required this.dueAt,
+  });
+
+  /// How soon before it falls due a device is "due", so the nurse doing
+  /// the morning pin care takes the ones due at 10:00 in the same pass.
+  static const dueWindow = Duration(hours: 2);
+
+  DueState stateAt(DateTime now) {
+    if (now.isAfter(dueAt)) return DueState.overdue;
+    if (!dueAt.subtract(dueWindow).isAfter(now)) return DueState.due;
+    return DueState.upcoming;
+  }
+}
+
+/// The pin-site care [fixations] owe within [horizon] of [now], soonest
+/// first: devices still on, with pins and a care interval, on a fracture
+/// still being treated.
+List<PinCareDue> pinCareDue(
+  Iterable<FractureFixation> fixations,
+  Iterable<Fracture> fractures, {
+  required DateTime now,
+  Duration horizon = const Duration(hours: 12),
+}) {
+  final active = {
+    for (final f in fractures)
+      if (f.isActive) f.id: f,
+  };
+  final out = <PinCareDue>[];
+  for (final x in fixations) {
+    final dueAt = x.pinCareDueAt;
+    final fracture = active[x.fractureId];
+    if (dueAt == null || fracture == null) continue;
+    if (dueAt.difference(now) > horizon) continue;
+    out.add(PinCareDue(fixation: x, fracture: fracture, dueAt: dueAt));
+  }
+  return out..sort((a, b) => a.dueAt.compareTo(b.dueAt));
 }

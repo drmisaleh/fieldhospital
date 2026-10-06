@@ -24,6 +24,9 @@ import '../widgets/ward_care_chips.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../../../data/models/lab_draw_schedule.dart';
 import '../widgets/ward_draws_due.dart';
+import '../widgets/ward_pin_care_due.dart';
+import '../../../../data/models/clinical_module.dart';
+import '../../../../data/models/fracture.dart' show pinCareDue;
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -1854,6 +1857,48 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
             );
           }),
         if (Get.isRegistered<WardOrderSignalsController>()) const SizedBox(height: 24),
+
+        // Pin-site care by device, every pinned limb on the ward together.
+        // Only on a ward that has one: most wards never will.
+        Obx(() {
+          final byPatient = {for (final a in admissions) a.patientId: a};
+          final onWard = [
+            for (final x in patientCtrl.pinnedFixations)
+              if (byPatient.containsKey(x.patientId)) x,
+          ];
+          if (onWard.isEmpty) return const SizedBox.shrink();
+          final items = pinCareDue(
+            onWard,
+            patientCtrl.openFractures,
+            now: DateTime.now(),
+          );
+          String nameOf(String patientId) =>
+              patientCtrl.patients
+                  .firstWhereOrNull((p) => p.id == patientId)
+                  ?.name ??
+              'Unknown patient';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+            child: WardPinCareDueCard(
+              items: items,
+              patientOf: (i) => nameOf(i.fixation.patientId),
+              bedOf: (i) => byPatient[i.fixation.patientId]?.bedNumber,
+              encounterOf: (i) => byPatient[i.fixation.patientId]?.id,
+              onOpen: (i) {
+                final adm = byPatient[i.fixation.patientId];
+                if (adm == null) return;
+                context.go(
+                  AppLinks.encounterModule(adm.id, ClinicalModule.orthopaedics),
+                  extra: {
+                    'patient': patientCtrl.patients
+                        .firstWhereOrNull((p) => p.id == adm.patientId),
+                    'encounter': adm,
+                  },
+                );
+              },
+            ),
+          );
+        }),
 
         // Section A: Vitals Due / Overdue
         Text(

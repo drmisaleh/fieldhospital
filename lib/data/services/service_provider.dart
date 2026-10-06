@@ -411,6 +411,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.addFractureObservation(observation);
 
   @override
+  Stream<List<FractureFixation>> getPinnedFixationsStream() =>
+      _sp.db.getPinnedFixationsStream();
+
+  @override
   Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(
           String patientId) =>
       _sp.db.getPhysioEpisodesForPatientStream(patientId);

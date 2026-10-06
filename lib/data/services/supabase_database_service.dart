@@ -3608,6 +3608,20 @@ class SupabaseDatabaseService implements DatabaseService {
     return inserted['id'] as String;
   }
 
+  // Devices come off and never go back on, so the open set stays small;
+  // the realtime filter cannot say "is null", hence the client-side one.
+  @override
+  Stream<List<FractureFixation>> getPinnedFixationsStream() => _db
+      .from('fracture_fixations')
+      .stream(primaryKey: ['id'])
+      .map(
+        (rows) => [
+          for (final r in rows)
+            if (r['removed_at'] == null)
+              FractureFixation.fromMap(_toModelMap(r), docId: r['id'] as String),
+        ].where((x) => x.owesPinCare).toList(),
+      );
+
   List<PhysioEpisode> _physioEpisodeRows(List<Map<String, dynamic>> rows) =>
       rows
           .map(

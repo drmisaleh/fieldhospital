@@ -164,6 +164,8 @@ class PatientRepository {
       _db.getFractureObservationsForPatientStream(patientId);
   Future<String> addFractureObservation(FractureObservation observation) =>
       _db.addFractureObservation(observation);
+  Stream<List<FractureFixation>> getPinnedFixationsStream() =>
+      _db.getPinnedFixationsStream();
 
   Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(String patientId) =>
       _db.getPhysioEpisodesForPatientStream(patientId);

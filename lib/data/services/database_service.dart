@@ -418,6 +418,10 @@ abstract class DatabaseService {
       String patientId);
   Future<String> addFractureObservation(FractureObservation observation);
 
+  /// Every device still on with pins and a care interval, hospital-wide:
+  /// the ward's pin-site care list (20261129200000).
+  Stream<List<FractureFixation>> getPinnedFixationsStream();
+
   // Physiotherapy. Sessions carry a nullable encounterId on purpose: a
   // physiotherapist sees camp outpatients who have no booked visit, and
   // demanding an encounter would mean opening sham ones.
@@ -6070,7 +6074,33 @@ class MockDatabaseService implements DatabaseService {
     final id = observation.id.isEmpty ? _mockId('fracture_obs') : observation.id;
     _fractureObservations
         .add(FractureObservation.fromMap({...observation.toMap(), 'id': id}));
+    // As fracture_observations_note_pin_care: forward only.
+    if (observation.kind == FractureObservationKind.pinSite) {
+      final idx =
+          _fractureFixations.indexWhere((x) => x.id == observation.fixationId);
+      if (idx != -1) {
+        final x = _fractureFixations[idx];
+        final last = x.lastPinCareAt;
+        if (last == null || !observation.observedAt.isBefore(last)) {
+          _fractureFixations[idx] = FractureFixation.fromMap({
+            ...x.toMap(),
+            'lastPinCareAt': observation.observedAt.toIso8601String(),
+            'lastPinSiteGrade': observation.pinSiteGrade,
+          });
+        }
+      }
+    }
     return id;
+  }
+
+  @override
+  Stream<List<FractureFixation>> getPinnedFixationsStream() async* {
+    List<FractureFixation> pinned() =>
+        _fractureFixations.where((x) => x.owesPinCare).toList();
+    yield pinned();
+    await for (final _ in _fractureFixations.stream) {
+      yield pinned();
+    }
   }
 
   @override
