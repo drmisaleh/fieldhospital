@@ -16,6 +16,7 @@ import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
+import '../models/immunisation.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_authorship.dart';
@@ -4004,6 +4005,30 @@ class SupabaseDatabaseService implements DatabaseService {
         .select('id')
         .single();
     return inserted['id'] as String;
+  }
+
+  @override
+  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId) => _db
+      .from('immunisations')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map((rows) => [
+            for (final r in rows) Immunisation.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]);
+
+  @override
+  Future<String> addImmunisation(Immunisation immunisation) async {
+    try {
+      final row = await _db
+          .from('immunisations')
+          .insert(_toRow(immunisation.toMap(), drop: {'id'}))
+          .select('id')
+          .single();
+      return row['id'] as String;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') throw StateError('That dose is already recorded for this patient.');
+      throw StateError(e.message);
+    }
   }
 
   @override

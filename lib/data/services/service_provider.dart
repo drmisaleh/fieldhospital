@@ -27,6 +27,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/immunisation.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_note_version.dart';
@@ -1491,6 +1492,13 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateAntenatalVisit(AntenatalVisit visit) => _sp.db.updateAntenatalVisit(visit);
+
+  @override
+  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId) =>
+      _sp.db.getImmunisationsForPatientStream(patientId);
+
+  @override
+  Future<String> addImmunisation(Immunisation immunisation) => _sp.db.addImmunisation(immunisation);
 
   @override
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(

@@ -16,6 +16,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/immunisation.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_note_version.dart';
@@ -466,6 +467,13 @@ abstract class DatabaseService {
   Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId);
   Future<String> addAntenatalVisit(AntenatalVisit visit);
   Future<void> updateAntenatalVisit(AntenatalVisit visit);
+
+  /// A patient's vaccine doses (immunisations, 20261129100000).
+  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId);
+
+  /// Records a dose; refused when the patient already has that vaccine's
+  /// dose recorded.
+  Future<String> addImmunisation(Immunisation immunisation);
 
   /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
   /// archived ones included, in formulary order. A name may appear once
@@ -1647,6 +1655,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Delivery> _deliveries = <Delivery>[].obs;
   final RxList<Newborn> _newborns = <Newborn>[].obs;
   final RxList<AntenatalVisit> _antenatalVisits = <AntenatalVisit>[].obs;
+  final RxList<Immunisation> _immunisations = <Immunisation>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<ClinicalNoteTypeDefinition> _noteTypes =
       ClinicalNoteTypeDefinition.seeded().obs;
@@ -6317,6 +6326,24 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updateAntenatalVisit(AntenatalVisit visit) async {
     final idx = _antenatalVisits.indexWhere((v) => v.id == visit.id);
     if (idx != -1) _antenatalVisits[idx] = visit;
+  }
+
+  @override
+  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId) =>
+      _watchWhere(_immunisations, (i) => i.patientId == patientId);
+
+  @override
+  Future<String> addImmunisation(Immunisation immunisation) async {
+    // As immunisations_patient_vaccine_dose_key.
+    if (_immunisations.any((i) =>
+        i.patientId == immunisation.patientId &&
+        i.vaccine == immunisation.vaccine &&
+        i.dose == immunisation.dose)) {
+      throw StateError('That dose is already recorded for this patient.');
+    }
+    final id = _mockId('imm');
+    _immunisations.add(Immunisation.fromMap(immunisation.toMap(), docId: id));
+    return id;
   }
 
   @override

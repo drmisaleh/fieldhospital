@@ -33,6 +33,7 @@ import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
 import '../widgets/opd/opd_history_card.dart';
+import '../widgets/opd/care_gaps_card.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -320,6 +321,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                     patient: activePatient,
                     margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                   ),
+                  // What the patient is due for: a child's vaccinations, a
+                  // pregnancy's antenatal care. Nothing for anyone else.
+                  CareGapsCard(patient: activePatient, encounterId: encounter.id),
                   OpdHistoryCard(
                     encounter: encounter,
                     problems: problems,
