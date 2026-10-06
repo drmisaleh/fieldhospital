@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'clinical_service.dart';
 import 'master_data_audit_event.dart';
 import 'opd_quick_order.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -24,6 +25,10 @@ class OutpatientClinic {
   /// the order they are shown.
   final List<OpdQuickOrder> quickOrders;
 
+  /// How many visits the clinic takes in a day (daily_capacity); null for
+  /// no limit. Booking past it is warned about, not refused.
+  final int? dailyCapacity;
+
   OutpatientClinic({
     required this.id,
     required this.name,
@@ -38,6 +43,7 @@ class OutpatientClinic {
     this.history = const [],
     this.serviceLineId,
     this.quickOrders = const [],
+    this.dailyCapacity,
   });
 
   static const List<String> dayNames = [
@@ -104,6 +110,42 @@ class OutpatientClinic {
   /// when a return visit is booked for.
   DateTime nextSessionFrom(DateTime from) => openingOn(getNextAvailableDate(from));
 
+  /// The clinic's visits on [day] among [encounters]: booked or arrived, by
+  /// the day they were booked for (or happened, for a walk-in). A cancelled
+  /// visit frees its place; a no-show had it.
+  int visitsOn(DateTime day, Iterable<ClinicalService> encounters) {
+    bool sameDay(DateTime d) => d.year == day.year && d.month == day.month && d.day == day.day;
+    return encounters
+        .where((e) =>
+            e.type == ServiceType.opd &&
+            e.clinicId == id &&
+            e.cancelledAt == null &&
+            sameDay(e.bookedFor ?? e.timestamp))
+        .length;
+  }
+
+  /// Whether [day] already has as many visits as the clinic takes.
+  bool isFullOn(DateTime day, Iterable<ClinicalService> encounters) {
+    final cap = dailyCapacity;
+    return cap != null && visitsOn(day, encounters) >= cap;
+  }
+
+  /// The first day from [from] that the clinic runs and is not full, at its
+  /// opening time, looking [horizon] days ahead; null when none is.
+  DateTime? nextDayWithSpace(
+    DateTime from,
+    Iterable<ClinicalService> encounters, {
+    int horizon = 60,
+  }) {
+    final visits = encounters.toList();
+    var day = DateTime(from.year, from.month, from.day);
+    for (var i = 0; i < horizon; i++) {
+      if (operatesOn(day) && !isFullOn(day, visits)) return openingOn(day);
+      day = DateTime(day.year, day.month, day.day + 1);
+    }
+    return null;
+  }
+
   OutpatientClinic copyWith({
     String? id,
     String? name,
@@ -119,6 +161,8 @@ class OutpatientClinic {
     String? serviceLineId,
     bool clearServiceLineId = false,
     List<OpdQuickOrder>? quickOrders,
+    int? dailyCapacity,
+    bool clearDailyCapacity = false,
   }) {
     return OutpatientClinic(
       id: id ?? this.id,
@@ -134,6 +178,7 @@ class OutpatientClinic {
       history: history ?? this.history,
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       quickOrders: quickOrders ?? this.quickOrders,
+      dailyCapacity: clearDailyCapacity ? null : (dailyCapacity ?? this.dailyCapacity),
     );
   }
 
@@ -152,6 +197,7 @@ class OutpatientClinic {
       'history': history.map((e) => e.toMap()).toList(),
       'serviceLineId': serviceLineId,
       'quickOrders': quickOrders.map((q) => q.toMap()).toList(),
+      'dailyCapacity': dailyCapacity,
     };
   }
 
@@ -185,6 +231,9 @@ class OutpatientClinic {
       history: parsedHistory,
       serviceLineId: map['serviceLineId'] ?? map['service_line_id'],
       quickOrders: OpdQuickOrder.listFrom(map['quickOrders'] ?? map['quick_orders']),
+      dailyCapacity: (map['dailyCapacity'] ?? map['daily_capacity'] as Object?) is num
+          ? ((map['dailyCapacity'] ?? map['daily_capacity']) as num).toInt()
+          : null,
     );
   }
 

@@ -91,6 +91,45 @@ class _OpdDispositionSchedulingBarState
         .firstWhereOrNull((c) => c.id == id);
   }
 
+  /// A warning when the clinic is already full on the return day, with the
+  /// next day that has space. The return can still be booked on a full day.
+  Widget _returnDayLoad(BuildContext context) {
+    final clinic = _clinic;
+    final day = _customFollowUpDate;
+    final cap = clinic?.dailyCapacity;
+    if (clinic == null || day == null || cap == null || !Get.isRegistered<PatientController>()) {
+      return const SizedBox.shrink();
+    }
+    final encounters = Get.find<PatientController>().allEncounters.toList();
+    final booked = clinic.visitsOn(day, encounters);
+    if (booked < cap) return const SizedBox.shrink();
+    final next = clinic.nextDayWithSpace(DateTime(day.year, day.month, day.day + 1), encounters);
+    final hue = context.colors.warningStrong;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Wrap(
+        key: const Key('opd-return-day-full'),
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(LucideIcons.triangleAlert, size: AppDimensions.iconSm, color: hue),
+          Text(
+            '${clinic.name} is full on ${DateFormat('EEE d MMM').format(day)}: $booked of $cap booked.',
+            style: context.text.caption.copyWith(color: hue),
+          ),
+          if (next != null)
+            TextButton(
+              key: const Key('opd-return-next-day-with-space'),
+              style: AppButtonStyles.dense(),
+              onPressed: () => setState(() => _customFollowUpDate = next),
+              child: Text('Use ${DateFormat('EEE d MMM').format(next)}'),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// When a return on [day] is booked for: the clinic's next session from
   /// that day, at its opening time. Without a clinic, [day] as it is.
   DateTime _returnOn(DateTime day) => _clinic?.nextSessionFrom(day) ?? day;
@@ -580,6 +619,7 @@ class _OpdDispositionSchedulingBarState
                   ),
               ],
             ),
+            _returnDayLoad(context),
             const SizedBox(height: AppSpacing.smPlus),
 
             // Instructions, escalation and sign-off.

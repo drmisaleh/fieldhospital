@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 
@@ -128,6 +129,73 @@ void main() {
     test('copyWith replaces them, and keeps them otherwise', () {
       expect(clinic.copyWith(name: 'x').quickOrders.length, 2);
       expect(clinic.copyWith(quickOrders: const []).quickOrders, isEmpty);
+    });
+  });
+
+  group('a daily limit', () {
+    final clinic = OutpatientClinic(
+      id: 'c1',
+      name: 'Surgical OPD',
+      code: 'SOPD',
+      availableDays: const [1, 3], // Monday, Wednesday
+      startTime: '08:30',
+      endTime: '13:00',
+      createdAt: DateTime(2026, 1, 1),
+      dailyCapacity: 2,
+    );
+    final wed = DateTime(2026, 10, 7);
+    ClinicalService visit(String id, DateTime at, {bool booked = false, bool cancelled = false, String clinicId = 'c1'}) =>
+        ClinicalService(
+          id: id,
+          patientId: 'p$id',
+          type: ServiceType.opd,
+          timestamp: at,
+          clinicId: clinicId,
+          isAdmissionScheduled: booked,
+          cancelledAt: cancelled ? at : null,
+          cancelReason: cancelled ? 'Patient cancelled' : null,
+        );
+
+    test('counts the day\'s visits at this clinic; a cancelled one frees its place', () {
+      final visits = [
+        visit('1', wed.add(const Duration(hours: 9)), booked: true),
+        visit('2', wed.add(const Duration(hours: 10))),
+        visit('3', wed.add(const Duration(hours: 11)), booked: true, cancelled: true),
+        visit('4', wed.add(const Duration(hours: 9)), clinicId: 'other'),
+        visit('5', wed.add(const Duration(days: 5))),
+      ];
+      expect(clinic.visitsOn(wed, visits), 2);
+      expect(clinic.isFullOn(wed, visits), isTrue);
+      expect(clinic.copyWith(clearDailyCapacity: true).isFullOn(wed, visits), isFalse);
+    });
+
+    test('a checked-in booking counts on the day it was booked for', () {
+      final arrived = ClinicalService(
+        id: 'a',
+        patientId: 'p',
+        type: ServiceType.opd,
+        timestamp: wed.add(const Duration(days: 1)),
+        admissionDateTime: wed.add(const Duration(hours: 9)),
+        clinicId: 'c1',
+      );
+      expect(clinic.visitsOn(wed, [arrived]), 1);
+    });
+
+    test('the next day with space skips full days and days it does not run', () {
+      final full = [
+        visit('1', wed.add(const Duration(hours: 9)), booked: true),
+        visit('2', wed.add(const Duration(hours: 10)), booked: true),
+      ];
+      // Wednesday full; Thursday to Sunday closed; Monday 12 Oct, at opening.
+      expect(clinic.nextDayWithSpace(wed, full), DateTime(2026, 10, 12, 8, 30));
+      expect(clinic.nextDayWithSpace(wed, const []), DateTime(2026, 10, 7, 8, 30));
+    });
+
+    test('is kept, and cleared', () {
+      final back = OutpatientClinic.fromMap(clinic.toMap());
+      expect(back.dailyCapacity, 2);
+      expect(OutpatientClinic.fromMap({...clinic.toMap(), 'dailyCapacity': null}).dailyCapacity, isNull);
+      expect(OutpatientClinic.fromMap({...clinic.toMap()..remove('dailyCapacity'), 'daily_capacity': 30}).dailyCapacity, 30);
     });
   });
 }

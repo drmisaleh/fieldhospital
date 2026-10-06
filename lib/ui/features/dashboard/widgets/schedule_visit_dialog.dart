@@ -2919,6 +2919,60 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   /// The clinician the visit is booked with. Only someone who writes plans
   /// can be an attending (set_encounter_attending's rule, checked again by
   /// the server on insert).
+  /// How full the clinic is on the day chosen, when it has a daily limit,
+  /// and the next day with space when it is full. A warning: the clerk may
+  /// still book the patient who cannot come another day.
+  Widget _buildDayLoad(BuildContext context) {
+    final clinic = _selectedClinic;
+    final cap = clinic?.dailyCapacity;
+    if (clinic == null || cap == null) return const SizedBox.shrink();
+    return Obx(() {
+      final encounters = patientCtrl.allEncounters.toList();
+      final booked = clinic.visitsOn(_visitDateTime, encounters);
+      final full = booked >= cap;
+      final colors = context.colors;
+      final day = DateFormat('EEE d MMM').format(_visitDateTime);
+      final next = full
+          ? clinic.nextDayWithSpace(
+              DateTime(_visitDateTime.year, _visitDateTime.month, _visitDateTime.day + 1),
+              encounters,
+            )
+          : null;
+      final hue = full ? colors.warningStrong : colors.textMuted;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: AppCard(
+          key: const Key('opd-day-load'),
+          padding: AppInsets.cardDense,
+          color: full ? AppColors.tint(hue) : colors.inset,
+          borderColor: full ? AppColors.tintBorder(hue) : colors.border,
+          child: Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(full ? LucideIcons.triangleAlert : LucideIcons.users,
+                  size: AppDimensions.iconSm, color: hue),
+              Text(
+                full
+                    ? '${clinic.name} is full on $day: $booked of $cap booked. '
+                        'You can still book this patient.'
+                    : '$booked of $cap booked on $day.',
+                style: context.text.body.copyWith(color: full ? hue : null),
+              ),
+              if (next != null)
+                OutlinedButton(
+                  key: const Key('opd-next-day-with-space'),
+                  onPressed: () => setState(() => _visitDateTime = next),
+                  child: Text('Book ${DateFormat('EEE d MMM').format(next)} instead'),
+                ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _buildAttendingField() {
     final candidates = attendingCandidates(authCtrl);
     return DropdownButtonFormField<String>(
@@ -3122,6 +3176,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               ],
             ),
             const SizedBox(height: 12),
+            _buildDayLoad(context),
 
             // Chief Complaint / Reason for Visit
             TextFormField(

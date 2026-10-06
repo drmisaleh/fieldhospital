@@ -2129,6 +2129,22 @@ class _SettingsTabState extends State<_SettingsTab> {
                                             ),
                                           ],
                                         ),
+                                      if (clinic.dailyCapacity != null)
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              LucideIcons.users,
+                                              size: AppDimensions.iconXs,
+                                              color: context.colors.textMuted,
+                                            ),
+                                            const SizedBox(width: AppSpacing.xs),
+                                            Text(
+                                              'Up to ${clinic.dailyCapacity} a day',
+                                              style: context.text.caption,
+                                            ),
+                                          ],
+                                        ),
                                       if (clinic.location != null &&
                                           clinic.location!.isNotEmpty)
                                         Row(
@@ -2273,6 +2289,9 @@ class _SettingsTabState extends State<_SettingsTab> {
     );
     final locationCtrl = TextEditingController(
       text: existingClinic?.location ?? '',
+    );
+    final capacityCtrl = TextEditingController(
+      text: existingClinic?.dailyCapacity?.toString() ?? '',
     );
 
     final selectedDays = List<int>.from(
@@ -2442,6 +2461,23 @@ class _SettingsTabState extends State<_SettingsTab> {
                           ],
                         ),
                         const SizedBox(height: 16),
+                        TextFormField(
+                          key: const Key('clinic-daily-capacity'),
+                          controller: capacityCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Patients a day (optional)',
+                            hintText: 'e.g. 30. Booking past it is warned about, not refused.',
+                            prefixIcon: Icon(LucideIcons.users, size: 16),
+                          ),
+                          validator: (v) {
+                            final t = v?.trim() ?? '';
+                            if (t.isEmpty) return null;
+                            final n = int.tryParse(t);
+                            return n == null || n < 1 ? 'A whole number, 1 or more, or blank' : null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
                         ServiceLineDropdown(
                           lines: patientCtrl.serviceLines,
                           value: serviceLineId,
@@ -2489,6 +2525,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   locationCtrl.text.trim().isNotEmpty
                                   ? locationCtrl.text.trim()
                                   : null;
+                              final capacity = int.tryParse(capacityCtrl.text.trim());
 
                               if (existingClinic == null) {
                                 final newClinic = OutpatientClinic(
@@ -2502,6 +2539,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   location: location,
                                   createdAt: DateTime.now(),
                                   serviceLineId: serviceLineId,
+                                  dailyCapacity: capacity,
                                 );
                                 await patientCtrl.addOutpatientClinic(
                                   newClinic,
@@ -2517,6 +2555,8 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   location: location,
                                   serviceLineId: serviceLineId,
                                   clearServiceLineId: serviceLineId == null,
+                                  dailyCapacity: capacity,
+                                  clearDailyCapacity: capacity == null,
                                 );
                                 await patientCtrl.updateOutpatientClinic(
                                   updatedClinic,
