@@ -185,6 +185,7 @@ class _ClinicQuickOrdersDialogState extends State<ClinicQuickOrdersDialog> {
                       AppBadge(label: entry.kind.displayName, color: category.color),
                       if (entry.group.trim().isNotEmpty) AppBadge.neutral(context, entry.group.trim()),
                       if (entry.opensForm) AppBadge.neutral(context, 'Opens the order form'),
+                      if (entry.isNurseProtocol) AppBadge.neutral(context, 'Nurse protocol'),
                       if (entry.cautions.contains(PresetCaution.notInPregnancy))
                         AppBadge(label: 'Not in pregnancy', color: colors.warningStrong),
                       if (!listed) AppBadge(label: 'Not in the formulary', color: colors.dangerStrong),
@@ -290,6 +291,7 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
   late bool _notInPregnancy =
       _initial?.cautions.contains(PresetCaution.notInPregnancy) ?? false;
   late final List<String> _tests = List.of(_initial?.tests ?? const []);
+  late bool _nurseProtocol = _initial?.nurseProtocol ?? false;
   late String _modality = _initial?.modality ?? _modalities.first;
   Future<List<LabTest>>? _catalog;
   String? _error;
@@ -372,6 +374,7 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
         indication: medication ? _text(_indication) : null,
         cautions: medication && _notInPregnancy ? const {PresetCaution.notInPregnancy} : const {},
         tests: widget.kind == OpdQuickOrderKind.laboratory ? List.of(_tests) : const [],
+        nurseProtocol: widget.kind == OpdQuickOrderKind.laboratory && _nurseProtocol,
         modality: widget.kind == OpdQuickOrderKind.radiology ? _modality : null,
         bodySite: widget.kind == OpdQuickOrderKind.radiology ? _text(_bodySite) : null,
       ),
@@ -607,6 +610,19 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
             ],
           );
         },
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      CheckboxListTile(
+        key: const Key('quick-order-nurse-protocol'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _nurseProtocol,
+        onChanged: (v) => setState(() => _nurseProtocol = v ?? false),
+        title: const Text('Nurse protocol'),
+        subtitle: const Text(
+          'Nursing may order it before the doctor sees the patient, '
+          "in the attending's name, without a cosign",
+        ),
       ),
     ];
   }

@@ -66,6 +66,34 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
 
+  /// Whoever carries out nursing care places the clinic's protocol tests
+  /// (place_protocol_order) before the doctor sees the patient.
+  bool get _canPlaceProtocol =>
+      widget.canEdit &&
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.nursingCarePlans);
+
+  /// Places protocol test [entry], in the attending's name.
+  Future<void> _placeProtocolOrder(OpdQuickOrder entry) async {
+    if (_isPlacingOrder || !Get.isRegistered<DatabaseService>()) return;
+    setState(() => _isPlacingOrder = true);
+    try {
+      await Get.find<DatabaseService>().placeProtocolOrder(
+        encounterId: widget.encounter.id,
+        quickOrderId: entry.id,
+      );
+      if (mounted) {
+        AppToast.success('Ordered per protocol', '${entry.label} added to the visit');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error('Order not placed', '$e'.replaceFirst('Bad state: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _isPlacingOrder = false);
+    }
+  }
+
   /// The encounter's order form, open at [section].
   void _openOrderForm({ActionCategory section = ActionCategory.laboratory}) =>
       ClinicalPlanFormView.openOrders(
@@ -330,9 +358,15 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
     final match = entry.formularyMatch(products);
     final listed = match.listed;
     final hue = listed ? category.color : colors.textDisabled;
-    final onTap = listed && _canOrder && !_isPlacingOrder
-        ? () => _placeQuickOrder(entry, match.product)
-        : null;
+    // A clinician orders anything the clinic offers; nursing, its protocol
+    // tests only.
+    final onTap = !listed || _isPlacingOrder
+        ? null
+        : _canOrder
+            ? () => _placeQuickOrder(entry, match.product)
+            : entry.isNurseProtocol && _canPlaceProtocol
+                ? () => _placeProtocolOrder(entry)
+                : null;
 
     return Semantics(
       button: true,
@@ -373,6 +407,12 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
                       style: text.caption.copyWith(
                         color: listed ? colors.textMuted : colors.textDisabled,
                       ),
+                    ),
+                  if (entry.isNurseProtocol)
+                    Text(
+                      'Nurse protocol',
+                      key: Key('opd-quick-order-protocol-${entry.id}'),
+                      style: text.caption.copyWith(color: colors.textMuted),
                     ),
                   if (!listed)
                     Text(

@@ -621,6 +621,8 @@ class OrderRow extends StatelessWidget {
       if (verbal != null)
         '${verbal.mode == 'telephone' ? 'Telephone' : 'Verbal'}'
             '${verbal.isCosigned ? ', cosigned' : ''}',
+      if (action.protocol case final protocol?)
+        'Per protocol${protocol.placedBy == null ? '' : ', placed by ${protocol.placedBy}'}',
       if (action.isHeld && action.holdUntil != null) 'Held until ${action.holdUntil}',
       if (closed && action.discontinueReason != null) 'Stopped: ${action.discontinueReason}',
     ].join(' · ');
@@ -857,6 +859,19 @@ class OrderRow extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        if (action.protocol case final protocol?)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Text(
+              [
+                'Per clinic protocol${protocol.label == null ? '' : ' (${protocol.label})'}',
+                if (protocol.placedBy != null) 'placed by ${protocol.placedBy}',
+                'no cosign needed',
+              ].join(' · '),
+              key: Key('order-protocol-${action.id}'),
+              style: context.text.caption.copyWith(color: muted),
+            ),
+          ),
         if (action.verbal case final verbal?)
           Padding(
             padding: const EdgeInsets.only(top: 2),

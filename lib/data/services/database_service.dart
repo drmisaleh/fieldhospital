@@ -1040,6 +1040,15 @@ abstract class DatabaseService {
   Future<void> deleteClinicalPlan(String planId);
   Future<ClinicalPlan?> getClinicalPlan(String planId);
 
+  /// Places quick order [quickOrderId] of the visit's clinic, one its
+  /// protocol lets nursing place (place_protocol_order): the server builds
+  /// the order from the clinic's entry, in the attending's name. Returns the
+  /// order's id - the open one, when that test is already ordered.
+  Future<String> placeProtocolOrder({
+    required String encounterId,
+    required String quickOrderId,
+  });
+
   /// The encounter's list of orders placed outside any plan
   /// (order_list_for_encounter), made when first needed. A drug prescribed
   /// with no plan goes here: it used to go into the prescriber's own active
@@ -8843,6 +8852,69 @@ class MockDatabaseService implements DatabaseService {
     );
     _clinicalPlans.add(list);
     return list;
+  }
+
+  @override
+  Future<String> placeProtocolOrder({
+    required String encounterId,
+    required String quickOrderId,
+  }) async {
+    // Mirrors place_protocol_order (20261123100000).
+    final enc = _encounters.firstWhereOrNull((e) => e.id == encounterId);
+    if (enc == null) throw StateError('That visit no longer exists.');
+    if (enc.type != ServiceType.opd) {
+      throw StateError('Protocol orders are placed on outpatient visits.');
+    }
+    if (const {OpdVisitState.done, OpdVisitState.cancelled, OpdVisitState.noShow}
+        .contains(enc.opdState)) {
+      throw StateError('This visit is not open; a protocol order goes on a visit under way.');
+    }
+    final entry = _outpatientClinics
+        .firstWhereOrNull((c) => c.id == enc.clinicId)
+        ?.quickOrders
+        .firstWhereOrNull((q) => q.id == quickOrderId);
+    if (entry == null) throw StateError("That quick order is not one of this visit's clinic.");
+    if (!entry.isNurseProtocol) {
+      throw StateError("${entry.label} is not on the clinic's nursing protocol; a doctor orders it.");
+    }
+    const closed = {'completed', 'reported', 'cancelled', 'discontinued', 'rejected'};
+    final List<LabActionOrder> labs = _clinicalActions.whereType<LabActionOrder>().toList();
+    final open = labs
+        .where((a) =>
+            a.encounterId == encounterId &&
+            a.protocol?.quickOrderId == quickOrderId &&
+            !closed.contains(a.status.toLowerCase()))
+        .firstOrNull;
+    if (open != null) return open.id;
+
+    final list = await orderListForEncounter(patientId: enc.patientId, encounterId: encounterId);
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final now = DateTime.now();
+    final id = 'lab_protocol_${now.microsecondsSinceEpoch}';
+    final detail = entry.detail.trim().isEmpty ? null : entry.detail.trim();
+    _clinicalActions.add(parseClinicalActionFromMap({
+      ...LabActionOrder(
+        id: id,
+        patientId: enc.patientId,
+        encounterId: encounterId,
+        planId: list.id,
+        requestedById: enc.attendingId ?? user?.uid,
+        createdAt: now,
+        updatedAt: now,
+        tests: entry.tests.isEmpty ? [entry.label] : List.of(entry.tests),
+        clinicalNotes: detail,
+      ).toMap(),
+      'protocol': {
+        'clinicId': enc.clinicId,
+        'quickOrderId': quickOrderId,
+        'label': entry.label,
+        'placedBy': user?.name ?? 'Nursing',
+        'placedById': user?.uid,
+        'placedAt': now.toUtc().toIso8601String(),
+      },
+    }));
+    _clinicalActions.refresh();
+    return id;
   }
 
   @override

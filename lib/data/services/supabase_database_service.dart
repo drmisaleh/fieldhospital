@@ -5173,6 +5173,22 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> placeProtocolOrder({
+    required String encounterId,
+    required String quickOrderId,
+  }) async {
+    try {
+      final id = await _db.rpc('place_protocol_order', params: {
+        'p_encounter_id': encounterId,
+        'p_quick_order_id': quickOrderId,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<String> placeOrders({
     required String patientId,
     required String encounterId,

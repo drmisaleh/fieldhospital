@@ -1695,6 +1695,13 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
+  Future<String> placeProtocolOrder({
+    required String encounterId,
+    required String quickOrderId,
+  }) =>
+      _sp.db.placeProtocolOrder(encounterId: encounterId, quickOrderId: quickOrderId);
+
+  @override
   Future<String> placeOrders({
     required String patientId,
     required String encounterId,

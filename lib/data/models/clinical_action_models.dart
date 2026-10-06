@@ -303,6 +303,12 @@ abstract class ClinicalAction {
   VerbalOrder? get verbal => _verbal;
   VerbalOrder? _verbal;
 
+  /// The clinic protocol it was placed under, when nursing placed it
+  /// without a doctor (place_protocol_order, 20261123100000); null
+  /// otherwise. Read, never written back.
+  ProtocolOrder? get protocol => _protocol;
+  ProtocolOrder? _protocol;
+
   /// Why it was stopped, when it was discontinued with a reason
   /// (discontinue_order, 20261012100000) - "Replaced by: Clear fluids" when
   /// a care order took its place (20261017100000). Read, never written back.
@@ -349,6 +355,36 @@ class VerbalOrder {
       enteredById: map['enteredById']?.toString(),
       cosignedAt: AppDateTimeUtils.parseToLocal(map['cosignedAt']),
       cosignedBy: map['cosignedBy']?.toString(),
+    );
+  }
+}
+
+/// A test nursing placed under the clinic's protocol, before the doctor saw
+/// the patient: no cosign is asked for it.
+class ProtocolOrder {
+  final String? quickOrderId;
+  final String? label;
+  final String? placedBy;
+  final String? placedById;
+  final DateTime? placedAt;
+
+  const ProtocolOrder({
+    this.quickOrderId,
+    this.label,
+    this.placedBy,
+    this.placedById,
+    this.placedAt,
+  });
+
+  static ProtocolOrder? fromMap(Map<String, dynamic> map) {
+    final raw = map['protocol'];
+    if (raw is! Map) return null;
+    return ProtocolOrder(
+      quickOrderId: raw['quickOrderId']?.toString(),
+      label: raw['label']?.toString(),
+      placedBy: raw['placedBy']?.toString(),
+      placedById: raw['placedById']?.toString(),
+      placedAt: AppDateTimeUtils.parseToLocal(raw['placedAt']),
     );
   }
 }
@@ -3461,6 +3497,7 @@ ClinicalAction parseClinicalActionFromMap(
   action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
   action._dueFrom = AppDateTimeUtils.parseToLocal(map['dueFrom']);
   action._verbal = VerbalOrder.fromMap(map);
+  action._protocol = ProtocolOrder.fromMap(map);
   action._discontinueReason = map['discontinueReason']?.toString();
   return action;
 }

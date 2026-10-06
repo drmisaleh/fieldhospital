@@ -39,7 +39,7 @@ const _keep = Object();
 /// - all: `id`, `kind`, `group`, `label`, `detail`
 /// - medication: `drug`, `drugProductId`, `dose`, `route`, `frequency`,
 ///   `duration`, `indication`, `cautions` (names of [PresetCaution])
-/// - laboratory: `tests`
+/// - laboratory: `tests`, `nurseProtocol`
 /// - radiology: `modality`, `bodySite`
 class OpdQuickOrder {
   /// Unique within its clinic.
@@ -78,6 +78,10 @@ class OpdQuickOrder {
   /// The laboratory tests, by their catalog names.
   final List<String> tests;
 
+  /// A test the clinic's protocol lets nursing place before the doctor sees
+  /// the patient (place_protocol_order). Laboratory only.
+  final bool nurseProtocol;
+
   /// The imaging modality and what is imaged.
   final String? modality;
   final String? bodySite;
@@ -97,9 +101,13 @@ class OpdQuickOrder {
     this.indication,
     this.cautions = const {},
     this.tests = const [],
+    this.nurseProtocol = false,
     this.modality,
     this.bodySite,
   });
+
+  /// Whether nursing may place it, per the clinic's protocol.
+  bool get isNurseProtocol => nurseProtocol && kind == OpdQuickOrderKind.laboratory;
 
   bool get isMedication => kind == OpdQuickOrderKind.medication;
 
@@ -164,6 +172,7 @@ class OpdQuickOrder {
     Object? indication = _keep,
     Set<PresetCaution>? cautions,
     List<String>? tests,
+    bool? nurseProtocol,
     Object? modality = _keep,
     Object? bodySite = _keep,
   }) =>
@@ -183,6 +192,7 @@ class OpdQuickOrder {
         indication: identical(indication, _keep) ? this.indication : indication as String?,
         cautions: cautions ?? this.cautions,
         tests: tests ?? this.tests,
+        nurseProtocol: nurseProtocol ?? this.nurseProtocol,
         modality: identical(modality, _keep) ? this.modality : modality as String?,
         bodySite: identical(bodySite, _keep) ? this.bodySite : bodySite as String?,
       );
@@ -205,7 +215,10 @@ class OpdQuickOrder {
           'indication': indication,
           'cautions': [for (final c in PresetCaution.values) if (cautions.contains(c)) c.name],
         },
-        if (kind == OpdQuickOrderKind.laboratory) 'tests': tests,
+        if (kind == OpdQuickOrderKind.laboratory) ...{
+          'tests': tests,
+          if (nurseProtocol) 'nurseProtocol': true,
+        },
         if (kind == OpdQuickOrderKind.radiology) ...{
           'modality': modality,
           'bodySite': bodySite,
@@ -251,6 +264,7 @@ class OpdQuickOrder {
           if (cautionNames.contains(c.name)) c,
       },
       tests: strings(map['tests']),
+      nurseProtocol: map['nurseProtocol'] == true,
       modality: text('modality'),
       bodySite: text('bodySite') ?? text('body_site'),
     );
