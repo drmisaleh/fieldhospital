@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -279,7 +279,9 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
 
   void _exit(BuildContext context, PlanFormExit exit, String encounterId) {
     if (exit == PlanFormExit.saved) {
-      AppToast.snackbar(
+      // The toast's own success colour, which the green written out here
+      // never reached: AppToast.snackbar picks its colour from the title.
+      AppToast.success(
         widget.outsidePlan
             ? 'Orders placed'
             : widget.planId == null
@@ -290,9 +292,6 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             : widget.planId == null
                 ? 'Clinical Management Plan and actions successfully saved'
                 : 'The orders were added to the plan',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFF10B981),
-        colorText: Colors.white,
       );
     }
     context.go(_returnTo(context, encounterId));
@@ -300,7 +299,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
     final patientCtrl = Get.find<PatientController>();
     final extra = _extra(context);
 
@@ -325,9 +324,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
       final patient = _patient.value;
 
       Widget form(ClinicalPlan? addingTo) => Scaffold(
-        backgroundColor: isDark
-            ? const Color(0xFF0F172A)
-            : const Color(0xFFF8FAFC),
+        backgroundColor: colors.background,
         body: SafeArea(
           child: ClinicalPlanForm(
             patientId: encounter.patientId,

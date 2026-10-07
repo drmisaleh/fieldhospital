@@ -6,7 +6,7 @@ extension _PlanDetails on _ClinicalPlanFormState {
       (a) => a is! MedicationActionOrder && a.actionCategory != ActionCategory.medication);
 
   Future<void> _chooseHold() async {
-    final chosen = await showDialog<String>(
+    final chosen = await showAppDialog<String>(
       context: context,
       builder: (_) => const _HoldUntilDialog(),
     );
@@ -102,8 +102,6 @@ extension _PlanDetails on _ClinicalPlanFormState {
           : 'Loaded ${template.title}. Already staged, so not added again: '
               '${alreadyStaged.join(', ')}.',
       snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: const Color(0xFF10B981),
-      colorText: Colors.white,
     );
   }
 
@@ -213,7 +211,7 @@ extension _PlanDetails on _ClinicalPlanFormState {
             avatar: Icon(LucideIcons.plus, size: AppDimensions.iconXs, color: q.hue),
             label: Text(q.set.title),
             tooltip: q.set.description,
-            backgroundColor: AppColors.tint(q.hue),
+            color: AppChip.fill(context, unselected: AppColors.tint(q.hue)),
             side: BorderSide(color: AppColors.tintBorder(q.hue)),
             onPressed: () => _applyOrderSet(q.set),
           ),
@@ -226,7 +224,7 @@ extension _PlanDetails on _ClinicalPlanFormState {
     if (chosen != null && mounted) _applyOrderSet(chosen);
   }
 
-  Widget _buildPlanMetadataCard(bool isDark, Widget? orderSetRow) {
+  Widget _buildPlanMetadataCard(Widget? orderSetRow) {
     final availablePlanTypes = PlanType.values.where((t) {
       if (_hasInitialManagementPlan && t == PlanType.initialManagement) {
         return false;
@@ -245,23 +243,14 @@ extension _PlanDetails on _ClinicalPlanFormState {
       initialValue: effectivePlanType,
       // The chosen type fits the field, however large the text.
       isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'Plan Type',
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
+      decoration: const InputDecoration(labelText: 'Plan Type'),
       items: availablePlanTypes.map((t) {
         return DropdownMenuItem(
           value: t,
           child: Row(
             children: [
-              Icon(t.icon, color: t.color, size: 18),
-              const SizedBox(width: 8),
+              Icon(t.icon, color: t.color, size: AppDimensions.iconMd),
+              const SizedBox(width: AppSpacing.sm),
               Flexible(child: Text(t.displayName, overflow: TextOverflow.ellipsis)),
             ],
           ),
@@ -279,27 +268,10 @@ extension _PlanDetails on _ClinicalPlanFormState {
 
     final titleField = TextField(
       controller: _titleController,
-      decoration: InputDecoration(
-        labelText: 'Plan Title',
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
+      decoration: const InputDecoration(labelText: 'Plan Title'),
     );
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -310,7 +282,7 @@ extension _PlanDetails on _ClinicalPlanFormState {
                 return Column(
                   children: [
                     planTypeField,
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.field),
                     titleField,
                   ],
                 );
@@ -318,7 +290,7 @@ extension _PlanDetails on _ClinicalPlanFormState {
               return Row(
                 children: [
                   Expanded(flex: 2, child: planTypeField),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: AppSpacing.lg),
                   Expanded(flex: 3, child: titleField),
                 ],
               );
@@ -335,69 +307,50 @@ extension _PlanDetails on _ClinicalPlanFormState {
     );
   }
 
-  Widget _buildNarrativeCard(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF0F172A)
-            : const Color(0xFFEFF6FF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.actionBright.withValues(alpha: 0.3),
-        ),
-      ),
+  Widget _buildNarrativeCard() {
+    final colors = context.colors;
+    return AppCard(
+      color: colors.inset,
+      borderColor: AppColors.tintBorder(colors.accent),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Flexible(
-                child: Row(
-                  children: [
-                    Icon(
-                      LucideIcons.sparkles,
-                      size: 15,
-                      color: AppTheme.action,
-                    ),
-                    SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Narrative Plan Summary',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: AppTheme.action,
-                        ),
-                      ),
-                    ),
-                  ],
+              Icon(
+                LucideIcons.sparkles,
+                size: AppDimensions.iconSm,
+                color: colors.accent,
+              ),
+              const SizedBox(width: AppSpacing.xsPlus),
+              Expanded(
+                child: Text(
+                  'Narrative Plan Summary',
+                  style: context.text.cardTitle.copyWith(color: colors.accent),
                 ),
               ),
-              TextButton(
-                onPressed: () => setState(
-                  () => _isNarrativeCustomized =
-                      !_isNarrativeCustomized,
-                ),
-                child: Text(
-                  _isNarrativeCustomized
-                      ? 'Reset Auto-Summary'
-                      : 'Edit Text',
-                  style: const TextStyle(fontSize: 11),
+              const SizedBox(width: AppSpacing.sm),
+              // Its label wraps beside the title at a large text size.
+              Flexible(
+                child: TextButton(
+                  style: AppButtonStyles.dense(),
+                  onPressed: () => setState(
+                    () => _isNarrativeCustomized = !_isNarrativeCustomized,
+                  ),
+                  child: Text(
+                    _isNarrativeCustomized ? 'Reset Auto-Summary' : 'Edit Text',
+                    textAlign: TextAlign.end,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           TextField(
             controller: _narrativeController,
             maxLines: 3,
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               hintText: 'Auto-generated plan summary...',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
             ),
             onChanged: (_) => _isNarrativeCustomized = true,
           ),
@@ -407,138 +360,120 @@ extension _PlanDetails on _ClinicalPlanFormState {
   }
 
   /// The workspace header: what is being written, for whom, and Close.
-  Widget _buildHeader(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? const Color(0xFF334155)
-                : const Color(0xFFE2E8F0),
-          ),
+  Widget _buildHeader() {
+    final colors = context.colors;
+    final patient = widget.patient;
+    return LayoutBuilder(
+      builder: (context, bar) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border(bottom: BorderSide(color: colors.border)),
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: _formHue.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              widget.outsidePlan ? LucideIcons.clipboardPlus : _selectedPlanType.icon,
-              color: _formHue,
-              size: 22,
-            ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: bar.maxWidth < AppBreakpoints.compact
+                ? AppSpacing.pageCompact
+                : AppSpacing.page,
+            vertical: AppSpacing.mdPlus,
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          child: Row(
+            children: [
+              AppIconTile(
+                icon: widget.outsidePlan
+                    ? LucideIcons.clipboardPlus
+                    : _selectedPlanType.icon,
+                color: _formHue,
+                size: AppIconTileSize.large,
+              ),
+              const SizedBox(width: AppSpacing.mdPlus),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        widget.outsidePlan
-                            ? 'New orders'
-                            : widget.addingTo == null
-                                ? 'New Clinical Management Plan'
-                                : 'Add orders to ${widget.addingTo!.displayTitle}',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                    // The title and the patient wrap rather than cut off a
+                    // plan's or a patient's name.
+                    Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          widget.outsidePlan
+                              ? 'New orders'
+                              : widget.addingTo == null
+                                  ? 'New Clinical Management Plan'
+                                  : 'Add orders to ${widget.addingTo!.displayTitle}',
+                          style: context.text.dialogTitle,
                         ),
-                      ),
-                    ),
-                    if (widget.patient != null) ...[
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF0F172A)
-                                : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isDark
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFCBD5E1),
+                        if (patient != null)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.fill,
+                              borderRadius: AppRadius.buttonAll,
+                              border: Border.all(color: colors.borderStrong),
+                            ),
+                            child: Padding(
+                              padding: AppInsets.badge,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.user,
+                                    size: AppDimensions.iconXs,
+                                    color: colors.textMuted,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  Flexible(
+                                    child: Text(
+                                      patient.name,
+                                      style: context.text.label.copyWith(
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      '(${patient.age}y, ${patient.gender.name.toUpperCase()})',
+                                      style: context.text.caption,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                LucideIcons.user,
-                                size: 13,
-                                color: Colors.grey,
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  widget.patient!.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 12,
+                      ],
+                    ),
+                    // What a plan is for, where there is room for it: on a
+                    // phone or at a large text size it took several lines
+                    // above the form.
+                    LayoutBuilder(
+                      builder: (context, constraints) =>
+                          constraints.maxWidth / AppDimensions.textFactor(context) <
+                                  AppBreakpoints.compact / 2
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  key: const Key('plan-form-subtitle'),
+                                  padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                                  child: Text(
+                                    'Group multiple clinical actions under one decision point',
+                                    style: context.text.bodySmall.copyWith(
+                                      color: colors.textMuted,
+                                    ),
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '(${widget.patient!.age}y, ${widget.patient!.gender.name.toUpperCase()})',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDark
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ],
                 ),
-                // What a plan is for, where there is room for it: on a
-                // phone or at a large text size it took several lines
-                // above the form.
-                LayoutBuilder(
-                  builder: (context, constraints) =>
-                      constraints.maxWidth / AppDimensions.textFactor(context) <
-                              AppBreakpoints.compact / 2
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              key: const Key('plan-form-subtitle'),
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(
-                                'Group multiple clinical actions under one decision point',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                ),
-                              ),
-                            ),
-                ),
-              ],
-            ),
+              ),
+              IconButton(
+                icon: const Icon(LucideIcons.x),
+                tooltip: 'Close - your draft is kept',
+                onPressed: () => _finish(PlanFormExit.keptDraft),
+              ),
+            ],
           ),
-          IconButton(
-            icon: const Icon(LucideIcons.x),
-            tooltip: 'Close - your draft is kept',
-            onPressed: () => _finish(PlanFormExit.keptDraft),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -570,42 +505,10 @@ class _HoldUntilDialogState extends State<_HoldUntilDialog> {
   @override
   Widget build(BuildContext context) {
     final other = _other.text.trim();
-    return AlertDialog(
-      title: const Text('Hold these orders until released'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'They are saved now and start when the ward releases them. '
-              'Medications in this plan start as written.',
-            ),
-            const SizedBox(height: 12),
-            for (final u in _usual)
-              ListTile(
-                key: Key('hold-until-$u'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(LucideIcons.pauseCircle, size: 18),
-                title: Text(u),
-                onTap: () => Navigator.of(context).pop(u),
-              ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('hold-until-other'),
-              controller: _other,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Or until',
-                hintText: 'e.g. After the CT',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return AppDialog(
+      title: 'Hold these orders until released',
+      icon: LucideIcons.pauseCircle,
+      maxWidth: AppDimensions.dialogSmall,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
@@ -614,6 +517,37 @@ class _HoldUntilDialogState extends State<_HoldUntilDialog> {
           child: const Text('Hold'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'They are saved now and start when the ward releases them. '
+            'Medications in this plan start as written.',
+            style: context.text.body,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final u in _usual)
+            ListTile(
+              key: Key('hold-until-$u'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(LucideIcons.pauseCircle, size: AppDimensions.iconMd),
+              title: Text(u),
+              onTap: () => Navigator.of(context).pop(u),
+            ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            key: const Key('hold-until-other'),
+            controller: _other,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Or until',
+              hintText: 'e.g. After the CT',
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

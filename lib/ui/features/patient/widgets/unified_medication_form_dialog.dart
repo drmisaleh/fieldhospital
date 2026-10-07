@@ -812,7 +812,7 @@ class _UnifiedMedicationFormDialogState
         if (drug.isHighAlert) 'High-alert medicine: double-check dose and route',
         fromFormulary,
       ].join(' · ');
-      helperColor = const Color(0xFFB45309);
+      helperColor = context.colors.warningStrong;
     } else if (_drugProductId != null) {
       helper = fromFormulary;
     } else if (products.isNotEmpty && _medNameController.text.trim().isNotEmpty) {
@@ -1273,36 +1273,43 @@ class _UnifiedMedicationFormDialogState
 
   Widget _buildReasonChip(String label, String defaultText) {
     final isSelected = _adjustmentReasonController.text.trim() == defaultText;
-    return InkWell(
-      onTap: () {
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      showCheckmark: false,
+      onSelected: (_) {
         setState(() {
           _adjustmentReasonController.text = defaultText;
         });
       },
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.action : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? Colors.white : const Color(0xFF334155),
-          ),
-        ),
-      ),
     );
   }
 
+  /// A box of related fields in [hue]: the regimen being adjusted, the PRN
+  /// limits, an infusion's parameters.
+  Widget _tintedPanel(Color hue, Widget child) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.tint(hue),
+          borderRadius: AppRadius.insetAll,
+          border: Border.all(color: AppColors.tintBorder(hue)),
+        ),
+        child: Padding(padding: AppInsets.cardDense, child: child),
+      );
+
+  /// A dropdown's choices: in full in the menu, where a long one wraps,
+  /// and on one line in the closed field, whose height is one line.
+  List<Widget> Function(BuildContext) _oneLineSelected(List<String> labels) =>
+      (_) => [
+            for (final l in labels)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(l, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+          ];
+
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final isAdjust = widget.mode == UnifiedMedicationFormMode.adjust;
     final candidateOrder = _buildResultingOrder();
     final diff = (isAdjust && widget.originalOrder != null)
@@ -1329,1067 +1336,908 @@ class _UnifiedMedicationFormDialogState
           )
         : null;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 720,
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.88,
-        ),
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: isAdjust
-                          ? Colors.amber.shade50
-                          : const Color(0xFFECFDF5),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      isAdjust ? LucideIcons.sliders : LucideIcons.pill,
-                      color: isAdjust
-                          ? Colors.amber.shade800
-                          : const Color(0xFF059669),
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          (widget.mode == UnifiedMedicationFormMode.plan &&
-                                  widget.originalOrder != null)
-                              ? 'Edit Medication in Plan'
-                              : widget.mode.title,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          (widget.mode == UnifiedMedicationFormMode.plan &&
-                                  widget.originalOrder != null)
-                              ? 'Update staged medication order within clinical plan'
-                              : widget.mode.subtitle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 8),
-              _buildPrescribingModeToggle(),
-              const SizedBox(height: 12),
+    // Adjusting an order is a warning's amber; writing one, a success green.
+    final hue = isAdjust ? colors.warningStrong : colors.successStrong;
+    final editingInPlan =
+        widget.mode == UnifiedMedicationFormMode.plan && widget.originalOrder != null;
 
-              Expanded(
-                child: SingleChildScrollView(
-                  child: _prescribingMode != PrescribingMode.medication
-                      ? _buildFluidPanel()
-                      : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // ADJUST mode Banner: Current vs Adjusted Diff
-                      if (isAdjust && widget.originalOrder != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.amber.shade200),
-                          ),
-                          child: Column(
+    return AppDialog(
+      title: editingInPlan ? 'Edit Medication in Plan' : widget.mode.title,
+      subtitle: editingInPlan
+          ? 'Update staged medication order within clinical plan'
+          : widget.mode.subtitle,
+      icon: isAdjust ? LucideIcons.sliders : LucideIcons.pill,
+      color: hue,
+      maxWidth: AppDimensions.dialogXLarge,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          style: AppButtonStyles.filledIn(hue),
+          icon: Icon(
+            isAdjust
+                ? LucideIcons.checkCheck
+                : (editingInPlan ? LucideIcons.check : LucideIcons.plusCircle),
+            size: AppDimensions.iconMd,
+          ),
+          label: Text(
+            isAdjust
+                ? 'Confirm Regimen Adjustment'
+                : (widget.mode == UnifiedMedicationFormMode.plan
+                    ? (widget.originalOrder != null
+                        ? 'Update Staged Medication'
+                        : 'Stage Medication Order')
+                    : 'Activate Medication Order'),
+          ),
+          onPressed: _handleFormSubmission,
+        ),
+      ],
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildPrescribingModeToggle(),
+            const SizedBox(height: AppSpacing.md),
+            if (_prescribingMode != PrescribingMode.medication)
+              _buildFluidPanel()
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ADJUST mode Banner: Current vs Adjusted Diff
+                  if (isAdjust && widget.originalOrder != null) ...[
+                    _tintedPanel(
+                      colors.warning,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    LucideIcons.history,
-                                    size: 16,
-                                    color: Colors.amber.shade900,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Active Regimen (v${widget.originalOrder!.version}): ${widget.originalOrder!.formattedRegimen}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.amber.shade900,
-                                    ),
-                                  ),
-                                ],
+                              Icon(
+                                LucideIcons.history,
+                                size: AppDimensions.iconSm,
+                                color: colors.warningStrong,
                               ),
-                              if (diff.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  children: diff.entries.map((e) {
-                                    return Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(
-                                          color: Colors.amber.shade400,
-                                        ),
-                                      ),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.black87,
-                                          ),
-                                          children: [
-                                            TextSpan(
-                                              text: '${e.key}: ',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: '${e.value['from']} ',
-                                              style: const TextStyle(
-                                                decoration:
-                                                    TextDecoration.lineThrough,
-                                                color: Colors.red,
-                                              ),
-                                            ),
-                                            const TextSpan(text: '→ '),
-                                            TextSpan(
-                                              text: '${e.value['to']}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF059669),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  }).toList(),
+                              const SizedBox(width: AppSpacing.sm),
+                              // The regimen in full: it wraps.
+                              Expanded(
+                                child: Text(
+                                  'Active Regimen (v${widget.originalOrder!.version}): ${widget.originalOrder!.formattedRegimen}',
+                                  style: context.text.label.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: colors.warningStrong,
+                                  ),
                                 ),
-                              ],
+                              ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        // Fast-Pick Clinical Reason Chips
-                        const Text(
-                          'Common Clinical Reasons:',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
-                            _buildReasonChip('🫘 Renal Adjustment', 'Dose adjusted for renal function (eGFR/CrCl)'),
-                            _buildReasonChip('💊 IV-to-PO Switch', 'Step-down transition from IV to Oral formulation'),
-                            _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance / adverse effect'),
-                            _buildReasonChip('🧫 Culture / Sensitivity', 'Adjusted based on microbiology sensitivities'),
-                            _buildReasonChip('📉 Weaning / Taper', 'Tapering step-down protocol'),
+                          if (diff.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.xs,
+                              children: diff.entries.map((e) {
+                                return DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.card,
+                                    borderRadius: AppRadius.badgeAll,
+                                    border: Border.all(
+                                      color: AppColors.tintBorder(colors.warning),
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: AppInsets.badge,
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: '${e.key}: ',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: '${e.value['from']} ',
+                                            style: TextStyle(
+                                              decoration: TextDecoration.lineThrough,
+                                              color: colors.danger,
+                                            ),
+                                          ),
+                                          const TextSpan(text: '→ '),
+                                          TextSpan(
+                                            text: '${e.value['to']}',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              color: colors.successStrong,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      style: context.text.caption.copyWith(
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
                           ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    // Fast-Pick Clinical Reason Chips
+                    Text('Common Clinical Reasons:', style: context.text.label),
+                    const SizedBox(height: AppSpacing.xsPlus),
+                    Wrap(
+                      spacing: AppSpacing.xsPlus,
+                      runSpacing: AppSpacing.xsPlus,
+                      children: [
+                        _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
+                        _buildReasonChip('🫘 Renal Adjustment', 'Dose adjusted for renal function (eGFR/CrCl)'),
+                        _buildReasonChip('💊 IV-to-PO Switch', 'Step-down transition from IV to Oral formulation'),
+                        _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance / adverse effect'),
+                        _buildReasonChip('🧫 Culture / Sensitivity', 'Adjusted based on microbiology sensitivities'),
+                        _buildReasonChip('📉 Weaning / Taper', 'Tapering step-down protocol'),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.smPlus),
+                    TextFormField(
+                      controller: _adjustmentReasonController,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Adjustment reason is required'
+                          : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Adjustment Reason *',
+                        hintText:
+                            'e.g. Dose increased due to persistent infection...',
+                        isDense: true,
+                        prefixIcon: Icon(
+                          LucideIcons.messageSquare,
+                          size: AppDimensions.iconMd,
                         ),
-                        const SizedBox(height: 10),
-                        TextFormField(
-                          controller: _adjustmentReasonController,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+
+                  // Presets Catalog — adjust mode never allows switching
+                  // the drug (that's a new prescription, not an
+                  // adjustment); see the locked Medication Name field below.
+                  if (!isAdjust) ...[
+                    Text('Select from Medication Catalog', style: context.text.cardTitle),
+                    const SizedBox(height: AppSpacing.sm),
+                    SizedBox(
+                      // A horizontal list needs a height; the chips' label
+                      // is body text, forText's default.
+                      height: AppDimensions.forText(context, AppDimensions.minControlHeight),
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _medicationCatalog.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+                        itemBuilder: (ctx, idx) {
+                          final item = _medicationCatalog[idx];
+                          final isSelected =
+                              _medNameController.text == item['name'];
+                          return ChoiceChip(
+                            label: Text(item['name']!),
+                            selected: isSelected,
+                            color: AppChip.fill(context, selected: AppColors.tint(colors.success)),
+                            onSelected: (_) => _applyCatalogItem(item),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+
+                  // Medication Name & Dose
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: _buildMedicationNameField(isAdjust),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          key: const Key('med-dose'),
+                          controller: _doseController,
+                          // The drug's 24-hour total follows the dose.
+                          onChanged: (_) => setState(() {}),
                           validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Adjustment reason is required'
+                              ? 'Dose required'
                               : null,
                           decoration: const InputDecoration(
-                            labelText: 'Adjustment Reason *',
-                            hintText:
-                                'e.g. Dose increased due to persistent infection...',
-                            border: OutlineInputBorder(),
+                            labelText: 'Dose Amount *',
                             isDense: true,
-                            prefixIcon: Icon(
-                              LucideIcons.messageSquare,
-                              size: 18,
-                            ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // Presets Catalog — adjust mode never allows switching
-                      // the drug (that's a new prescription, not an
-                      // adjustment); see the locked Medication Name field below.
-                      if (!isAdjust) ...[
-                        const Text(
-                          'Select from Medication Catalog',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          // A horizontal list needs a height; the chips'
-                          // label is 12pt.
-                          height: AppDimensions.forText(context, 36, fontSize: 12),
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _medicationCatalog.length,
-                            separatorBuilder: (_, __) => const SizedBox(width: 8),
-                            itemBuilder: (ctx, idx) {
-                              final item = _medicationCatalog[idx];
-                              final isSelected =
-                                  _medNameController.text == item['name'];
-                              return ChoiceChip(
-                                label: Text(
-                                  item['name']!,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                selected: isSelected,
-                                color: AppChip.fill(context, selected: AppColors.tint(context.colors.success)),
-                                onSelected: (_) => _applyCatalogItem(item),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // Medication Name & Dose
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: _buildMedicationNameField(isAdjust),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: TextFormField(
-                              key: const Key('med-dose'),
-                              controller: _doseController,
-                              // The drug's 24-hour total follows the dose.
-                              onChanged: (_) => setState(() {}),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Dose required'
-                                  : null,
-                              decoration: const InputDecoration(
-                                labelText: 'Dose Amount *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<String>(
-                              key: const Key('med-unit'),
-                              isExpanded: true,
-                              // Follows the state: a formulary pick sets it.
-                              // ignore: deprecated_member_use
-                              value: _units.contains(_unitController.text)
-                                  ? _unitController.text
-                                  : null,
-                              hint: const Text('Unit'),
-                              validator: (v) => v == null ? 'Dose unit required' : null,
-                              decoration: const InputDecoration(
-                                labelText: 'Dose Unit *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _units
-                                  .map(
-                                    (u) => DropdownMenuItem(
-                                      value: u,
-                                      child: Text(u),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _unitController.text = val);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!isAdjust) _allergyBanner(),
-                      _dailyTotalBanner(),
-                      const SizedBox(height: 16),
-
-                      // Route & Schedule Type
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: const Key('med-route'),
-                              isExpanded: true,
-                              // Follows the state: a formulary pick sets it.
-                              // ignore: deprecated_member_use
-                              value: _selectedRoute,
-                              hint: const Text('Choose the route'),
-                              validator: (v) => v == null ? 'Route required' : null,
-                              decoration: const InputDecoration(
-                                labelText: 'Route *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _routes
-                                  .map(
-                                    (r) => DropdownMenuItem(
-                                      value: r,
-                                      child: Text(r),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _selectedRoute = val);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child:
-                                DropdownButtonFormField<MedicationScheduleType>(
-                                  isExpanded: true,
-                                  value: _scheduleType,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Schedule Type *',
-                                    border: OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                  items: MedicationScheduleType.values
-                                      .map((t) {
-                                    return DropdownMenuItem(
-                                      value: t,
-                                      child: Text(t.displayName),
-                                    );
-                                  }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      setState(() {
-                                        _scheduleType = val;
-                                        if (val ==
-                                            MedicationScheduleType.stat) {
-                                          _selectedFrequency = 'STAT';
-                                        } else if (val ==
-                                            MedicationScheduleType.continuous) {
-                                          _selectedFrequency = 'Continuous';
-                                        } else if (val ==
-                                            MedicationScheduleType.prn) {
-                                          _selectedFrequency = 'PRN';
-                                        } else if (val ==
-                                            MedicationScheduleType.scheduled) {
-                                          // Chosen, not the first on
-                                          // the list.
-                                          if (!_frequencies
-                                              .contains(_selectedFrequency)) {
-                                            _selectedFrequency = null;
-                                          }
-                                        }
-                                      });
-                                    }
-                                  },
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Frequency & Duration (Scheduled Medications Only)
-                      if (_scheduleType == MedicationScheduleType.scheduled) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                key: const Key('med-frequency'),
-                                isExpanded: true,
-                                // Follows the state: a catalogue pick sets it.
-                                // ignore: deprecated_member_use
-                                value: _frequencies.contains(_selectedFrequency)
-                                    ? _selectedFrequency
-                                    : null,
-                                hint: const Text('Choose the frequency'),
-                                validator: (v) => _scheduleType == MedicationScheduleType.scheduled && v == null
-                                    ? 'Frequency required'
-                                    : null,
-                                decoration: const InputDecoration(
-                                  labelText: 'Frequency *',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                                items: _frequencyOptions
-                                    .map(
-                                      (f) => DropdownMenuItem<String>(
-                                        value: f['code']!,
-                                        child: Text(
-                                          f['label']!,
-                                          style: const TextStyle(fontSize: 13),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => _selectedFrequency = val);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _durationController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Duration / Course',
-                                  hintText: 'e.g. 7 days, 10 doses',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Custom Schedule Configurator Card
-                        if (_selectedFrequency == 'CUSTOM') ...[
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF0FDF4),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF86EFAC)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(LucideIcons.calendarDays, size: 16, color: Color(0xFF16A34A)),
-                                        SizedBox(width: 8),
-                                        Text(
-                                          'Custom Schedule Parameters',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                            color: Color(0xFF166534),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    AppTabBar<String>(
-                                      selectedValue: _customScheduleMode,
-                                      height: 36,
-                                      items: const [
-                                        AppTabItem(
-                                          value: 'weekdays',
-                                          label: 'Days of Week',
-                                          icon: LucideIcons.calendar,
-                                        ),
-                                        AppTabItem(
-                                          value: 'interval',
-                                          label: 'Custom Interval',
-                                          icon: LucideIcons.timer,
-                                        ),
-                                      ],
-                                      onSelected: (set) {
-                                        setState(() => _customScheduleMode = set);
-                                      },
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                if (_customScheduleMode == 'weekdays') ...[
-                                  const Text(
-                                    'Select Days of the Week for Dose Administration:',
-                                    style: TextStyle(fontSize: 11, color: Color(0xFF374151), fontWeight: FontWeight.w500),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      for (int i = 1; i <= 7; i++)
-                                        FilterChip(
-                                          label: Text(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i - 1]),
-                                          selected: _customWeekdays.contains(i),
-                                          color: AppChip.fill(context, selected: const Color(0xFF059669)),
-                                          checkmarkColor: Colors.white,
-                                          labelStyle: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: _customWeekdays.contains(i) ? FontWeight.bold : FontWeight.normal,
-                                            color: _customWeekdays.contains(i) ? Colors.white : Colors.black87,
-                                          ),
-                                          onSelected: (selected) {
-                                            setState(() {
-                                              if (selected) {
-                                                _customWeekdays.add(i);
-                                              } else {
-                                                if (_customWeekdays.length > 1) {
-                                                  _customWeekdays.remove(i);
-                                                }
-                                              }
-                                            });
-                                          },
-                                        ),
-                                    ],
-                                  ),
-                                ] else ...[
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        flex: 2,
-                                        child: TextFormField(
-                                          controller: _customIntervalController,
-                                          keyboardType: TextInputType.number,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Every *',
-                                            hintText: '36',
-                                            border: OutlineInputBorder(),
-                                            isDense: true,
-                                            fillColor: Colors.white,
-                                            filled: true,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        flex: 2,
-                                        child: DropdownButtonFormField<String>(
-                                          isExpanded: true,
-                                          value: _customIntervalUnit,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Unit *',
-                                            border: OutlineInputBorder(),
-                                            isDense: true,
-                                            fillColor: Colors.white,
-                                            filled: true,
-                                          ),
-                                          items: const [
-                                            DropdownMenuItem(value: 'Hours', child: Text('Hours')),
-                                            DropdownMenuItem(value: 'Days', child: Text('Days')),
-                                          ],
-                                          onChanged: (val) {
-                                            if (val != null) setState(() => _customIntervalUnit = val);
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-
-                        // First Dose Date & Time Anchor Picker
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(LucideIcons.clock, size: 18, color: Color(0xFF0F172A)),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          isAdjust
-                                              ? 'Regimen Transition / First Dose Time *'
-                                              : 'First Dose Date & Time (Anchor for Future Doses) *',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF64748B),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          DateFormat('EEE, dd MMM yyyy • HH:mm').format(_startAt),
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  OutlinedButton.icon(
-                                    onPressed: _selectFirstDoseTime,
-                                    icon: const Icon(LucideIcons.calendar, size: 14),
-                                    label: const Text('Set First Dose Time', style: TextStyle(fontSize: 12)),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: AppTheme.action,
-                                      side: const BorderSide(color: Color(0xFF93C5FD)),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (recommendedTransition != null) ...[
-                                const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEFF6FF),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(LucideIcons.zap, size: 14, color: AppTheme.action),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'Suggested: ${recommendedTransition.explanation}',
-                                          style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w500),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      InkWell(
-                                        onTap: () {
-                                          setState(() {
-                                            _startAt = recommendedTransition.recommendedTime;
-                                          });
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.action,
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: const Text(
-                                            'Use Slot',
-                                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-
-                      // PRN Specific Configuration
-                      if (_scheduleType == MedicationScheduleType.prn) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.amber.shade200),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'PRN (As Needed) Controls',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _minIntervalController,
-                                      keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Min Interval (Minutes)',
-                                        hintText: '240',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _maxDoseAmountController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      decoration: InputDecoration(
-                                        labelText: 'Max Cumulative Amount (${_unitController.text.isNotEmpty ? _unitController.text : 'unit'} / 24h)',
-                                        hintText: 'e.g. 4',
-                                        border: const OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _maxDosesCountController,
-                                      keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Max Doses / 24h (optional)',
-                                        hintText: 'e.g. 4',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _maxDoseAmountController.text.trim().isEmpty && _maxDosesCountController.text.trim().isEmpty
-                                    ? 'No 24h ceiling entered — a default safety limit of 4 doses/24h will be enforced.'
-                                    : 'Amount and dose-count ceilings (whichever are entered) are both enforced independently, against actual administration records — never inferred from free text.',
-                                style: TextStyle(fontSize: 10, color: Colors.amber.shade900),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // Continuous Infusion Controls
-                      if (_scheduleType ==
-                          MedicationScheduleType.continuous) ...[
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF93C5FD)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Row(
-                                children: [
-                                  Icon(LucideIcons.activity, size: 16, color: AppTheme.action),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Continuous Infusion & Titration Parameters',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: Color(0xFF1E40AF),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Row 1: Rate + Clinical Dosing Unit
-                              Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: TextFormField(
-                                      controller: _rateController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      decoration: const InputDecoration(
-                                        labelText: 'Initial Infusion Rate *',
-                                        hintText: 'e.g. 10 or 0.05',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                      validator: (v) => (_scheduleType == MedicationScheduleType.continuous && (v == null || v.trim().isEmpty))
-                                          ? 'Rate required'
-                                          : null,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 3,
-                                    child: DropdownButtonFormField<String>(
-                                      key: const Key('med-dosing-unit'),
-                                      isExpanded: true,
-                                      // ignore: deprecated_member_use
-                                      value: _dosingUnits.contains(_dosingUnitController.text)
-                                          ? _dosingUnitController.text
-                                          : null,
-                                      hint: const Text('Unit'),
-                                      validator: (v) => _scheduleType == MedicationScheduleType.continuous && v == null
-                                          ? 'Dosing unit required'
-                                          : null,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Dosing Unit *',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                      items: _dosingUnits.map((u) {
-                                        return DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis));
-                                      }).toList(),
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setState(() => _dosingUnitController.text = val);
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Row 2: Fluid Carrier / Diluent + Concentration
-                              Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: DropdownButtonFormField<String>(
-                                      isExpanded: true,
-                                      // ignore: deprecated_member_use
-                                      value: _carrierFluids.contains(_carrierFluidController.text)
-                                          ? _carrierFluidController.text
-                                          : null,
-                                      hint: const Text('Choose'),
-                                      decoration: const InputDecoration(
-                                        labelText: 'Carrier Fluid / Diluent',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                      items: _carrierFluids.map((cf) {
-                                        return DropdownMenuItem(value: cf, child: Text(cf, overflow: TextOverflow.ellipsis));
-                                      }).toList(),
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setState(() => _carrierFluidController.text = val);
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 3,
-                                    child: TextFormField(
-                                      controller: _concentrationController,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Concentration / Formulation',
-                                        hintText: 'e.g. 4 mg / 50 mL D5W',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Row 3: Titration Target Goal
-                              TextFormField(
-                                controller: _titrationTargetController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Titration Target / Clinical Goal',
-                                  hintText: 'e.g. Maintain MAP > 65 mmHg, Blood Glucose 140–180 mg/dL',
-                                  prefixIcon: Icon(LucideIcons.target, size: 16, color: AppTheme.action),
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                  fillColor: Colors.white,
-                                  filled: true,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Row 4: Safety Limits (Min & Max Rate)
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _minRateController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      decoration: const InputDecoration(
-                                        labelText: 'Min Rate Guardrail',
-                                        hintText: 'e.g. 2',
-                                        prefixIcon: Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFD97706)),
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _maxRateController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      decoration: const InputDecoration(
-                                        labelText: 'Max Rate Guardrail',
-                                        hintText: 'e.g. 30',
-                                        prefixIcon: Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFDC2626)),
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                        fillColor: Colors.white,
-                                        filled: true,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // Indication & Instructions
-                      TextFormField(
-                        controller: _indicationController,
-                        decoration: const InputDecoration(
-                          labelText: 'Clinical Indication',
-                          hintText: 'e.g. Sepsis, Severe Pain',
-                          border: OutlineInputBorder(),
-                          isDense: true,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _instructionsController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Special Nursing Instructions',
-                          hintText:
-                              'e.g. Take with food, monitor PTT before administration...',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Real-time Regimen Preview Card
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3F4F6),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              LucideIcons.eye,
-                              color: Color(0xFF059669),
-                              size: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Order Preview: ${candidateOrder.formattedRegimen}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1F2937),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('med-unit'),
+                          isExpanded: true,
+                          // Follows the state: a formulary pick sets it.
+                          // ignore: deprecated_member_use
+                          value: _units.contains(_unitController.text)
+                              ? _unitController.text
+                              : null,
+                          hint: const Text('Unit'),
+                          validator: (v) => v == null ? 'Dose unit required' : null,
+                          decoration: const InputDecoration(
+                            labelText: 'Dose Unit *',
+                            isDense: true,
+                          ),
+                          items: _units
+                              .map(
+                                (u) => DropdownMenuItem(
+                                  value: u,
+                                  child: Text(u),
                                 ),
-                              ),
-                            ),
-                          ],
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _unitController.text = val);
+                            }
+                          },
                         ),
                       ),
                     ],
                   ),
-                ),
-              ),
+                  if (!isAdjust) _allergyBanner(),
+                  _dailyTotalBanner(),
+                  const SizedBox(height: AppSpacing.lg),
 
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 8),
-
-              // Action Buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                  // Route & Schedule Type
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('med-route'),
+                          isExpanded: true,
+                          // Follows the state: a formulary pick sets it.
+                          // ignore: deprecated_member_use
+                          value: _selectedRoute,
+                          hint: const Text('Choose the route'),
+                          validator: (v) => v == null ? 'Route required' : null,
+                          decoration: const InputDecoration(
+                            labelText: 'Route *',
+                            isDense: true,
+                          ),
+                          items: _routes
+                              .map(
+                                (r) => DropdownMenuItem(
+                                  value: r,
+                                  child: Text(r),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedRoute = val);
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child:
+                            DropdownButtonFormField<MedicationScheduleType>(
+                              isExpanded: true,
+                              // ignore: deprecated_member_use
+                              value: _scheduleType,
+                              decoration: const InputDecoration(
+                                labelText: 'Schedule Type *',
+                                isDense: true,
+                              ),
+                              items: MedicationScheduleType.values
+                                  .map((t) {
+                                return DropdownMenuItem(
+                                  value: t,
+                                  child: Text(t.displayName),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() {
+                                    _scheduleType = val;
+                                    if (val ==
+                                        MedicationScheduleType.stat) {
+                                      _selectedFrequency = 'STAT';
+                                    } else if (val ==
+                                        MedicationScheduleType.continuous) {
+                                      _selectedFrequency = 'Continuous';
+                                    } else if (val ==
+                                        MedicationScheduleType.prn) {
+                                      _selectedFrequency = 'PRN';
+                                    } else if (val ==
+                                        MedicationScheduleType.scheduled) {
+                                      // Chosen, not the first on
+                                      // the list.
+                                      if (!_frequencies
+                                          .contains(_selectedFrequency)) {
+                                        _selectedFrequency = null;
+                                      }
+                                    }
+                                  });
+                                }
+                              },
+                            ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isAdjust
-                          ? Colors.amber.shade800
-                          : const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
+                  const SizedBox(height: AppSpacing.lg),
+
+                  // Frequency & Duration (Scheduled Medications Only)
+                  if (_scheduleType == MedicationScheduleType.scheduled) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('med-frequency'),
+                            isExpanded: true,
+                            // Follows the state: a catalogue pick sets it.
+                            // ignore: deprecated_member_use
+                            value: _frequencies.contains(_selectedFrequency)
+                                ? _selectedFrequency
+                                : null,
+                            hint: const Text('Choose the frequency'),
+                            validator: (v) => _scheduleType == MedicationScheduleType.scheduled && v == null
+                                ? 'Frequency required'
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'Frequency *',
+                              isDense: true,
+                            ),
+                            // The menu shows each frequency in full.
+                            selectedItemBuilder: _oneLineSelected([
+                              for (final f in _frequencyOptions) f['label']!,
+                            ]),
+                            items: _frequencyOptions
+                                .map(
+                                  (f) => DropdownMenuItem<String>(
+                                    value: f['code']!,
+                                    child: Text(f['label']!),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _selectedFrequency = val);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _durationController,
+                            decoration: const InputDecoration(
+                              labelText: 'Duration / Course',
+                              hintText: 'e.g. 7 days, 10 doses',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Custom Schedule Configurator Card
+                    if (_selectedFrequency == 'CUSTOM') ...[
+                      _tintedPanel(
+                        colors.success,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.sm,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      LucideIcons.calendarDays,
+                                      size: AppDimensions.iconSm,
+                                      color: colors.successStrong,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Flexible(
+                                      child: Text(
+                                        'Custom Schedule Parameters',
+                                        style: context.text.cardTitle.copyWith(
+                                          color: colors.successStrong,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                AppTabBar<String>(
+                                  selectedValue: _customScheduleMode,
+                                  height: 36,
+                                  items: const [
+                                    AppTabItem(
+                                      value: 'weekdays',
+                                      label: 'Days of Week',
+                                      icon: LucideIcons.calendar,
+                                    ),
+                                    AppTabItem(
+                                      value: 'interval',
+                                      label: 'Custom Interval',
+                                      icon: LucideIcons.timer,
+                                    ),
+                                  ],
+                                  onSelected: (set) {
+                                    setState(() => _customScheduleMode = set);
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            if (_customScheduleMode == 'weekdays') ...[
+                              Text(
+                                'Select Days of the Week for Dose Administration:',
+                                style: context.text.label.copyWith(color: colors.textBody),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Wrap(
+                                spacing: AppSpacing.xsPlus,
+                                runSpacing: AppSpacing.xsPlus,
+                                children: [
+                                  for (int i = 1; i <= 7; i++)
+                                    FilterChip(
+                                      label: Text(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i - 1]),
+                                      selected: _customWeekdays.contains(i),
+                                      color: AppChip.fill(context, selected: colors.successStrong),
+                                      checkmarkColor: colors.onAccent,
+                                      labelStyle: TextStyle(
+                                        fontWeight: _customWeekdays.contains(i) ? FontWeight.bold : FontWeight.normal,
+                                        color: _customWeekdays.contains(i) ? colors.onAccent : null,
+                                      ),
+                                      onSelected: (selected) {
+                                        setState(() {
+                                          if (selected) {
+                                            _customWeekdays.add(i);
+                                          } else {
+                                            if (_customWeekdays.length > 1) {
+                                              _customWeekdays.remove(i);
+                                            }
+                                          }
+                                        });
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ] else ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextFormField(
+                                      controller: _customIntervalController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Every *',
+                                        hintText: '36',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.md),
+                                  Expanded(
+                                    flex: 2,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      // ignore: deprecated_member_use
+                                      value: _customIntervalUnit,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Unit *',
+                                        isDense: true,
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Hours', child: Text('Hours')),
+                                        DropdownMenuItem(value: 'Days', child: Text('Days')),
+                                      ],
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _customIntervalUnit = val);
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+
+                    // First Dose Date & Time Anchor Picker
+                    AppInset(
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                LucideIcons.clock,
+                                size: AppDimensions.iconMd,
+                                color: colors.textPrimary,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isAdjust
+                                          ? 'Regimen Transition / First Dose Time *'
+                                          : 'First Dose Date & Time (Anchor for Future Doses) *',
+                                      style: context.text.label,
+                                    ),
+                                    const SizedBox(height: AppSpacing.xxs),
+                                    Text(
+                                      DateFormat('EEE, dd MMM yyyy • HH:mm').format(_startAt),
+                                      style: context.text.clinicalValue,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              // Its label wraps beside the time at a large
+                              // text size.
+                              Flexible(
+                                child: OutlinedButton.icon(
+                                  onPressed: _selectFirstDoseTime,
+                                  icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconXs),
+                                  label: const Text('Set First Dose Time'),
+                                  style: AppButtonStyles.dense(),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (recommendedTransition != null) ...[
+                            const SizedBox(height: AppSpacing.smPlus),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: AppColors.tint(colors.info),
+                                borderRadius: AppRadius.badgeAll,
+                                border: Border.all(color: AppColors.tintBorder(colors.info)),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.smPlus,
+                                  vertical: AppSpacing.sm,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.zap,
+                                      size: AppDimensions.iconXs,
+                                      color: colors.infoStrong,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        'Suggested: ${recommendedTransition.explanation}',
+                                        style: context.text.caption.copyWith(
+                                          color: colors.infoStrong,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Flexible(
+                                      child: FilledButton(
+                                        style: AppButtonStyles.dense(),
+                                        onPressed: () {
+                                          setState(() {
+                                            _startAt = recommendedTransition.recommendedTime;
+                                          });
+                                        },
+                                        child: const Text('Use Slot'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    icon: Icon(
-                      isAdjust
-                          ? LucideIcons.checkCheck
-                          : (widget.mode == UnifiedMedicationFormMode.plan &&
-                                  widget.originalOrder != null
-                              ? LucideIcons.check
-                              : LucideIcons.plusCircle),
-                      size: 18,
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+
+
+                  // PRN Specific Configuration
+                  if (_scheduleType == MedicationScheduleType.prn) ...[
+                    _tintedPanel(
+                      colors.warning,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('PRN (As Needed) Controls', style: context.text.cardTitle),
+                          const SizedBox(height: AppSpacing.sm),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _minIntervalController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Min Interval (Minutes)',
+                                    hintText: '240',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _maxDoseAmountController,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Max Cumulative Amount (${_unitController.text.isNotEmpty ? _unitController.text : 'unit'} / 24h)',
+                                    hintText: 'e.g. 4',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _maxDosesCountController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Max Doses / 24h (optional)',
+                                    hintText: 'e.g. 4',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.xsPlus),
+                          Text(
+                            _maxDoseAmountController.text.trim().isEmpty && _maxDosesCountController.text.trim().isEmpty
+                                ? 'No 24h ceiling entered — a default safety limit of 4 doses/24h will be enforced.'
+                                : 'Amount and dose-count ceilings (whichever are entered) are both enforced independently, against actual administration records — never inferred from free text.',
+                            style: context.text.caption.copyWith(color: colors.textBody),
+                          ),
+                        ],
+                      ),
                     ),
-                    label: Text(
-                      isAdjust
-                          ? 'Confirm Regimen Adjustment'
-                          : (widget.mode == UnifiedMedicationFormMode.plan
-                              ? (widget.originalOrder != null
-                                  ? 'Update Staged Medication'
-                                  : 'Stage Medication Order')
-                              : 'Activate Medication Order'),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+
+                  // Continuous Infusion Controls
+                  if (_scheduleType ==
+                      MedicationScheduleType.continuous) ...[
+                    _tintedPanel(
+                      colors.info,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                LucideIcons.activity,
+                                size: AppDimensions.iconSm,
+                                color: colors.infoStrong,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'Continuous Infusion & Titration Parameters',
+                                  style: context.text.cardTitle.copyWith(
+                                    color: colors.infoStrong,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+
+                          // Row 1: Rate + Clinical Dosing Unit
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: TextFormField(
+                                  controller: _rateController,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Initial Infusion Rate *',
+                                    hintText: 'e.g. 10 or 0.05',
+                                    isDense: true,
+                                  ),
+                                  validator: (v) => (_scheduleType == MedicationScheduleType.continuous && (v == null || v.trim().isEmpty))
+                                      ? 'Rate required'
+                                      : null,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  key: const Key('med-dosing-unit'),
+                                  isExpanded: true,
+                                  // ignore: deprecated_member_use
+                                  value: _dosingUnits.contains(_dosingUnitController.text)
+                                      ? _dosingUnitController.text
+                                      : null,
+                                  hint: const Text('Unit'),
+                                  validator: (v) => _scheduleType == MedicationScheduleType.continuous && v == null
+                                      ? 'Dosing unit required'
+                                      : null,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Dosing Unit *',
+                                    isDense: true,
+                                  ),
+                                  // The menu shows each unit in full.
+                                  selectedItemBuilder: _oneLineSelected(_dosingUnits),
+                                  items: _dosingUnits.map((u) {
+                                    return DropdownMenuItem(value: u, child: Text(u));
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      setState(() => _dosingUnitController.text = val);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+
+                          // Row 2: Fluid Carrier / Diluent + Concentration
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  // ignore: deprecated_member_use
+                                  value: _carrierFluids.contains(_carrierFluidController.text)
+                                      ? _carrierFluidController.text
+                                      : null,
+                                  hint: const Text('Choose'),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Carrier Fluid / Diluent',
+                                    isDense: true,
+                                  ),
+                                  // The menu shows each fluid in full.
+                                  selectedItemBuilder: _oneLineSelected(_carrierFluids),
+                                  items: _carrierFluids.map((cf) {
+                                    return DropdownMenuItem(value: cf, child: Text(cf));
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      setState(() => _carrierFluidController.text = val);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                flex: 3,
+                                child: TextFormField(
+                                  controller: _concentrationController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Concentration / Formulation',
+                                    hintText: 'e.g. 4 mg / 50 mL D5W',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+
+                          // Row 3: Titration Target Goal
+                          TextFormField(
+                            controller: _titrationTargetController,
+                            decoration: InputDecoration(
+                              labelText: 'Titration Target / Clinical Goal',
+                              hintText: 'e.g. Maintain MAP > 65 mmHg, Blood Glucose 140–180 mg/dL',
+                              prefixIcon: Icon(LucideIcons.target, size: AppDimensions.iconSm, color: colors.accent),
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+
+                          // Row 4: Safety Limits (Min & Max Rate)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _minRateController,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Min Rate Guardrail',
+                                    hintText: 'e.g. 2',
+                                    prefixIcon: Icon(LucideIcons.shieldAlert, size: AppDimensions.iconSm, color: colors.warningStrong),
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _maxRateController,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Max Rate Guardrail',
+                                    hintText: 'e.g. 30',
+                                    prefixIcon: Icon(LucideIcons.shieldAlert, size: AppDimensions.iconSm, color: colors.dangerStrong),
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    onPressed: _handleFormSubmission,
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+
+                  // Indication & Instructions
+                  TextFormField(
+                    controller: _indicationController,
+                    decoration: const InputDecoration(
+                      labelText: 'Clinical Indication',
+                      hintText: 'e.g. Sepsis, Severe Pain',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  TextFormField(
+                    controller: _instructionsController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Special Nursing Instructions',
+                      hintText:
+                          'e.g. Take with food, monitor PTT before administration...',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+
+                  // Real-time Regimen Preview Card
+                  AppInset(
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.eye,
+                          color: colors.successStrong,
+                          size: AppDimensions.iconMd,
+                        ),
+                        const SizedBox(width: AppSpacing.smPlus),
+                        Expanded(
+                          child: Text(
+                            'Order Preview: ${candidateOrder.formattedRegimen}',
+                            style: context.text.clinicalValue,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

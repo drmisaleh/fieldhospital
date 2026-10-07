@@ -37,7 +37,8 @@ extension _DispositionSection on _ClinicalPlanFormState {
     return (CareUnitRouter.suggestWard(options) ?? (options.isEmpty ? null : options.first))?.ward;
   }
 
-  Widget _buildDispositionForm(bool isDark) {
+  Widget _buildDispositionForm() {
+    final colors = context.colors;
     final patientCtrl = Get.isRegistered<PatientController>()
         ? Get.find<PatientController>()
         : null;
@@ -48,48 +49,49 @@ extension _DispositionSection on _ClinicalPlanFormState {
     final lineName =
         patientCtrl?.serviceLineById(widget.encounter?.serviceLineId)?.name;
 
+    // Each outcome in its own hue, the one it carries across the app.
     final dispositionOptions = [
       (
         EncounterDisposition.dischargeHome,
         LucideIcons.home,
         'Discharge Home',
         'Discharge with home care instructions & take-home medications',
-        const Color(0xFF10B981),
+        EncounterDisposition.dischargeHome.color,
       ),
       (
         EncounterDisposition.inpatientAdmission,
         LucideIcons.hotel,
         'Inpatient Admission',
         'Immediate or scheduled admission (inpatient or daycare)',
-        const Color(0xFF3B82F6),
+        EncounterDisposition.inpatientAdmission.color,
       ),
       (
         EncounterDisposition.internalTransfer,
         LucideIcons.arrowRightLeft,
         'Internal Transfer',
         'Transfer between ICU, HDU, or other inpatient wards',
-        const Color(0xFF6366F1),
+        EncounterDisposition.internalTransfer.color,
       ),
       (
         EncounterDisposition.scheduleOpd,
         LucideIcons.clipboardList,
         'Schedule OPD',
         'Book outpatient clinic follow-up appointment',
-        const Color(0xFF0D9488),
+        EncounterDisposition.scheduleOpd.color,
       ),
       (
         EncounterDisposition.referToHospital,
         LucideIcons.landmark,
         'Refer to Hospital',
         'Transfer care to outside specialized hospital / facility',
-        const Color(0xFFD97706),
+        EncounterDisposition.referToHospital.color,
       ),
       (
         EncounterDisposition.leftAgainstMedicalAdvice,
         LucideIcons.alertOctagon,
         'LAMA',
         'Left against medical advice / refusal of care',
-        const Color(0xFFEA580C),
+        EncounterDisposition.leftAgainstMedicalAdvice.color,
       ),
     ];
 
@@ -106,12 +108,12 @@ extension _DispositionSection on _ClinicalPlanFormState {
           }
         });
     final chosen = dispositionOptions.firstWhereOrNull((o) => o.$1 == _selectedDisposition);
-    const conditions = [
-      ('Stable', Color(0xFF10B981)),
-      ('Improved', Color(0xFF3B82F6)),
-      ('Good', Color(0xFF0D9488)),
-      ('Guarded', Color(0xFFF59E0B)),
-      ('Critical', Color(0xFFEF4444)),
+    final conditions = [
+      ('Stable', colors.success),
+      ('Improved', colors.info),
+      ('Good', AppPalette.teal600),
+      ('Guarded', colors.warning),
+      ('Critical', colors.danger),
     ];
     final checklist = [
       ('Vitals Stable (<2h)', _chkDischargeVitalsStable,
@@ -155,7 +157,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
                   showCheckmark: false,
                   color: AppChip.fill(context, selected: AppColors.tint(opt.$5)),
                   side: BorderSide(
-                    color: _selectedDisposition == opt.$1 ? opt.$5 : context.colors.borderStrong,
+                    color: _selectedDisposition == opt.$1 ? opt.$5 : colors.borderStrong,
                   ),
                   labelStyle: _selectedDisposition == opt.$1
                       ? TextStyle(color: opt.$5, fontWeight: FontWeight.w600)
@@ -189,7 +191,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
                   showCheckmark: false,
                   color: AppChip.fill(context, selected: AppColors.tint(hue)),
                   side: BorderSide(
-                    color: _dispositionCondition == cond ? hue : context.colors.borderStrong,
+                    color: _dispositionCondition == cond ? hue : colors.borderStrong,
                   ),
                   labelStyle: _dispositionCondition == cond
                       ? TextStyle(color: hue, fontWeight: FontWeight.w600)
@@ -389,11 +391,24 @@ extension _DispositionSection on _ClinicalPlanFormState {
                 isExpanded: true,
                 hint: const Text('Choose the clinic'),
                 decoration: const InputDecoration(labelText: 'Target OPD Clinic *'),
+                // The closed field is one line high; the menu shows each
+                // clinic's whole name, wrapped.
+                selectedItemBuilder: (_) => [
+                  for (final c in clinics)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        '${c.name} (${c.code})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
                 items: [
                   for (final c in clinics)
                     DropdownMenuItem<OutpatientClinic>(
                       value: c,
-                      child: Text('${c.name} (${c.code})', overflow: TextOverflow.ellipsis),
+                      child: Text('${c.name} (${c.code})'),
                     ),
                 ],
                 onChanged: (val) => setState(() => _dispositionClinic = val),

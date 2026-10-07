@@ -381,8 +381,6 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
           'Select Order Action',
           'Please click one of the Order Action buttons (ADD, ADJUST, HOLD, RESUME, STOP) above to add a medication action.',
           snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: const Color(0xFF1E293B),
-          colorText: Colors.white,
         );
         return;
 
@@ -954,8 +952,6 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
             'Action Updated',
             '${newAction.title} updated in clinical plan',
             snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: newAction.actionCategory.color,
-            colorText: Colors.white,
           );
         }
       }

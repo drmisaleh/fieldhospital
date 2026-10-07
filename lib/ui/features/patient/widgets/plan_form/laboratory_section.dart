@@ -103,9 +103,6 @@ extension _LaboratorySection on _ClinicalPlanFormState {
                 'e.g. Pre-antibiotic draw, stat draw from central line',
             isDense: true,
             contentPadding: AppInsets.field,
-            border: OutlineInputBorder(
-              borderRadius: AppRadius.inputAll,
-            ),
           ),
         ),
       ],

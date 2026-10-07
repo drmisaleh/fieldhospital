@@ -86,11 +86,11 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
 
     // Build list of OT Dropdown items
     final List<DropdownMenuItem<String>> otDropdownItems = [
-      const DropdownMenuItem(
+      DropdownMenuItem(
         value: 'TBD',
         child: Text(
           'TBD (Unassigned)',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: AppTypography.tableCell.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
     ];
@@ -102,7 +102,7 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
             value: ot.name,
             child: Text(
               ot.code.isNotEmpty ? '${ot.name} (${ot.code})' : ot.name,
-              style: const TextStyle(fontSize: 13),
+              style: AppTypography.tableCell,
             ),
           ),
         );
@@ -118,7 +118,7 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
         otDropdownItems.add(
           DropdownMenuItem(
             value: otName,
-            child: Text(otName, style: const TextStyle(fontSize: 13)),
+            child: Text(otName, style: AppTypography.tableCell),
           ),
         );
       }
@@ -167,7 +167,7 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
       return ChoiceChip(
         key: key,
         avatar: icon == null ? null : Icon(icon, size: AppDimensions.iconXs, color: c),
-        label: Text(label, softWrap: true, maxLines: 2, overflow: TextOverflow.ellipsis),
+        label: Text(label, softWrap: true),
         selected: selected,
         showCheckmark: false,
         color: AppChip.fill(context, selected: AppColors.tint(c)),
@@ -176,10 +176,12 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
         onSelected: (_) => onSelected(),
       );
     }
+    // The hues an operation's urgency is shown in everywhere else
+    // (SurgeryActionOrder.urgencyColor).
     Color urgencyColor(String u) => switch (u) {
-          'emergency' => const Color(0xFFDC2626),
-          'urgent' => const Color(0xFFD97706),
-          _ => const Color(0xFF2563EB),
+          'emergency' => AppPalette.red600,
+          'urgent' => AppPalette.amber600,
+          _ => AppPalette.blue600,
         };
 
     // Labelled groups, one after another: what used to be three bordered
@@ -467,7 +469,7 @@ extension _ProcedureSurgerySection on _ClinicalPlanFormState {
                   for (final diag in availableDiagnoses)
                     FilterChip(
                       key: Key('surgery-diagnosis-$diag'),
-                      label: Text(diag, softWrap: true, maxLines: 3, overflow: TextOverflow.ellipsis),
+                      label: Text(diag, softWrap: true),
                       selected: _selectedSurgeryDiagnoses.contains(diag),
                       color: AppChip.fill(context, selected: AppColors.tint(ActionCategory.surgery.color)),
                       checkmarkColor: ActionCategory.surgery.color,

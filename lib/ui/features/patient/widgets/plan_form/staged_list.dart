@@ -16,7 +16,6 @@ extension _StagedList on _ClinicalPlanFormState {
   /// one of the encounter's open plans. Shown only when there is a plan to
   /// choose.
   Widget _buildPlaceIntoChoice() {
-    final colors = context.colors;
     final text = context.text;
     Widget option(String? planId, String label) => ChoiceChip(
           key: Key('place-into-${planId ?? 'outside'}'),
@@ -26,129 +25,98 @@ extension _StagedList on _ClinicalPlanFormState {
               ? null
               : (_) => setState(() => _placeIntoPlanId = planId),
         );
-    return Container(
+    return AppCard(
       key: const Key('place-into-choice'),
-      width: double.infinity,
       padding: AppInsets.cardDense,
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: AppRadius.cardAll,
-        border: Border.all(color: colors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Place into', style: text.label),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              option(null, ClinicalPlan.orderListTitle),
-              for (final p in _openPlans) option(p.id, p.title),
-            ],
-          ),
-        ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Place into', style: text.label),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                option(null, ClinicalPlan.orderListTitle),
+                for (final p in _openPlans) option(p.id, p.title),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildStagedActionsList(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
+  Widget _buildStagedActionsList() {
+    final colors = context.colors;
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(
-                child: Row(
+              const Icon(LucideIcons.listChecks, size: AppDimensions.iconSm),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  widget.outsidePlan
+                      ? 'Orders (${_stagedActions.length})'
+                      : 'Actions in this Plan (${_stagedActions.length})',
+                  style: context.text.cardTitle,
+                ),
+              ),
+              if (_stagedActions.isNotEmpty) ...[
+                const SizedBox(width: AppSpacing.sm),
+                // Its label wraps beside the title at a large text size.
+                Flexible(
+                  child: TextButton.icon(
+                    onPressed: () => setState(() {
+                      _stagedActions.clear();
+                      _updateGeneratedNarrative();
+                    }),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.danger,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(LucideIcons.trash2, size: AppDimensions.iconXs),
+                    label: const Text('Clear All'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (_stagedActions.isEmpty)
+            SizedBox(
+              width: double.infinity,
+              child: AppInset(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(LucideIcons.listChecks, size: 16),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        widget.outsidePlan
-                            ? 'Orders (${_stagedActions.length})'
-                            : 'Actions in this Plan (${_stagedActions.length})',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
+                    Icon(
+                      LucideIcons.clipboardList,
+                      size: AppDimensions.iconXl,
+                      color: colors.textFaint,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'No actions added yet',
+                      textAlign: TextAlign.center,
+                      style: context.text.cardTitle.copyWith(
+                        color: colors.textSecondary,
                       ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Choose a category, fill in the order and add it, or use an order set.',
+                      textAlign: TextAlign.center,
+                      style: context.text.bodySmall.copyWith(color: colors.textMuted),
                     ),
                   ],
                 ),
-              ),
-              if (_stagedActions.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => setState(() {
-                    _stagedActions.clear();
-                    _updateGeneratedNarrative();
-                  }),
-                  icon: const Icon(
-                    LucideIcons.trash2,
-                    size: 14,
-                    color: Colors.red,
-                  ),
-                  label: const Text(
-                    'Clear All',
-                    style: TextStyle(color: Colors.red, fontSize: 12),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_stagedActions.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0F172A)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    LucideIcons.clipboardList,
-                    size: 28,
-                    color: isDark ? Colors.grey[500] : Colors.grey[400],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'No actions added yet',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.grey[300] : Colors.grey[700],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Choose a category, fill in the order and add it, or use an order set.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                  ),
-                ],
               ),
             )
           else
@@ -156,51 +124,29 @@ extension _StagedList on _ClinicalPlanFormState {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: _stagedActions.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
               itemBuilder: (context, idx) {
                 final act = _stagedActions[idx];
+                final hue = act.actionCategory.color;
                 final isMedAction = act is MedicationActionOrder;
                 final isCurrentlyEditing = _editingActionIndex == idx;
-                return Container(
-                  padding: const EdgeInsets.all(12),
+                return DecoratedBox(
                   decoration: BoxDecoration(
-                    color: isCurrentlyEditing
-                        ? act.actionCategory.color.withValues(
-                            alpha: isDark ? 0.16 : 0.08,
-                          )
-                        : (isDark
-                            ? const Color(0xFF0F172A)
-                            : const Color(0xFFF8FAFC)),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isCurrentlyEditing
-                          ? act.actionCategory.color
-                          : (isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFE2E8F0)),
-                      width: isCurrentlyEditing ? 1.5 : 1.0,
-                    ),
+                    color: isCurrentlyEditing ? AppColors.tint(hue) : colors.inset,
+                    borderRadius: AppRadius.insetAll,
+                    border: isCurrentlyEditing
+                        ? Border.all(color: hue, width: 1.5)
+                        : Border.all(color: colors.border),
                   ),
+                  child: Padding(
+                  padding: AppInsets.cardDense,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: act.actionCategory.color.withValues(
-                                alpha: 0.15,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              act.actionCategory.icon,
-                              color: act.actionCategory.color,
-                              size: 16,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
+                          AppIconTile(icon: act.actionCategory.icon, color: hue),
+                          const SizedBox(width: AppSpacing.smPlus),
                           Expanded(
                             child: Column(
                               crossAxisAlignment:
@@ -208,24 +154,15 @@ extension _StagedList on _ClinicalPlanFormState {
                               children: [
                                 Text(
                                   act.title,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: isCurrentlyEditing
-                                        ? act.actionCategory.color
-                                        : null,
+                                  style: context.text.cardTitle.copyWith(
+                                    color: isCurrentlyEditing ? hue : null,
                                   ),
                                 ),
                                 if (act.description != null &&
                                     act.description!.isNotEmpty)
                                   Text(
                                     act.description!,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: isDark
-                                          ? Colors.grey[400]
-                                          : Colors.grey[600],
-                                    ),
+                                    style: context.text.caption,
                                   ),
                                 if (act is LabActionOrder && labTimingSummary(act) != null)
                                   Text(
@@ -245,60 +182,15 @@ extension _StagedList on _ClinicalPlanFormState {
                                     runSpacing: AppSpacing.xs,
                                     children: [
                                       if (isCurrentlyEditing)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: act.actionCategory.color.withValues(
-                                              alpha: 0.2,
-                                            ),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(
-                                              color: act.actionCategory.color,
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                LucideIcons.pencil,
-                                                size: 10,
-                                                color: act.actionCategory.color,
-                                              ),
-                                              const SizedBox(width: 3),
-                                              Text(
-                                                'Editing',
-                                                style: TextStyle(
-                                                  color: act.actionCategory.color,
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                        AppBadge(
+                                          label: 'Editing',
+                                          color: hue,
+                                          icon: LucideIcons.pencil,
+                                          outlined: true,
                                         ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: act.priority.color.withValues(
-                                            alpha: 0.15,
-                                          ),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          act.priority.displayName,
-                                          style: TextStyle(
-                                            color: act.priority.color,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
+                                      AppBadge(
+                                        label: act.priority.displayName,
+                                        color: act.priority.color,
                                       ),
                                     ],
                                   ),
@@ -306,18 +198,16 @@ extension _StagedList on _ClinicalPlanFormState {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: AppSpacing.xs),
                           IconButton(
                             icon: Icon(
                               isCurrentlyEditing
                                   ? LucideIcons.x
                                   : LucideIcons.pencil,
-                              size: 15,
+                              size: AppDimensions.iconSm,
                               color: isCurrentlyEditing
-                                  ? Colors.orange
-                                  : (isDark
-                                      ? const Color(0xFF94A3B8)
-                                      : const Color(0xFF64748B)),
+                                  ? colors.warning
+                                  : colors.textMuted,
                             ),
                             tooltip: isCurrentlyEditing
                                 ? 'Cancel Edit'
@@ -331,10 +221,10 @@ extension _StagedList on _ClinicalPlanFormState {
                             },
                           ),
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               LucideIcons.trash2,
-                              size: 15,
-                              color: Colors.grey,
+                              size: AppDimensions.iconSm,
+                              color: colors.textMuted,
                             ),
                             tooltip: 'Remove Action',
                             onPressed: () => setState(() {
@@ -354,13 +244,17 @@ extension _StagedList on _ClinicalPlanFormState {
                       ),
                       if (isMedAction)
                         Padding(
-                          padding: const EdgeInsets.only(left: 44, top: 4),
+                          padding: const EdgeInsets.only(
+                            left: AppSpacing.xxl + AppSpacing.md,
+                            top: AppSpacing.xs,
+                          ),
                           child: MedicationActionTrailWidget(
                             action: act,
                             compact: true,
                           ),
                         ),
                     ],
+                  ),
                   ),
                 );
               },
@@ -372,20 +266,23 @@ extension _StagedList on _ClinicalPlanFormState {
 
   /// The workspace footer: what is staged, Hold, Save as Template, Discard
   /// and Save.
-  Widget _buildFooter(bool isDark) {
+  Widget _buildFooter() {
+    final colors = context.colors;
     return LayoutBuilder(builder: (context, footer) {
       final stagedBesideForm = footer.maxWidth >= AppBreakpoints.split;
-      return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+      final empty = _stagedActions.isEmpty;
+      final hue = _selectedPlanType.color;
+      return DecoratedBox(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        border: Border(
-          top: BorderSide(
-            color: isDark
-                ? const Color(0xFF334155)
-                : const Color(0xFFE2E8F0),
-          ),
-        ),
+        color: colors.card,
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: footer.maxWidth < AppBreakpoints.compact
+            ? AppSpacing.pageCompact
+            : AppSpacing.page,
+        vertical: AppSpacing.mdPlus,
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -398,61 +295,43 @@ extension _StagedList on _ClinicalPlanFormState {
               scrollDirection: Axis.horizontal,
               child: InkWell(
                 key: const Key('staged-summary'),
-                onTap: _stagedActions.isEmpty ? null : _revealStaged,
+                onTap: empty ? null : _revealStaged,
                 borderRadius: AppRadius.buttonAll,
                 child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                  horizontal: AppSpacing.smPlus,
+                  vertical: AppSpacing.xs,
                 ),
                   decoration: BoxDecoration(
-                    color: _stagedActions.isEmpty
-                        ? (isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFF1F5F9))
-                        : _selectedPlanType.color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
+                    color: empty ? colors.fill : AppColors.tint(hue),
+                    borderRadius: AppRadius.buttonAll,
                     border: Border.all(
-                      color: _stagedActions.isEmpty
-                          ? (isDark
-                              ? const Color(0xFF475569)
-                              : const Color(0xFFCBD5E1))
-                          : _selectedPlanType.color.withValues(alpha: 0.4),
+                      color: empty ? colors.borderStrong : AppColors.tintBorder(hue),
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        _stagedActions.isEmpty
-                            ? LucideIcons.info
-                            : LucideIcons.listChecks,
-                        size: 15,
-                        color: _stagedActions.isEmpty
-                            ? Colors.grey
-                            : _selectedPlanType.color,
+                        empty ? LucideIcons.info : LucideIcons.listChecks,
+                        size: AppDimensions.iconSm,
+                        color: empty ? colors.textMuted : hue,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppSpacing.sm),
                       Text(
-                        _stagedActions.isEmpty
+                        empty
                             ? 'No actions staged yet'
                             : '${_stagedActions.length} action${_stagedActions.length == 1 ? '' : 's'} staged',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _stagedActions.isEmpty
-                              ? (isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600])
-                              : _selectedPlanType.color,
+                        style: context.text.label.copyWith(
+                          color: empty ? null : hue,
                         ),
                       ),
-                      if (_stagedActions.isNotEmpty && !stagedBesideForm) ...[
+                      if (!empty && !stagedBesideForm) ...[
                         const SizedBox(width: AppSpacing.xs),
                         Icon(
                           LucideIcons.chevronDown,
                           size: AppDimensions.iconXs,
-                          color: _selectedPlanType.color,
+                          color: hue,
                         ),
                       ],
                     ],
@@ -460,39 +339,29 @@ extension _StagedList on _ClinicalPlanFormState {
                 ),
               ),
               );
-          final actions = <Widget>[
-          // Post-op orders written in theatre wait for the patient.
-          if (_hasHoldableOrders)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: InputChip(
-                key: const Key('plan-hold-toggle'),
-                avatar: const Icon(LucideIcons.pauseCircle, size: 16),
-                label: Text(
-                  _holdUntil == null ? 'Hold until released' : 'Held: $_holdUntil',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                selected: _holdUntil != null,
-                onPressed: _isSaving ? null : _chooseHold,
-                onDeleted: _holdUntil == null || _isSaving
-                    ? null
-                    : () => setState(() => _holdUntil = null),
-              ),
-            ),
-          if (_stagedActions.isNotEmpty) ...[
+          // Post-op orders written in theatre wait for the patient. What
+          // they wait for wraps rather than being cut off.
+          final hold = _hasHoldableOrders
+              ? InputChip(
+                  key: const Key('plan-hold-toggle'),
+                  avatar: const Icon(LucideIcons.pauseCircle, size: AppDimensions.iconSm),
+                  label: Text(
+                    _holdUntil == null ? 'Hold until released' : 'Held: $_holdUntil',
+                  ),
+                  selected: _holdUntil != null,
+                  onPressed: _isSaving ? null : _chooseHold,
+                  onDeleted: _holdUntil == null || _isSaving
+                      ? null
+                      : () => setState(() => _holdUntil = null),
+                )
+              : null;
+          final buttons = <Widget>[
+          if (_stagedActions.isNotEmpty)
             OutlinedButton.icon(
               onPressed: _isSaving ? null : _saveAsTemplate,
-              icon: const Icon(LucideIcons.bookmarkPlus, size: 16),
+              icon: const Icon(LucideIcons.bookmarkPlus, size: AppDimensions.iconSm),
               label: const Text('Save as Template'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-              ),
             ),
-            const SizedBox(width: 8),
-          ],
           // Discard, not Cancel: closing already keeps the draft, so
           // this button is the one that throws it away.
           TextButton(
@@ -500,19 +369,18 @@ extension _StagedList on _ClinicalPlanFormState {
             onPressed: _isSaving ? null : _confirmDiscard,
             child: const Text('Discard'),
           ),
-          const SizedBox(width: 12),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: _isSaving ? null : _savePlan,
             icon: _isSaving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
+                ? SizedBox(
+                    width: AppDimensions.iconSm,
+                    height: AppDimensions.iconSm,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: colors.onAccent,
                     ),
                   )
-                : const Icon(LucideIcons.check, size: 18),
+                : const Icon(LucideIcons.check, size: AppDimensions.iconMd),
             label: Text(
               widget.outsidePlan
                   ? (_isSaving ? 'Placing...' : 'Place orders')
@@ -520,17 +388,7 @@ extension _StagedList on _ClinicalPlanFormState {
                       ? (_isSaving ? 'Dispatching Plan...' : 'Save & Dispatch Plan')
                       : (_isSaving ? 'Adding...' : 'Add to plan'),
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _formHue,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 12,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
+            style: AppButtonStyles.filledIn(_formHue),
           ),
           ];
           if (narrow) {
@@ -546,10 +404,7 @@ extension _StagedList on _ClinicalPlanFormState {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
-                    children: [
-                      for (final w in actions)
-                        if (w is! SizedBox) w,
-                    ],
+                    children: [?hold, ...buttons],
                   ),
                 ),
               ],
@@ -558,10 +413,18 @@ extension _StagedList on _ClinicalPlanFormState {
           return Row(
             children: [
               Expanded(child: summary),
-              ...actions,
+              if (hold != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(child: hold),
+              ],
+              for (final b in buttons) ...[
+                const SizedBox(width: AppSpacing.sm),
+                b,
+              ],
             ],
           );
         },
+      ),
       ),
       );
     });

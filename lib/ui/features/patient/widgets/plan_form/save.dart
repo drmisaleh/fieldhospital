@@ -336,8 +336,6 @@ extension _PlanFormSave on _ClinicalPlanFormState {
             : widget.addingTo == null
                 ? 'Failed to save clinical plan: $e'
                 : 'Nothing was added to the plan: ${'$e'.replaceFirst('Bad state: ', '')}',
-        backgroundColor: Colors.red,
-        colorText: Colors.white,
       );
     }
   }
@@ -363,29 +361,29 @@ class _DuplicateOrdersDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
     return AlertDialog(
-      icon: const Icon(LucideIcons.copy, size: 26),
+      icon: const Icon(LucideIcons.copy, size: AppDimensions.iconXl),
       title: Text(duplicates.length == 1
           ? 'Already ordered'
           : '${duplicates.length} of these are already ordered'),
       content: SizedBox(
-        width: 460,
+        width: AppDimensions.dialogMedium,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final d in duplicates)
               Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.only(bottom: AppSpacing.smPlus),
                 child: Column(
                   key: Key('duplicate-${d.existing.id}'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(d.staged.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text(d.staged.title, style: context.text.cardTitle),
                     Text(
                       '${d.existing.title}: ${statusLabel(d.existing).toLowerCase()}, ordered '
                       '${_ago(d.existing.createdAt)} by '
                       '${auth?.getUserName(d.existing.requestedById, fallback: d.existing.requestedBy) ?? d.existing.requestedBy}',
-                      style: const TextStyle(fontSize: 13),
+                      style: context.text.body,
                     ),
                   ],
                 ),

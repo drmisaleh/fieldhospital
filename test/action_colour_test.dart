@@ -20,7 +20,6 @@ void main() {
     'patient/widgets/fluid_order_panel.dart': 1, // warning: info
     'patient/widgets/infusion_action_dialog.dart': 1, // mode: titrate
     'patient/widgets/maternity/partograph_chart.dart': 1, // descent line
-    'patient/widgets/plan_form/procedure_surgery_section.dart': 1, // elective
     'patient/widgets/smart_tools/clinical_note_help_dialog.dart': 3, // help cards
     'patient/widgets/structured_note_body.dart': 1, // examination section
     'pharmacy/views/pharmacy_portal_view.dart': 1, // dispensing log: returned
@@ -61,7 +60,6 @@ void main() {
     'patient/widgets/encounter/timeline/encounter_surgical_card.dart': 2, // scheduled
     'patient/widgets/encounter/timeline/encounter_timeline_tab.dart': 1, // encounter started
     'patient/widgets/medication_action_trail_widget.dart': 1, // version chip
-    'patient/widgets/plan_form/disposition_section.dart': 2, // admission, improved
     'pharmacy/views/pharmacy_portal_view.dart': 3, // dispensing log: returns
     'surgery/views/surgery_calendar_view.dart': 9, // scheduled, queue
     'surgery/views/surgical_dossier_view.dart': 3, // surgeon, scheduled

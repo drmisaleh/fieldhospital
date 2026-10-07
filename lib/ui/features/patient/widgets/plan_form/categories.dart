@@ -15,196 +15,127 @@ extension _OrderCategories on _ClinicalPlanFormState {
 
   /// [iconOnly] on a phone or at a large text size: the menu's icon, which
   /// its tooltip names, leaves the category chips room beside it.
-  Widget _buildActionCategoryMenuButton(bool isDark, {bool iconOnly = false}) {
-    return Theme(
-      data: Theme.of(context).copyWith(
-        popupMenuTheme: PopupMenuThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: isDark
-                  ? const Color(0xFF334155)
-                  : const Color(0xFFCBD5E1),
-            ),
-          ),
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          elevation: 8,
+  Widget _buildActionCategoryMenuButton({bool iconOnly = false}) {
+    final hue = _selectedCategory.color;
+    return PopupMenuButton<ActionCategory>(
+      tooltip: 'Quick Action Menu - Select any clinical action category',
+      // Under the button, however tall the text makes it.
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, AppSpacing.xsPlus),
+      onSelected: (cat) => _selectCategory(cat),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: AppDimensions.minControlHeight),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.tint(hue),
+          borderRadius: AppRadius.buttonAll,
+          border: Border.all(color: AppColors.tintBorder(hue), width: 1.5),
         ),
-      ),
-      child: PopupMenuButton<ActionCategory>(
-        tooltip: 'Quick Action Menu - Select any clinical action category',
-        offset: const Offset(0, 46),
-        onSelected: (cat) => _selectCategory(cat),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: _selectedCategory.color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: _selectedCategory.color.withValues(alpha: 0.55),
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                LucideIcons.layoutGrid,
-                size: 16,
-                color: _selectedCategory.color,
-              ),
-              if (!iconOnly) ...[
-                const SizedBox(width: 8),
-                Text(
-                  'Quick Select',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: _selectedCategory.color,
-                  ),
-                ),
-              ],
-              const SizedBox(width: 4),
-              Icon(
-                LucideIcons.chevronDown,
-                size: 14,
-                color: _selectedCategory.color,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.layoutGrid, size: AppDimensions.iconSm, color: hue),
+            if (!iconOnly) ...[
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                'Quick Select',
+                style: context.text.cardTitle.copyWith(color: hue),
               ),
             ],
-          ),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(LucideIcons.chevronDown, size: AppDimensions.iconXs, color: hue),
+          ],
         ),
-        itemBuilder: (context) {
-          final categories = ActionCategory.values
-              .where((cat) => cat != ActionCategory.referral)
-              .toList();
-          return categories.map((cat) {
-            final isCurrent = cat == _selectedCategory;
-            final count = _stagedActions
-                .where((a) => a.actionCategory == cat)
-                .length;
-            return PopupMenuItem<ActionCategory>(
-              value: cat,
-              height: 44,
+      ),
+      itemBuilder: (context) {
+        final categories = ActionCategory.values
+            .where((cat) => cat != ActionCategory.referral)
+            .toList();
+        return categories.map((cat) {
+          final isCurrent = cat == _selectedCategory;
+          final count = _stagedActions
+              .where((a) => a.actionCategory == cat)
+              .length;
+          // No fixed height: the row grows with the text.
+          return PopupMenuItem<ActionCategory>(
+            value: cat,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Row(
                 children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: cat.color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(cat.icon, color: cat.color, size: 15),
+                  AppIconTile(
+                    icon: cat.icon,
+                    color: cat.color,
+                    size: AppIconTileSize.small,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
                       cat.displayName,
-                      style: TextStyle(
-                        fontWeight:
-                            isCurrent ? FontWeight.bold : FontWeight.w500,
-                        fontSize: 13,
+                      style: context.text.body.copyWith(
+                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
                         color: isCurrent ? cat.color : null,
                       ),
                     ),
                   ),
                   if (count > 0) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cat.color.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '$count staged',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: cat.color,
-                        ),
-                      ),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Flexible(
+                      child: AppBadge(label: '$count staged', color: cat.color),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.xsPlus),
                   ],
                   if (isCurrent)
-                    Icon(LucideIcons.check, size: 16, color: cat.color)
+                    Icon(LucideIcons.check, size: AppDimensions.iconSm, color: cat.color)
                   else
-                    const SizedBox(width: 16),
+                    const SizedBox(width: AppDimensions.iconSm),
                 ],
               ),
-            );
-          }).toList();
-        },
-      ),
+            ),
+          );
+        }).toList();
+      },
     );
   }
 
-  Widget _buildActionCategorySelector(bool isDark) {
+  Widget _buildActionCategorySelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Flexible(
+            Expanded(
               child: Text(
                 'Add Clinical Actions to Plan',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                style: context.text.cardTitle,
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Flexible(
-              child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: _selectedCategory.color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
+              child: AppBadge(
+                label: _selectedCategory.displayName,
+                color: _selectedCategory.color,
+                icon: _selectedCategory.icon,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _selectedCategory.icon,
-                    size: 13,
-                    color: _selectedCategory.color,
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      _selectedCategory.displayName,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: _selectedCategory.color,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.smPlus),
         LayoutBuilder(
           builder: (context, constraints) => Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             // Fixed quick action menu button
             _buildActionCategoryMenuButton(
-              isDark,
               iconOnly: constraints.maxWidth / AppDimensions.textFactor(context) < 480,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.smPlus),
             // Scrollable action category chips
             Expanded(
               child: SizedBox(
-                // A horizontal list needs a height; the chips' label is 14pt.
-                height: AppDimensions.forText(context, 40, fontSize: 14),
+                // A horizontal list needs a height; the chips' label is body
+                // text, forText's default.
+                height: AppDimensions.forText(context, AppDimensions.minControlHeight),
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   // External referral is a disposition order to
@@ -219,7 +150,7 @@ extension _OrderCategories on _ClinicalPlanFormState {
                         .where((a) => a.actionCategory == cat)
                         .length;
                     return Padding(
-                      padding: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.only(right: AppSpacing.sm),
                       child: ChoiceChip(
                         color: AppChip.fill(context, selected: cat.color),
                         // On the category's fill the label is light, as its
@@ -230,7 +161,7 @@ extension _OrderCategories on _ClinicalPlanFormState {
                             : null,
                         avatar: Icon(
                           cat.icon,
-                          size: 15,
+                          size: AppDimensions.iconSm,
                           color: isSelected ? onCategory : cat.color,
                         ),
                         label: Row(
@@ -238,28 +169,10 @@ extension _OrderCategories on _ClinicalPlanFormState {
                           children: [
                             Text(cat.displayName),
                             if (stagedCount > 0) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? onCategory.withValues(alpha: 0.3)
-                                      : cat.color.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '$stagedCount',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected
-                                        ? onCategory
-                                        : cat.color,
-                                  ),
-                                ),
+                              const SizedBox(width: AppSpacing.xsPlus),
+                              AppBadge(
+                                label: '$stagedCount',
+                                color: isSelected ? onCategory : cat.color,
                               ),
                             ],
                           ],
@@ -279,105 +192,63 @@ extension _OrderCategories on _ClinicalPlanFormState {
     );
   }
 
-  Widget _buildCategoryFormContainer(bool isDark) {
+  Widget _buildCategoryFormContainer() {
     final isEditing = _editingActionIndex != null;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: _selectedCategory.color.withValues(
-            alpha: isEditing ? 0.6 : 0.35,
-          ),
-          width: isEditing ? 2 : 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: _selectedCategory.color.withValues(
-              alpha: isEditing ? 0.1 : 0.05,
-            ),
-            blurRadius: isEditing ? 12 : 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final hue = _selectedCategory.color;
+    return AppCard(
+      // The section's hue frames its form; stronger while a staged order is
+      // being edited in it.
+      borderColor: isEditing ? hue : AppColors.tintBorder(hue),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (isEditing) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            DecoratedBox(
               decoration: BoxDecoration(
-                color: _selectedCategory.color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _selectedCategory.color.withValues(alpha: 0.4),
-                  width: 1.5,
+                color: AppColors.tint(hue),
+                borderRadius: AppRadius.insetAll,
+                border: Border.all(color: AppColors.tintBorder(hue)),
+              ),
+              child: Padding(
+                padding: AppInsets.cardDense,
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.pencil, size: AppDimensions.iconSm, color: hue),
+                    const SizedBox(width: AppSpacing.smPlus),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Editing Staged ${_selectedCategory.displayName} Action',
+                            style: context.text.cardTitle.copyWith(color: hue),
+                          ),
+                          Text(
+                            'Modify fields below and tap Update to save changes to this staged action.',
+                            style: context.text.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    // Its label wraps beside the text at a large text size.
+                    Flexible(
+                      child: OutlinedButton.icon(
+                        onPressed: _cancelEditingAction,
+                        icon: const Icon(LucideIcons.x, size: AppDimensions.iconXs),
+                        label: const Text('Cancel Edit'),
+                        style: AppButtonStyles.dense(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                children: [
-                  Icon(
-                    LucideIcons.pencil,
-                    size: 16,
-                    color: _selectedCategory.color,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Editing Staged ${_selectedCategory.displayName} Action',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: _selectedCategory.color,
-                          ),
-                        ),
-                        Text(
-                          'Modify fields below and tap Update to save changes to this staged action.',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _cancelEditingAction,
-                    icon: const Icon(LucideIcons.x, size: 14),
-                    label: const Text(
-                      'Cancel Edit',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor:
-                          isDark ? Colors.grey[300] : Colors.grey[700],
-                      side: BorderSide(
-                        color: isDark
-                            ? Colors.grey[600]!
-                            : Colors.grey[400]!,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
+            const SizedBox(height: AppSpacing.mdPlus),
           ],
-          _buildCategoryForm(isDark),
+          _buildCategoryForm(),
           if (_selectedCategory != ActionCategory.medication) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -386,32 +257,22 @@ extension _OrderCategories on _ClinicalPlanFormState {
                     onPressed: _cancelEditingAction,
                     child: const Text('Cancel Edit'),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                 ],
                 // Its label wraps on a phone at a large text size.
                 Flexible(
-                  child: ElevatedButton.icon(
+                  child: FilledButton.icon(
                     onPressed: _addCurrentAction,
                     icon: Icon(
                       isEditing ? LucideIcons.check : LucideIcons.plus,
-                      size: 16,
+                      size: AppDimensions.iconSm,
                     ),
                     label: Text(
                       isEditing
                           ? 'Update ${_selectedCategory.displayName} Action'
                           : 'Add ${_selectedCategory.displayName} Action',
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _selectedCategory.color,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
+                    style: AppButtonStyles.filledIn(hue),
                   ),
                 ),
               ],
@@ -426,7 +287,7 @@ extension _OrderCategories on _ClinicalPlanFormState {
   Color get _formHue =>
       widget.outsidePlan ? context.colors.accent : _selectedPlanType.color;
 
-  Widget _buildCategoryForm(bool isDark) {
+  Widget _buildCategoryForm() {
     switch (_selectedCategory) {
       case ActionCategory.laboratory:
         return _buildLabForm();
@@ -461,7 +322,7 @@ extension _OrderCategories on _ClinicalPlanFormState {
       // The referral chip opens the disposition form (referToHospital).
       case ActionCategory.referral:
       case ActionCategory.disposition:
-        return _buildDispositionForm(isDark);
+        return _buildDispositionForm();
     }
   }
 }

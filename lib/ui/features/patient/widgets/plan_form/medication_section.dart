@@ -60,8 +60,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
           AppToast.snackbar(
             'Medication Updated',
             'Updated: ${order.formattedRegimen}',
-            backgroundColor: const Color(0xFF065F46),
-            colorText: Colors.white,
           );
         },
       ),
@@ -134,8 +132,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
           AppToast.snackbar(
             'Medication Action Staged',
             'ADD: ${order.formattedRegimen} staged in clinical plan.',
-            backgroundColor: const Color(0xFF065F46),
-            colorText: Colors.white,
           );
         },
       ),
@@ -221,8 +217,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
                 AppToast.snackbar(
                   'Medication Action Staged',
                   'ADJUST: ${newOrder.medicationName} (v${newOrder.version}) staged in clinical plan.',
-                  backgroundColor: Colors.amber.shade800,
-                  colorText: Colors.white,
                 );
               },
             ),
@@ -274,8 +268,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
           AppToast.snackbar(
             'Medication Action Staged',
             'HOLD: ${order.medicationName} staged for HOLD in clinical plan.',
-            backgroundColor: const Color(0xFFD97706),
-            colorText: Colors.white,
           );
         },
       ),
@@ -322,8 +314,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
           AppToast.snackbar(
             'Medication Action Staged',
             'RESUME: ${order.medicationName} staged for RESUME in clinical plan.',
-            backgroundColor: const Color(0xFF059669),
-            colorText: Colors.white,
           );
         },
       ),
@@ -374,8 +364,6 @@ extension _MedicationSection on _ClinicalPlanFormState {
           AppToast.snackbar(
             'Medication Action Staged',
             'STOP: ${order.medicationName} staged for STOP in clinical plan.',
-            backgroundColor: const Color(0xFFDC2626),
-            colorText: Colors.white,
           );
         },
       ),
@@ -421,33 +409,33 @@ extension _MedicationSection on _ClinicalPlanFormState {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.isErEncounter)
-          Container(
+          Padding(
             key: const Key('med-er-stat-only'),
-            margin: const EdgeInsets.only(bottom: AppSpacing.md),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            decoration: BoxDecoration(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: AppCard(
               color: AppColors.tint(context.colors.danger),
-              borderRadius: AppRadius.buttonAll,
-              border: Border.all(color: AppColors.tintBorder(context.colors.danger)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(LucideIcons.siren, color: context.colors.dangerStrong, size: AppDimensions.iconSm),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    'ER: STAT (immediate) medication orders only.',
-                    style: context.text.bodySmall.copyWith(
-                      color: context.colors.dangerStrong,
-                      fontWeight: FontWeight.bold,
+              borderColor: AppColors.tintBorder(context.colors.danger),
+              radius: AppRadius.button,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(LucideIcons.siren, color: context.colors.dangerStrong, size: AppDimensions.iconSm),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'ER: STAT (immediate) medication orders only.',
+                      style: context.text.bodySmall.copyWith(
+                        color: context.colors.dangerStrong,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
 

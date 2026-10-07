@@ -61,7 +61,7 @@ extension _ImagingSection on _ClinicalPlanFormState {
               ChoiceChip(
                 key: Key('imaging-modality-$m'),
                 // Wraps rather than fading, as a chip's label would.
-                label: Text(m, softWrap: true, maxLines: 2, overflow: TextOverflow.ellipsis),
+                label: Text(m, softWrap: true),
                 selected: _imagingModality == m,
                 showCheckmark: false,
                 color: AppChip.fill(context, selected: AppColors.tint(ActionCategory.radiology.color)),
@@ -89,23 +89,12 @@ extension _ImagingSection on _ClinicalPlanFormState {
                   hintText:
                       'e.g. Evaluate for pneumothorax, Rule out fracture',
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  contentPadding: AppInsets.field,
                 ),
               ),
           FilterChip(
             key: const Key('imaging-contrast'),
-            label: const Text(
-              'IV / Oral Contrast',
-              softWrap: true,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            label: const Text('IV / Oral Contrast', softWrap: true),
             selected: _imagingContrast,
             onSelected: (v) => setState(() => _imagingContrast = v),
           ),

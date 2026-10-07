@@ -667,13 +667,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final orderSetRow = _buildOrderSetRow(_offeredOrderSetGroups());
 
     return Column(
       children: [
         // Workspace Header
-        _buildHeader(isDark),
+        _buildHeader(),
 
         // Body Content
         Expanded(
@@ -683,7 +682,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               // Read by the Add confirmation: beside the form, the staged
               // list confirms an Add itself; under it, it is out of sight.
               _stagedListBesideForm = isWide;
-              final metadataCard = _buildPlanMetadataCard(isDark, orderSetRow);
+              final metadataCard = _buildPlanMetadataCard(orderSetRow);
               // Orders only: no plan details card, so the order sets have a
               // card of their own above the orders.
               final orderSetCard = _ordersOnly && orderSetRow != null
@@ -693,26 +692,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       child: SizedBox(width: double.infinity, child: orderSetRow),
                     )
                   : null;
-              final actionSelector = _buildActionCategorySelector(isDark);
-              final categoryForm = _buildCategoryFormContainer(isDark);
+              final actionSelector = _buildActionCategorySelector();
+              final categoryForm = _buildCategoryFormContainer();
               final stagedList = KeyedSubtree(
                 key: _stagedListKey,
-                child: _buildStagedActionsList(isDark),
+                child: _buildStagedActionsList(),
               );
-              final narrativeCard = _buildNarrativeCard(isDark);
+              final narrativeCard = _buildNarrativeCard();
 
               if (isWide) {
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 20,
+                    horizontal: AppSpacing.page,
+                    vertical: AppSpacing.lgPlus,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (!_ordersOnly) ...[
                         metadataCard,
-                        const SizedBox(height: 20),
+                        const SizedBox(height: AppSpacing.lgPlus),
                       ],
                       if (orderSetCard != null) ...[
                         orderSetCard,
@@ -728,12 +727,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 actionSelector,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: AppSpacing.mdPlus),
                                 categoryForm,
                               ],
                             ),
                           ),
-                          const SizedBox(width: 20),
+                          const SizedBox(width: AppSpacing.lgPlus),
                           // Right Column: Staged Actions & Narrative Plan
                           Expanded(
                             flex: 5,
@@ -746,7 +745,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                 ],
                                 stagedList,
                                 if (!_ordersOnly) ...[
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: AppSpacing.lg),
                                   narrativeCard,
                                 ],
                               ],
@@ -761,29 +760,29 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
               // Compact View (< 960px)
               return SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
+                padding: AppInsets.pageCompact,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (!_ordersOnly) ...[
                       metadataCard,
-                      const SizedBox(height: 16),
+                      const SizedBox(height: AppSpacing.lg),
                     ],
                     if (orderSetCard != null) ...[
                       orderSetCard,
                       const SizedBox(height: AppSpacing.lg),
                     ],
                     actionSelector,
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.mdPlus),
                     categoryForm,
-                    const SizedBox(height: 20),
+                    const SizedBox(height: AppSpacing.lgPlus),
                     if (widget.outsidePlan && _openPlans.isNotEmpty) ...[
                       _buildPlaceIntoChoice(),
                       const SizedBox(height: AppSpacing.md),
                     ],
                     stagedList,
                     if (!_ordersOnly) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: AppSpacing.lg),
                       narrativeCard,
                     ],
                   ],
@@ -795,7 +794,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
         // Workspace Footer Actions. As wide as the body, so it knows whether
         // the staged list sits beside the form or out of sight under it.
-        _buildFooter(isDark),
+        _buildFooter(),
       ],
     );
   }
