@@ -387,11 +387,9 @@ class _UnifiedMedicationFormDialogState
       _instructionsController = TextEditingController(
         text: orig.instructions ?? '',
       );
-      _adjustmentReasonController = TextEditingController(
-        text: widget.mode == UnifiedMedicationFormMode.adjust
-            ? 'Clinical response adjustment'
-            : '',
-      );
+      // Why it changed is the prescriber's to say: a reason written in for
+      // them passed the "required" check with nothing said.
+      _adjustmentReasonController = TextEditingController();
 
       _minIntervalController = TextEditingController(
         text: orig.minimumIntervalMinutes?.toString() ?? '240',
@@ -445,7 +443,10 @@ class _UnifiedMedicationFormDialogState
                           : null))));
       _selectedPriority = orig.priority;
       _scheduleType = orig.scheduleType;
-      _startAt = orig.startAt;
+      // A change takes effect from now (or a time chosen below), not from the
+      // order's first start: a dose changed on day 3 got three days of past
+      // "missed" doses, inviting a catch-up of what was already given.
+      _startAt = widget.mode == UnifiedMedicationFormMode.adjust ? DateTime.now() : orig.startAt;
     } else {
       // A new order starts empty: no drug, dose, unit, route, frequency,
       // course, concentration or rate is chosen for the prescriber, and no
@@ -509,10 +510,16 @@ class _UnifiedMedicationFormDialogState
     setState(() {
       _medNameController.text = item['name']!;
       _searchController.text = item['name']!;
-      // A preset is prescribed by name, not as a formulary product.
-      _selectedDrug = null;
-      _drugProductId = null;
-      _linkedName = null;
+      // The formulary's product of that name, when there is exactly one: its
+      // high-alert flag, daily ceiling and pharmacy link come with it. A
+      // preset no product matches is prescribed by name.
+      final name = item['name']!.trim().toLowerCase();
+      final matches = _allDrugProducts()
+          .where((p) => p.genericName.trim().toLowerCase() == name)
+          .toList();
+      _selectedDrug = matches.length == 1 ? matches.single : null;
+      _drugProductId = _selectedDrug?.id;
+      _linkedName = _selectedDrug?.genericName.trim();
       _doseController.text = item['dose']!;
       _unitController.text = item['unit']!;
       _selectedRoute = item['route']!;
@@ -527,16 +534,16 @@ class _UnifiedMedicationFormDialogState
       _minRateController.text = item['minRate'] ?? '';
       _maxRateController.text = item['maxRate'] ?? '';
 
-      if (widget.isErEncounter) {
-        _scheduleType = MedicationScheduleType.stat;
-        _selectedFrequency = 'STAT';
-      } else if (item['freq'] == 'Continuous') {
+      // An infusion is an infusion and a PRN a PRN, in the ER too: the ER's
+      // STAT used to win, and "Noradrenaline Infusion" became 4 mg IV STAT -
+      // the whole bag at once - with no rate asked for.
+      if (item['freq'] == 'Continuous') {
         _scheduleType = MedicationScheduleType.continuous;
         _selectedFrequency = 'Continuous';
       } else if (item['freq']!.contains('PRN')) {
         _scheduleType = MedicationScheduleType.prn;
         _selectedFrequency = 'PRN';
-      } else if (item['freq'] == 'STAT') {
+      } else if (widget.isErEncounter || item['freq'] == 'STAT') {
         _scheduleType = MedicationScheduleType.stat;
         _selectedFrequency = 'STAT';
       } else {

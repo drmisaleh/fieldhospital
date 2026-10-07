@@ -94,9 +94,11 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
   String? _drugProductId;
   String? _linkedName;
 
-  String _unit = 'mg';
-  String _route = 'PO';
-  String _frequency = 'QD';
+  // Chosen by the prescriber, or by the product they picked; never assumed.
+  // "mg, PO, once a day" was set for every new prescription.
+  String? _unit;
+  String? _route;
+  String? _frequency;
   PrescriptionSupply _supply = PrescriptionSupply.pharmacy;
   bool _saving = false;
 
@@ -169,10 +171,10 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
     return routes.isEmpty ? Prescriptions.homeRoutes : routes;
   }
 
-  /// The route chosen, or the first on offer when the pick no longer has it.
-  String _routeOnOffer() {
+  /// The route chosen, while the pick still offers it.
+  String? _routeOnOffer() {
     final routes = _routes();
-    return routes.contains(_route) ? _route : routes.first;
+    return routes.contains(_route) ? _route : null;
   }
 
   void _pick(DrugProduct p) {
@@ -212,7 +214,9 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
             maxDosesPer24h: int.tryParse(_prnMaxCtrl.text.trim()),
             prnIndication: prnFor.isEmpty ? null : prnFor,
           )
-        : MedicationSchedule.fromPreset(_frequency);
+        : (_frequency == null
+            ? const MedicationSchedule(kind: ScheduleKind.daily)
+            : MedicationSchedule.fromPreset(_frequency!));
     final days = int.tryParse(_daysCtrl.text.trim());
     final instructions = _instructionsCtrl.text.trim();
     final orig = widget.originalOrder;
@@ -231,8 +235,8 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
       orderKind: MedicationOrderKind.prescription,
       supplySource: _supply,
       dose: _doseCtrl.text.trim(),
-      unit: _unit,
-      route: _routeOnOffer(),
+      unit: _unit ?? '',
+      route: _routeOnOffer() ?? '',
       schedule: schedule,
       course: days == null || days <= 0
           ? const MedicationCourse(kind: CourseKind.untilDiscontinued)
@@ -351,6 +355,7 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
                 isExpanded: true,
                 value: _unit,
                 decoration: const InputDecoration(labelText: 'Unit *', isDense: true),
+                validator: (v) => v == null ? 'Unit required' : null,
                 items: [for (final u in DrugFormulary.doseUnits) DropdownMenuItem(value: u, child: Text(u))],
                 onChanged: (v) => setState(() => _unit = v ?? _unit),
               ),
@@ -362,6 +367,7 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
                 isExpanded: true,
                 value: route,
                 decoration: const InputDecoration(labelText: 'Route *', isDense: true),
+                validator: (v) => v == null ? 'Route required' : null,
                 items: [for (final r in routes) DropdownMenuItem(value: r, child: Text(r))],
                 onChanged: (v) => setState(() => _route = v ?? _route),
               ),
@@ -370,6 +376,7 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
                 isExpanded: true,
                 value: _frequency,
                 decoration: const InputDecoration(labelText: 'How often *', isDense: true),
+                validator: (v) => v == null ? 'Frequency required' : null,
                 items: [
                   for (final (code, label) in _frequencies) DropdownMenuItem(value: code, child: Text(label)),
                 ],

@@ -832,7 +832,9 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
   @override
   void initState() {
     super.initState();
-    _volume = TextEditingController(text: widget.order.dose);
+    // What went in is measured, not assumed to be what was ordered: the
+    // ordered volume, written in, was charted as given unless changed.
+    _volume = TextEditingController();
   }
 
   @override
@@ -895,7 +897,8 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _number(_volume, 'Volume actually given *', 'mL', key: const Key('bolus-volume')),
+              _number(_volume, 'Volume actually given * (ordered ${widget.order.dose} ${widget.order.unit})', 'mL',
+                  key: const Key('bolus-volume')),
               const SizedBox(height: 16),
               Text('Reassessment${criteria != null ? ' ($criteria)' : ''}',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -1502,8 +1505,8 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
   @override
   void initState() {
     super.initState();
-    final perUnit = widget.order.fluidProfile?.blood?.volumeMlPerUnit;
-    _volume = TextEditingController(text: perUnit != null ? _fmt(perUnit) : '');
+    // Measured, not written in from the unit's nominal volume.
+    _volume = TextEditingController();
   }
 
   @override
@@ -1579,10 +1582,13 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
                     controller: _volume,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Volume given *',
+                      helperText: widget.order.fluidProfile?.blood?.volumeMlPerUnit == null
+                          ? null
+                          : 'The unit holds about ${_fmt(widget.order.fluidProfile!.blood!.volumeMlPerUnit!)} mL',
                       suffixText: 'mL',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1636,9 +1642,9 @@ class TransfusionReactionDialog extends StatefulWidget {
 class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
   final _vitals = _UnitVitals();
   final _symptoms = TextEditingController();
-  final _actions = TextEditingController(
-    text: 'Unit stopped; line kept open with 0.9% saline; doctor informed; unit and samples sent to the lab',
-  );
+  // What was done, said by whoever did it: a sentence written in claimed a
+  // doctor was told and samples sent whether or not they were.
+  final _actions = TextEditingController();
   final _volume = TextEditingController();
   TransfusionReactionType? _type;
   String? _error;
@@ -1659,6 +1665,8 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
       error = 'Choose the kind of reaction.';
     } else if (volume == null || volume < 0) {
       error = 'Enter the volume that ran in before the unit was stopped, in mL (0 if none).';
+    } else if (_actions.text.trim().isEmpty) {
+      error = 'Say what was done: unit stopped, line kept open, doctor informed, unit and samples sent.';
     } else {
       error = _vitals.missing;
     }
@@ -1709,9 +1717,15 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
               ),
               const SizedBox(height: 8),
               TextField(
+                key: const Key('tx-reaction-actions'),
                 controller: _actions,
                 maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Actions taken', border: OutlineInputBorder(), isDense: true),
+                decoration: const InputDecoration(
+                  labelText: 'Actions taken *',
+                  hintText: 'Unit stopped; line kept open with 0.9% saline; doctor informed; unit and samples sent',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 8),
               TextField(

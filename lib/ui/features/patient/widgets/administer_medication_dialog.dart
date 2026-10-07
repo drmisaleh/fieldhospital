@@ -90,6 +90,12 @@ class _AdministerMedicationDialogState
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _doseGivenController;
   late TextEditingController _routeUsedController;
+
+  /// Why the route given is not the one ordered; asked only then.
+  final _routeReasonController = TextEditingController();
+
+  /// What stops the dose being finalised, said above the buttons.
+  String? _formError;
   final _reasonNotGivenController = TextEditingController();
   final _delayReasonController = TextEditingController();
   final _partialDoseReasonController = TextEditingController();
@@ -158,6 +164,7 @@ class _AdministerMedicationDialogState
   void dispose() {
     _doseGivenController.dispose();
     _routeUsedController.dispose();
+    _routeReasonController.dispose();
     _reasonNotGivenController.dispose();
     _delayReasonController.dispose();
     _partialDoseReasonController.dispose();
@@ -181,6 +188,20 @@ class _AdministerMedicationDialogState
     }
     return false;
   }
+
+  /// More than was ordered: asked about before it is charted.
+  bool get _isOverDose {
+    if (_adminMode != AdminMode.given) return false;
+    final ordered = _parseDose(widget.order.dose);
+    final given = _parseDose(_doseGivenController.text);
+    return ordered != null && given != null && given > ordered;
+  }
+
+  /// A route other than the one ordered.
+  bool get _routeDiffers =>
+      _adminMode == AdminMode.given &&
+      _routeUsedController.text.trim().isNotEmpty &&
+      _routeUsedController.text.trim().toLowerCase() != widget.order.route.trim().toLowerCase();
 
   Duration? get _delayDuration {
     final scheduled = widget.slot?.scheduledTime;
@@ -454,10 +475,11 @@ class _AdministerMedicationDialogState
                             setState(() {
                               _adminMode = AdminMode.notGiven;
                               _doseGivenController.text = '0';
-                              _selectedNotGivenCategory ??=
-                                  widget.order.isOnHold
-                                      ? NotGivenReasonCategory.held
-                                      : NotGivenReasonCategory.held;
+                              // Why it was not given is chosen: "Held" was
+                              // picked for every dose, on hold or not.
+                              if (widget.order.isOnHold) {
+                                _selectedNotGivenCategory ??= NotGivenReasonCategory.held;
+                              }
                             });
                           },
                           borderRadius: BorderRadius.circular(8),
@@ -877,7 +899,9 @@ class _AdministerMedicationDialogState
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextFormField(
+                          key: const Key('administer-route'),
                           controller: _routeUsedController,
+                          onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Route Used *',
                             border: OutlineInputBorder(),
@@ -893,6 +917,23 @@ class _AdministerMedicationDialogState
                       ),
                     ],
                   ),
+
+                  // A route other than the one ordered says why.
+                  if (_routeDiffers) ...[
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      key: const Key('administer-route-reason'),
+                      controller: _routeReasonController,
+                      decoration: InputDecoration(
+                        labelText: 'Why ${_routeUsedController.text.trim()}, not ${widget.order.route}? *',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      validator: (v) => _routeDiffers && (v == null || v.trim().isEmpty)
+                          ? 'Say why the route differs from the order'
+                          : null,
+                    ),
+                  ],
 
                   // Manual Toggles for Partial / Delayed
                   const SizedBox(height: 8),
@@ -1050,21 +1091,30 @@ class _AdministerMedicationDialogState
                 // Actual Administration / Event Time
                 InkWell(
                         onTap: () async {
+                          // The day as well as the time: at 00:10 a dose
+                          // given at 23:50 was charted 23 hours ahead.
+                          final now = DateTime.now();
+                          final day = await showDatePicker(
+                            context: context,
+                            initialDate: _actualTime.isAfter(now) ? now : _actualTime,
+                            firstDate: now.subtract(const Duration(days: 7)),
+                            lastDate: now,
+                          );
+                          if (day == null || !context.mounted) return;
                           final time = await showTimePicker(
                             context: context,
                             initialTime: TimeOfDay.fromDateTime(_actualTime),
                           );
-                          if (time != null) {
-                            setState(() {
-                              _actualTime = DateTime(
-                                _actualTime.year,
-                                _actualTime.month,
-                                _actualTime.day,
-                                time.hour,
-                                time.minute,
-                              );
-                            });
-                          }
+                          if (time == null) return;
+                          final picked = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+                          setState(() {
+                            if (picked.isAfter(DateTime.now())) {
+                              _formError = 'A dose is charted at the time it was given, which cannot be later than now.';
+                            } else {
+                              _actualTime = picked;
+                              _formError = null;
+                            }
+                          });
                         },
                         child: InputDecorator(
                           decoration: InputDecoration(
@@ -1075,7 +1125,9 @@ class _AdministerMedicationDialogState
                             prefixIcon:
                                 const Icon(LucideIcons.clock, size: 18),
                           ),
-                          child: Text(_formatTime(_actualTime)),
+                          child: Text(DateUtils.isSameDay(_actualTime, DateTime.now())
+                              ? _formatTime(_actualTime)
+                              : '${_actualTime.day}/${_actualTime.month} ${_formatTime(_actualTime)}'),
                         ),
                       ),
 
@@ -1142,6 +1194,16 @@ class _AdministerMedicationDialogState
 
                 const SizedBox(height: 20),
 
+                if (_formError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Text(
+                      _formError!,
+                      key: const Key('administer-form-error'),
+                      style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                    ),
+                  ),
+
                 // Action buttons
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -1206,6 +1268,12 @@ class _AdministerMedicationDialogState
                               finalStatus = AdministrationStatus.given;
                             }
                             finalDose = _doseGivenController.text.trim();
+                            if (_routeDiffers) {
+                              notesList.add(
+                                'Route ${_routeUsedController.text.trim()} instead of ${widget.order.route}: '
+                                '${_routeReasonController.text.trim()}',
+                              );
+                            }
                             if (_isPartialDose) {
                               final partialReason =
                                   _partialDoseReasonController.text.trim();
@@ -1228,6 +1296,41 @@ class _AdministerMedicationDialogState
                             finalReasonNotGiven = '${cat.label}: $reasonDetail';
                           }
 
+                          if (_actualTime.isAfter(DateTime.now().add(const Duration(minutes: 1)))) {
+                            setState(() => _formError =
+                                'A dose is charted at the time it was given, which cannot be later than now.');
+                            return;
+                          }
+                          // More than was ordered is asked about, never
+                          // charted on its own: only less was checked.
+                          if (_isOverDose) {
+                            final more = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('More than ordered?'),
+                                content: Text(
+                                  '$finalDose ${widget.order.unit} is more than the '
+                                  '${widget.order.dose} ${widget.order.unit} ordered.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    key: const Key('overdose-correct'),
+                                    onPressed: () => Navigator.of(ctx).pop(false),
+                                    child: const Text('Correct the dose'),
+                                  ),
+                                  FilledButton(
+                                    key: const Key('overdose-confirm'),
+                                    onPressed: () => Navigator.of(ctx).pop(true),
+                                    child: const Text('It was given'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (more != true || !context.mounted) return;
+                            notesList.add(
+                              'Dose above the order confirmed ($finalDose of ${widget.order.dose} ${widget.order.unit})',
+                            );
+                          }
                           setState(() => _saving = true);
                           final result = await widget.onDocumented(
                             status: finalStatus,

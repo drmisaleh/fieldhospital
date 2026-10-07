@@ -65,6 +65,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('exceeds the prescribed maximum'), findsOneWidget, reason: 'the banner fires on a parsed limit');
 
+    await tester.enterText(find.byKey(const Key('titrate-reason')), 'APTT below range');
     await tester.tap(find.text('Stage Adjustment'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('titrate-guardrail-dialog')), findsOneWidget);

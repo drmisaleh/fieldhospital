@@ -66,6 +66,16 @@ void main() {
     registry = Get.put(PatientSessionRegistry());
   });
 
+  /// How often, chosen: a prescription has no frequency until one is.
+  Future<void> chooseFrequency(WidgetTester tester, [String label = 'Once a day']) async {
+    final field = find.byKey(const Key('rx-frequency'));
+    await tester.ensureVisible(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label).last);
+    await tester.pumpAndSettle();
+  }
+
   Future<List<MedicationOrder>> pumpForm(WidgetTester tester, {required String patientId}) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
@@ -91,6 +101,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('rx-days')), '7');
     await tester.pumpAndSettle();
+    await chooseFrequency(tester);
     return submitted;
   }
 

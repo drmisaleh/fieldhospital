@@ -192,6 +192,8 @@ void main() {
         tester,
         BolusCompleteDialog(order: _albumin('Albumin 20%'), requireVitals: true),
       );
+      // Measured, not written in from the order.
+      await tester.enterText(find.byKey(const Key('bolus-volume')), '100');
       await tester.tap(find.text('Improved'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Record'));

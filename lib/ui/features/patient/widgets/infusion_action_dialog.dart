@@ -108,7 +108,13 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     super.initState();
     _currentMode = widget.initialMode;
 
-    final currentRateStr = widget.order.currentInfusionRate ??
+    // A resume starts from the rate it was paused at - the one the nurse
+    // had titrated to - not the prescribed one: noradrenaline titrated to
+    // 15 mL/h and paused for a line change came back at 5.
+    final currentRateStr = (_currentMode == InfusionActionMode.resume
+            ? widget.order.infusionState?.pausedAtRate
+            : null) ??
+        widget.order.currentInfusionRate ??
         widget.order.infusionRate ??
         widget.order.schedule.infusionRate ??
         '';
@@ -150,9 +156,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     _rateController = TextEditingController(text: rawRateNum);
     final currentUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     _administeredById = currentUser?.uid;
-    _lineSiteController = TextEditingController(text: _commonLineSites.first);
-    _pumpChannelController = TextEditingController(text: _commonPumpChannels.first);
-    _rationaleController = TextEditingController(text: _commonTitrationReasons.first);
+    // Where the line is, which pump and why are the nurse's to say. They were
+    // written in - "Peripheral IV - Left Forearm" on a CVC bag change - and
+    // a written-in reason satisfied the required pause and stop reasons.
+    _lineSiteController = TextEditingController();
+    _pumpChannelController = TextEditingController();
+    _rationaleController = TextEditingController();
     _vitalTriggerController = TextEditingController();
     // The order's own volume when it is dosed in mL, else its carrier bag's.
     final orderVolume = widget.order.unit.trim().toLowerCase() == 'ml'
@@ -166,7 +175,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
           ? (orderVolume == orderVolume.roundToDouble()
               ? orderVolume.toInt().toString()
               : orderVolume.toString())
-          : (carrierVolume ?? '500'),
+          : (carrierVolume ?? ''),
     );
     _fluidLotController = TextEditingController();
     _notesController = TextEditingController();
@@ -542,10 +551,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
+          key: const Key('infusion-titration-reason'),
           isExpanded: true,
           value: _commonTitrationReasons.contains(_rationaleController.text)
               ? _rationaleController.text
-              : _commonTitrationReasons.first,
+              : null,
+          validator: (v) => v == null ? 'Choose why it is titrated' : null,
           decoration: const InputDecoration(
             labelText: 'Titration Rationale / Protocol Reason *',
             border: OutlineInputBorder(),
@@ -763,12 +774,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
       administeredById: effectiveAdministeredById,
       witnessId: _witness?.witnessId,
       witnessAttestationId: _witness?.id,
-      lineSite: _lineSiteController.text.trim(),
-      pumpChannel: _pumpChannelController.text.trim(),
-      rationale: _rationaleController.text.trim(),
+      lineSite: _orNull(_lineSiteController.text),
+      pumpChannel: _orNull(_pumpChannelController.text),
+      rationale: _orNull(_rationaleController.text),
       vitalTrigger: _vitalTriggerController.text.trim(),
       bagVolumeMl: double.tryParse(_bagVolumeController.text.trim()),
-      fluidLot: _fluidLotController.text.trim(),
+      fluidLot: _orNull(_fluidLotController.text),
       actionTime: _actionTime,
       notes: combinedNotes.isNotEmpty ? combinedNotes : null,
     );
@@ -778,6 +789,9 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     if (result == false) return;
     Navigator.of(context).pop();
   }
+
+  /// What was typed, or nothing: an empty field is not a value.
+  static String? _orNull(String text) => text.trim().isEmpty ? null : text.trim();
 
   Future<String?> _promptGuardrailOverrideReason(String message) {
     final reasonController = TextEditingController();

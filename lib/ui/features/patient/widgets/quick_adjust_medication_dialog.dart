@@ -39,8 +39,15 @@ class QuickAdjustMedicationDialog extends StatefulWidget {
 }
 
 class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialog> {
-  static const _routes = [
+  static const _commonRoutes = [
     'IV', 'PO', 'IM', 'SC', 'Sublingual', 'Inhalation', 'Topical', 'PR', 'NG',
+  ];
+
+  /// The common routes, and the order's own when it is none of them: a route
+  /// not on the list was quietly turned into the first on it (IV).
+  late final List<String> _routes = [
+    ..._commonRoutes,
+    if (!_commonRoutes.contains(widget.order.route) && widget.order.route.trim().isNotEmpty) widget.order.route,
   ];
   static const _intervalOptions = [4, 6, 8, 12, 24];
   static const Map<int, List<String>> _timesPerDayPresets = {
@@ -69,7 +76,7 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
     super.initState();
     final order = widget.order;
     _doseController = TextEditingController(text: order.dose);
-    _selectedRoute = _routes.contains(order.route) ? order.route : _routes.first;
+    _selectedRoute = order.route;
     _intervalHours = order.schedule.intervalHours;
     _timesPerDay = order.schedule.clockTimes?.length ?? order.schedule.timesPerDay;
     _durationDaysController = TextEditingController(
@@ -100,9 +107,14 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
       if (order.schedule.kind == ScheduleKind.fixedInterval) {
         newSchedule = newSchedule.copyWith(intervalHours: _intervalHours);
       } else {
+        // The order's own clock times stay unless the number a day changed:
+        // they were replaced with presets whenever the dialog was saved.
+        final timesChanged = _timesPerDay != (order.schedule.clockTimes?.length ?? order.schedule.timesPerDay);
         newSchedule = newSchedule.copyWith(
           timesPerDay: _timesPerDay,
-          clockTimes: _timesPerDayPresets[_timesPerDay] ?? newSchedule.clockTimes,
+          clockTimes: timesChanged
+              ? (_timesPerDayPresets[_timesPerDay] ?? newSchedule.clockTimes)
+              : newSchedule.clockTimes,
         );
       }
     }
@@ -133,6 +145,8 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
       course: newCourse,
       version: order.version + 1,
       parentOrderId: order.id,
+      // From now: not from the first start, which back-filled past doses.
+      startAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
 

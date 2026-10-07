@@ -317,6 +317,11 @@ void main() {
 
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
+      // The volume is not written in from the order: it is asked for first.
+      expect(find.text('Enter the volume actually given, in mL.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('bolus-volume')), '500');
+      await tester.tap(find.text('Record'));
+      await tester.pumpAndSettle();
       expect(find.text('Record the response to the bolus.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('bolus-volume')), '450');

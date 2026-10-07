@@ -193,6 +193,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
+      // Why it is titrated is chosen, not written in.
+      await tester.tap(find.byKey(const Key('infusion-titration-reason')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Anticoagulation / PTT target adjustment').last);
+      await tester.pumpAndSettle();
       // Submit
       await tester.tap(find.text('Confirm Rate Titration'));
       await tester.pumpAndSettle();

@@ -21,6 +21,7 @@ class QuickTitrateMedicationDialog extends StatefulWidget {
 class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDialog> {
   late TextEditingController _doseOrRateController;
   late TextEditingController _reasonController;
+  String? _reasonError;
   late String _selectedRoute;
 
   bool get _isContinuous => widget.order.schedule.kind == ScheduleKind.continuous;
@@ -51,7 +52,8 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
     }
 
     _selectedRoute = widget.order.route;
-    _reasonController = TextEditingController(text: 'Dose titrated for clinical response');
+    // The reason is said, or picked from the chips below; not written in.
+    _reasonController = TextEditingController();
   }
 
   @override
@@ -84,9 +86,11 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
     final newVal = _doseOrRateController.text.trim();
     if (newVal.isEmpty) return;
 
-    var reason = _reasonController.text.trim().isNotEmpty
-        ? _reasonController.text.trim()
-        : 'Titrated regimen';
+    var reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _reasonError = 'Say why it is titrated.');
+      return;
+    }
 
     final MedicationOrder updatedOrder;
     if (_isContinuous) {
@@ -142,6 +146,8 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
         route: _selectedRoute,
         version: widget.order.version + 1,
         parentOrderId: widget.order.id,
+        // From now: not from the first start, which back-filled past doses.
+        startAt: DateTime.now(),
       );
     }
 
@@ -428,11 +434,17 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
             ),
             const SizedBox(height: 8),
             TextFormField(
+              key: const Key('titrate-reason'),
               controller: _reasonController,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_reasonError != null) setState(() => _reasonError = null);
+              },
+              decoration: InputDecoration(
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                labelText: 'Reason *',
                 hintText: 'Enter clinical justification...',
+                errorText: _reasonError,
               ),
             ),
 
