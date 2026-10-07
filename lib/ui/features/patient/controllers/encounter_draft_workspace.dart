@@ -3,6 +3,7 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_entry.dart';
@@ -238,7 +239,10 @@ class EncounterDraftWorkspace extends GetxController {
   /// different draft replaces the current one, but only after its checkpoint
   /// has landed: fired un-awaited, a blank draft's first insert raced its
   /// replacement and could be lost.
-  Future<void> open(
+  ///
+  /// Returns false, leaving the current draft open, when the current draft
+  /// could not be saved first: replacing it would lose what was written.
+  Future<bool> open(
     ClinicalEntry draft, {
     DraftDock? at,
     double? screenWidth,
@@ -252,11 +256,18 @@ class EncounterDraftWorkspace extends GetxController {
         if (at == DraftDock.floating || at == DraftDock.side) _lastShown = at;
         _commitDock();
       }
-      return;
+      return true;
     }
 
     if (current != null) {
       await current.checkpointNow();
+      if (current.status.value == ComposerStatus.error) {
+        AppToast.error(
+          'Current draft not saved',
+          'It stays open so nothing is lost. Try again when the connection is back.',
+        );
+        return false;
+      }
       _teardown();
     }
 
@@ -282,6 +293,7 @@ class EncounterDraftWorkspace extends GetxController {
     _rememberDraft();
     _commitDock();
     _commitSize();
+    return true;
   }
 
   /// Change the note type of the currently active draft note to [newType].
@@ -289,18 +301,28 @@ class EncounterDraftWorkspace extends GetxController {
   /// Preserves any written text and sections while adopting the new type's
   /// shape and section template. If the draft has already reached the server,
   /// its row is updated with the new type code.
-  Future<void> switchNoteType(
+  ///
+  /// Returns false, leaving the draft as it was, when the work so far or the
+  /// type change could not be saved.
+  Future<bool> switchNoteType(
     ClinicalNoteTypeDefinition newType, {
     required ClinicalAuthor author,
   }) async {
     final current = composer.value;
-    if (current == null) return;
+    if (current == null) return false;
     final currentNote = current.note;
-    if (currentNote.typeCode == newType.code) return;
+    if (currentNote.typeCode == newType.code) return true;
 
     // Checkpoint existing work if dirty
     if (current.hasUnsavedWork) {
       await current.checkpointNow();
+      if (current.status.value == ComposerStatus.error) {
+        AppToast.error(
+          'Template not changed',
+          'The draft could not be saved first; it is unchanged.',
+        );
+        return false;
+      }
     }
 
     final newEntryType = ClinicalEntryType.fromString(newType.code);
@@ -312,7 +334,7 @@ class EncounterDraftWorkspace extends GetxController {
       patientId: currentNote.patientId,
       author: author,
     );
-    if (blank == null) return;
+    if (blank == null) return false;
 
     // Preserve identity and existing written content
     var updated = blank.copyWith(
@@ -340,8 +362,14 @@ class EncounterDraftWorkspace extends GetxController {
     if (updated.id.isNotEmpty) {
       try {
         await db.updateClinicalEntry(updated);
-      } catch (_) {
-        // Local state is preserved even if offline
+      } catch (e) {
+        // Swapping the composer over anyway left the screen on the new
+        // template while the saved note kept the old one.
+        AppToast.error(
+          'Template not changed',
+          '$e'.replaceFirst('Bad state: ', ''),
+        );
+        return false;
       }
     }
 
@@ -366,26 +394,33 @@ class EncounterDraftWorkspace extends GetxController {
     _noteIdWorker = ever(ctrl.noteRx, (ClinicalEntry n) => _rememberDraft());
     _rememberDraft();
     _commitDock();
+    return true;
   }
 
   /// Stop writing. Checkpoints first unless [discard], which also deletes a
   /// draft that has already reached the server.
-  Future<void> close({bool discard = false}) async {
+  ///
+  /// Returns false when that did not happen: a draft that could not be
+  /// saved stays open (closing it would lose the text, while the panel said
+  /// "Draft saved"); a discarded draft whose delete failed is off screen but
+  /// still on the notes list, and the caller says so.
+  Future<bool> close({bool discard = false}) async {
     final current = composer.value;
-    if (current == null) return;
+    if (current == null) return true;
     final id = current.note.id;
     if (!discard) {
       await current.checkpointNow();
+      if (current.status.value == ComposerStatus.error) return false;
     }
     _teardown();
     if (discard && id.isNotEmpty) {
       try {
         await db.deleteClinicalEntry(id);
       } catch (_) {
-        // The draft is already off screen; a failed delete leaves a stale
-        // draft row, which the notes list shows and the clinician can remove.
+        return false;
       }
     }
+    return true;
   }
 
   /// The note was signed from the composer: nothing left to write.

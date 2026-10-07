@@ -48,6 +48,17 @@ class _CountingDb extends MockDatabaseService {
   int get writes => adds + updates;
 }
 
+/// A server that cannot be reached: every save fails.
+class _OfflineDb extends _CountingDb {
+  @override
+  Future<String> addClinicalEntry(ClinicalEntry entry) async =>
+      throw StateError('offline');
+
+  @override
+  Future<void> updateClinicalEntry(ClinicalEntry entry) async =>
+      throw StateError('offline');
+}
+
 ClinicalEntry draft({String id = '', String content = ''}) => ClinicalEntry(
   id: id,
   encounterId: 'e1',
@@ -676,5 +687,43 @@ void main() {
     expect(ws.composer.value!.status.value, ComposerStatus.idle);
     type('x');
     expect(ws.hasUnsavedWork, isTrue);
+  });
+
+  group('a draft that cannot be saved is not dropped', () {
+    // "Save & Close" said "Draft saved" and tore the composer down whether
+    // or not the save had worked; opening another note did the same.
+    late EncounterDraftWorkspace offline;
+
+    setUp(() {
+      offline = EncounterDraftWorkspace(
+        encounterId: 'e1',
+        db: _OfflineDb(),
+        checkpointDelay: Duration.zero,
+      )..onInit();
+    });
+
+    tearDown(() => offline.onClose());
+
+    test('close reports the failure and keeps the draft open', () async {
+      await offline.open(draft());
+      offline.composer.value!.onNarrativeTyped('content', 'do not lose this');
+      expect(await offline.close(), isFalse);
+      expect(offline.hasDraft, isTrue);
+    });
+
+    test('opening another note leaves the unsaved one in place', () async {
+      await offline.open(draft());
+      offline.composer.value!.onNarrativeTyped('content', 'still mine');
+      expect(await offline.open(draft(id: 'n2')), isFalse);
+      expect(offline.composer.value!.note.id, isNot('n2'));
+    });
+
+    test('a saved close and a clean discard report success', () async {
+      await ws.open(draft());
+      type('fine');
+      expect(await ws.close(), isTrue);
+      await ws.open(draft());
+      expect(await ws.close(discard: true), isTrue);
+    });
   });
 }

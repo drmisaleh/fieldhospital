@@ -83,11 +83,23 @@ Future<void> confirmCloseDraft(
   if (action == null || action == 'cancel') return;
 
   if (action == 'discard') {
-    await ws.close(discard: true);
-    AppToast.info('Draft discarded', 'The draft note was removed.');
+    if (await ws.close(discard: true)) {
+      AppToast.info('Draft discarded', 'The draft note was removed.');
+    } else {
+      AppToast.warning(
+        'Draft not deleted',
+        'It is off screen but still on the notes list; remove it from there.',
+      );
+    }
   } else if (action == 'save_close') {
-    await ws.close();
-    AppToast.success('Draft saved', 'You can resume it from the notes list.');
+    if (await ws.close()) {
+      AppToast.success('Draft saved', 'You can resume it from the notes list.');
+    } else {
+      AppToast.error(
+        'Draft not saved',
+        'It stays open so nothing is lost. Try again when the connection is back.',
+      );
+    }
   }
 }
 

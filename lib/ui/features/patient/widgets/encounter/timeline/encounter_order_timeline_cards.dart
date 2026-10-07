@@ -5,13 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../data/models/clinical_plan_model.dart';
 import '../../../../../../data/models/clinical_action_models.dart';
-import '../../../../../../data/models/clinical_action_step.dart';
 import '../../../../../../data/models/lab_models.dart';
 import '../../../../../design_system/design_system.dart';
-import '../../../../common/widgets/app_toast.dart';
+import '../../order_history_sheet.dart';
 import '../../../../../../data/models/user_profile.dart';
 import '../../../../auth/controllers/auth_controller.dart';
-import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
 
 /// The timeline cards for everything that was ordered: the plan that asked
@@ -204,45 +202,14 @@ Widget buildEncounterActionTimelineCard(BuildContext context, ClinicalAction act
                         ),
                       ),
                       const SizedBox(width: 6),
+                      // Shows the order's standing and opens its history.
+                      // It used to flip the order between completed and
+                      // requested on one tap - no permission check, no
+                      // confirmation, no consent gate and no error when the
+                      // server refused. Orders move on Orders & Plan, through
+                      // the steps each one allows.
                       GestureDetector(
-                        onTap: () async {
-                          // Completing a disposition order is the discharge
-                          // itself, which this chip cannot record.
-                          if (action.actionCategory ==
-                              ActionCategory.disposition) {
-                            AppToast.snackbar(
-                              'Disposition order',
-                              'Carry it out from the Disposition tab, where the discharge is recorded with it.',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                            return;
-                          }
-                          // Nor is a standing order ever done: it runs
-                          // until it is discontinued.
-                          if (isStandingOrder(action)) {
-                            AppToast.snackbar(
-                              'Standing order',
-                              'It stays in progress until it is discontinued from Orders & Plan.',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                            return;
-                          }
-                          final newStatus = action.isCompleted
-                              ? 'requested'
-                              : 'completed';
-                          final patientCtrl = Get.find<PatientController>();
-                          await patientCtrl.patientRepo.db.updateActionStatus(
-                            collectionName:
-                                action.actionCategory.collectionName,
-                            actionId: action.id,
-                            newStatus: newStatus,
-                          );
-                          AppToast.snackbar(
-                            'Status Updated',
-                            '${action.actionCategory.displayName} marked as $newStatus',
-                            snackPosition: SnackPosition.BOTTOM,
-                          );
-                        },
+                        onTap: () => OrderHistorySheet.show(context, action),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -377,7 +344,7 @@ Widget _buildActionDetailsBody(BuildContext context, ClinicalAction action) {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('${e.key}:', style: context.text.bodySmall),
-                    _labValue(context, action.id, e.key, '${e.value}'),
+                    _labValue(context, action.id, e.key, e.value),
                   ],
                 );
               }).toList(),

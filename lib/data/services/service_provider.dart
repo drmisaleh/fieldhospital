@@ -553,8 +553,8 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.dispatchDispositionOrder(dispositionOrderId);
 
   @override
-  Future<void> revertEncounterDischarge(String encounterId) =>
-      _sp.db.revertEncounterDischarge(encounterId);
+  Future<void> revertEncounterDischarge(String encounterId, {required String reason}) =>
+      _sp.db.revertEncounterDischarge(encounterId, reason: reason);
 
   @override
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) =>

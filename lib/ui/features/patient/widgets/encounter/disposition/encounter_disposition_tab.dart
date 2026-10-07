@@ -157,8 +157,8 @@ class EncounterDispositionTab extends StatelessWidget {
                   },
                 ),
 
-              // Single Revert Visit Action (Admin only, when encounter is discharged)
-              if (isDischarged && authCtrl.user.value?.isAdmin == true)
+              // Revert, for whoever the server lets do it: close_encounter.
+              if (isDischarged && authCtrl.can(AppPermissions.closeEncounter))
                 TextButton.icon(
                   icon: const Icon(LucideIcons.undo2, size: 14, color: Color(0xFFEF4444)),
                   label: const Text(

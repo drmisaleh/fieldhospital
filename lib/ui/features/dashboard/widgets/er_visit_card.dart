@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../patient/widgets/encounter/disposition/encounter_discharge_card.dart' show confirmEncounterDischargeRevert;
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -645,7 +646,7 @@ class ErVisitCard extends StatelessWidget {
                                           },
                                         ),
                                       ),
-                                    if (authCtrl.user.value?.isAdmin == true)
+                                    if (authCtrl.can(AppPermissions.closeEncounter))
                                       Tooltip(
                                         message: 'Cancel Visit End (Admin)',
                                         child: IconButton(
@@ -656,82 +657,14 @@ class ErVisitCard extends StatelessWidget {
                                           ),
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(),
-                                          onPressed: () async {
-                                            if (patient == null) return;
-                                            final confirmed = await showDialog<bool>(
-                                              context: context,
-                                              builder: (ctx) => AlertDialog(
-                                                title: const Row(
-                                                  children: [
-                                                    Icon(
-                                                      LucideIcons.undo2,
-                                                      size: 18,
-                                                      color: Color(0xFFEF4444),
-                                                    ),
-                                                    SizedBox(width: 10),
-                                                    Text('Cancel Visit End'),
-                                                  ],
-                                                ),
-                                                content: const Text(
-                                                  'This will revert the visit to "In Progress" and delete any follow-up encounters created during the End Visit. Continue?',
-                                                ),
-                                                actions: [
-                                                  TextButton(
-                                                    onPressed: () =>
-                                                        Navigator.pop(
-                                                          ctx,
-                                                          false,
-                                                        ),
-                                                    child: const Text('No'),
-                                                  ),
-                                                  ElevatedButton.icon(
-                                                    icon: const Icon(
-                                                      LucideIcons.undo2,
-                                                      size: 14,
-                                                    ),
-                                                    style:
-                                                        ElevatedButton.styleFrom(
-                                                          backgroundColor:
-                                                              const Color(
-                                                                0xFFEF4444,
-                                                              ),
-                                                          foregroundColor:
-                                                              Colors.white,
-                                                        ),
-                                                    onPressed: () =>
-                                                        Navigator.pop(
-                                                          ctx,
-                                                          true,
-                                                        ),
-                                                    label: const Text(
-                                                      'Yes, Cancel End',
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                            if (confirmed != true) return;
-
-                                            // One transaction: the follow-up
-                                            // the discharge made, the discharge
-                                            // and the order it carried out.
-                                            try {
-                                              await patientCtrl.patientRepo.db
-                                                  .revertEncounterDischarge(
-                                                visit.id,
-                                              );
-                                            } catch (e) {
-                                              AppToast.snackbar('Revert Error', '$e');
-                                              return;
-                                            }
-                                            if (!context.mounted) return;
-                                            AppToast.snackbar(
-                                              'Visit End Cancelled',
-                                              'ER visit reverted to in-progress.',
-                                              snackPosition:
-                                                  SnackPosition.BOTTOM,
-                                            );
-                                          },
+                                          // The shared revert: asks for the reason the server
+                                          // now requires.
+                                          onPressed: () =>
+                                              confirmEncounterDischargeRevert(
+                                            context,
+                                            visit,
+                                            patientCtrl,
+                                          ),
                                         ),
                                       ),
                                     if (canEdit)

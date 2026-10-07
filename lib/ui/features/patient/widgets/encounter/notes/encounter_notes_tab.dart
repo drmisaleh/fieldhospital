@@ -395,6 +395,17 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       showEncounterPermissionDenied();
       return;
     }
+    // Only a signed note is carried forward: a draft was never the record,
+    // and a note withdrawn as entered in error is not to be repeated.
+    if (previousNote.status != ClinicalNoteStatus.signed) {
+      AppToast.warning(
+        'Not copied',
+        previousNote.status == ClinicalNoteStatus.enteredInError
+            ? 'This note was withdrawn as entered in error.'
+            : 'Only a signed note can be copied forward.',
+      );
+      return;
+    }
     final author = ClinicalAuthor.of(authCtrl.user.value);
     if (author == null) {
       AppToast.error('Cannot start a note', ClinicalAuthor.refusalMessage);
@@ -2682,7 +2693,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'Signed: ${DateFormat('MMM dd, HH:mm').format(entry.signedAt ?? entry.createdAt)}',
+                            entry.signedAt == null
+                                ? 'Signed by ${entry.signedBy} (time not recorded)'
+                                : 'Signed by ${entry.signedBy} · ${DateFormat('MMM dd, HH:mm').format(entry.signedAt!)}',
                             style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF10B981),
@@ -2723,7 +2736,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   runSpacing: 8,
                   children: [
                     if (isCurrentEncounter) ...[
-                      if (isDraft && canEdit) ...[
+                      // Only the author signs their own draft; another
+                      // clinician's is theirs to finish.
+                      if (isDraft &&
+                          canEdit &&
+                          entry.authorId == authCtrl.user.value?.uid) ...[
                         Builder(
                           builder: (context) {
                             final isCurrentlyEditing = workspace.hasDraft &&
@@ -2851,7 +2868,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Signed Addenda (${addenda.length})',
+                  'Addenda (${addenda.length})',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -2880,7 +2897,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                     Row(
                       children: [
                         Text(
-                          'Addendum by ${addendum.authorName} (${addendum.authorRole})',
+                          addendum.status == ClinicalNoteStatus.signed
+                              ? 'Addendum by ${addendum.authorName} (${addendum.authorRole})'
+                              : 'Draft addendum by ${addendum.authorName} (${addendum.authorRole}) - not signed',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,

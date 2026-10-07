@@ -217,7 +217,9 @@ abstract class DatabaseService {
   /// follow-up encounter it created, and reopens the disposition order it
   /// carried out - all or none of it. Refuses when the follow-up already has
   /// clinical records of its own.
-  Future<void> revertEncounterDischarge(String encounterId);
+  /// Reopens a discharged encounter (revert_encounter_discharge), saying
+  /// [reason] (20261212200000), which is required.
+  Future<void> revertEncounterDischarge(String encounterId, {required String reason});
 
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId);
   Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(String patientId);
@@ -9198,8 +9200,11 @@ class MockDatabaseService implements DatabaseService {
   final Set<String> _followUpReasonEntryIds = {};
 
   @override
-  Future<void> revertEncounterDischarge(String encounterId) async {
+  Future<void> revertEncounterDischarge(String encounterId, {required String reason}) async {
     // The same steps revert_encounter_discharge takes.
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why the discharge is being reverted.');
+    }
     final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
     if (encIdx < 0) {
       throw StateError('Encounter $encounterId was not found.');

@@ -275,7 +275,7 @@ void main() {
     );
     expect(await followUps(), hasLength(1));
 
-    await db.revertEncounterDischarge(erId);
+    await db.revertEncounterDischarge(erId, reason: 'Ended in error');
 
     final enc = await encounter(erId);
     expect(enc.dischargeDateTime, isNull);
@@ -294,7 +294,7 @@ void main() {
     final admission = (await followUps()).single;
     await placeOrder('disp_13', onEncounter: admission.id);
 
-    await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
+    await expectLater(db.revertEncounterDischarge(erId, reason: 'Ended in error'), throwsStateError);
 
     // Nothing was reverted.
     expect((await encounter(erId)).dischargeDateTime, isNotNull);
@@ -302,6 +302,6 @@ void main() {
   });
 
   test('a visit that has not ended has nothing to revert', () async {
-    await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
+    await expectLater(db.revertEncounterDischarge(erId, reason: 'Ended in error'), throwsStateError);
   });
 }

@@ -32,6 +32,7 @@ Future<void> confirmEncounterDischargeRevert(
   ClinicalService encounter,
   PatientController patientCtrl,
 ) async {
+  final reasonCtrl = TextEditingController();
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -46,8 +47,22 @@ Future<void> confirmEncounterDischargeRevert(
           Text('Cancel Visit End'),
         ],
       ),
-      content: const Text(
-        'This will revert the visit to "In Progress" and delete any follow-up encounters created during the End Visit. Continue?',
+      // The reason is kept on the reopened order (20261212200000): undoing a
+      // discharge deletes the follow-up it booked, and says why.
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This will revert the visit to "In Progress" and delete any follow-up encounters created during the End Visit.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: reasonCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Reason (required)'),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -60,16 +75,24 @@ Future<void> confirmEncounterDischargeRevert(
             backgroundColor: const Color(0xFFEF4444),
             foregroundColor: Colors.white,
           ),
-          onPressed: () => Navigator.pop(ctx, true),
+          onPressed: () {
+            if (reasonCtrl.text.trim().isEmpty) return;
+            Navigator.pop(ctx, true);
+          },
           label: const Text('Yes, Cancel End'),
         ),
       ],
     ),
   );
+  final reason = reasonCtrl.text.trim();
+  reasonCtrl.dispose();
   if (confirmed != true) return;
 
   try {
-    await patientCtrl.patientRepo.db.revertEncounterDischarge(encounter.id);
+    await patientCtrl.patientRepo.db.revertEncounterDischarge(
+      encounter.id,
+      reason: reason,
+    );
     AppToast.snackbar(
       'Visit End Cancelled',
       'The visit is in progress again.',
@@ -335,7 +358,8 @@ Widget buildEncounterDischargeCard(BuildContext context, ClinicalService encount
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (authCtrl.user.value?.isAdmin == true)
+              // Whoever the server lets revert it: close_encounter.
+              if (authCtrl.can(AppPermissions.closeEncounter))
                 TextButton.icon(
                   icon: const Icon(
                     LucideIcons.undo2,

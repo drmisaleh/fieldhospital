@@ -316,7 +316,11 @@ class DraftNoteTypePicker extends StatelessWidget {
       if (confirmed != true) return;
     }
 
-    await workspace.switchNoteType(selectedType, author: effectiveAuthor);
+    // The workspace says why when it could not; only a change that happened
+    // is reported as one.
+    if (!await workspace.switchNoteType(selectedType, author: effectiveAuthor)) {
+      return;
+    }
 
     AppToast.success(
       'Note template changed',

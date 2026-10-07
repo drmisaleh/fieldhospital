@@ -1,3 +1,4 @@
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -526,7 +527,7 @@ Widget buildEncounterSurgicalCard(
                   alignment: WrapAlignment.end,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (authCtrl.can(AppPermissions.createClinicalPlan))
+                    if (canEdit && authCtrl.can(AppPermissions.createClinicalPlan))
                     ElevatedButton.icon(
                       onPressed: () {
                         showEncounterClinicalPlanDialog(
@@ -554,9 +555,16 @@ Widget buildEncounterSurgicalCard(
                       if (SurgeryStatus.fromString(surgery.status) ==
                           SurgeryStatus.pending)
                         ElevatedButton.icon(
-                          onPressed: () => surgeryCtrl.updateSurgeryStatus(
-                            surgery,
-                            SurgeryStatus.called,
+                          onPressed: () => _confirmSurgeryStep(
+                            context,
+                            title: 'Mark called to theatre?',
+                            message:
+                                '${surgery.procedureName}: the theatre is told the patient has been called.',
+                            confirm: 'Mark Called',
+                            onConfirm: () => surgeryCtrl.updateSurgeryStatus(
+                              surgery,
+                              SurgeryStatus.called,
+                            ),
                           ),
                           icon: const Icon(LucideIcons.bell, size: 14),
                           label: const Text('Mark Called'),
@@ -570,9 +578,16 @@ Widget buildEncounterSurgicalCard(
                           SurgeryStatus.fromString(surgery.status) ==
                               SurgeryStatus.scheduled)
                         ElevatedButton.icon(
-                          onPressed: () => surgeryCtrl.updateSurgeryStatus(
-                            surgery,
-                            SurgeryStatus.inProgress,
+                          onPressed: () => _confirmSurgeryStep(
+                            context,
+                            title: 'Start surgery?',
+                            message:
+                                '${surgery.procedureName} is recorded as in progress from now.',
+                            confirm: 'Start Surgery',
+                            onConfirm: () => surgeryCtrl.updateSurgeryStatus(
+                              surgery,
+                              SurgeryStatus.inProgress,
+                            ),
                           ),
                           icon: const Icon(LucideIcons.play, size: 14),
                           label: const Text('Start Surgery'),
@@ -622,4 +637,39 @@ Widget buildEncounterSurgicalCard(
       ),
     ),
   );
+}
+
+
+/// Asks before a surgery moves on: a status change is a record of what
+/// happened in theatre, and one stray tap used to make it.
+Future<void> _confirmSurgeryStep(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirm,
+  required Future<void> Function() onConfirm,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Not Yet'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(confirm),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await onConfirm();
+  } catch (e) {
+    AppToast.error('Surgery not updated', '$e'.replaceFirst('Bad state: ', ''));
+  }
 }
