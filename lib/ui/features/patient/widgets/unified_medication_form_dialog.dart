@@ -101,7 +101,6 @@ class _UnifiedMedicationFormDialogState
     extends State<UnifiedMedicationFormDialog> {
   final _formKey = GlobalKey<FormState>();
 
-  late TextEditingController _searchController;
   late TextEditingController _medNameController;
   final FocusNode _medNameFocus = FocusNode();
 
@@ -376,7 +375,6 @@ class _UnifiedMedicationFormDialogState
         _units.add(orig.unit);
       }
 
-      _searchController = TextEditingController(text: orig.medicationName);
       _medNameController = TextEditingController(text: orig.medicationName);
       _doseController = TextEditingController(text: orig.dose);
       _unitController = TextEditingController(text: orig.unit);
@@ -451,7 +449,6 @@ class _UnifiedMedicationFormDialogState
       // A new order starts empty: no drug, dose, unit, route, frequency,
       // course, concentration or rate is chosen for the prescriber, and no
       // catalogue entry is picked.
-      _searchController = TextEditingController();
       _medNameController = TextEditingController();
       _doseController = TextEditingController();
       _unitController = TextEditingController();
@@ -481,7 +478,6 @@ class _UnifiedMedicationFormDialogState
 
   @override
   void dispose() {
-    _searchController.dispose();
     _medNameController.dispose();
     _doseController.dispose();
     _unitController.dispose();
@@ -509,7 +505,6 @@ class _UnifiedMedicationFormDialogState
   void _applyCatalogItem(Map<String, String> item) {
     setState(() {
       _medNameController.text = item['name']!;
-      _searchController.text = item['name']!;
       // The formulary's product of that name, when there is exactly one: its
       // high-alert flag, daily ceiling and pharmacy link come with it. A
       // preset no product matches is prescribed by name.
@@ -764,7 +759,6 @@ class _UnifiedMedicationFormDialogState
       _drugProductId = p.id;
       _linkedName = p.genericName.trim();
       _medNameController.text = _linkedName!;
-      _searchController.text = _linkedName!;
       if (_units.contains(p.doseUnit)) _unitController.text = p.doseUnit;
       final route = p.defaultRoute;
       if (route != null) {
