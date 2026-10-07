@@ -680,6 +680,7 @@ class MedicationController extends GetxController {
     required String doseGiven,
     String? administeredDoseUnit,
     required String routeUsed,
+    String? injectionSite,
     required AdministrationStatus status,
     String? reasonNotGiven,
     String? notes,
@@ -864,6 +865,7 @@ class MedicationController extends GetxController {
       eventType: eventType,
       volumeMl: volumeMl,
       lotNumber: lotNumber != null && lotNumber.trim().isNotEmpty ? lotNumber.trim() : null,
+      lineSite: injectionSite != null && injectionSite.trim().isNotEmpty ? injectionSite.trim() : null,
     );
 
     final String adminId;

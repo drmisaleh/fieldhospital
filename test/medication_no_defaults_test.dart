@@ -133,6 +133,7 @@ void main() {
               String? administeredById,
               String? witnessId,
               String? witnessAttestationId,
+              String? injectionSite,
               DateTime? actualTime,
               String? reasonNotGiven,
               String? notes,
@@ -185,5 +186,51 @@ void main() {
       await finalise(tester);
       expect(captured.single, contains('Route PO instead of IV: No IV access'));
     });
+  });
+
+  testWidgets('an injection asks where it went', (tester) async {
+    bigScreen(tester);
+    final sites = <String?>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AdministerMedicationDialog(
+          order: order(route: 'SC'),
+          onDocumented: ({
+            required AdministrationStatus status,
+            required String doseGiven,
+            required String routeUsed,
+            String? administeredBy,
+            String? administeredById,
+            String? witnessId,
+            String? witnessAttestationId,
+            String? injectionSite,
+            DateTime? actualTime,
+            String? reasonNotGiven,
+            String? notes,
+            bool overrideHold = false,
+            String? overrideReason,
+          }) async {
+            sites.add(injectionSite);
+            return true;
+          },
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final finalize = find.text('Finalize Administration');
+    await tester.ensureVisible(finalize);
+    await tester.tap(finalize);
+    await tester.pumpAndSettle();
+    expect(sites, isEmpty);
+    expect(find.byKey(const Key('administer-site-missing')), findsOneWidget);
+
+    final site = find.byKey(const ValueKey('administer-site-Abdomen, left'));
+    await tester.ensureVisible(site);
+    await tester.tap(site);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(finalize);
+    await tester.tap(finalize);
+    await tester.pumpAndSettle();
+    expect(sites.single, 'Abdomen, left');
   });
 }

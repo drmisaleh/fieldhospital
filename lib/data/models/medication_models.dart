@@ -2210,3 +2210,49 @@ class DoseAmendment {
         amendedAt: DateTime.tryParse('${map['amendedAt']}')?.toLocal() ?? DateTime.now(),
       );
 }
+
+/// Where an injection goes (record_medication_administration, 20261219200001).
+/// An IM or SC dose is charted with its site, for rotation and for the site
+/// to look at when a reaction follows.
+abstract final class InjectionSites {
+  static String _norm(String route) => route.toUpperCase().replaceAll(RegExp('[^A-Z]'), '');
+
+  static const _intramuscular = {'IM', 'INTRAMUSCULAR'};
+  static const _subcutaneous = {'SC', 'SQ', 'SUBQ', 'SUBCUT', 'SUBCUTANEOUS'};
+  static const _intradermal = {'ID', 'INTRADERMAL'};
+
+  /// Whether a dose by [route] is an injection whose site is charted.
+  static bool isInjection(String route) {
+    final r = _norm(route);
+    return _intramuscular.contains(r) || _subcutaneous.contains(r) || _intradermal.contains(r);
+  }
+
+  /// The usual sites for [route], left and right.
+  static List<String> optionsFor(String route) {
+    final r = _norm(route);
+    if (_intramuscular.contains(r)) {
+      return const [
+        'Deltoid, left',
+        'Deltoid, right',
+        'Ventrogluteal, left',
+        'Ventrogluteal, right',
+        'Vastus lateralis, left',
+        'Vastus lateralis, right',
+      ];
+    }
+    if (_subcutaneous.contains(r)) {
+      return const [
+        'Abdomen, left',
+        'Abdomen, right',
+        'Upper arm, left',
+        'Upper arm, right',
+        'Thigh, left',
+        'Thigh, right',
+      ];
+    }
+    if (_intradermal.contains(r)) {
+      return const ['Forearm, left', 'Forearm, right'];
+    }
+    return const [];
+  }
+}

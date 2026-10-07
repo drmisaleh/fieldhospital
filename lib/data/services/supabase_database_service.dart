@@ -6645,6 +6645,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'reasonNotGiven': record.reasonNotGiven,
       'notes': record.notes,
       'witnessAttestationId': record.witnessAttestationId,
+      'injectionSite': record.lineSite,
       'eventType': record.eventType,
       'volumeMl': record.volumeMl,
       'lotNumber': record.lotNumber,

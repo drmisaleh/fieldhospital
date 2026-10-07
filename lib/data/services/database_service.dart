@@ -11016,6 +11016,13 @@ class MockDatabaseService implements DatabaseService {
         );
       }
     }
+    if (counts &&
+        record.eventType == null &&
+        InjectionSites.isInjection(record.routeUsed ?? order.route) &&
+        (record.lineSite ?? '').trim().isEmpty) {
+      throw const DoseChartingRefused('An injection is charted with the site it was given in.',
+          kind: 'site_required');
+    }
     final tags = [
       if (order.status == MedicationOrderStatus.onHold && counts) 'HOLD OVERRIDDEN ($hold)',
       if ((overrides.prnReason ?? '').trim().isNotEmpty) 'PRN LIMIT OVERRIDDEN: ${overrides.prnReason!.trim()}',

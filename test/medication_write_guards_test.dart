@@ -165,6 +165,7 @@ void main() {
                     String? administeredById,
                     String? witnessId,
                     String? witnessAttestationId,
+                    String? injectionSite,
                     DateTime? actualTime,
                     String? reasonNotGiven,
                     String? notes,

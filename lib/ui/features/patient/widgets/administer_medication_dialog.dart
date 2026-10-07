@@ -10,6 +10,8 @@ import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../../workspace/widgets/patient_scope.dart';
+import '../controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
@@ -23,6 +25,7 @@ class AdministerMedicationDialog extends StatefulWidget {
     String? administeredById,
     String? witnessId,
     String? witnessAttestationId,
+    String? injectionSite,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -90,6 +93,36 @@ class _AdministerMedicationDialogState
 
   /// Why the route given is not the one ordered; asked only then.
   final _routeReasonController = TextEditingController();
+
+  /// Where an IM or SC dose went; asked only for an injection.
+  String? _injectionSite;
+  bool _siteMissing = false;
+
+  bool get _isInjection =>
+      _adminMode == AdminMode.given &&
+      InjectionSites.isInjection(_routeUsedController.text.trim().isEmpty
+          ? widget.order.route
+          : _routeUsedController.text.trim());
+
+  /// The last site this drug went into, so the next one rotates.
+  late final MedicationAdministrationRecord? _lastInjection = () {
+    if (!Get.isRegistered<PatientSessionRegistry>()) return null;
+    try {
+      final recs = PatientScope.medicationsFor(widget.order.patientId)
+          .administrations
+          .where((m) =>
+              m.lineSite != null &&
+              m.eventType == null &&
+              m.status.countsAsAdministered &&
+              (m.medicationOrderId == widget.order.id ||
+                  (m.medicationName ?? '').toLowerCase() == widget.order.medicationName.toLowerCase()))
+          .toList()
+        ..sort((a, b) => (b.administeredTime ?? b.createdAt).compareTo(a.administeredTime ?? a.createdAt));
+      return recs.firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }();
 
   /// What stops the dose being finalised, said above the buttons.
   String? _formError;
@@ -900,6 +933,52 @@ class _AdministerMedicationDialogState
                     ),
                   ),
 
+                  // An injection says where it went: rotation, and the site
+                  // to look at when a reaction follows.
+                  if (_isInjection) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text('Injection site *', style: context.text.label),
+                    if (_lastInjection != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                        child: Text(
+                          'Last: ${_lastInjection.lineSite} at '
+                          '${DateFormat('d MMM HH:mm').format(_lastInjection.administeredTime ?? _lastInjection.createdAt)}',
+                          key: const Key('administer-last-site'),
+                          style: context.text.helper,
+                        ),
+                      ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final site in InjectionSites.optionsFor(
+                            _routeUsedController.text.trim().isEmpty
+                                ? widget.order.route
+                                : _routeUsedController.text.trim()))
+                          ChoiceChip(
+                            key: ValueKey('administer-site-$site'),
+                            label: Text(site),
+                            selected: _injectionSite == site,
+                            onSelected: (_) => setState(() {
+                              _injectionSite = site;
+                              _siteMissing = false;
+                            }),
+                          ),
+                      ],
+                    ),
+                    if (_siteMissing)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Text(
+                          'Choose where it was given.',
+                          key: const Key('administer-site-missing'),
+                          style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                        ),
+                      ),
+                  ],
+
                   // A route other than the one ordered says why.
                   if (_routeDiffers) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -1258,6 +1337,10 @@ class _AdministerMedicationDialogState
                                   setState(() => _witnessMissing = true);
                                   return;
                                 }
+                                if (_isInjection && _injectionSite == null) {
+                                  setState(() => _siteMissing = true);
+                                  return;
+                                }
                                 if (_formKey.currentState!.validate()) {
                                   final authCtrl =
                                       Get.isRegistered<AuthController>()
@@ -1383,6 +1466,7 @@ class _AdministerMedicationDialogState
                                     administeredById: effectiveAdministeredById,
                                     witnessId: _witness?.witnessId,
                                     witnessAttestationId: _witness?.id,
+                                    injectionSite: _isInjection ? _injectionSite : null,
                                     actualTime: _actualTime,
                                     reasonNotGiven: finalReasonNotGiven,
                                     notes: notesList.isNotEmpty
