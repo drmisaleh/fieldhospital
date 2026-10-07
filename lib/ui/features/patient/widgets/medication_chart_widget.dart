@@ -2004,8 +2004,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       }
     }
 
-    final isPast = now.isAfter(slotTime.add(const Duration(minutes: 30)));
-    final isDueNow = now.difference(slotTime).abs().inMinutes <= 30;
+    final isPast = MedicationSchedulerService.isOverdueAt(slotTime, now);
+    final isDueNow = MedicationSchedulerService.isDueAt(slotTime, now);
 
     Color bgColor;
     Color borderColor;
@@ -2490,7 +2490,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     Text(
-                                      'Min Int: ${order.minimumIntervalMinutes ?? 0}m • Max: ${order.maxDailyDose ?? 'N/A'}',
+                                      MedicationSchedulerService.describePrnLimits(order),
                                       style: TextStyle(
                                         fontSize: 9,
                                         color: context.colors.warningStrong,

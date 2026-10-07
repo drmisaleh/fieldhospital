@@ -954,6 +954,8 @@ class MedicationController extends GetxController {
         targetOrder,
         administrations.toList(),
         orders: orders.toList(),
+        proposedDose: doseGiven,
+        proposedUnit: administeredDoseUnit ?? targetOrder.unit,
       );
       if (!avail.isAvailable) {
         if (!overridePrnLimit) {

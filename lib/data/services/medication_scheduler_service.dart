@@ -93,16 +93,26 @@ class MedicationSchedulerService {
     final List<DateTime> scheduledTimes = [];
     final kind = order.schedule.kind;
 
+    // Every slot is counted from the order's start, whether or not it falls
+    // in the window asked for: a 6-dose course ends at its sixth dose. The
+    // count used to start at the window, so a top-up from the last slot, or
+    // the grid asking for one day, found six more doses each time, and the
+    // course never ended.
+    var doseIndex = 0;
+    final windowStart = start.subtract(const Duration(minutes: 5));
+    bool reachedCap() => maxDoses != null && doseIndex >= maxDoses;
+    void take(DateTime slot) {
+      doseIndex++;
+      if (!slot.isBefore(windowStart)) scheduledTimes.add(slot);
+    }
+
     if (kind == ScheduleKind.fixedInterval) {
       final intervalHours = order.schedule.intervalHours ?? 24;
       DateTime current = order.startAt;
-      while (scheduledTimes.length < (maxDoses ?? 1000)) {
+      while (!reachedCap() && doseIndex < 100000) {
         if (courseEnd != null && !current.isBefore(courseEnd)) break;
         if (!current.isBefore(horizonEnd)) break;
-
-        if (!current.isBefore(start.subtract(const Duration(minutes: 5)))) {
-          scheduledTimes.add(current);
-        }
+        take(current);
         current = current.add(Duration(hours: intervalHours));
       }
     } else if (kind == ScheduleKind.fixedTimes || kind == ScheduleKind.daily) {
@@ -116,7 +126,8 @@ class MedicationSchedulerService {
 
       parsedTimes.sort((a, b) => (a['h']! * 60 + a['m']!).compareTo(b['h']! * 60 + b['m']!));
 
-      DateTime cursorDay = DateTime(start.year, start.month, start.day);
+      // From the order's first day, so the doses before the window count.
+      DateTime cursorDay = DateTime(order.startAt.year, order.startAt.month, order.startAt.day);
       final maxDay = courseEnd ?? horizonEnd;
 
       while (!cursorDay.isAfter(maxDay)) {
@@ -126,17 +137,17 @@ class MedicationSchedulerService {
           if (courseEnd != null && !slotTime.isBefore(courseEnd)) break;
           if (!slotTime.isBefore(horizonEnd)) break;
 
-          scheduledTimes.add(slotTime);
-          if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+          take(slotTime);
+          if (reachedCap()) break;
         }
-        if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+        if (reachedCap()) break;
         cursorDay = cursorDay.add(const Duration(days: 1));
       }
     } else if (kind == ScheduleKind.weekly) {
       final daysOfWeek = order.schedule.daysOfWeek ?? [1]; // 1 = Mon ... 7 = Sun
       final clockTimes = order.schedule.clockTimes ?? ['08:00'];
 
-      DateTime cursorDay = DateTime(start.year, start.month, start.day);
+      DateTime cursorDay = DateTime(order.startAt.year, order.startAt.month, order.startAt.day);
       final maxDay = courseEnd ?? horizonEnd;
 
       while (!cursorDay.isAfter(maxDay)) {
@@ -148,14 +159,16 @@ class MedicationSchedulerService {
             final slotTime = DateTime(cursorDay.year, cursorDay.month, cursorDay.day, h, m);
 
             if (slotTime.isBefore(order.startAt.subtract(const Duration(minutes: 5)))) continue;
-            if (courseEnd != null && slotTime.isAfter(courseEnd)) break;
-            if (slotTime.isAfter(horizonEnd)) break;
+            // The course end and the horizon are exclusive, as for the other
+            // schedules.
+            if (courseEnd != null && !slotTime.isBefore(courseEnd)) break;
+            if (!slotTime.isBefore(horizonEnd)) break;
 
-            scheduledTimes.add(slotTime);
-            if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+            take(slotTime);
+            if (reachedCap()) break;
           }
         }
-        if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+        if (reachedCap()) break;
         cursorDay = cursorDay.add(const Duration(days: 1));
       }
     }
@@ -295,11 +308,14 @@ class MedicationSchedulerService {
   /// string when no structured unit was recorded. Returns null if the
   /// amount/unit can't be determined with confidence — callers MUST treat a
   /// null result as "unverifiable" and fail closed, never silently skip it.
-  static ({num amount, String unit})? _parseAdministeredAmount(MedicationAdministrationRecord r) {
-    final doseText = r.doseGiven?.trim();
+  static ({num amount, String unit})? _parseAdministeredAmount(MedicationAdministrationRecord r) =>
+      _parseAmount(r.doseGiven, r.administeredDoseUnit);
+
+  static ({num amount, String unit})? _parseAmount(String? dose, String? unit) {
+    final doseText = dose?.trim();
     if (doseText == null || doseText.isEmpty) return null;
 
-    final structuredUnit = r.administeredDoseUnit?.trim();
+    final structuredUnit = unit?.trim();
     if (structuredUnit != null && structuredUnit.isNotEmpty) {
       final numMatch = RegExp(r'^([\d.]+)').firstMatch(doseText);
       if (numMatch == null) return null;
@@ -345,15 +361,65 @@ class MedicationSchedulerService {
     return family;
   }
 
+  /// The PRN limits [isPrnAvailable] applies to [order]: what is set on it,
+  /// and the defaults where nothing is - four hours between doses, and four
+  /// doses a day when it has no ceiling at all. The chart shows these, so
+  /// the nurse reads the limits that are enforced, not "Min Int: 0m".
+  static ({
+    int minIntervalMinutes,
+    int? maxDosesPer24h,
+    num? maxAmountPer24h,
+    String? maxAmountUnit,
+  }) prnLimits(MedicationOrder order) {
+    final minInterval = order.schedule.minIntervalMinutes ?? order.minimumIntervalMinutes ?? 240;
+    final maxAmount = order.schedule.maxDoseAmountPer24h ?? order.maxDoseAmountPer24h;
+    final maxUnit = order.schedule.maxDoseUnit ?? order.maxDoseUnit;
+    final explicitMaxDoses = order.schedule.maxDosesPer24h;
+    // Only fall back to the legacy default of 4 doses/24h when this order has
+    // NO configured PRN safety limit at all. An order with an explicit amount
+    // ceiling and no dose-count ceiling is governed by the amount alone.
+    final hasAnyStructuredCap = explicitMaxDoses != null || maxAmount != null;
+    return (
+      minIntervalMinutes: minInterval,
+      maxDosesPer24h: explicitMaxDoses ?? (hasAnyStructuredCap ? null : 4),
+      maxAmountPer24h: maxAmount != null && maxUnit != null ? maxAmount : null,
+      maxAmountUnit: maxAmount != null && maxUnit != null ? maxUnit : null,
+    );
+  }
+
+  /// [prnLimits] in words, for the chart.
+  static String describePrnLimits(MedicationOrder order) {
+    final l = prnLimits(order);
+    final interval = l.minIntervalMinutes % 60 == 0
+        ? '${l.minIntervalMinutes ~/ 60} h'
+        : '${l.minIntervalMinutes} min';
+    final parts = [
+      'Every $interval at most',
+      if (l.maxDosesPer24h != null) 'max ${l.maxDosesPer24h} doses/24 h',
+      if (l.maxAmountPer24h != null) 'max ${_trimNum(l.maxAmountPer24h!)} ${l.maxAmountUnit}/24 h',
+    ];
+    return parts.join(' • ');
+  }
+
+  static String _trimNum(num n) =>
+      n == n.roundToDouble() ? n.round().toString() : n.toString();
+
   /// Evaluates PRN medication availability based on minimum interval,
   /// dose-count ceiling, and cumulative-amount ceiling rules. Fails closed:
   /// if the last 24h of administration history can't be verified against a
   /// configured amount ceiling, the dose is blocked rather than allowed.
+  ///
+  /// [proposedDose], when given, is the dose about to be charted ("1 g",
+  /// or "1000" in [proposedUnit]): the amount ceiling then blocks a dose
+  /// that would take the day past it, not only once it is already reached.
+  /// Paracetamol with 3.5 g of a 4 g ceiling given used to allow another 1 g.
   static PrnAvailabilityResult isPrnAvailable(
     MedicationOrder order,
     List<MedicationAdministrationRecord> marRecords, {
     DateTime? referenceTime,
     List<MedicationOrder>? orders,
+    String? proposedDose,
+    String? proposedUnit,
   }) {
     final now = referenceTime ?? DateTime.now();
     // Doses given under an earlier version of this regimen still count: an
@@ -361,15 +427,11 @@ class MedicationSchedulerService {
     // from zero at each adjustment would let a dose change reset the
     // interval and the 24-hour totals.
     final countedOrderIds = lineageOrderIds(order, orders ?? const []);
-    final minIntervalMinutes = order.schedule.minIntervalMinutes ?? order.minimumIntervalMinutes ?? 240;
-    final maxDoseAmountPer24h = order.schedule.maxDoseAmountPer24h ?? order.maxDoseAmountPer24h;
-    final maxDoseUnit = order.schedule.maxDoseUnit ?? order.maxDoseUnit;
-    final explicitMaxDosesPer24h = order.schedule.maxDosesPer24h;
-    // Only fall back to the legacy default of 4 doses/24h when this order has
-    // NO configured PRN safety limit at all. An order with an explicit amount
-    // ceiling and no dose-count ceiling is governed by the amount alone.
-    final hasAnyStructuredCap = explicitMaxDosesPer24h != null || maxDoseAmountPer24h != null;
-    final maxDosesPer24h = explicitMaxDosesPer24h ?? (hasAnyStructuredCap ? null : 4);
+    final limits = prnLimits(order);
+    final minIntervalMinutes = limits.minIntervalMinutes;
+    final maxDoseAmountPer24h = limits.maxAmountPer24h;
+    final maxDoseUnit = limits.maxAmountUnit;
+    final maxDosesPer24h = limits.maxDosesPer24h;
 
     // Every administration event that means the drug entered the patient —
     // a dose charted "Delayed" still counts, it was late, not skipped.
@@ -415,6 +477,33 @@ class MedicationSchedulerService {
         cumulativeAmount += converted;
       }
       final remainingAmount = maxDoseAmountPer24h - cumulativeAmount;
+      if (remainingAmount > 0 && proposedDose != null) {
+        final proposed = _parseAmount(proposedDose, proposedUnit);
+        final proposedAmount =
+            proposed == null ? null : _convertAmount(proposed.amount, proposed.unit, maxDoseUnit);
+        if (proposedAmount == null) {
+          return PrnAvailabilityResult(
+            isAvailable: false,
+            remainingDoses24h: -1,
+            remainingAmount24h: remainingAmount,
+            amountUnit: maxDoseUnit,
+            reason: 'Cannot check this dose against the 24-hour ceiling - its amount or unit '
+                '($proposedDose${proposedUnit == null ? '' : ' $proposedUnit'}) cannot be compared '
+                'with $maxDoseUnit.',
+          );
+        }
+        if (cumulativeAmount + proposedAmount > maxDoseAmountPer24h) {
+          return PrnAvailabilityResult(
+            isAvailable: false,
+            remainingDoses24h: -1,
+            remainingAmount24h: remainingAmount,
+            amountUnit: maxDoseUnit,
+            reason: 'This dose would exceed the 24-hour ceiling: '
+                '${_trimNum(cumulativeAmount)} of ${_trimNum(maxDoseAmountPer24h)} $maxDoseUnit given, '
+                '${_trimNum(remainingAmount)} $maxDoseUnit left.',
+          );
+        }
+      }
       if (remainingAmount <= 0) {
         return PrnAvailabilityResult(
           isAvailable: false,
@@ -577,6 +666,23 @@ class MedicationSchedulerService {
     }
   }
 
+  /// A scheduled dose is due from this long before its time to this long
+  /// after, overdue after that, and missed once [missedAfter] has passed.
+  /// The grid and the projection read these, so one dose has one state.
+  static const Duration dueWindow = Duration(minutes: 30);
+  static const Duration missedAfter = Duration(hours: 2);
+
+  /// How far ahead "Next 6 hours" looks.
+  static const Duration upcomingHorizon = Duration(hours: 6);
+
+  /// Whether a dose at [scheduled] is due at [now]: within [dueWindow]
+  /// either side.
+  static bool isDueAt(DateTime scheduled, DateTime now) =>
+      !now.isBefore(scheduled.subtract(dueWindow)) && !now.isAfter(scheduled.add(dueWindow));
+
+  /// Whether a dose at [scheduled] is overdue at [now]: past [dueWindow].
+  static bool isOverdueAt(DateTime scheduled, DateTime now) => now.isAfter(scheduled.add(dueWindow));
+
   /// Projects the dynamic eMAR workspace from orders, occurrences, and administration records.
   static MedicationChartProjection projectChart({
     required List<MedicationOrder> orders,
@@ -699,24 +805,21 @@ class MedicationSchedulerService {
           displayStatus = AdministrationStatus.held;
         } else if (occ.status == DoseOccurrenceStatus.refused) {
           displayStatus = AdministrationStatus.refused;
-        } else if (now.isAfter(occ.scheduledDateTime.add(const Duration(hours: 2)))) {
+        } else if (now.isAfter(occ.scheduledDateTime.add(missedAfter))) {
           displayStatus = AdministrationStatus.missed;
         } else {
           displayStatus = AdministrationStatus.scheduled;
         }
 
-        final isOverdue = matchingMar == null &&
-            !order.isOnHold &&
-            now.isAfter(occ.scheduledDateTime.add(const Duration(minutes: 30)));
-
-        final isDueNow = matchingMar == null &&
-            !order.isOnHold &&
-            now.difference(occ.scheduledDateTime).abs().inHours <= 2;
-
-        final isUpcoming = matchingMar == null &&
-            !order.isOnHold &&
-            occ.scheduledDateTime.isAfter(now) &&
-            occ.scheduledDateTime.isBefore(now.add(const Duration(hours: 6)));
+        // Due, overdue and upcoming are apart: a dose is in one list. "Due
+        // now" was within two hours either side - truncated to whole hours,
+        // so nearly three - and the same dose was also in "Next 6 hours".
+        final open = matchingMar == null && !order.isOnHold;
+        final isOverdue = open && isOverdueAt(occ.scheduledDateTime, now);
+        final isDueNow = open && isDueAt(occ.scheduledDateTime, now);
+        final isUpcoming = open &&
+            occ.scheduledDateTime.isAfter(now.add(dueWindow)) &&
+            occ.scheduledDateTime.isBefore(now.add(upcomingHorizon));
 
         final slot = MedicationChartSlot(
           order: order,
