@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -12,7 +11,6 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/mhpss_episode.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
-import '../../../../data/models/surgical_record.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -27,6 +25,10 @@ import 'clinical_plan_form_view.dart';
 import '../widgets/discharge_encounter_dialog.dart';
 import '../widgets/encounter_opened_in_error.dart';
 import '../widgets/profile/patient_identity_banners.dart';
+import '../widgets/profile/patient_summary_card.dart';
+import '../widgets/open_follow_ups_card.dart';
+import '../controllers/patient_session_controller.dart';
+import '../../../design_system/design_system.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../../workspace/widgets/workspace_back.dart';
@@ -197,7 +199,13 @@ class PatientDetailView extends StatelessWidget {
                         children: [
                           PatientIdentityBanners(patient: patient),
                           _buildDemographicsCard(context, patient),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: AppSpacing.section),
+                          PatientSummaryCard(
+                            patient: patient,
+                            encounters: encounters,
+                          ),
+                          _openFollowUps(session, patient),
+                          const SizedBox(height: AppSpacing.section),
                           _buildAnthropometricsProfileCard(
                             context,
                             patient,
@@ -257,7 +265,10 @@ class PatientDetailView extends StatelessWidget {
                 children: [
                   PatientIdentityBanners(patient: patient),
                   _buildDemographicsCard(context, patient),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: AppSpacing.section),
+                  PatientSummaryCard(patient: patient, encounters: encounters),
+                  _openFollowUps(session, patient),
+                  const SizedBox(height: AppSpacing.section),
                   _buildAnthropometricsProfileCard(
                     context,
                     patient,
@@ -304,6 +315,20 @@ class PatientDetailView extends StatelessWidget {
 
       return view;
     });
+  }
+
+  /// The patient's follow-ups still open, from every visit. Nothing when
+  /// there are none; the summary above already says where the patient is.
+  Widget _openFollowUps(PatientSessionController session, Patient patient) {
+    return Obx(
+      () => OpenFollowUpsCard(
+        followUps: session.openFollowUps.toList(),
+        encounters: session.selectedPatientEncounters.toList(),
+        currentEncounterId: '',
+        patient: patient,
+        margin: const EdgeInsets.only(top: AppSpacing.lg),
+      ),
+    );
   }
 
   Widget _buildDemographicsCard(BuildContext context, Patient patient) {
