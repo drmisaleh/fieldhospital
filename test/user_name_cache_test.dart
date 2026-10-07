@@ -116,11 +116,17 @@ void main() {
       );
     });
 
-    test('shows the id itself, having nothing better to show', () async {
+    test('says the user is unknown, never shows the raw id', () async {
+      // While it is looked up it says so; once the server has no such
+      // profile, it says the user is unknown.
+      expect(
+        auth.getUserName('22222222-2222-4222-8222-222222222222'),
+        AuthController.resolvingUserName,
+      );
       await _settle();
       expect(
         auth.getUserName('22222222-2222-4222-8222-222222222222'),
-        '22222222-2222-4222-8222-222222222222',
+        AuthController.unknownUserName,
       );
     });
   });
@@ -145,10 +151,11 @@ void main() {
     });
 
     test('takes back a negative answer when the profile turns up', () async {
+      auth.getUserName('33333333-3333-4333-8333-333333333333');
       await _settle();
       expect(
         auth.getUserName('33333333-3333-4333-8333-333333333333'),
-        '33333333-3333-4333-8333-333333333333',
+        AuthController.unknownUserName,
       );
       await _settle();
       final afterFirstMiss = service.byIdCalls;
@@ -217,7 +224,7 @@ void main() {
 
       expect(
         auth.getUserName('44444444-4444-4444-8444-444444444444'),
-        '44444444-4444-4444-8444-444444444444',
+        AuthController.resolvingUserName,
       );
       await _settle();
       expect(
@@ -237,7 +244,7 @@ void main() {
       // Concluded missing while the feed was live, so it stands.
       expect(
         auth.getUserName('33333333-3333-4333-8333-333333333333'),
-        '33333333-3333-4333-8333-333333333333',
+        AuthController.resolvingUserName,
       );
       await _settle();
       final afterMiss = service.byIdCalls;
@@ -271,7 +278,7 @@ void main() {
 
       expect(
         auth.getUserName('33333333-3333-4333-8333-333333333333'),
-        '33333333-3333-4333-8333-333333333333',
+        AuthController.resolvingUserName,
       );
       await _settle();
       expect(

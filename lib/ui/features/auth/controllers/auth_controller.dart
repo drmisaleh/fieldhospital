@@ -414,10 +414,19 @@ class AuthController extends GetxController {
 
     // Fire and forget: this is called from build and has to answer now. The
     // cache is reactive, so whatever the lookup finds repaints the name in
-    // place of the id returned here.
+    // place of the placeholder returned here.
+    //
+    // Never the id itself: a raw uuid on a chart ("Hospital Admission
+    // Started · 9e0f0580-...") reads as a fault and names nobody.
     unawaited(_resolveUserOnMiss(clean));
-    return clean;
+    return _unknownUserIds.containsKey(clean) ? unknownUserName : resolvingUserName;
   }
+
+  /// Shown for an author id with no profile behind it.
+  static const unknownUserName = 'Unknown user';
+
+  /// Shown for an author id while its profile is being looked up.
+  static const resolvingUserName = 'Loading…';
 
   /// Whether [value] could be a profile id at all.
   ///

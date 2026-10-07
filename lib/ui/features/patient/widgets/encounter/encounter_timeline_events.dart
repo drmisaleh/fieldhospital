@@ -53,7 +53,8 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
       type: TimelineEventType.encounterStarted,
       title: '${encounter.type.displayName} Started',
       subtitle: 'Encounter registered in system',
-      authorName: encounter.createdBy,
+      // A name, never the raw id that created_by holds.
+      authorName: authCtrl.getUserName(encounter.createdBy, fallback: 'Not recorded'),
     ),
   );
 
