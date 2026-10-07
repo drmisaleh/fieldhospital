@@ -165,8 +165,9 @@ class _UnifiedMedicationFormDialogState
     'None / Neat',
   ];
 
-  late String _selectedRoute;
-  late String _selectedFrequency;
+  // Null until chosen: a new order starts with no route or frequency.
+  String? _selectedRoute;
+  String? _selectedFrequency;
   late ActionPriority _selectedPriority;
   late MedicationScheduleType _scheduleType;
   late DateTime _startAt;
@@ -199,13 +200,15 @@ class _UnifiedMedicationFormDialogState
   static List<String> get _frequencies =>
       _frequencyOptions.map((f) => f['code']!).toList();
 
-  static String _normalizeFrequency(String? freq) {
-    if (freq == null) return 'QD';
+  /// [freq] as one of the form's codes; null - to be chosen - when it is
+  /// none of them, rather than a guess at once daily.
+  static String? _normalizeFrequency(String? freq) {
+    if (freq == null || freq.trim().isEmpty) return null;
     if (freq == 'Q24H' || freq == 'DAILY' || freq == 'ONCE') return 'QD';
     if (freq.contains('CUSTOM') || freq.contains('Weekly') || freq.contains('Every')) {
       return _frequencies.contains(freq) ? freq : 'CUSTOM';
     }
-    return _frequencies.contains(freq) ? freq : 'QD';
+    return _frequencies.contains(freq) ? freq : null;
   }
 
   /// Extracts the leading numeric portion of a stored rate string (e.g.
@@ -359,8 +362,8 @@ class _UnifiedMedicationFormDialogState
     }
 
     _customIntervalController = TextEditingController(text: '36');
-    _dosingUnitController = TextEditingController(text: 'mL/hr');
-    _carrierFluidController = TextEditingController(text: '50 mL D5W');
+    _dosingUnitController = TextEditingController();
+    _carrierFluidController = TextEditingController();
     _titrationTargetController = TextEditingController();
     _minRateController = TextEditingController();
     _maxRateController = TextEditingController();
@@ -377,9 +380,7 @@ class _UnifiedMedicationFormDialogState
       _medNameController = TextEditingController(text: orig.medicationName);
       _doseController = TextEditingController(text: orig.dose);
       _unitController = TextEditingController(text: orig.unit);
-      _durationController = TextEditingController(
-        text: orig.duration ?? '7 days',
-      );
+      _durationController = TextEditingController(text: orig.duration ?? '');
       _indicationController = TextEditingController(
         text: orig.indication ?? '',
       );
@@ -404,10 +405,11 @@ class _UnifiedMedicationFormDialogState
       _rateController = TextEditingController(
         text: _numericRatePrefix(orig.currentInfusionRate ?? orig.infusionRate),
       );
-      _dosingUnitController.text = orig.dosingUnit ?? orig.schedule.dosingUnit ?? 'mL/hr';
-      _carrierFluidController.text = orig.carrierFluid ?? orig.schedule.carrierFluid ?? '50 mL D5W';
+      // As the order has them; nothing it lacks is filled in for it.
+      _dosingUnitController.text = orig.dosingUnit ?? orig.schedule.dosingUnit ?? '';
+      _carrierFluidController.text = orig.carrierFluid ?? orig.schedule.carrierFluid ?? '';
       _concentrationController = TextEditingController(
-        text: orig.concentration ?? orig.schedule.concentration ?? '100 units / 100 mL NS',
+        text: orig.concentration ?? orig.schedule.concentration ?? '',
       );
       _titrationTargetController.text = orig.titrationTarget ?? orig.schedule.titrationTarget ?? '';
       _minRateController.text = _numericRatePrefix(orig.minInfusionRate ?? orig.schedule.minInfusionRate);
@@ -416,7 +418,7 @@ class _UnifiedMedicationFormDialogState
         text: orig.adjustments ?? '',
       );
       _monitoringController = TextEditingController(
-        text: orig.monitoringRequirements ?? 'Check vitals q4h',
+        text: orig.monitoringRequirements ?? '',
       );
 
       if (orig.schedule.daysOfWeek != null && orig.schedule.daysOfWeek!.isNotEmpty) {
@@ -427,25 +429,32 @@ class _UnifiedMedicationFormDialogState
         _customScheduleMode = 'interval';
       }
 
-      _selectedRoute = _routes.contains(orig.route)
-          ? orig.route
-          : _routes.first;
+      _selectedRoute = _routes.contains(orig.route) ? orig.route : null;
       _selectedFrequency = orig.scheduleType == MedicationScheduleType.prn
           ? 'PRN'
           : (orig.scheduleType == MedicationScheduleType.continuous
               ? 'Continuous'
               : (orig.scheduleType == MedicationScheduleType.stat
                   ? 'STAT'
-                  : _normalizeFrequency(orig.frequency)));
+                  : (_normalizeFrequency(orig.frequency) ??
+                      // A custom interval or set of days the list has no
+                      // code for ("Q36H") is the custom schedule above.
+                      ((orig.schedule.daysOfWeek?.isNotEmpty ?? false) ||
+                              orig.schedule.intervalHours != null
+                          ? 'CUSTOM'
+                          : null))));
       _selectedPriority = orig.priority;
       _scheduleType = orig.scheduleType;
       _startAt = orig.startAt;
     } else {
+      // A new order starts empty: no drug, dose, unit, route, frequency,
+      // course, concentration or rate is chosen for the prescriber, and no
+      // catalogue entry is picked.
       _searchController = TextEditingController();
-      _medNameController = TextEditingController(text: 'Ceftriaxone');
-      _doseController = TextEditingController(text: '2');
-      _unitController = TextEditingController(text: 'g');
-      _durationController = TextEditingController(text: '7 days');
+      _medNameController = TextEditingController();
+      _doseController = TextEditingController();
+      _unitController = TextEditingController();
+      _durationController = TextEditingController();
       _indicationController = TextEditingController();
       _instructionsController = TextEditingController();
       _adjustmentReasonController = TextEditingController();
@@ -454,14 +463,12 @@ class _UnifiedMedicationFormDialogState
       _maxDoseAmountController = TextEditingController();
       _maxDosesCountController = TextEditingController();
       _rateController = TextEditingController();
-      _concentrationController = TextEditingController(
-        text: '100 units / 100 mL NS',
-      );
+      _concentrationController = TextEditingController();
       _adjustmentsController = TextEditingController();
-      _monitoringController = TextEditingController(text: 'Check vitals q4h');
+      _monitoringController = TextEditingController();
 
-      _selectedRoute = 'IV';
-      _selectedFrequency = 'QD';
+      _selectedRoute = null;
+      _selectedFrequency = null;
       _selectedPriority = ActionPriority.routine;
       // The ER gives a first dose now.
       _scheduleType = widget.isErEncounter
@@ -515,7 +522,7 @@ class _UnifiedMedicationFormDialogState
       // limits must not survive a switch to Maintenance Saline).
       _carrierFluidController.text = item['carrier'] ?? '';
       _rateController.text = item['rate'] ?? '';
-      _dosingUnitController.text = item['dosingUnit'] ?? _dosingUnits.first;
+      _dosingUnitController.text = item['dosingUnit'] ?? '';
       _titrationTargetController.text = item['target'] ?? '';
       _minRateController.text = item['minRate'] ?? '';
       _maxRateController.text = item['maxRate'] ?? '';
@@ -547,7 +554,7 @@ class _UnifiedMedicationFormDialogState
     final medName = _medNameController.text.trim();
     final dose = _doseController.text.trim();
     final unit = _unitController.text.trim();
-    final route = _selectedRoute;
+    final route = _selectedRoute ?? '';
 
 
     final rateVal = _rateController.text.trim();
@@ -608,8 +615,12 @@ class _UnifiedMedicationFormDialogState
           intervalHours: totalHours,
         );
       }
+    } else if (_selectedFrequency case final frequency?) {
+      schedule = MedicationSchedule.fromPreset(frequency);
     } else {
-      schedule = MedicationSchedule.fromPreset(_selectedFrequency);
+      // No frequency chosen yet: the preview says so, and the form will not
+      // submit until one is.
+      schedule = const MedicationSchedule(kind: ScheduleKind.fixedTimes);
     }
 
     final dur = (_scheduleType == MedicationScheduleType.prn ||
@@ -902,8 +913,39 @@ class _UnifiedMedicationFormDialogState
     });
   }
 
+  /// What a medicine order still lacks, by name: the drug, dose, unit,
+  /// route and frequency are chosen by the prescriber, never filled in.
+  List<String> _missingFields() {
+    if (_prescribingMode != PrescribingMode.medication) return const [];
+    return [
+      if (_medNameController.text.trim().isEmpty) 'drug',
+      if (_doseController.text.trim().isEmpty) 'dose',
+      if (!_units.contains(_unitController.text)) 'dose unit',
+      if (_selectedRoute == null) 'route',
+      if (_scheduleType == MedicationScheduleType.scheduled && _selectedFrequency == null) 'frequency',
+      if (_scheduleType == MedicationScheduleType.continuous && _rateController.text.trim().isEmpty)
+        'infusion rate',
+      if (_scheduleType == MedicationScheduleType.continuous &&
+          !_dosingUnits.contains(_dosingUnitController.text))
+        'dosing unit',
+    ];
+  }
+
   Future<void> _handleFormSubmission() async {
-    if (!_formKey.currentState!.validate()) return;
+    final valid = _formKey.currentState!.validate();
+    final missing = _missingFields();
+    if (!valid || missing.isNotEmpty) {
+      // Each field says so under itself too; this names them all, as some
+      // may be scrolled out of view.
+      if (missing.isNotEmpty) {
+        AppToast.warning(
+          'Incomplete order',
+          'Choose the ${_joinNames(missing)} before the order can be '
+              '${widget.mode == UnifiedMedicationFormMode.plan ? 'staged' : 'saved'}.',
+        );
+      }
+      return;
+    }
 
     if (_prescribingMode != PrescribingMode.medication) {
       final blocking = _fluidWarnings.where((w) => w.blocks).toList();
@@ -965,6 +1007,10 @@ class _UnifiedMedicationFormDialogState
     widget.onSubmit(newOrder, changes: changes, adjustmentReason: reason);
     Navigator.of(context).pop();
   }
+
+  static String _joinNames(List<String> names) => names.length == 1
+      ? names.single
+      : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
 
   /// Medication, IV fluid or blood & colloids. Fixed once an order exists:
   /// changing what kind of therapy it is means a new order.
@@ -1560,10 +1606,15 @@ class _UnifiedMedicationFormDialogState
                           Expanded(
                             flex: 2,
                             child: DropdownButtonFormField<String>(
+                              key: const Key('med-unit'),
                               isExpanded: true,
+                              // Follows the state: a formulary pick sets it.
+                              // ignore: deprecated_member_use
                               value: _units.contains(_unitController.text)
                                   ? _unitController.text
-                                  : _units.first,
+                                  : null,
+                              hint: const Text('Unit'),
+                              validator: (v) => v == null ? 'Dose unit required' : null,
                               decoration: const InputDecoration(
                                 labelText: 'Dose Unit *',
                                 border: OutlineInputBorder(),
@@ -1595,8 +1646,13 @@ class _UnifiedMedicationFormDialogState
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
+                              key: const Key('med-route'),
                               isExpanded: true,
+                              // Follows the state: a formulary pick sets it.
+                              // ignore: deprecated_member_use
                               value: _selectedRoute,
+                              hint: const Text('Choose the route'),
+                              validator: (v) => v == null ? 'Route required' : null,
                               decoration: const InputDecoration(
                                 labelText: 'Route *',
                                 border: OutlineInputBorder(),
@@ -1650,10 +1706,11 @@ class _UnifiedMedicationFormDialogState
                                           _selectedFrequency = 'PRN';
                                         } else if (val ==
                                             MedicationScheduleType.scheduled) {
+                                          // Chosen, not the first on
+                                          // the list.
                                           if (!_frequencies
                                               .contains(_selectedFrequency)) {
-                                            _selectedFrequency =
-                                                _frequencies.first;
+                                            _selectedFrequency = null;
                                           }
                                         }
                                       });
@@ -1671,10 +1728,17 @@ class _UnifiedMedicationFormDialogState
                           children: [
                             Expanded(
                               child: DropdownButtonFormField<String>(
+                                key: const Key('med-frequency'),
                                 isExpanded: true,
+                                // Follows the state: a catalogue pick sets it.
+                                // ignore: deprecated_member_use
                                 value: _frequencies.contains(_selectedFrequency)
                                     ? _selectedFrequency
-                                    : _frequencies.first,
+                                    : null,
+                                hint: const Text('Choose the frequency'),
+                                validator: (v) => _scheduleType == MedicationScheduleType.scheduled && v == null
+                                    ? 'Frequency required'
+                                    : null,
                                 decoration: const InputDecoration(
                                   labelText: 'Frequency *',
                                   border: OutlineInputBorder(),
@@ -2084,10 +2148,16 @@ class _UnifiedMedicationFormDialogState
                                   Expanded(
                                     flex: 3,
                                     child: DropdownButtonFormField<String>(
+                                      key: const Key('med-dosing-unit'),
                                       isExpanded: true,
+                                      // ignore: deprecated_member_use
                                       value: _dosingUnits.contains(_dosingUnitController.text)
                                           ? _dosingUnitController.text
-                                          : _dosingUnits.first,
+                                          : null,
+                                      hint: const Text('Unit'),
+                                      validator: (v) => _scheduleType == MedicationScheduleType.continuous && v == null
+                                          ? 'Dosing unit required'
+                                          : null,
                                       decoration: const InputDecoration(
                                         labelText: 'Dosing Unit *',
                                         border: OutlineInputBorder(),
@@ -2116,9 +2186,11 @@ class _UnifiedMedicationFormDialogState
                                     flex: 3,
                                     child: DropdownButtonFormField<String>(
                                       isExpanded: true,
+                                      // ignore: deprecated_member_use
                                       value: _carrierFluids.contains(_carrierFluidController.text)
                                           ? _carrierFluidController.text
-                                          : _carrierFluids.first,
+                                          : null,
+                                      hint: const Text('Choose'),
                                       decoration: const InputDecoration(
                                         labelText: 'Carrier Fluid / Diluent',
                                         border: OutlineInputBorder(),

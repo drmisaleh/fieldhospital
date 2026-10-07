@@ -6,12 +6,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/clinical_action_models.dart';
-import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
-import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/diagnosis_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../widgets/clinical_plan_form.dart';
@@ -113,6 +111,53 @@ class ClinicalPlanFormView extends StatefulWidget {
 class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   String? _diagnosesBoundTo;
 
+  /// Binds the diagnoses once the encounter list holds this encounter, for a
+  /// cold deep link that arrives before it does.
+  Worker? _encountersWorker;
+
+  DashboardController get _dashCtrl => Get.isRegistered<DashboardController>()
+      ? Get.find<DashboardController>()
+      : Get.put(DashboardController(), permanent: true);
+
+  @override
+  void initState() {
+    super.initState();
+    _encountersWorker = ever(_dashCtrl.allEncounters, (_) => _bindDiagnosesIfKnown());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindDiagnosesIfKnown();
+  }
+
+  @override
+  void didUpdateWidget(covariant ClinicalPlanFormView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.encounterId != widget.encounterId) _bindDiagnosesIfKnown();
+  }
+
+  @override
+  void dispose() {
+    _encountersWorker?.dispose();
+    super.dispose();
+  }
+
+  /// This page's encounter, from the encounter list or the object handed in.
+  ClinicalService? _resolveEncounter(Map<Object?, Object?> extra) {
+    final handed = extra['encounter'] is ClinicalService ? extra['encounter'] as ClinicalService : null;
+    return _dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == widget.encounterId) ??
+        (handed?.id == widget.encounterId ? handed : null);
+  }
+
+  /// Binds the encounter's diagnoses once the encounter is known; outside
+  /// the build, so no observable is written from an Obx builder.
+  void _bindDiagnosesIfKnown() {
+    if (!mounted) return;
+    final encounter = _resolveEncounter(_extra(context));
+    if (encounter != null) _bindDiagnoses(encounter);
+  }
+
   /// The plan being added to, looked up once when the page was reached by a
   /// link or a refresh rather than from its card.
   Future<ClinicalPlan?>? _planLookup;
@@ -139,7 +184,8 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
 
   /// A cold deep link lands here before the chart has bound this encounter's
   /// diagnoses, which the form's suggested order sets are built from.
-  /// Deferred: binding writes observables, which must not happen mid-build.
+  /// Deferred: binding writes observables, which must not happen while a
+  /// frame is being built.
   void _bindDiagnoses(ClinicalService encounter) {
     if (_diagnosesBoundTo == encounter.id) return;
     _diagnosesBoundTo = encounter.id;
@@ -152,33 +198,14 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
     });
   }
 
-  /// The same diagnoses the dialog's callers used to collect and pass in.
-  List<String> _activeDiagnoses(String patientId) {
-    final names = <String>{};
-    void add(String name) {
-      if (name.trim().isNotEmpty) names.add(name.trim());
-    }
-
-    if (Get.isRegistered<DiagnosisController>()) {
-      final dx = Get.find<DiagnosisController>();
-      for (final d in dx.activeDiagnoses) {
-        add(d.diagnosisName);
-      }
-      for (final d in dx.encounterDiagnoses) {
-        add(d.diagnosisName);
-      }
-      for (final d in dx.patientChronicProblems) {
-        add(d.diagnosisName);
-      }
-    }
-    for (final e in PatientScope.sessionFor(
-      patientId,
-    ).selectedEncounterClinicalEntries) {
-      if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
-        add(e.diagnosis!.diagnosisName);
-      }
-    }
-    return names.toList();
+  /// This encounter's diagnoses and the patient's chronic problems; never
+  /// another chart's, which the shared controller may still hold.
+  List<String> _activeDiagnoses(ClinicalService encounter) {
+    // Read inside the Obx builder, which follows the controller's lists.
+    return PlanFormDiagnoses.collect(
+      patientId: encounter.patientId,
+      encounterId: encounter.id,
+    ).offered;
   }
 
   void _showSection(BuildContext context, ActionCategory section) {
@@ -225,24 +252,14 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dashCtrl = Get.isRegistered<DashboardController>()
-        ? Get.find<DashboardController>()
-        : Get.put(DashboardController(), permanent: true);
     final patientCtrl = Get.find<PatientController>();
     final extra = _extra(context);
-    final handedEncounter = extra['encounter'] is ClinicalService
-        ? extra['encounter'] as ClinicalService
-        : null;
     final handedPatient = extra['patient'] is Patient
         ? extra['patient'] as Patient
         : null;
 
     return Obx(() {
-      final encounter =
-          dashCtrl.allEncounters.firstWhereOrNull(
-            (e) => e.id == widget.encounterId,
-          ) ??
-          (handedEncounter?.id == widget.encounterId ? handedEncounter : null);
+      final encounter = _resolveEncounter(extra);
 
       if (encounter == null) {
         return Scaffold(
@@ -257,7 +274,6 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
         );
       }
 
-      _bindDiagnoses(encounter);
       final patient =
           patientCtrl.patients.firstWhereOrNull(
             (p) => p.id == encounter.patientId,
@@ -274,7 +290,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             encounterId: encounter.id,
             patient: patient,
             encounter: encounter,
-            activeDiagnoses: _activeDiagnoses(encounter.patientId),
+            activeDiagnoses: _activeDiagnoses(encounter),
             isErEncounter: encounter.type == ServiceType.er,
             initialCategory: widget.section,
             initialPlanType: widget.type,

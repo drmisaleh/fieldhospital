@@ -83,7 +83,7 @@ void main() {
     tester,
   ) async {
     // Why the form does not use FormDraft.bindText: that lets a non-empty
-    // controller win, and this form pre-fills "Ceftriaxone", "Chest", "IV"...
+    // controller win, and this form pre-fills the plan's title.
     await openForm(tester);
     final prefilled = find.byWidgetPredicate(
       (w) => w is TextField && (w.controller?.text.isNotEmpty ?? false),
@@ -182,9 +182,10 @@ void main() {
     // telling the clinician before the round trip, in words, and without
     // touching what they entered.
 
-    /// Opens the form on Disposition, whose default (discharge home) stages an
-    /// action with nothing filled in - the shortest path to a real save.
-    Future<void> openToSave(WidgetTester tester) async {
+    /// Opens the form on Laboratory; [filled] picks a CBC at routine
+    /// priority, which Save stages - the shortest path to a real save. Left
+    /// empty, Save has nothing to place.
+    Future<void> openToSave(WidgetTester tester, {bool filled = false}) async {
       tester.view.physicalSize = const Size(1400, 1100);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -194,12 +195,18 @@ void main() {
             body: ClinicalPlanForm(
               patientId: 'p1',
               encounterId: 'e1',
-              initialCategory: ActionCategory.disposition,
               onExit: exits.add,
             ),
           ),
         ),
       );
+      if (filled) {
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('lab-priority-routine')));
+        await tester.ensureVisible(find.text('CBC'));
+        await tester.tap(find.text('CBC'));
+        await tester.pumpAndSettle();
+      }
     }
 
 
@@ -225,7 +232,7 @@ void main() {
 
     testWidgets('a role with it saves', (tester) async {
       await signInAs(tester, 'doctor');
-      await openToSave(tester);
+      await openToSave(tester, filled: true);
 
       await save(tester);
       await settle(tester);
@@ -288,7 +295,7 @@ void main() {
 
       // Verify category changed and form updates active category
       expect(sections, contains(ActionCategory.radiology));
-      expect(find.text('Imaging Modality'), findsOneWidget);
+      expect(find.text('Imaging Modality *'), findsOneWidget);
     },
   );
 
@@ -312,7 +319,9 @@ void main() {
         ),
       );
 
-      // Default category is Laboratory. Select CBC.
+      // Default category is Laboratory. Choose a priority - none is chosen
+      // for the clinician - and select CBC.
+      await tester.tap(find.byKey(const Key('lab-priority-routine')));
       final cbcFinder = find.text('CBC');
       await tester.ensureVisible(cbcFinder);
       await tester.tap(cbcFinder);

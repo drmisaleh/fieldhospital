@@ -642,7 +642,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Picks [option] from the dropdown keyed [fieldKey].
+    Future<void> choose(WidgetTester tester, String fieldKey, String option) async {
+      await tester.tap(find.byKey(Key(fieldKey)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    /// Chooses once daily, then activates: the form chooses no frequency
+    /// for the prescriber.
     Future<void> activate(WidgetTester tester) async {
+      await choose(tester, 'med-frequency', 'QD — Once daily (morning)');
       await tester.tap(find.text('Activate Medication Order'));
       await tester.pumpAndSettle();
     }
@@ -699,6 +710,10 @@ void main() {
       expect(find.byType(ListTile), findsNothing);
       expect(find.textContaining('Not in the formulary'), findsOneWidget);
 
+      // Typed by name, so nothing is prefilled: the prescriber gives the rest.
+      await tester.enterText(find.byKey(const Key('med-dose')), '120');
+      await choose(tester, 'med-unit', 'mg');
+      await choose(tester, 'med-route', 'IV');
       await activate(tester);
       expect(submitted.single.medicationName, 'Artesunate');
       expect(submitted.single.drugProductId, isNull);
@@ -738,7 +753,8 @@ void main() {
 
     testWidgets("a dose past the drug's 24-hour ceiling says so as it is typed", (tester) async {
       await pumpForm(tester, drugs: const [paracetamolDrug]);
-      await pick(tester, 'parac', 'dp_pct'); // 500 mg once a day
+      await pick(tester, 'parac', 'dp_pct'); // 500 mg
+      await choose(tester, 'med-frequency', 'QD — Once daily (morning)');
       expect(find.byKey(const Key('daily-total-banner')), findsNothing, reason: 'one order, under the ceiling');
 
       await tester.enterText(find.byKey(const Key('med-dose')), '5000');

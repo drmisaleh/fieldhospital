@@ -119,7 +119,7 @@ void main() {
     Future<(_PlansDb, List<PlanFormExit>)> openAdding(
       WidgetTester tester, {
       List<ClinicalAction> existing = const [],
-      ActionCategory initialCategory = ActionCategory.disposition,
+      ActionCategory initialCategory = ActionCategory.followUp,
     }) async {
       final db = _PlansDb()..existing = existing;
       Get.put<DatabaseService>(db);
@@ -137,8 +137,6 @@ void main() {
           body: ClinicalPlanForm(
             patientId: 'p1',
             encounterId: 'e1',
-            // Disposition stages an order with nothing filled in: the
-            // shortest way to something to add.
             initialCategory: initialCategory,
             addingTo: _plan(id: 'plan1'),
             onExit: exits.add,
@@ -167,14 +165,19 @@ void main() {
       await settle(tester);
     });
 
+    /// A follow-up filled in: the shortest way to something to add.
+    Future<void> fillFollowUp(WidgetTester tester) =>
+        tester.enterText(find.byKey(const Key('followup-title')), 'Repeat CT head');
+
     testWidgets('saves into the plan, not a new one', (tester) async {
       final (db, exits) = await openAdding(tester);
+      await fillFollowUp(tester);
       await tester.tap(find.text('Add to plan'));
       await settle(tester);
 
       expect(db.created, isEmpty);
       expect(db.added.single.$1, 'plan1');
-      expect(db.added.single.$2.single, isA<DispositionActionOrder>());
+      expect(db.added.single.$2.single, isA<FollowUpActionOrder>());
       expect(exits, [PlanFormExit.saved]);
     });
 
@@ -182,7 +185,8 @@ void main() {
       final (db, _) = await openAdding(tester);
       // Nothing staged, nothing to hold.
       expect(find.byKey(const Key('plan-hold-toggle')), findsNothing);
-      final stage = find.text('Add ${ActionCategory.disposition.displayName} Action');
+      await fillFollowUp(tester);
+      final stage = find.text('Add ${ActionCategory.followUp.displayName} Action');
       await tester.ensureVisible(stage);
       await tester.pumpAndSettle();
       await tester.tap(stage);
@@ -217,8 +221,9 @@ void main() {
           'requestedBy': 'Dr. Haddad',
         }),
       ]);
-      // The form stages a disposition; a procedure is compared with
+      // The form stages a follow-up; a procedure is compared with
       // procedures, so it goes through without asking.
+      await fillFollowUp(tester);
       await tester.tap(find.text('Add to plan'));
       await settle(tester);
       expect(find.byKey(const Key('confirm-duplicate-orders')), findsNothing);
@@ -233,6 +238,7 @@ void main() {
         existing: [_procedure('Chest drain')],
       );
       final name = find.byKey(const Key('procedure-name'));
+      await tester.tap(find.byKey(const Key('procedure-priority-routine')));
       await tester.enterText(name, 'chest drain');
       await tester.tap(find.text('Add to plan'));
       await tester.pumpAndSettle();

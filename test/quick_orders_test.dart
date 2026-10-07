@@ -318,7 +318,7 @@ void main() {
     Future<(_OrdersDb, List<PlanFormExit>)> openOrders(
       WidgetTester tester, {
       List<ClinicalPlan> plans = const [],
-      ActionCategory section = ActionCategory.disposition,
+      ActionCategory section = ActionCategory.followUp,
     }) async {
       final db = _OrdersDb()..plans = plans;
       Get.put<DatabaseService>(db);
@@ -336,7 +336,6 @@ void main() {
           body: ClinicalPlanForm(
             patientId: 'p1',
             encounterId: 'e1',
-            // Disposition stages an order with nothing filled in.
             initialCategory: section,
             outsidePlan: true,
             onExit: exits.add,
@@ -362,6 +361,13 @@ void main() {
     }) async {
       final (db, _) = await openOrders(tester, section: ActionCategory.consultation);
       expect(find.byKey(const Key('consult-specialty')), findsOneWidget);
+      // Neither the specialty nor the priority is chosen for the clinician.
+      await tester.tap(find.text('Add ${ActionCategory.consultation.displayName} Action'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('consult-specialty')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('General Surgery').last);
+      await tester.pumpAndSettle();
       if (priority != null) {
         await tester.tap(find.byKey(Key('consult-priority-${priority.name}')));
         await tester.pumpAndSettle();
@@ -411,6 +417,8 @@ void main() {
       expect(find.text('Other specialties'), findsWidgets);
       await tester.tap(find.text('Orthopaedics').last);
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('consult-priority-urgent')));
+      await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const Key('consult-reason')), 'External fixator review');
       await tester.tap(
@@ -426,10 +434,26 @@ void main() {
     });
 
     testWidgets('a routine consult goes in routine', (tester) async {
-      final consult = await placeConsult(tester);
+      final consult = await placeConsult(tester, priority: ActionPriority.routine);
       expect(consult.priority, ActionPriority.routine);
       expect(consult.urgency, 'routine');
       expect(consult.reason, 'Fitness for theatre');
+      expect(consult.specialty, 'General Surgery');
+    });
+
+    testWidgets('a consult with no priority chosen is not added', (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.consultation);
+      await tester.tap(find.byKey(const Key('consult-specialty')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('General Surgery').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('consult-reason')), 'Fitness for theatre');
+      await tester.tap(find.text('Add ${ActionCategory.consultation.displayName} Action'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose how soon the consult is wanted.'), findsOneWidget);
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      expect(db.placed, isEmpty);
     });
 
     testWidgets('a consult goes in at the priority chosen', (tester) async {
@@ -454,9 +478,24 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
 
+      // The region, day and surgeon are chosen too: none is filled in.
+      await tester.tap(find.byKey(const Key('surgery-region')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AnatomicalRegion.abdomen.label).last);
+      await tester.pumpAndSettle();
+      final date = find.byKey(const Key('surgery-date'));
+      await tester.ensureVisible(date);
+      await tester.tap(date);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(RegExp(r'^Select .* cases?\)$')));
+      await tester.pumpAndSettle();
+
       final queue = find.byKey(const Key('surgery-session-queue'));
       await tester.ensureVisible(queue);
       await tester.tap(queue);
+      final surgeon = find.byKey(const Key('surgery-surgeon-tbd'));
+      await tester.ensureVisible(surgeon);
+      await tester.tap(surgeon);
       final indication = find.byKey(const Key('surgery-indication'));
       await tester.ensureVisible(indication);
       await tester.enterText(indication, 'Acute appendicitis');
@@ -476,6 +515,31 @@ void main() {
       expect(surgery.urgency, 'emergency');
       expect(surgery.isTimeTBD, isTrue);
       expect(surgery.operativeReport?.preOpDiagnosis, 'Acute appendicitis');
+      final today = DateTime.now();
+      expect(DateUtils.isSameDay(surgery.preferredDate, today), isTrue);
+      // What the form collected, not a General Surgery abdomen for every case.
+      expect(surgery.procedures.single.anatomicalRegion, AnatomicalRegion.abdomen);
+      expect(surgery.procedures.single.specialty, isNull);
+      expect(surgery.operativeReport?.primarySurgeon, 'TBD');
+    });
+
+    testWidgets('a surgery is not added until its urgency, region, day and surgeon are chosen',
+        (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.surgery);
+      await tester.enterText(find.byKey(const Key('surgery-procedure')), 'Appendectomy');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final add = find.text('Add ${ActionCategory.surgery.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose the urgency of the operation.'), findsOneWidget);
+      expect(find.byKey(const Key('surgery-surgeon-tbd')), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.byKey(const Key('surgery-surgeon-tbd'))).selected, isFalse);
+      expect(tester.widget<ChoiceChip>(find.byKey(const Key('surgery-session-morning'))).selected, isFalse);
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      expect(db.placed, isEmpty);
     });
 
     // Monitoring: what, then how often, each full width; a common parameter
@@ -595,6 +659,7 @@ void main() {
     testWidgets('a lab ordered for the morning round, daily for three days, is three timed draws',
         (tester) async {
       final (db, _) = await openOrders(tester, section: ActionCategory.laboratory);
+      await tester.tap(find.byKey(const Key('lab-priority-routine')));
       final firstTest = find.byWidgetPredicate(
           (w) => w is FilterChip && w.key is ValueKey<String> && '${(w.key as ValueKey<String>).value}'.startsWith('lab-test-'));
       await tester.ensureVisible(firstTest.first);
@@ -655,6 +720,7 @@ void main() {
     testWidgets('places them outside any plan, once however often Save is pressed',
         (tester) async {
       final (db, exits) = await openOrders(tester);
+      await tester.enterText(find.byKey(const Key('followup-title')), 'Repeat CT head');
       await tester.tap(find.text('Place orders'));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.text('Placing...'), warnIfMissed: false);
@@ -666,12 +732,25 @@ void main() {
       expect(db.created, isEmpty);
       expect(db.added, isEmpty);
       expect(db.placed, hasLength(1));
-      expect(db.placed.single.single, isA<DispositionActionOrder>());
+      expect(db.placed.single.single, isA<FollowUpActionOrder>());
       expect(exits, [PlanFormExit.saved]);
+    });
+
+    testWidgets('with nothing filled in or added, places nothing', (tester) async {
+      final (db, exits) = await openOrders(tester, section: ActionCategory.disposition);
+      await tester.tap(find.text('Place orders'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to place'), findsOneWidget);
+      await settle(tester);
+      expect(db.placed, isEmpty);
+      expect(db.created, isEmpty);
+      expect(exits, isEmpty, reason: 'the form stays open');
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('or into an open plan the clinician chooses', (tester) async {
       final (db, _) = await openOrders(tester, plans: [_plan('plan1', 'Ward round')]);
+      await tester.enterText(find.byKey(const Key('followup-title')), 'Repeat CT head');
       expect(find.byKey(const Key('place-into-choice')), findsOneWidget);
       await tester.tap(find.byKey(const Key('place-into-plan1')));
       await tester.pumpAndSettle();
@@ -687,7 +766,11 @@ void main() {
 
       Future<_OrdersDb> stageOneAndFillAnother(WidgetTester tester) async {
         final (db, _) = await openOrders(tester, section: ActionCategory.procedure);
+        await tester.tap(find.byKey(const Key('procedure-priority-routine')));
         await tester.enterText(name, 'Chest drain');
+        // The suggestions close before Add is reached.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Add ${ActionCategory.procedure.displayName} Action'));
         await tester.pumpAndSettle();
         await tester.enterText(name, 'Wound wash');

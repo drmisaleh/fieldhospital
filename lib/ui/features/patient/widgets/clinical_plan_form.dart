@@ -31,6 +31,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../controllers/diagnosis_controller.dart';
+import '../../../../data/models/diagnosis_model.dart';
 import '../controllers/form_draft.dart';
 import '../controllers/medication_controller.dart';
 import '../../../../data/models/prescription.dart';
@@ -62,6 +63,97 @@ enum PlanFormExit {
 
   /// Closed without saving; the draft is kept for when they come back.
   keptDraft,
+}
+
+/// The diagnoses an order form may offer for one encounter, gathered from
+/// every place they are held: the shared [DiagnosisController] (only while it
+/// holds this encounter, and this patient's chronic problems), the chart
+/// session's clinical entries for this encounter, and any diagnoses the form
+/// read from the database itself.
+///
+/// One controller serves every chart, so it is read through
+/// [DiagnosisController.diagnosesOf]: reading its lists directly used to
+/// offer, and pre-select as a pre-op diagnosis, another encounter's.
+class PlanFormDiagnoses {
+  /// This encounter's active diagnoses: the only ones a pre-op diagnosis is
+  /// pre-selected from.
+  final List<String> encounter;
+
+  /// The patient's chronic problems, offered but never pre-selected.
+  final List<String> chronic;
+
+  /// Names handed in by the page, offered as they are.
+  final List<String> passed;
+
+  const PlanFormDiagnoses({
+    this.encounter = const [],
+    this.chronic = const [],
+    this.passed = const [],
+  });
+
+  /// Everything that may be offered, each name once, this encounter's first.
+  List<String> get offered => {...encounter, ...passed, ...chronic}.toList();
+
+  static bool _isChronic(DiagnosisModel d) =>
+      d.scope == DiagnosisScope.chronicProblem || d.stage == DiagnosisStage.chronicCondition;
+
+  static PlanFormDiagnoses collect({
+    required String patientId,
+    required String encounterId,
+    Iterable<String> passed = const [],
+    Iterable<DiagnosisModel> streamed = const [],
+  }) {
+    final encounter = <String>{};
+    final chronic = <String>{};
+    void add(Set<String> into, String name) {
+      final n = name.trim();
+      if (n.isNotEmpty) into.add(n);
+    }
+
+    void consider(DiagnosisModel d) {
+      if (d.patientId.isNotEmpty && d.patientId != patientId) return;
+      if (d.encounterId == encounterId) {
+        if (DiagnosisController.isActive(d)) add(encounter, d.diagnosisName);
+      } else if (_isChronic(d) && DiagnosisController.isActive(d)) {
+        add(chronic, d.diagnosisName);
+      }
+    }
+
+    if (Get.isRegistered<DiagnosisController>()) {
+      final dx = Get.find<DiagnosisController>();
+      // Null until this encounter's have loaded: another chart's are not
+      // this encounter's.
+      for (final d in dx.diagnosesOf(encounterId) ?? const <DiagnosisModel>[]) {
+        if (DiagnosisController.isActive(d)) add(encounter, d.diagnosisName);
+      }
+      if (dx.currentPatientId == patientId) {
+        for (final d in dx.patientChronicProblems) {
+          if (d.patientId.isEmpty || d.patientId == patientId) add(chronic, d.diagnosisName);
+        }
+      }
+    }
+    if (Get.isRegistered<PatientController>()) {
+      try {
+        for (final e in PatientScope.sessionFor(patientId).selectedEncounterClinicalEntries) {
+          if (e.encounterId == encounterId &&
+              e.type == ClinicalEntryType.diagnosis &&
+              e.diagnosis != null) {
+            add(encounter, e.diagnosis!.diagnosisName);
+          }
+        }
+      } catch (_) {}
+    }
+    streamed.forEach(consider);
+    final handed = <String>{};
+    for (final n in passed) {
+      add(handed, n);
+    }
+    return PlanFormDiagnoses(
+      encounter: encounter.toList(),
+      chronic: chronic.difference(encounter).toList(),
+      passed: handed.difference(encounter).difference(chronic).toList(),
+    );
+  }
 }
 
 /// The new clinical plan form: one plan, the orders staged under it, and the
@@ -190,7 +282,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Lab form controllers
   final List<String> _selectedLabTests = [];
   final _labNotesController = TextEditingController();
-  ActionPriority _labPriority = ActionPriority.routine;
+
+  /// How soon each kind of order is wanted. Null until the clinician picks
+  /// one: none is chosen for them, in the ER either.
+  ActionPriority? _labPriority;
 
   /// When to draw, and whether it repeats; one draw now until chosen.
   LabDrawTiming _labTiming = LabDrawTiming.now;
@@ -198,44 +293,40 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   /// The hospital's round times, for "Morning round" and "Evening round".
   LabRoundTimes _roundTimes = LabRoundTimes.defaults;
 
-  // Imaging form controllers
-  String _imagingModality = 'X-ray';
-  final _imagingBodySiteController = TextEditingController(text: 'Chest');
+  // Imaging form controllers. No modality or site until one is picked.
+  String? _imagingModality;
+  final _imagingBodySiteController = TextEditingController();
   final _imagingBodySiteFocus = FocusNode();
   final _imagingIndicationController = TextEditingController();
   bool _imagingContrast = false;
-  ActionPriority _imagingPriority = ActionPriority.routine;
+  ActionPriority? _imagingPriority;
 
-  // Medication form controllers
+  // Medication form controllers. Medicines are written in
+  // UnifiedMedicationFormDialog; these only ride along in the draft, and
+  // start empty: no drug or regimen is chosen for the clinician.
   final _medSearchController = TextEditingController();
-  final _medNameController = TextEditingController(text: 'Ceftriaxone');
-  final _medDoseController = TextEditingController(text: '2');
-  final _medUnitController = TextEditingController(text: 'g');
-  final _medRouteController = TextEditingController(text: 'IV');
-  final _medFreqController = TextEditingController(text: 'Q24H');
-  final _medDurationController = TextEditingController(text: '7 days');
+  final _medNameController = TextEditingController();
+  final _medDoseController = TextEditingController();
+  final _medUnitController = TextEditingController();
+  final _medRouteController = TextEditingController();
+  final _medFreqController = TextEditingController();
+  final _medDurationController = TextEditingController();
   final _medIndicationController = TextEditingController();
   final _medInstructionsController = TextEditingController();
 
-  final _medMinIntervalController = TextEditingController(text: '240');
-  final _medMaxDailyDoseController = TextEditingController(
-    text: '4 g / 24 hours',
-  );
-  final _medRateController = TextEditingController(text: '10 mL/hr');
-  final _medConcentrationController = TextEditingController(
-    text: '100 units / 100 mL NS',
-  );
+  final _medMinIntervalController = TextEditingController();
+  final _medMaxDailyDoseController = TextEditingController();
+  final _medRateController = TextEditingController();
+  final _medConcentrationController = TextEditingController();
   final _medAdjustmentsController = TextEditingController();
-  final _medMonitoringController = TextEditingController(
-    text: 'Check vitals q4h',
-  );
+  final _medMonitoringController = TextEditingController();
 
   // Procedure form controllers
   final _procNameController = TextEditingController();
   final _procIndicationController = TextEditingController();
   final _procNameFocus = FocusNode();
   bool _procConsent = false;
-  ActionPriority _procPriority = ActionPriority.routine;
+  ActionPriority? _procPriority;
 
   // Bedside form controllers
   final _bedsideNameController = TextEditingController();
@@ -244,10 +335,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _surgeryProcedureFocus = FocusNode();
   final _monParamFocus = FocusNode();
   final _nursingInstructionFocus = FocusNode();
-  ActionPriority _bedsidePriority = ActionPriority.routine;
+  ActionPriority? _bedsidePriority;
 
-  // Consult form controllers
-  String _consultSpecialty = 'General Surgery';
+  // Consult form controllers. No specialty until one is picked.
+  String? _consultSpecialty;
 
   /// The hospital's service lines a consult may be sent to: every active
   /// one but the team that already owns this patient.
@@ -262,28 +353,45 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     return [for (final l in lines) ConsultSpecialty.forLine(l.code, l.name)];
   }
   final _consultReasonController = TextEditingController();
-  /// How soon the consult is wanted. Its urgency is this priority's name.
-  ActionPriority _consultPriority = ActionPriority.routine;
 
-  // Surgery inline form controllers & state
+  /// The teams an operation may be done by, to suggest for its specialty:
+  /// the hospital's own active service lines.
+  List<String> _surgicalSpecialtyOptions() {
+    if (!Get.isRegistered<PatientController>()) return const [];
+    final lines = Get.find<PatientController>()
+        .serviceLines
+        .where((l) => l.isActive && l.name.trim().isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return [for (final l in lines) l.name.trim()];
+  }
+
+  /// How soon the consult is wanted. Its urgency is this priority's name.
+  ActionPriority? _consultPriority;
+
+  // Surgery inline form controllers & state. Nothing clinical is chosen for
+  // the clinician: no urgency, region, surgeon, day or time until picked.
   final _surgeryProcedureController = TextEditingController();
-  final _surgerySurgeonController = TextEditingController(
-    text: 'On-Duty Surgeon',
-  );
+  final _surgerySurgeonController = TextEditingController();
   final _surgeryAssistantSurgeonController = TextEditingController();
   final _surgeryPreOpDiagController = TextEditingController();
   final _surgeryNotesController = TextEditingController();
+  final _surgerySpecialtyController = TextEditingController();
+  final _surgerySpecialtyFocus = FocusNode();
   String _surgeryRoom = 'TBD';
-  String _surgeryUrgency = 'urgent';
-  DateTime _surgeryScheduledDate = DateTime(
-    DateTime.now().year,
-    DateTime.now().month,
-    DateTime.now().day,
-    8,
-    0,
-  );
+  String? _surgeryUrgency;
+
+  /// Where on the body the operation is: the procedure's region.
+  AnatomicalRegion? _surgeryRegion;
+
+  /// The day of the operation, as a date; null until chosen.
+  DateTime? _surgeryScheduledDate;
+
+  /// The time on that day; null until a session or a time is chosen, or
+  /// while it is queued ([_surgeryIsTimeTBD]).
+  TimeOfDay? _surgeryTime;
   bool _surgeryConsentObtained = false;
-  bool _surgeryIsTimeTBD = false; // Default: Scheduled for Morning (08:00 AM)
+  bool _surgeryIsTimeTBD = false;
   int? _editingActionIndex;
   String? _editingSurgeryId;
   String? _leadSurgeonId;
@@ -302,6 +410,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         break;
       case ActionCategory.radiology:
         _imagingIndicationController.clear();
+        _imagingBodySiteController.clear();
         break;
       case ActionCategory.procedure:
         _procNameController.clear();
@@ -315,11 +424,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _consultReasonController.clear();
         break;
       case ActionCategory.monitoring:
-        _monParamController.text = 'Vital Signs';
-        _monFreqController.text = 'q4h';
+        _monParamController.clear();
+        _monFreqController.clear();
         break;
       case ActionCategory.nursingInstruction:
-        _nursingInstructionController.text = 'NPO';
+        _nursingInstructionController.clear();
         _nursingNotesController.clear();
         _nursingFreqController.clear();
         _careSpec = _careKind == null ? null : CareSpec(_careKind!);
@@ -471,8 +580,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _editingSurgeryId = act.id;
         _surgeryProcedureController.text = act.procedureName;
         _surgerySurgeonController.text =
-            act.operatingSurgeon ??
-            (act.surgeonName.isNotEmpty ? act.surgeonName : 'On-Duty Surgeon');
+            act.operatingSurgeon ?? act.surgeonName;
         _surgeryAssistantSurgeonController.text =
             act.assistantSurgeon ??
             (act.operativeReport?.assistantSurgeon ?? '');
@@ -486,11 +594,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             (act.operatingRoom != null && act.operatingRoom!.isNotEmpty)
             ? act.operatingRoom!
             : 'TBD';
-        _surgeryUrgency = act.urgency.isNotEmpty ? act.urgency.toLowerCase() : 'urgent';
-        _surgeryScheduledDate = act.preferredDate ?? DateTime.now();
+        _surgeryUrgency = act.urgency.isNotEmpty ? act.urgency.toLowerCase() : null;
+        final when = act.preferredDate;
+        _surgeryScheduledDate = when == null ? null : DateTime(when.year, when.month, when.day);
         _surgeryIsTimeTBD = act.isTimeTBD;
+        _surgeryTime = when == null || act.isTimeTBD ? null : TimeOfDay.fromDateTime(when);
+        final primary = act.procedures.firstWhereOrNull((p) => p.isPrimary) ??
+            act.procedures.firstOrNull;
+        _surgeryRegion = primary?.anatomicalRegion;
+        _surgerySpecialtyController.text = primary?.specialty ?? '';
         _surgeryConsentObtained = act.consentObtained;
         _selectedSurgeryDiagnoses.clear();
+        // The order's own diagnoses, not the encounter's on top of them.
+        _hasInitialSurgeryDiagnosisPopulated = true;
         if (act.preOpDiagnosis != null && act.preOpDiagnosis!.isNotEmpty) {
           final split = act.preOpDiagnosis!.split(RegExp(r'[,;]\s*'));
           for (final s in split) {
@@ -513,14 +629,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _followUpTargetDate = act.targetDate;
       } else if (act is DispositionActionOrder) {
         _selectedDisposition = act.disposition;
-        _dispositionCondition = act.conditionAtDisposition ?? 'Stable';
-        _dispositionIsImmediate = act.isImmediate ?? false;
+        _dispositionCondition = act.conditionAtDisposition;
+        _dispositionIsImmediate = act.isImmediate;
         _dispositionIsDaycare = act.isDaycare ?? false;
         if (act.scheduledDate != null) {
           _dispositionScheduledAdmDate = act.scheduledDate!;
           _dispositionOpdDate = act.scheduledDate!;
         }
         _dispositionWardId = act.targetWardId;
+        if (act.targetClinicId != null && Get.isRegistered<PatientController>()) {
+          _dispositionClinic = Get.find<PatientController>()
+              .outpatientClinics
+              .firstWhereOrNull((c) => c.id == act.targetClinicId);
+        }
         _dispositionBedCtrl.text = act.bedNumber ?? '';
         _dispositionInstructionsCtrl.text = act.instructions ?? '';
         _dispositionSummaryCtrl.text = act.dischargeSummary ?? '';
@@ -528,12 +649,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _dispositionDeptCtrl.text = act.targetDepartment ?? '';
         _dispositionReasonCtrl.text = act.transferReason ?? '';
         _dispositionTransferReasonCtrl.text = act.transferReason ?? '';
-        if (act.transportMode != null) {
-          _dispositionTransportMode = act.transportMode!;
-        }
-        if (act.escortPersonnel != null) {
-          _dispositionEscort = act.escortPersonnel!;
-        }
+        _dispositionTransportMode = act.transportMode;
+        _dispositionEscort = act.escortPersonnel;
         _dispositionEnRouteSupportCtrl.text = act.enRouteSupport ?? '';
         _dispositionReceivingDoctorCtrl.text = act.receivingPhysician ?? '';
         _dispositionReceivingPhoneCtrl.text = act.receivingContact ?? '';
@@ -555,12 +672,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     });
   }
 
-  // Monitoring form controllers
-  final _monParamController = TextEditingController(text: 'Vital Signs');
-  final _monFreqController = TextEditingController(text: 'q4h');
-
-  // Nursing form controllers
-  final _nursingInstructionController = TextEditingController(text: 'NPO');
+  // Monitoring and nursing form controllers: empty until the clinician
+  // says what to monitor or do - they used to start as vital signs q4h and
+  // NPO.
+  final _monParamController = TextEditingController();
+  final _monFreqController = TextEditingController();
+  final _nursingInstructionController = TextEditingController();
   final _nursingNotesController = TextEditingController();
 
   /// The care order being written - code status, diet, a device - or null
@@ -578,9 +695,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   // Rich Disposition form controllers & state. External referral is a
   // disposition to referToHospital, so its fields live here too.
-  EncounterDisposition _selectedDisposition = EncounterDisposition.dischargeHome;
-  bool _dispositionIsImmediate = true;
-  String _dispositionCondition = 'Stable';
+  //
+  // None is chosen for the clinician: the outcome, the condition, whether
+  // an admission is now or later, the clinic and the dates are all picked.
+  EncounterDisposition? _selectedDisposition;
+  bool? _dispositionIsImmediate;
+  String? _dispositionCondition;
   final _dispositionInstructionsCtrl = TextEditingController();
   final _dispositionSummaryCtrl = TextEditingController();
   final _dispositionHospitalCtrl = TextEditingController();
@@ -588,14 +708,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _dispositionReasonCtrl = TextEditingController();
   final _dispositionTransferReasonCtrl = TextEditingController();
   OutpatientClinic? _dispositionClinic;
-  DateTime _dispositionOpdDate = DateTime.now().add(const Duration(days: 3));
+  DateTime? _dispositionOpdDate;
   final _dispositionOpdReasonCtrl = TextEditingController();
   Ward? _dispositionWard;
   String? _dispositionWardId;
   final _dispositionBedCtrl = TextEditingController();
-  DateTime _dispositionScheduledAdmDate = DateTime.now().add(
-    const Duration(days: 7),
-  );
+  DateTime? _dispositionScheduledAdmDate;
   bool _dispositionIsDaycare = false;
 
   // Take-Home Prescriptions state: medicines are the visit's prescriptions;
@@ -610,30 +728,39 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _takeHomeMedInputCtrl = TextEditingController();
 
   // Referral Transport & Escort Logistics state
-  String _dispositionTransportMode = 'ICRC Ambulance';
-  String _dispositionEscort = 'Paramedic';
+  String? _dispositionTransportMode;
+  String? _dispositionEscort;
   final _dispositionEnRouteSupportCtrl = TextEditingController();
   final _dispositionReceivingDoctorCtrl = TextEditingController();
   final _dispositionReceivingPhoneCtrl = TextEditingController();
 
-  // Pre-Discharge Safety Checklist state
-  bool _chkDischargeVitalsStable = true;
-  bool _chkDischargeLinesRemoved = true;
-  bool _chkDischargeMedsExplained = true;
-  bool _chkDischargeFollowUpCommunicated = true;
+  // Pre-Discharge Safety Checklist state. Unticked to start: ticking an item
+  // is the clinician saying it was done, and only ticked items are saved.
+  bool _chkDischargeVitalsStable = false;
+  bool _chkDischargeLinesRemoved = false;
+  bool _chkDischargeMedsExplained = false;
+  bool _chkDischargeFollowUpCommunicated = false;
 
-  // Stream subscriptions for live diagnoses
+  // Stream subscriptions for live diagnoses: this encounter's, and the
+  // patient's (of which only chronic problems are offered).
   StreamSubscription? _dxEncounterSub;
   StreamSubscription? _dxPatientSub;
-  final Set<String> _streamDiagnoses = {};
+  List<DiagnosisModel> _encounterStreamDiagnoses = const [];
+  List<DiagnosisModel> _patientStreamDiagnoses = const [];
+
+  /// The diagnoses this form may offer, from every source it has.
+  PlanFormDiagnoses _diagnoses() => PlanFormDiagnoses.collect(
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        passed: widget.activeDiagnoses,
+        streamed: [..._encounterStreamDiagnoses, ..._patientStreamDiagnoses],
+      );
 
 
   // --- Draft -----------------------------------------------------------------
   //
-  // The whole form is mirrored into the chart's draft store as one snapshot.
-  // Not `FormDraft.bindText`: that lets a non-empty controller win over the
-  // draft, and this form pre-fills many fields ("Ceftriaxone", "Chest", "IV"),
-  // so a clinician's edits to those would never come back.
+  // The whole form is mirrored into the chart's draft store as one snapshot,
+  // text fields and choices alike, so everything comes back as it was left.
 
   /// This form's slice of the chart's drafts - one per encounter, so two
   /// encounters open in one chart do not share a plan, and one per plan
@@ -691,6 +818,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'surgeryAssistantSurgeon': _surgeryAssistantSurgeonController,
         'surgeryPreOpDiag': _surgeryPreOpDiagController,
         'surgeryNotes': _surgeryNotesController,
+        'surgerySpecialty': _surgerySpecialtyController,
         'monParam': _monParamController,
         'monFreq': _monFreqController,
         'nursingInstruction': _nursingInstructionController,
@@ -732,6 +860,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'surgeryRoom': _surgeryRoom,
         'surgeryUrgency': _surgeryUrgency,
         'surgeryScheduledDate': _surgeryScheduledDate,
+        'surgeryTime': _surgeryTime,
+        'surgeryRegion': _surgeryRegion,
         'surgeryConsentObtained': _surgeryConsentObtained,
         'surgeryIsTimeTBD': _surgeryIsTimeTBD,
         'editingActionIndex': _editingActionIndex,
@@ -743,6 +873,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'surgeryDiagnosesPopulated': _hasInitialSurgeryDiagnosisPopulated,
         'followUpTargetDate': _followUpTargetDate,
         'disposition': _selectedDisposition,
+        'dispositionIsImmediate': _dispositionIsImmediate,
         'dispositionCondition': _dispositionCondition,
         'dispositionClinic': _dispositionClinic,
         'dispositionOpdDate': _dispositionOpdDate,
@@ -799,6 +930,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _surgeryRoom = read('surgeryRoom', _surgeryRoom);
     _surgeryUrgency = read('surgeryUrgency', _surgeryUrgency);
     _surgeryScheduledDate = read('surgeryScheduledDate', _surgeryScheduledDate);
+    _surgeryTime = read('surgeryTime', _surgeryTime);
+    _surgeryRegion = read('surgeryRegion', _surgeryRegion);
     _surgeryConsentObtained = read('surgeryConsentObtained', _surgeryConsentObtained);
     _surgeryIsTimeTBD = read('surgeryIsTimeTBD', _surgeryIsTimeTBD);
     _editingActionIndex = read('editingActionIndex', _editingActionIndex);
@@ -813,7 +946,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _followUpTargetDate = read('followUpTargetDate', _followUpTargetDate);
     final dTypeName = read<dynamic>('disposition', read<dynamic>('dischargeType', null));
     if (dTypeName is String) {
-      _selectedDisposition = EncounterDisposition.fromString(dTypeName) ?? EncounterDisposition.dischargeHome;
+      _selectedDisposition = EncounterDisposition.fromString(dTypeName);
     } else if (dTypeName is EncounterDisposition) {
       _selectedDisposition = dTypeName;
     }
@@ -959,46 +1092,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       _dispositionWardId = _dispositionWard?.id;
     }
 
-    if (widget.activeDiagnoses.isNotEmpty) {
-      _selectedSurgeryDiagnoses.addAll(widget.activeDiagnoses);
-    }
-
-    // Resolve from DiagnosisController if available
-    if (Get.isRegistered<DiagnosisController>()) {
-      final dxCtrl = Get.find<DiagnosisController>();
-      for (final d in dxCtrl.activeDiagnoses) {
-        if (d.diagnosisName.trim().isNotEmpty) {
-          _streamDiagnoses.add(d.diagnosisName.trim());
-        }
-      }
-      for (final d in dxCtrl.encounterDiagnoses) {
-        if (d.diagnosisName.trim().isNotEmpty) {
-          _streamDiagnoses.add(d.diagnosisName.trim());
-        }
-      }
-      for (final d in dxCtrl.patientChronicProblems) {
-        if (d.diagnosisName.trim().isNotEmpty) {
-          _streamDiagnoses.add(d.diagnosisName.trim());
-        }
-      }
-      if (_selectedSurgeryDiagnoses.isEmpty && _streamDiagnoses.isNotEmpty) {
-        _selectedSurgeryDiagnoses.addAll(_streamDiagnoses);
-      }
-    }
-
-    // Resolve from PatientController if available
-    if (Get.isRegistered<PatientController>()) {
-      for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
-        if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
-          if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
-            _streamDiagnoses.add(e.diagnosis!.diagnosisName.trim());
-          }
-        }
-      }
-      if (_selectedSurgeryDiagnoses.isEmpty && _streamDiagnoses.isNotEmpty) {
-        _selectedSurgeryDiagnoses.addAll(_streamDiagnoses);
-      }
-    }
+    // The pre-op diagnoses start as this encounter's own, once the surgery
+    // section shows them (see [_prefillSurgeryDiagnoses]); never another
+    // encounter's.
 
     void checkPlansList(List<ClinicalPlan> list) {
       final hasInit = list.any(_isThisEncountersInitialPlan);
@@ -1061,16 +1157,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               .getDiagnosesForEncounterStream(widget.encounterId)
               .listen((list) {
                 if (mounted) {
-                  _autoFillAndRebuild(() {
-                    for (final d in list) {
-                      if (d.diagnosisName.trim().isNotEmpty) {
-                        _streamDiagnoses.add(d.diagnosisName.trim());
-                        if (_selectedSurgeryDiagnoses.isEmpty) {
-                          _selectedSurgeryDiagnoses.add(d.diagnosisName.trim());
-                        }
-                      }
-                    }
-                  });
+                  _autoFillAndRebuild(() => _encounterStreamDiagnoses = list);
                 }
               }, onError: (_) {});
         }
@@ -1079,25 +1166,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               .getDiagnosesForPatientStream(widget.patientId)
               .listen((list) {
                 if (mounted) {
-                  _autoFillAndRebuild(() {
-                    for (final d in list) {
-                      if (d.diagnosisName.trim().isNotEmpty) {
-                        _streamDiagnoses.add(d.diagnosisName.trim());
-                      }
-                    }
-                  });
+                  _autoFillAndRebuild(() => _patientStreamDiagnoses = list);
                 }
               }, onError: (_) {});
         }
       }
     } catch (_) {}
 
-    if (widget.isErEncounter) {
-      _medFreqController.text = 'STAT';
-      _labPriority = ActionPriority.stat;
-      _imagingPriority = ActionPriority.stat;
-      _surgeryUrgency = 'emergency';
-    }
+    // No priority, urgency or frequency is chosen for the clinician, in the
+    // ER either: the ER used to start every lab and image as STAT and every
+    // operation as an emergency.
 
     // Baseline first, then the draft on top: what differs from the untouched
     // form is exactly the clinician's work.
@@ -1175,6 +1253,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _surgeryAssistantSurgeonController.dispose();
     _surgeryPreOpDiagController.dispose();
     _surgeryNotesController.dispose();
+    _surgerySpecialtyController.dispose();
+    _surgerySpecialtyFocus.dispose();
     super.dispose();
   }
 
@@ -1546,10 +1626,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         ? Get.find<SurgeryController>()
         : null;
 
-    DateTime tempDate = _surgeryScheduledDate;
-    TimeOfDay tempTime = TimeOfDay.fromDateTime(_surgeryScheduledDate);
+    // The sheet opens on the chosen day, or today's list, but chooses only
+    // what the clinician picks in it.
+    final today = DateTime.now();
+    DateTime tempDate = _surgeryScheduledDate ?? DateTime(today.year, today.month, today.day);
+    TimeOfDay? tempTime = _surgeryTime;
 
-    final selectedDateResult = await showModalBottomSheet<DateTime>(
+    final selectedDateResult = await showModalBottomSheet<(DateTime, TimeOfDay?)>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1749,8 +1832,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                             target.year,
                                             target.month,
                                             target.day,
-                                            tempTime.hour,
-                                            tempTime.minute,
                                           );
                                         });
                                       },
@@ -1814,8 +1895,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                       day.year,
                                       day.month,
                                       day.day,
-                                      tempTime.hour,
-                                      tempTime.minute,
                                     );
                                   });
                                 },
@@ -1984,24 +2063,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                   onPressed: () async {
                                     final pickedTime = await showTimePicker(
                                       context: context,
-                                      initialTime: tempTime,
+                                      initialTime: tempTime ?? TimeOfDay.now(),
                                     );
                                     if (pickedTime != null) {
-                                      setSheetState(() {
-                                        tempTime = pickedTime;
-                                        tempDate = DateTime(
-                                          tempDate.year,
-                                          tempDate.month,
-                                          tempDate.day,
-                                          pickedTime.hour,
-                                          pickedTime.minute,
-                                        );
-                                      });
+                                      setSheetState(() => tempTime = pickedTime);
                                     }
                                   },
                                   icon: const Icon(LucideIcons.clock, size: 14),
                                   label: Text(
-                                    'Time: ${tempTime.format(context)}',
+                                    tempTime == null
+                                        ? 'Time: not set'
+                                        : 'Time: ${tempTime!.format(context)}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   style: OutlinedButton.styleFrom(
@@ -2282,7 +2354,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           flex: 2,
                           child: ElevatedButton.icon(
                             onPressed: () {
-                              Navigator.of(context).pop(tempDate);
+                              Navigator.of(context).pop((tempDate, tempTime));
                             },
                             icon: const Icon(LucideIcons.check, size: 16),
                             label: Text(
@@ -2313,8 +2385,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
 
     if (selectedDateResult != null) {
+      final (day, time) = selectedDateResult;
       setState(() {
-        _surgeryScheduledDate = selectedDateResult;
+        _surgeryScheduledDate = day;
+        if (time != null) {
+          _surgeryTime = time;
+          _surgeryIsTimeTBD = false;
+        }
       });
     }
   }
@@ -2566,6 +2643,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
+  /// Says what an order still needs before it can be added.
+  void _missing(String message) => AppToast.snackbar('Not added yet', message);
+
   void _addCurrentAction() {
     final authCtrl = Get.find<AuthController>();
     final clinicianName = authCtrl.user.value?.name ?? 'Clinician';
@@ -2583,6 +2663,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           );
           return;
         }
+        final labPriority = _labPriority;
+        if (labPriority == null) {
+          _missing('Choose the priority of the lab request.');
+          return;
+        }
         newAction = LabActionOrder(
           id: '',
           patientId: widget.patientId,
@@ -2592,7 +2677,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          priority: _labPriority,
+          priority: labPriority,
           tests: List.from(_selectedLabTests),
           clinicalNotes: _labNotesController.text.trim().isEmpty
               ? null
@@ -2607,8 +2692,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         break;
 
       case ActionCategory.radiology:
+        final imagingPriority = _imagingPriority;
+        final modality = _imagingModality;
+        if (imagingPriority == null) {
+          _missing('Choose the priority of the imaging request.');
+          return;
+        }
+        if (modality == null) {
+          _missing('Choose the imaging modality.');
+          return;
+        }
         if (_imagingBodySiteController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Body site is required for imaging');
+          _missing('Choose or type the body site to image.');
           return;
         }
         newAction = RadiologyActionOrder(
@@ -2620,8 +2715,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          priority: _imagingPriority,
-          modality: _imagingModality,
+          priority: imagingPriority,
+          modality: modality,
           bodySite: _imagingBodySiteController.text.trim(),
           clinicalIndication: _imagingIndicationController.text.trim().isEmpty
               ? null
@@ -2646,6 +2741,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           AppToast.snackbar('Validation Error', 'Procedure name is required');
           return;
         }
+        final procPriority = _procPriority;
+        if (procPriority == null) {
+          _missing('Choose the priority of the procedure.');
+          return;
+        }
         newAction = ProcedureActionOrder(
           id: '',
           patientId: widget.patientId,
@@ -2655,7 +2755,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          priority: _procPriority,
+          priority: procPriority,
           procedureName: _procNameController.text.trim(),
           indication: _procIndicationController.text.trim().isEmpty
               ? null
@@ -2671,6 +2771,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           AppToast.snackbar('Validation Error', 'Intervention name is required');
           return;
         }
+        final bedsidePriority = _bedsidePriority;
+        if (bedsidePriority == null) {
+          _missing('Choose the priority of the bedside intervention.');
+          return;
+        }
         newAction = BedsideActionOrder(
           id: '',
           patientId: widget.patientId,
@@ -2680,7 +2785,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          priority: _bedsidePriority,
+          priority: bedsidePriority,
           interventionName: _bedsideNameController.text.trim(),
           instructions: _bedsideInstructionsController.text.trim().isEmpty
               ? null
@@ -2698,6 +2803,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           );
           return;
         }
+        final consultPriority = _consultPriority;
+        final specialty = _consultSpecialty;
+        if (specialty == null) {
+          _missing('Choose the specialty to consult.');
+          return;
+        }
+        if (consultPriority == null) {
+          _missing('Choose how soon the consult is wanted.');
+          return;
+        }
         newAction = ConsultationActionOrder(
           id: '',
           patientId: widget.patientId,
@@ -2709,10 +2824,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           updatedAt: now,
           // As chosen. It used to be Urgent unless STAT, so a routine
           // consult went to the top of the orders as needing attention.
-          priority: _consultPriority,
-          specialty: _consultSpecialty,
+          priority: consultPriority,
+          specialty: specialty,
           reason: _consultReasonController.text.trim(),
-          urgency: _consultPriority.name,
+          urgency: consultPriority.name,
         );
         _consultReasonController.clear();
         break;
@@ -2720,6 +2835,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.monitoring:
         if (_monParamController.text.trim().isEmpty) {
           AppToast.snackbar('Validation Error', 'Monitoring parameter is required');
+          return;
+        }
+        if (_monFreqController.text.trim().isEmpty) {
+          _missing('Say how often to monitor ${_monParamController.text.trim()}.');
           return;
         }
         newAction = MonitoringActionOrder(
@@ -2814,8 +2933,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.disposition:
         String? text(TextEditingController c) =>
             c.text.trim().isNotEmpty ? c.text.trim() : null;
-        final isReferral =
-            _selectedDisposition == EncounterDisposition.referToHospital;
+        final disposition = _selectedDisposition;
+        if (disposition == null) {
+          _missing('Choose the outcome: discharge, admission, transfer, clinic or referral.');
+          return;
+        }
+        final condition = _dispositionCondition;
+        if (condition == null &&
+            (disposition == EncounterDisposition.dischargeHome ||
+                disposition == EncounterDisposition.leftAgainstMedicalAdvice)) {
+          _missing('Choose the condition the patient is leaving in.');
+          return;
+        }
+        final isReferral = disposition == EncounterDisposition.referToHospital;
         if (isReferral && text(_dispositionHospitalCtrl) == null) {
           AppToast.snackbar(
             'Validation Error',
@@ -2839,34 +2969,41 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ? _dispositionSummaryCtrl.text.trim()
             : null;
 
-        switch (_selectedDisposition) {
+        switch (disposition) {
           case EncounterDisposition.dischargeHome:
           case EncounterDisposition.leftAgainstMedicalAdvice:
           case EncounterDisposition.deceased:
             break;
           case EncounterDisposition.inpatientAdmission:
-            wardNumber =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Inpatient Ward';
-            targetDepartment =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Inpatient Ward';
+            final ward = _dispositionWard?.name ?? _dispositionWardId;
+            if (ward == null) {
+              _missing('Choose the ward to admit to.');
+              return;
+            }
+            final immediate = _dispositionIsImmediate;
+            if (immediate == null) {
+              _missing('Choose whether to admit now or on a later date.');
+              return;
+            }
+            if (!immediate && _dispositionScheduledAdmDate == null) {
+              _missing('Choose the date and time of the admission.');
+              return;
+            }
+            wardNumber = ward;
+            targetDepartment = ward;
             bedNumber = _dispositionBedCtrl.text.trim().isNotEmpty
                 ? _dispositionBedCtrl.text.trim()
                 : null;
-            followUpDate = !_dispositionIsImmediate ? _dispositionScheduledAdmDate : null;
+            followUpDate = !immediate ? _dispositionScheduledAdmDate : null;
             break;
           case EncounterDisposition.internalTransfer:
-            wardNumber =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Target Ward';
-            targetDepartment =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Target Ward';
+            final ward = _dispositionWard?.name ?? _dispositionWardId;
+            if (ward == null) {
+              _missing('Choose the ward or unit to transfer to.');
+              return;
+            }
+            wardNumber = ward;
+            targetDepartment = ward;
             bedNumber = _dispositionBedCtrl.text.trim().isNotEmpty
                 ? _dispositionBedCtrl.text.trim()
                 : null;
@@ -2879,8 +3016,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             transferReason = text(_dispositionReasonCtrl);
             break;
           case EncounterDisposition.scheduleOpd:
-            clinicId = _dispositionClinic?.id;
-            clinicName = _dispositionClinic?.name ?? 'Outpatient Clinic';
+            final clinic = _dispositionClinic;
+            if (clinic == null) {
+              _missing('Choose the clinic for the follow-up visit.');
+              return;
+            }
+            if (_dispositionOpdDate == null) {
+              _missing('Choose the date of the clinic visit.');
+              return;
+            }
+            clinicId = clinic.id;
+            clinicName = clinic.name;
             followUpDate = _dispositionOpdDate;
             if (_dispositionOpdReasonCtrl.text.trim().isNotEmpty) {
               instructions =
@@ -2898,8 +3044,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          disposition: _selectedDisposition,
-          isImmediate: _dispositionIsImmediate,
+          disposition: disposition,
+          isImmediate: disposition == EncounterDisposition.inpatientAdmission
+              ? _dispositionIsImmediate
+              : null,
           isDaycare: _dispositionIsDaycare,
           scheduledDate: followUpDate,
           targetDepartment: targetDepartment,
@@ -2912,8 +3060,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           targetClinicName: clinicName,
           followUpDate: followUpDate,
           instructions: instructions,
-          conditionAtDisposition: _dispositionCondition,
+          conditionAtDisposition: condition,
           dischargeSummary: summary,
+          // Only what was ticked: an unticked item was not confirmed.
           // The visit's prescriptions as lines, then anything else to take.
           takeHomeMedications: () {
             final lines = {..._currentPrescriptionLines(), ..._takeHomeMeds}.toList();
@@ -2946,9 +3095,39 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           );
           return;
         }
-        final leadSurgeon = _surgerySurgeonController.text.trim().isNotEmpty
-            ? _surgerySurgeonController.text.trim()
-            : 'On-Duty Surgeon';
+        final urgency = _surgeryUrgency;
+        if (urgency == null) {
+          _missing('Choose the urgency of the operation.');
+          return;
+        }
+        final region = _surgeryRegion;
+        if (region == null) {
+          _missing('Choose the region being operated on.');
+          return;
+        }
+        final day = _surgeryScheduledDate;
+        if (day == null) {
+          _missing('Choose the day of the operation.');
+          return;
+        }
+        final time = _surgeryIsTimeTBD ? null : _surgeryTime;
+        if (!_surgeryIsTimeTBD && time == null) {
+          _missing('Choose a session or a time for the operation, or queue it.');
+          return;
+        }
+        final leadSurgeon = _surgerySurgeonController.text.trim();
+        if (leadSurgeon.isEmpty) {
+          _missing('Name the lead surgeon, or choose To be assigned.');
+          return;
+        }
+        final specialty = _surgerySpecialtyController.text.trim();
+        final preferredDate = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          time?.hour ?? 0,
+          time?.minute ?? 0,
+        );
         final assistantSurgeon =
             _surgeryAssistantSurgeonController.text.trim().isNotEmpty
             ? _surgeryAssistantSurgeonController.text.trim()
@@ -2977,11 +3156,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           patientId: widget.patientId,
           encounterId: widget.encounterId,
           planId: '',
-          diagnosisId: diagParts.isNotEmpty
-              ? diagParts.first
-              : (widget.activeDiagnoses.isNotEmpty
-                    ? widget.activeDiagnoses.first
-                    : null),
+          // The pre-op diagnosis chosen above; none taken from elsewhere.
+          diagnosisId: diagParts.isNotEmpty ? diagParts.first : null,
           requestedBy: clinicianName,
           requestedById: clinicianId,
           createdAt: now,
@@ -2995,9 +3171,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               patientId: widget.patientId,
               encounterId: widget.encounterId,
               procedureName: procName,
-              anatomicalRegion: AnatomicalRegion.abdomen,
-              laterality: Laterality.na,
-              specialty: 'General Surgery',
+              anatomicalRegion: region,
+              laterality: _lateralityOf(region),
+              specialty: specialty.isEmpty ? null : specialty,
               isPrimary: true,
               surgeonName: leadSurgeon,
               surgeonId: _leadSurgeonId,
@@ -3008,9 +3184,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               updatedAt: now,
             ),
           ],
-          urgency: _surgeryUrgency,
+          urgency: urgency,
           sequence: 0,
-          preferredDate: _surgeryScheduledDate,
+          preferredDate: preferredDate,
           isTimeTBD: _surgeryIsTimeTBD,
           operativeReport: OperativeReport(
             primarySurgeon: leadSurgeon,
@@ -3083,6 +3259,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _toldAboutStaging(note);
   }
 
+  /// The side a limb region names; none for the others.
+  static Laterality _lateralityOf(AnatomicalRegion region) => switch (region) {
+        AnatomicalRegion.upperExtremityLeft || AnatomicalRegion.lowerExtremityLeft => Laterality.left,
+        AnatomicalRegion.upperExtremityRight || AnatomicalRegion.lowerExtremityRight => Laterality.right,
+        _ => Laterality.na,
+      };
+
   Future<void> _savePlan() async {
     // Held from the first await: two quick taps used to save the plan twice,
     // both passing the duplicate check before either was written. Not
@@ -3117,12 +3300,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       if (!await _stageWhatIsFilledIn()) return;
 
       if (_stagedActions.isEmpty) {
-        AppToast.snackbar(
-          'Validation Error',
-          widget.outsidePlan
-              ? 'Select or add at least one order'
-              : 'Please select or add at least one clinical action to the plan',
-        );
+        _nothingToPlace();
         return;
       }
 
@@ -3150,7 +3328,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             staged<RadiologyActionOrder>((a) => a.bodySite == site && a.modality == _imagingModality)) {
           return null;
         }
-        return '$_imagingModality $site';
+        return [?_imagingModality, site].join(' ');
       case ActionCategory.procedure:
         final name = text(_procNameController);
         return name.isEmpty || staged<ProcedureActionOrder>((a) => a.procedureName == name) ? null : name;
@@ -3158,7 +3336,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         final name = text(_bedsideNameController);
         return name.isEmpty ? null : name;
       case ActionCategory.consultation:
-        return text(_consultReasonController).isEmpty ? null : '$_consultSpecialty consultation';
+        return text(_consultReasonController).isEmpty
+            ? null
+            : '${_consultSpecialty == null ? 'A' : ConsultSpecialty.labelFor(_consultSpecialty!)} consultation';
       case ActionCategory.surgery:
         final name = text(_surgeryProcedureController);
         return name.isEmpty || staged<SurgeryActionOrder>((a) => a.procedureName == name) ? null : name;
@@ -3184,16 +3364,28 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
-  /// Adds what is filled in on the section on screen but not added: on its
-  /// own when nothing else is staged, as before; otherwise after asking -
-  /// Save used to leave it out without a word. False when the clinician
-  /// chose to go back.
+  /// Nothing is staged and nothing is filled in: there is no order to save.
+  void _nothingToPlace() => AppToast.snackbar(
+        'Nothing to place',
+        widget.outsidePlan
+            ? 'No order is filled in or added yet.'
+            : 'No order is filled in or added to the plan yet.',
+      );
+
+  /// Adds what the clinician filled in on the section on screen but did not
+  /// add: on its own when nothing else is staged, otherwise after asking -
+  /// Save used to leave it out without a word. Only a section that was
+  /// filled in is added, and never a disposition (it has its own Add). False
+  /// when there is nothing to save, or the clinician chose to go back.
   Future<bool> _stageWhatIsFilledIn() async {
     if (_stagedActions.isEmpty) {
-      if (_selectedCategory == ActionCategory.disposition || _unaddedOrder() != null) {
-        _addCurrentAction();
+      if (_unaddedOrder() == null) {
+        _nothingToPlace();
+        return false;
       }
-      return true;
+      _addCurrentAction();
+      // Not added - something it needs is missing, and the toast says what.
+      return _stagedActions.isNotEmpty;
     }
     final unadded = _unaddedOrder();
     if (unadded == null) return true;
@@ -4867,16 +5059,23 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   /// One priority choice for an order: every level in view, at a size that
   /// reads, the chosen one in its colour. Laboratory and imaging each had
-  /// their own small-print row of the same chips.
+  /// their own small-print row of the same chips. None is chosen until the
+  /// clinician picks one, and the order is not added without it.
   Widget _priorityChoice(
     String keyPrefix,
-    ActionPriority value,
+    ActionPriority? value,
     ValueChanged<ActionPriority> onChanged,
   ) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Priority', style: context.text.label),
+          Text('Priority *', style: context.text.label),
+          if (value == null)
+            Text(
+              'Choose one',
+              key: Key('$keyPrefix-priority-unset'),
+              style: context.text.helper,
+            ),
           const SizedBox(height: AppSpacing.xs),
           Wrap(
             spacing: AppSpacing.sm,
@@ -5191,7 +5390,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             const SizedBox(height: AppSpacing.md),
             // What kind of image: a handful of choices, all in view.
-            Text('Imaging Modality', style: context.text.label),
+            Text('Imaging Modality *', style: context.text.label),
             const SizedBox(height: AppSpacing.xs),
             Wrap(
               spacing: AppSpacing.sm,
@@ -5199,7 +5398,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               children: [
                 for (final m in [
                   ..._imagingModalities,
-                  if (!_imagingModalities.contains(_imagingModality)) _imagingModality,
+                  if (_imagingModality != null && !_imagingModalities.contains(_imagingModality))
+                    _imagingModality!,
                 ])
                   ChoiceChip(
                     key: Key('imaging-modality-$m'),
@@ -5460,9 +5660,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             const SizedBox(height: AppSpacing.md),
             DropdownButtonFormField<String>(
               key: const Key('consult-specialty'),
+              // Follows the state, as an edited consult's must.
+              // ignore: deprecated_member_use
               value: _consultSpecialty,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Specialty'),
+              hint: const Text('Choose the specialty'),
+              decoration: const InputDecoration(labelText: 'Specialty *'),
               // The wire value is what a discipline portal filters on, so
               // this dropdown is deliberately the only thing that writes one.
               // A specialty loaded from an older order that the catalogue has
@@ -5490,16 +5693,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     child: Text(s.displayName),
                   ),
                 ),
-                if (!ConsultSpecialty.all
+                if (_consultSpecialty != null &&
+                    !ConsultSpecialty.all
                         .any((s) => s.wire == _consultSpecialty) &&
                     !_consultTeams().any((t) => t.wire == _consultSpecialty))
                   DropdownMenuItem(
                     value: _consultSpecialty,
                     child:
-                        Text(ConsultSpecialty.labelFor(_consultSpecialty)),
+                        Text(ConsultSpecialty.labelFor(_consultSpecialty!)),
                   ),
               ],
-              onChanged: (v) => setState(() => _consultSpecialty = v!),
+              onChanged: (v) => setState(() => _consultSpecialty = v),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
@@ -5571,62 +5775,30 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ? _surgeryRoom
             : 'TBD';
 
-        // Gather all encounter & patient active diagnoses for multi-selection
-        final Set<String> allActiveDiags = {};
-        for (final d in widget.activeDiagnoses) {
-          if (d.trim().isNotEmpty) allActiveDiags.add(d.trim());
-        }
-        for (final d in _streamDiagnoses) {
-          if (d.trim().isNotEmpty) allActiveDiags.add(d.trim());
-        }
-        if (Get.isRegistered<DiagnosisController>()) {
-          final dxCtrl = Get.find<DiagnosisController>();
-          for (final d in dxCtrl.activeDiagnoses) {
-            if (d.diagnosisName.trim().isNotEmpty)
-              allActiveDiags.add(d.diagnosisName.trim());
-          }
-          for (final d in dxCtrl.encounterDiagnoses) {
-            if (d.diagnosisName.trim().isNotEmpty)
-              allActiveDiags.add(d.diagnosisName.trim());
-          }
-          for (final d in dxCtrl.patientChronicProblems) {
-            if (d.diagnosisName.trim().isNotEmpty)
-              allActiveDiags.add(d.diagnosisName.trim());
-          }
-        }
-        if (Get.isRegistered<PatientController>()) {
-          for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
-            if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
-              if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
-                allActiveDiags.add(e.diagnosis!.diagnosisName.trim());
-              }
-            }
-          }
-        }
-        final List<String> availableDiagnoses = allActiveDiags.toList();
+        // The encounter's diagnoses and the patient's chronic problems, to
+        // choose the pre-op diagnoses from. Only this encounter's own are
+        // ticked to start with.
+        final diagnoses = _diagnoses();
+        final List<String> availableDiagnoses = diagnoses.offered;
         if (!_hasInitialSurgeryDiagnosisPopulated &&
-            availableDiagnoses.isNotEmpty) {
+            diagnoses.encounter.isNotEmpty) {
           // Runs during build: pre-select, but not as the clinician's edit.
           _autoFill(() {
-            _selectedSurgeryDiagnoses.addAll(availableDiagnoses);
+            _selectedSurgeryDiagnoses.addAll(diagnoses.encounter);
             _hasInitialSurgeryDiagnosisPopulated = true;
           });
         }
 
         bool atSession(int hour) =>
             !_surgeryIsTimeTBD &&
-            _surgeryScheduledDate.hour == hour &&
-            _surgeryScheduledDate.minute == 0;
-        final customTime = !_surgeryIsTimeTBD && !atSession(8) && !atSession(16);
+            _surgeryTime == TimeOfDay(hour: hour, minute: 0);
+        final customTime = !_surgeryIsTimeTBD &&
+            _surgeryTime != null &&
+            !atSession(8) &&
+            !atSession(16);
         void setSession(int hour, int minute) => setState(() {
               _surgeryIsTimeTBD = false;
-              _surgeryScheduledDate = DateTime(
-                _surgeryScheduledDate.year,
-                _surgeryScheduledDate.month,
-                _surgeryScheduledDate.day,
-                hour,
-                minute,
-              );
+              _surgeryTime = TimeOfDay(hour: hour, minute: minute);
             });
         final accent = context.colors.accent;
         ChoiceChip choice({
@@ -5662,7 +5834,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _formGroup('Urgency', first: true, [
+            _formGroup('Urgency *', first: true, [
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
@@ -5691,8 +5863,37 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 hint: 'Pick a common procedure or type one',
                 options: _commonSurgicalProcedures,
               ),
+              const SizedBox(height: AppSpacing.md),
+              _fieldsSideBySide(
+                DropdownButtonFormField<AnatomicalRegion>(
+                  key: const Key('surgery-region'),
+                  // Follows the state, as an edited operation's must.
+                  // ignore: deprecated_member_use
+                  value: _surgeryRegion,
+                  isExpanded: true,
+                  hint: const Text('Choose the region'),
+                  decoration: const InputDecoration(labelText: 'Region *'),
+                  items: [
+                    for (final r in AnatomicalRegion.values)
+                      DropdownMenuItem(
+                        value: r,
+                        child: Text(r.label, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (r) => setState(() => _surgeryRegion = r),
+                ),
+                _suggestingField(
+                  fieldKey: const Key('surgery-specialty'),
+                  optionKeyPrefix: 'surgery-specialty',
+                  controller: _surgerySpecialtyController,
+                  focusNode: _surgerySpecialtyFocus,
+                  label: 'Specialty',
+                  hint: 'The operating team, if known',
+                  options: _surgicalSpecialtyOptions(),
+                ),
+              ),
             ]),
-            _formGroup('When and where', [
+            _formGroup('When and where *', [
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
@@ -5715,13 +5916,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     key: const Key('surgery-session-custom'),
                     icon: LucideIcons.clock,
                     label: customTime
-                        ? 'At ${DateFormat('HH:mm').format(_surgeryScheduledDate)}'
+                        ? 'At ${_surgeryTime!.format(context)}'
                         : 'Another time…',
                     selected: customTime,
                     onSelected: () async {
                       final picked = await showTimePicker(
                         context: context,
-                        initialTime: TimeOfDay.fromDateTime(_surgeryScheduledDate),
+                        initialTime: _surgeryTime ?? TimeOfDay.now(),
                       );
                       if (picked != null && mounted) setSession(picked.hour, picked.minute);
                     },
@@ -5731,7 +5932,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     icon: LucideIcons.listOrdered,
                     label: 'Queue (time to be set)',
                     selected: _surgeryIsTimeTBD,
-                    onSelected: () => setState(() => _surgeryIsTimeTBD = true),
+                    onSelected: () => setState(() {
+                      _surgeryIsTimeTBD = true;
+                      _surgeryTime = null;
+                    }),
                   ),
                 ],
               ),
@@ -5743,11 +5947,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   borderRadius: AppRadius.inputAll,
                   child: InputDecorator(
                     decoration: const InputDecoration(
-                      labelText: 'Date',
+                      labelText: 'Date *',
                       prefixIcon: Icon(LucideIcons.calendarDays, size: AppDimensions.iconMd),
                       suffixIcon: Icon(LucideIcons.calendarSearch, size: AppDimensions.iconSm),
                     ),
-                    child: Text(DateFormat('EEE, MMM d, yyyy').format(_surgeryScheduledDate)),
+                    child: Text(
+                      _surgeryScheduledDate == null
+                          ? 'Choose the day'
+                          : DateFormat('EEE, MMM d, yyyy').format(_surgeryScheduledDate!),
+                      style: _surgeryScheduledDate == null
+                          ? context.text.body.copyWith(color: context.colors.textFaint)
+                          : null,
+                    ),
                   ),
                 ),
                 DropdownButtonFormField<String>(
@@ -5768,9 +5979,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 TextField(
                   key: const Key('surgery-surgeon'),
                   controller: _surgerySurgeonController,
-                  onChanged: (_) => _leadSurgeonId = null,
+                  onChanged: (_) => setState(() => _leadSurgeonId = null),
                   decoration: const InputDecoration(
-                    labelText: 'Lead surgeon',
+                    labelText: 'Lead surgeon *',
                     hintText: 'On-Duty Surgeon, or a name',
                     prefixIcon: Icon(LucideIcons.userCheck, size: AppDimensions.iconMd),
                   ),
@@ -5812,8 +6023,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     key: const Key('surgery-surgeon-tbd'),
                     icon: LucideIcons.clock,
                     label: 'To be assigned',
-                    selected: _surgerySurgeonController.text == 'TBD' ||
-                        _surgerySurgeonController.text.isEmpty,
+                    selected: _surgerySurgeonController.text == 'TBD',
                     onSelected: () => setState(() {
                       _surgerySurgeonController.text = 'TBD';
                       _leadSurgeonId = null;
@@ -6240,11 +6450,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     void chooseOutcome(EncounterDisposition outcome) => setState(() {
           _selectedDisposition = outcome;
           _autoSelectDispositionPlan();
-          if (outcome == EncounterDisposition.scheduleOpd &&
-              _dispositionClinic == null &&
-              clinics.isNotEmpty) {
-            _dispositionClinic = clinics.first;
-          }
+          // The clinic is chosen, not the first on the list.
           if ((outcome == EncounterDisposition.inpatientAdmission ||
                   outcome == EncounterDisposition.internalTransfer) &&
               _dispositionWard == null &&
@@ -6319,7 +6525,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               child: Text(chosen.$4, style: context.text.bodySmall),
             ),
         ]),
-        _formGroup('Condition at disposition', [
+        _formGroup(
+            _selectedDisposition == EncounterDisposition.dischargeHome ||
+                    _selectedDisposition == EncounterDisposition.leftAgainstMedicalAdvice
+                ? 'Condition at disposition *'
+                : 'Condition at disposition', [
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
@@ -6469,8 +6679,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 // ignore: deprecated_member_use
                 value: kReferralTransportModes.contains(_dispositionTransportMode)
                     ? _dispositionTransportMode
-                    : kReferralTransportModes.first,
+                    : null,
                 isExpanded: true,
+                hint: const Text('Choose'),
                 decoration: const InputDecoration(labelText: 'Transport Mode'),
                 items: [
                   for (final mode in kReferralTransportModes)
@@ -6479,16 +6690,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       child: Text(mode, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (val) =>
-                    setState(() => _dispositionTransportMode = val ?? 'ICRC Ambulance'),
+                onChanged: (val) => setState(() => _dispositionTransportMode = val),
               ),
               DropdownButtonFormField<String>(
                 key: const Key('disposition-escort'),
                 // ignore: deprecated_member_use
                 value: kReferralEscorts.contains(_dispositionEscort)
                     ? _dispositionEscort
-                    : kReferralEscorts.first,
+                    : null,
                 isExpanded: true,
+                hint: const Text('Choose'),
                 decoration: const InputDecoration(labelText: 'Medical Escort'),
                 items: [
                   for (final escort in kReferralEscorts)
@@ -6497,7 +6708,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       child: Text(escort, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (val) => setState(() => _dispositionEscort = val ?? 'Paramedic'),
+                onChanged: (val) => setState(() => _dispositionEscort = val),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -6527,6 +6738,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 // ignore: deprecated_member_use
                 value: _dispositionClinic,
                 isExpanded: true,
+                hint: const Text('Choose the clinic'),
                 decoration: const InputDecoration(labelText: 'Target OPD Clinic *'),
                 items: [
                   for (final c in clinics)
@@ -6542,7 +6754,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   final picked = await showBoardDateTimePicker(
                     context: context,
                     pickerType: DateTimePickerType.date,
-                    initialDate: _dispositionOpdDate,
+                    initialDate: _dispositionOpdDate ?? DateTime.now(),
                   );
                   if (picked != null && mounted) {
                     setState(() => _dispositionOpdDate = picked);
@@ -6554,7 +6766,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     labelText: 'Follow-up Date *',
                     prefixIcon: Icon(LucideIcons.calendar, size: AppDimensions.iconMd),
                   ),
-                  child: Text(DateFormat('EEE d MMM yyyy').format(_dispositionOpdDate)),
+                  child: _dispositionOpdDate == null
+                      ? Text('Choose the date', style: context.text.body.copyWith(color: context.colors.textFaint))
+                      : Text(DateFormat('EEE d MMM yyyy').format(_dispositionOpdDate!)),
                 ),
               ),
             ),
@@ -6570,21 +6784,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ])
         else if (_selectedDisposition == EncounterDisposition.inpatientAdmission)
           _formGroup('Admission', [
-            AppTabBar<bool>(
-              selectedValue: _dispositionIsImmediate,
-              items: const [
-                AppTabItem<bool>(
-                  value: true,
-                  label: 'Admit Now (Immediate)',
-                  icon: LucideIcons.bedSingle,
-                ),
-                AppTabItem<bool>(
-                  value: false,
-                  label: 'Schedule for Later Date',
-                  icon: LucideIcons.calendarDays,
-                ),
+            // Now or later is chosen: a segmented control always shows
+            // one of its sides picked.
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final (now, label, icon) in const [
+                  (true, 'Admit Now (Immediate)', LucideIcons.bedSingle),
+                  (false, 'Schedule for Later Date', LucideIcons.calendarDays),
+                ])
+                  ChoiceChip(
+                    key: Key(now ? 'disposition-admit-now' : 'disposition-admit-later'),
+                    avatar: Icon(icon, size: AppDimensions.iconSm),
+                    label: Text(label),
+                    selected: _dispositionIsImmediate == now,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _dispositionIsImmediate = now),
+                  ),
               ],
-              onSelected: (val) => setState(() => _dispositionIsImmediate = val),
             ),
             const SizedBox(height: AppSpacing.sm),
             // A list tile paints its ink on the Material behind it.
@@ -6599,14 +6817,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 contentPadding: EdgeInsets.zero,
               ),
             ),
-            if (!_dispositionIsImmediate) ...[
+            if (_dispositionIsImmediate == false) ...[
               const SizedBox(height: AppSpacing.sm),
               InkWell(
                 onTap: () async {
                   final picked = await showBoardDateTimePicker(
                     context: context,
                     pickerType: DateTimePickerType.datetime,
-                    initialDate: _dispositionScheduledAdmDate,
+                    initialDate: _dispositionScheduledAdmDate ?? DateTime.now(),
                   );
                   if (picked != null && mounted) {
                     setState(() => _dispositionScheduledAdmDate = picked);
@@ -6618,9 +6836,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     labelText: 'Scheduled Admission Date & Time *',
                     prefixIcon: Icon(LucideIcons.calendarCheck, size: AppDimensions.iconMd),
                   ),
-                  child: Text(
-                    DateFormat('EEE d MMM yyyy • HH:mm').format(_dispositionScheduledAdmDate),
-                  ),
+                  child: _dispositionScheduledAdmDate == null
+                      ? Text('Choose the date and time', style: context.text.body.copyWith(color: context.colors.textFaint))
+                      : Text(DateFormat('EEE d MMM yyyy • HH:mm').format(_dispositionScheduledAdmDate!)),
                 ),
               ),
             ],
