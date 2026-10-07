@@ -5972,7 +5972,12 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('This patient is already on the register.');
     }
     final id = episode.id.isEmpty ? _mockId('episode') : episode.id;
-    _moduleEpisodes.add(_storedEpisode(episode, id));
+    // As module_episodes_guard: enrolled without one, the register's own.
+    final withCoordinator = episode.coordinatorId == null
+        ? episode.copyWith(
+            coordinatorId: episode.module.definition.registerCoordinatorId)
+        : episode;
+    _moduleEpisodes.add(_storedEpisode(withCoordinator, id));
     return id;
   }
 

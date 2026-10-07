@@ -8,12 +8,81 @@ import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/module_episode.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'orthopaedics/orthopaedics_dialogs.dart' show OrthoChoiceGroup;
 
 final _day = DateFormat('d MMM yyyy');
+
+/// Who may coordinate a register entry: active staff who may write one
+/// (module_episodes_guard refuses anyone inactive).
+List<UserProfile> registerCoordinatorCandidates() {
+  if (!Get.isRegistered<AuthController>()) return const [];
+  final auth = Get.find<AuthController>();
+  bool writes(UserProfile u) {
+    final role = auth.rolesMap[u.role];
+    return role != null &&
+        (role.hasPermission(AppPermissions.recordVitals) ||
+            role.hasPermission(AppPermissions.enterProgressNote));
+  }
+
+  return auth.userCache.values.where((u) => u.isActive && writes(u)).toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+}
+
+/// [id]'s name, for a coordinator who may since have left.
+String coordinatorName(String id) => Get.isRegistered<AuthController>()
+    ? Get.find<AuthController>().getUserName(id, fallback: 'Unknown staff')
+    : 'Unknown staff';
+
+/// Picks a register's coordinator - for one entry, or the register's usual
+/// one in Settings. A coordinator no longer on the list (they have left) is
+/// kept as an option, so opening the form does not quietly drop them.
+class CoordinatorField extends StatelessWidget {
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final String label;
+  final String? helper;
+  final Key fieldKey;
+
+  const CoordinatorField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.label = 'Coordinator',
+    this.helper,
+    this.fieldKey = const Key('module-episode-coordinator'),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final candidates = registerCoordinatorCandidates();
+    final current = value;
+    return DropdownButtonFormField<String?>(
+      key: fieldKey,
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helper,
+        helperMaxLines: 2,
+      ),
+      items: [
+        const DropdownMenuItem<String?>(value: null, child: Text('Nobody named')),
+        for (final u in candidates)
+          DropdownMenuItem<String?>(value: u.uid, child: Text(u.name)),
+        if (current != null && !candidates.any((u) => u.uid == current))
+          DropdownMenuItem<String?>(
+            value: current,
+            child: Text('${coordinatorName(current)} (no longer active)'),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+  }
+}
 
 /// The patient's entry on a composed module's register (20261208200000):
 /// where they stand, when they are next due, and why they were enrolled -
@@ -179,6 +248,12 @@ class _EpisodeFacts extends StatelessWidget {
               : '${_day.format(episode.nextDue!)}${overdue ? ' (overdue)' : ''}',
           color: overdue ? context.colors.dangerStrong : null,
         ),
+        fact(
+          'Coordinator',
+          episode.coordinatorId == null
+              ? 'Nobody named'
+              : coordinatorName(episode.coordinatorId!),
+        ),
         if (episode.enrolledFor?.isNotEmpty ?? false)
           fact('Enrolled for', episode.enrolledFor!),
         fact('On the register since', _day.format(episode.createdAt)),
@@ -231,6 +306,11 @@ class _ModuleEpisodeDialogState extends State<ModuleEpisodeDialog> {
   late DateTime? _nextDue = widget.existing?.nextDue;
   late ModuleEpisodeStatus _status =
       widget.existing?.status ?? ModuleEpisodeStatus.active;
+
+  /// The register's usual coordinator, for someone just being enrolled.
+  late String? _coordinator = widget.existing == null
+      ? widget.module.definition.registerCoordinatorId
+      : widget.existing!.coordinatorId;
   late final _enrolledFor =
       TextEditingController(text: widget.existing?.enrolledFor);
   late final _notes = TextEditingController(text: widget.existing?.notes);
@@ -274,6 +354,8 @@ class _ModuleEpisodeDialogState extends State<ModuleEpisodeDialog> {
       clearNextDue: _nextDue == null,
       enrolledFor: text(_enrolledFor),
       notes: text(_notes),
+      coordinatorId: _coordinator,
+      clearCoordinator: _coordinator == null,
     ));
   }
 
@@ -326,6 +408,12 @@ class _ModuleEpisodeDialogState extends State<ModuleEpisodeDialog> {
             ),
             const SizedBox(height: AppSpacing.md),
           ],
+          CoordinatorField(
+            value: _coordinator,
+            onChanged: (v) => setState(() => _coordinator = v),
+            helper: 'Who follows this patient up: an overdue review is theirs.',
+          ),
+          const SizedBox(height: AppSpacing.md),
           Text('Next due', style: context.text.label),
           const SizedBox(height: AppSpacing.xs),
           Wrap(

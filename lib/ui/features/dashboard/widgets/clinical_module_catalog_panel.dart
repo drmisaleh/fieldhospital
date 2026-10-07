@@ -12,6 +12,7 @@ import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/module_register_card.dart' show CoordinatorField;
 import 'care_unit_config_panels.dart' show careUnitPalette;
 
 /// Settings panel for the clinical module catalogue (`clinical_modules`):
@@ -410,6 +411,7 @@ class _ClinicalModuleEditorDialogState
   };
   late final Set<Gender> _genders = {...?_existing?.genders};
   late bool _keepsRegister = _existing?.keepsRegister ?? false;
+  late String? _registerCoordinator = _existing?.registerCoordinatorId;
   late final _phases = TextEditingController(
       text: (_existing?.registerPhases ?? const []).join(', '));
 
@@ -485,6 +487,10 @@ class _ClinicalModuleEditorDialogState
       sortOrder: int.tryParse(_sortOrder.text.trim()) ?? base.sortOrder,
       keepsRegister: _mayKeepRegister && _keepsRegister,
       registerPhases: _mayKeepRegister && _keepsRegister ? _phaseList : const [],
+      registerCoordinatorId:
+          _mayKeepRegister && _keepsRegister ? _registerCoordinator : null,
+      clearRegisterCoordinator:
+          !(_mayKeepRegister && _keepsRegister) || _registerCoordinator == null,
     );
     final ok = await _ctrl.saveClinicalModule(record, isNew: _isNew);
     if (!mounted) return;
@@ -649,6 +655,17 @@ class _ClinicalModuleEditorDialogState
                   ),
                   textCapitalization: TextCapitalization.sentences,
                 ),
+              if (_keepsRegister) ...[
+                const SizedBox(height: AppSpacing.field),
+                CoordinatorField(
+                  fieldKey: const Key('clinical-module-register-coordinator'),
+                  label: 'Usual coordinator',
+                  helper: 'Named on each patient put on the register, unless '
+                      'someone else is chosen.',
+                  value: _registerCoordinator,
+                  onChanged: (v) => setState(() => _registerCoordinator = v),
+                ),
+              ],
             ],
             const SizedBox(height: AppSpacing.lg),
             Text('Icon', style: context.text.label),

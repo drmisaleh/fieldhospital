@@ -38,6 +38,10 @@ class ClinicalModuleRecord {
   /// phases in order (20261208200000). Never a built-in one.
   final bool keepsRegister;
   final List<String> registerPhases;
+
+  /// Who usually coordinates the register; an entry enrolled without a
+  /// coordinator takes them (20261210200000).
+  final String? registerCoordinatorId;
   final DateTime? createdAt;
   final List<MasterDataAuditEvent> history;
 
@@ -54,6 +58,7 @@ class ClinicalModuleRecord {
     this.sortOrder = 0,
     this.keepsRegister = false,
     this.registerPhases = const [],
+    this.registerCoordinatorId,
     this.createdAt,
     this.history = const [],
   });
@@ -69,6 +74,8 @@ class ClinicalModuleRecord {
     int? sortOrder,
     bool? keepsRegister,
     List<String>? registerPhases,
+    String? registerCoordinatorId,
+    bool clearRegisterCoordinator = false,
     List<MasterDataAuditEvent>? history,
     bool clearIcon = false,
     bool clearColor = false,
@@ -86,6 +93,9 @@ class ClinicalModuleRecord {
       sortOrder: sortOrder ?? this.sortOrder,
       keepsRegister: keepsRegister ?? this.keepsRegister,
       registerPhases: registerPhases ?? this.registerPhases,
+      registerCoordinatorId: clearRegisterCoordinator
+          ? null
+          : (registerCoordinatorId ?? this.registerCoordinatorId),
       createdAt: createdAt,
       history: history ?? this.history,
     );
@@ -113,6 +123,7 @@ class ClinicalModuleRecord {
       'sortOrder': sortOrder,
       'keepsRegister': keepsRegister,
       'registerPhases': registerPhases,
+      'registerCoordinatorId': registerCoordinatorId,
       'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
     };
@@ -151,6 +162,9 @@ class ClinicalModuleRecord {
           for (final p in raw)
             if (p != null && p.toString().trim().isNotEmpty) p.toString(),
       ],
+      registerCoordinatorId:
+          (map['registerCoordinatorId'] ?? map['register_coordinator_id'])
+              ?.toString(),
       createdAt:
           AppDateTimeUtils.parseToLocal(map['createdAt'] ?? map['created_at']),
       history: rawHistory is List

@@ -94,6 +94,11 @@ void main() {
       expect(back.module, _chronicModule);
       expect(back.phase, 'Controlled');
       expect(back.nextDue, DateTime(2026, 11, 4));
+      expect(
+          ModuleEpisode.fromMap(
+                  e.copyWith(coordinatorId: 'n1').toMap(), docId: 'm1')
+              .coordinatorId,
+          'n1');
       expect(e.toMap()['nextDue'], '2026-11-04',
           reason: 'a date, not a moment: no time zone to shift it a day');
     });
@@ -122,6 +127,17 @@ void main() {
     test('holds one open entry per patient per module', () async {
       await db.addModuleEpisode(_entry());
       expect(() => db.addModuleEpisode(_entry()), throwsStateError);
+    });
+
+    test("an entry enrolled without a coordinator takes the register's",
+        () async {
+      ClinicalModuleCatalog.load([
+        _chronic.copyWith(registerCoordinatorId: 'n1'),
+        _gynae,
+      ]);
+      await db.addModuleEpisode(_entry());
+      expect((await db.getOpenModuleEpisodesStream().first).single.coordinatorId,
+          'n1');
     });
 
     test('refuses a module that keeps none', () async {
@@ -191,8 +207,12 @@ void main() {
         email: 'd@x.org',
         role: 'doctor',
       );
+      auth.userCache['u1'] = auth.user.value!;
+      auth.userCache['n1'] = UserProfile(
+          uid: 'n1', name: 'Nurse Amal', email: 'n@x.org', role: 'nurse');
       await tester.runAsync(() async {
-        await db.addClinicalModule(_chronic);
+        await db.addClinicalModule(
+            _chronic.copyWith(registerCoordinatorId: 'n1'));
         await db.addPatient(_patient);
         // Seeded before the controller listens: its streams open on it.
         ClinicalModuleCatalog.load([_chronic]);
@@ -240,6 +260,9 @@ void main() {
       final stored =
           (await tester.runAsync(() => db.getOpenModuleEpisodesStream().first))!;
       expect(stored.single.phase, 'Newly diagnosed');
+      expect(stored.single.coordinatorId, 'n1',
+          reason: "the register's usual coordinator is preselected");
+      expect(find.textContaining('Nurse Amal'), findsOneWidget);
       expect(stored.single.encounterId, 'e1');
       expect(find.textContaining('Type 2 diabetes, HbA1c 9.4%'), findsOneWidget);
       expect(find.byKey(const Key('module-register-enrol')), findsNothing);
@@ -313,6 +336,7 @@ void main() {
           id: 'm2',
           patientId: second.id,
           module: _chronicModule,
+          coordinatorId: 'u1',
           nextDue: now.add(const Duration(days: 20)),
           createdAt: _t0,
         ));
@@ -342,6 +366,15 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'Not controlled'));
       await tester.pump();
       expect(find.text('Seen Last Month'), findsNothing);
+
+      // Back to every phase, then only the signed-in doctor's own patients.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All phases'));
+      await tester.pump();
+      expect(find.text('My patients (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pathways-register-mine')));
+      await tester.pump();
+      expect(find.text('Seen Last Month'), findsOneWidget);
+      expect(find.text('Followed Patient'), findsNothing);
     });
   });
 }

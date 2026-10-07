@@ -43,6 +43,10 @@ class ModuleEpisode {
   /// The day the patient is next due; null when nothing is booked.
   final DateTime? nextDue;
   final String? enrolledFor;
+
+  /// The member of staff coordinating this entry: who an overdue review is
+  /// for (20261210200000). Null when nobody is named.
+  final String? coordinatorId;
   final String? closureReason;
   final String? outcome;
   final String? notes;
@@ -60,6 +64,7 @@ class ModuleEpisode {
     this.phase,
     this.nextDue,
     this.enrolledFor,
+    this.coordinatorId,
     this.closureReason,
     this.outcome,
     this.notes,
@@ -84,11 +89,13 @@ class ModuleEpisode {
     String? phase,
     DateTime? nextDue,
     String? enrolledFor,
+    String? coordinatorId,
     String? closureReason,
     String? outcome,
     String? notes,
     bool clearPhase = false,
     bool clearNextDue = false,
+    bool clearCoordinator = false,
   }) {
     return ModuleEpisode(
       id: id,
@@ -99,6 +106,8 @@ class ModuleEpisode {
       phase: clearPhase ? null : (phase ?? this.phase),
       nextDue: clearNextDue ? null : (nextDue ?? this.nextDue),
       enrolledFor: enrolledFor ?? this.enrolledFor,
+      coordinatorId:
+          clearCoordinator ? null : (coordinatorId ?? this.coordinatorId),
       closureReason: closureReason ?? this.closureReason,
       outcome: outcome ?? this.outcome,
       notes: notes ?? this.notes,
@@ -125,6 +134,7 @@ class ModuleEpisode {
         'phase': phase,
         'nextDue': _day(nextDue),
         'enrolledFor': enrolledFor,
+        'coordinatorId': coordinatorId,
         'closureReason': closureReason,
         'outcome': outcome,
         'notes': notes,
@@ -144,6 +154,8 @@ class ModuleEpisode {
       // A date, not a moment: read as the local day it names.
       nextDue: rawDue == null ? null : DateTime.tryParse(rawDue.toString()),
       enrolledFor: (map['enrolledFor'] ?? map['enrolled_for'])?.toString(),
+      coordinatorId:
+          (map['coordinatorId'] ?? map['coordinator_id'])?.toString(),
       closureReason:
           (map['closureReason'] ?? map['closure_reason'])?.toString(),
       outcome: map['outcome']?.toString(),

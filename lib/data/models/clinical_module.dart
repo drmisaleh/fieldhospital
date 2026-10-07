@@ -314,6 +314,9 @@ class ClinicalModuleDefinition {
   /// The register's phases, in order; empty when it has none.
   final List<String> registerPhases;
 
+  /// Who usually coordinates the register, or null.
+  final String? registerCoordinatorId;
+
   /// Whether to offer this module unprompted. Advisory only, and never asked
   /// once the chart has made an explicit choice of its own.
   final bool Function(Patient patient, ModuleSuggestionContext context)
@@ -335,6 +338,7 @@ class ClinicalModuleDefinition {
     this.sortOrder = 0,
     this.keepsRegister = false,
     this.registerPhases = const [],
+    this.registerCoordinatorId,
     required this.suggestsFor,
   });
 
@@ -536,6 +540,7 @@ abstract final class ClinicalModuleCatalog {
           (ClinicalModule.builtIns.indexOf(module) + 1) * 10,
       keepsRegister: spec == null && (row?.keepsRegister ?? false),
       registerPhases: spec == null ? (row?.registerPhases ?? const []) : const [],
+      registerCoordinatorId: spec == null ? row?.registerCoordinatorId : null,
       suggestsFor: spec?.suggestsFor ?? _never,
     );
   }

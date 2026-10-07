@@ -16,7 +16,9 @@ import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/mhpss_episode.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/module_register_card.dart' show coordinatorName;
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 
@@ -70,6 +72,13 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
   /// The composed module whose register is shown, and its phase filter.
   ClinicalModule? _registerModule;
   String? _registerPhase;
+
+  /// Only the entries the signed-in user coordinates.
+  bool _registerMine = false;
+
+  String? get _me => Get.isRegistered<AuthController>()
+      ? Get.find<AuthController>().user.value?.uid
+      : null;
   StomaStatus? _stomaPhase;
   StumpStatus? _stumpPhase;
   FractureStatus? _fracturePhase;
@@ -477,8 +486,11 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
     final all = patientCtrl.openModuleEpisodes
         .where((e) => e.module == module)
         .toList();
+    final me = _me;
+    final mine = all.where((e) => me != null && e.coordinatorId == me).length;
     final rows = all
         .where((e) => _registerPhase == null || e.phase == _registerPhase)
+        .where((e) => !_registerMine || (me != null && e.coordinatorId == me))
         .where((e) => _matches(_patientFor(e.patientId),
             '${e.phase ?? ''} ${e.enrolledFor ?? ''} ${e.notes ?? ''}'))
         .toList()
@@ -508,20 +520,26 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
         _Tile('Paused', '$paused', LucideIcons.pause, colors.textMuted),
       ]),
       const SizedBox(height: AppSpacing.lg),
-      if (def.registerPhases.isNotEmpty) ...[
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          FilterChip(
+            key: const Key('pathways-register-mine'),
+            label: Text('My patients ($mine)'),
+            selected: _registerMine,
+            onSelected: (on) => setState(() => _registerMine = on),
+          ),
+          if (def.registerPhases.isNotEmpty) ...[
             _phaseChip('All phases', _registerPhase == null,
                 () => _show(() => _registerPhase = null), def.accent),
             for (final p in def.registerPhases)
               _phaseChip(p, _registerPhase == p,
                   () => _show(() => _registerPhase = p), def.accent),
           ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-      ],
+        ],
+      ),
+      const SizedBox(height: AppSpacing.lg),
       if (rows.isEmpty)
         _Empty('Nobody is on the ${def.displayName} register.')
       else
@@ -542,6 +560,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
         title: patient?.name ?? 'Unknown patient',
         subtitle: [
           if (e.enrolledFor?.isNotEmpty ?? false) e.enrolledFor!,
+          e.coordinatorId == null
+              ? 'no coordinator'
+              : 'coordinator ${coordinatorName(e.coordinatorId!)}',
           'on the register since ${_date.format(e.createdAt)}',
         ].join(' · '),
         waitedDays: _daysSince(e.createdAt),

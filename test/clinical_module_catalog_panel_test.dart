@@ -146,6 +146,8 @@ void main() {
   testWidgets('an added module may keep a register, with its phases',
       (tester) async {
     await pump(tester, AppRoles.admin);
+    Get.find<AuthController>().userCache['n1'] = UserProfile(
+        uid: 'n1', name: 'Nurse Amal', email: 'n@x.org', role: 'nurse');
     await tap(tester, find.byKey(const Key('clinical-module-add')));
     await tester.enterText(
         find.byKey(const Key('clinical-module-name')), 'Chronic disease');
@@ -157,12 +159,18 @@ void main() {
     await tester.enterText(
         find.byKey(const Key('clinical-module-register-phases')),
         'Newly diagnosed, Controlled ,, Not controlled');
+    await tester.ensureVisible(
+        find.byKey(const Key('clinical-module-register-coordinator')));
+    await tap(
+        tester, find.byKey(const Key('clinical-module-register-coordinator')));
+    await tap(tester, find.text('Nurse Amal').last);
     await tap(tester, find.byKey(const Key('clinical-module-save')));
 
     final saved = (await tester.runAsync(
             () => db.getClinicalModulesStream().first))!
         .single;
     expect(saved.keepsRegister, isTrue);
+    expect(saved.registerCoordinatorId, 'n1');
     expect(saved.registerPhases,
         ['Newly diagnosed', 'Controlled', 'Not controlled']);
   });
