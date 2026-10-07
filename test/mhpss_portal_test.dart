@@ -225,7 +225,7 @@ void main() {
 
     test('the risk banner renders nothing when there is nothing to show', () {
       final src = File(
-        'lib/ui/features/patient/views/patient_detail_view.dart',
+        'lib/ui/features/patient/widgets/profile/patient_profile_header.dart',
       ).readAsStringSync();
       final banner =
           RegExp(r'class _MhpssRiskBanner.*', dotAll: true).firstMatch(src);

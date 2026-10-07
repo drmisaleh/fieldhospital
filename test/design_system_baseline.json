@@ -374,11 +374,6 @@
     "fontSizes": 18,
     "radii": 9
   },
-  "lib/ui/features/patient/views/patient_detail_view.dart": {
-    "colours": 63,
-    "fontSizes": 32,
-    "radii": 15
-  },
   "lib/ui/features/patient/views/patient_list_view.dart": {
     "colours": 20,
     "fontSizes": 2,

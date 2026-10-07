@@ -48,7 +48,6 @@ void main() {
     'mci/widgets/previous_mci_card.dart': 1, // road traffic incident
     'patient/views/anthropometrics_form_view.dart': 1, // weight
     'patient/views/encounter_form_view.dart': 2, // inpatient, future
-    'patient/views/patient_detail_view.dart': 6, // admission, male
     'patient/views/patient_list_view.dart': 2, // male
     'patient/views/patient_timeline_view.dart': 7, // stays, scheduled
     'patient/views/vitals_form_view.dart': 1, // mild pain
