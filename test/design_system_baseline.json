@@ -178,7 +178,7 @@
     "fontSizes": 3
   },
   "lib/ui/features/dashboard/widgets/er_visit_card.dart": {
-    "colours": 49,
+    "colours": 48,
     "fontSizes": 18,
     "radii": 12
   },
@@ -541,19 +541,14 @@
     "fontSizes": 8,
     "radii": 2
   },
-  "lib/ui/features/patient/widgets/encounter/encounter_compact_metrics_section.dart": {
-    "colours": 55,
-    "fontSizes": 17,
-    "radii": 14
-  },
   "lib/ui/features/patient/widgets/encounter/encounter_detail_shared.dart": {
     "colours": 8,
     "fontSizes": 2
   },
   "lib/ui/features/patient/widgets/encounter/encounter_hero_header.dart": {
-    "colours": 31,
-    "fontSizes": 15,
-    "radii": 8
+    "colours": 20,
+    "fontSizes": 8,
+    "radii": 4
   },
   "lib/ui/features/patient/widgets/encounter/encounter_vitals_section.dart": {
     "colours": 42,
@@ -574,11 +569,6 @@
     "colours": 213,
     "fontSizes": 41,
     "radii": 38
-  },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_arrival_info_card.dart": {
-    "colours": 16,
-    "fontSizes": 4,
-    "radii": 4
   },
   "lib/ui/features/patient/widgets/encounter/overview/encounter_clinical_status_section.dart": {
     "colours": 21,
@@ -614,8 +604,8 @@
     "radii": 28
   },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart": {
-    "colours": 64,
-    "fontSizes": 33,
+    "colours": 63,
+    "fontSizes": 31,
     "radii": 18
   },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_surgical_card.dart": {

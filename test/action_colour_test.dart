@@ -57,9 +57,7 @@ void main() {
     'patient/widgets/diagnosis_management_widget.dart': 1, // link order
     'patient/widgets/encounter/disposition/encounter_discharge_card.dart': 2, // admitted
     'patient/widgets/encounter/disposition/encounter_disposition_tab.dart': 2, // admitted, in progress
-    'patient/widgets/encounter/encounter_compact_metrics_section.dart': 3, // temp, weight, admission
     'patient/widgets/encounter/encounter_vitals_section.dart': 2, // SpO2, weight
-    'patient/widgets/encounter/overview/encounter_arrival_info_card.dart': 1, // referral
     'patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart': 5, // progress note
     'patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart': 3, // imaging pending
     'patient/widgets/encounter/timeline/encounter_surgical_card.dart': 5, // scheduled

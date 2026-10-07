@@ -607,7 +607,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                     final item = filteredEvents[index];
                     final isLast = index == filteredEvents.length - 1;
                     return RepaintBoundary(
-                      key: ValueKey('tl_${item.id}_$index'),
+                      key: ValueKey('tl_${item.id}'),
                       child: _buildUnifiedTimelineItemNode(
                         context,
                         patient,

@@ -396,6 +396,16 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
   String? _boundId;
   int _asked = 0;
 
+  /// Collects a burst of changes into one question. Opening a chart fired
+  /// the orders stream, the responses and the form catalogue at once, and
+  /// each asked checkpoint_forms_due on its own: seven calls for one answer.
+  Timer? _refreshSoon;
+
+  void _scheduleRefresh() {
+    _refreshSoon?.cancel();
+    _refreshSoon = Timer(const Duration(milliseconds: 250), _refresh);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -417,16 +427,16 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
     _formsWorker?.dispose();
     _actionsSub = Get.find<DatabaseService>()
         .getActionsForEncounterStream(id)
-        .listen((_) => _refresh(), onError: (_) {});
+        .listen((_) => _scheduleRefresh(), onError: (_) {});
     _responsesWorker = ever(
       PatientScope.sessionOrFocused(
         context,
       ).selectedEncounterCheckpointResponses,
-      (_) => _refresh(),
+      (_) => _scheduleRefresh(),
     );
     _formsWorker = ever(
       Get.find<PatientController>().checkpointForms,
-      (_) => _refresh(),
+      (_) => _scheduleRefresh(),
     );
     _refresh();
   }
@@ -449,6 +459,7 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
 
   @override
   void dispose() {
+    _refreshSoon?.cancel();
     _actionsSub?.cancel();
     _responsesWorker?.dispose();
     _formsWorker?.dispose();

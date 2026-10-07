@@ -45,6 +45,7 @@ import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
+import 'shared_stream.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
@@ -5646,7 +5647,20 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Stream<List<ClinicalAction>> getActionsForEncounterStream(
     String encounterId,
-  ) {
+  ) =>
+      _encounterActions
+          .putIfAbsent(
+            encounterId,
+            () => SharedReplayStream(() => _openEncounterActions(encounterId)),
+          )
+          .stream;
+
+  /// One shared query per encounter's orders: the chart, its consults,
+  /// consents, checkpoint forms and tabs all read the same rows, and each
+  /// used to open its own copy of the query.
+  final Map<String, SharedReplayStream<List<ClinicalAction>>> _encounterActions = {};
+
+  Stream<List<ClinicalAction>> _openEncounterActions(String encounterId) {
     final actionsStream = _db
         .from('actions')
         .stream(primaryKey: ['id'])
