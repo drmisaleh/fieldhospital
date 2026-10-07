@@ -2701,6 +2701,18 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> cancelOrder(String actionId, String reason) async {
+    try {
+      await _db.rpc('cancel_order', params: {
+        'p_action_id': actionId,
+        'p_reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<String> enterVerbalOrder({
     required String encounterId,
     required ClinicalAction order,

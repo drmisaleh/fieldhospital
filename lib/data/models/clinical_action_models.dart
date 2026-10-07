@@ -322,6 +322,21 @@ abstract class ClinicalAction {
   String? get discontinueReason => _discontinueReason;
   String? _discontinueReason;
 
+  /// Why it was withdrawn, when a lab, imaging study, procedure or consult
+  /// was cancelled before it was done (cancel_order, 20261214200000). Read,
+  /// never written back.
+  String? get cancelReason => _cancelReason;
+  String? _cancelReason;
+
+  /// Closed without being done: cancelled, or discontinued where this kind
+  /// of order does not count that as done - a lab or an imaging study
+  /// stopped before its result. A stopped medication has run, and is not.
+  /// A department's worklist leaves these out.
+  bool get isWithdrawn {
+    final s = status.toLowerCase();
+    return s == 'cancelled' || (s == 'discontinued' && !isCompleted);
+  }
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -2290,6 +2305,7 @@ class SurgeryActionOrder extends ClinicalAction {
   final String? operatingRoomBooking;
   final bool consentObtained;
   final bool isTimeTBD;
+  @override
   final String? cancelReason;
   final String? postponementReason;
   final List<String> attachments;
@@ -3531,5 +3547,6 @@ ClinicalAction parseClinicalActionFromMap(
   action._verbal = VerbalOrder.fromMap(map);
   action._protocol = ProtocolOrder.fromMap(map);
   action._discontinueReason = map['discontinueReason']?.toString();
+  action._cancelReason = map['cancelReason']?.toString();
   return action;
 }

@@ -246,9 +246,13 @@ class OrderRow extends StatelessWidget {
     String? reason,
   }) async {
     final db = Get.find<DatabaseService>();
-    // Cancel withdraws it through discontinue_order, which keeps the reason.
-    if (step.kind == ActionStepKind.discontinue || step.kind == ActionStepKind.cancelOrder) {
+    // Both keep the reason on the order's history.
+    if (step.kind == ActionStepKind.discontinue) {
       await db.discontinueOrder(action.id, reason ?? '');
+      return true;
+    }
+    if (step.kind == ActionStepKind.cancelOrder) {
+      await db.cancelOrder(action.id, reason ?? '');
       return true;
     }
     if (step.kind == ActionStepKind.release) {
@@ -989,11 +993,14 @@ class OrderRow extends StatelessWidget {
               style: text.bodySmall.copyWith(color: muted),
             ),
           ),
-        if (actionStanding(action).isClosed && action.discontinueReason != null)
+        if (actionStanding(action).isClosed &&
+            (action.cancelReason ?? action.discontinueReason) != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
-              'Stopped: ${action.discontinueReason}',
+              action.cancelReason != null
+                  ? 'Cancelled: ${action.cancelReason}'
+                  : 'Stopped: ${action.discontinueReason}',
               key: Key('order-stopped-${action.id}'),
               style: text.bodySmall.copyWith(color: muted),
             ),

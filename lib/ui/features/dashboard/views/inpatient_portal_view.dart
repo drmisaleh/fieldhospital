@@ -2579,10 +2579,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         .where((r) =>
             r.encounterId == admission.id &&
             !r.isCompleted &&
+            !r.isWithdrawn &&
             !isScheduledDraw(r, DateTime.now()))
         .length;
     final pendingRad = patientCtrl.allRadiologyRequests
-        .where((r) => r.encounterId == admission.id && !r.isCompleted)
+        .where((r) => r.encounterId == admission.id && !r.isCompleted && !r.isWithdrawn)
         .length;
 
     // Vitals check

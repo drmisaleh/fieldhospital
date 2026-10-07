@@ -91,6 +91,28 @@ void main() {
     });
   });
 
+  group('cancelled', () {
+    test('a cancelled lab is neither waiting nor done, so the bench never sees it', () {
+      // Cancel on the chart (cancel_order) writes cancelled; a lab withdrawn
+      // before that was stored as discontinued. Both used to sit among the
+      // outstanding, waiting for a specimen nobody would send.
+      final items = build([
+        request('open'),
+        request('cancelled', status: 'cancelled'),
+        request('old-cancel', status: 'discontinued'),
+        request('done', status: 'completed'),
+      ]);
+      expect(ids(items), ['open', 'done']);
+    });
+
+    test('withdrawn is cancelled, or discontinued where that is not done', () {
+      expect(request('a', status: 'cancelled').isWithdrawn, isTrue);
+      expect(request('b', status: 'discontinued').isWithdrawn, isTrue);
+      expect(request('c', status: 'completed').isWithdrawn, isFalse);
+      expect(request('d').isWithdrawn, isFalse);
+    });
+  });
+
   group('ordering', () {
     test('priority outranks request time', () {
       // The defect this worklist exists to fix: a STAT order placed a minute

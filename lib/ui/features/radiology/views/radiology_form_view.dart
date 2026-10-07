@@ -135,8 +135,14 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
     super.dispose();
   }
 
+  /// Cancelled from the chart before it was done: no report is filed on it
+  /// (cancel_order; the database refuses one too).
+  bool get _withdrawn => !isRequestingMode && (existingRequest?.isWithdrawn ?? false);
+
+  String? get _withdrawnReason => existingRequest?.cancelReason ?? existingRequest?.discontinueReason;
+
   Future<void> _submitForm() async {
-    if (_isSaving) return;
+    if (_isSaving || _withdrawn) return;
 
     final patientCtrl = Get.find<PatientController>();
 
@@ -264,7 +270,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
             child: ElevatedButton.icon(
-              onPressed: _isSaving ? null : _submitForm,
+              onPressed: _isSaving || _withdrawn ? null : _submitForm,
               icon: _isSaving
                   ? const SizedBox(
                       width: 16,
@@ -328,21 +334,40 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                           ),
                         ),
                         if (existingRequest != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: existingRequest!.isCompleted ? const Color(0xFF10B981) : Colors.orange,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              existingRequest!.isCompleted ? 'COMPLETED' : 'PENDING',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                            ),
+                          AppBadge(
+                            label: existingRequest!.isCompleted
+                                ? 'Completed'
+                                : (_withdrawn ? 'Cancelled' : 'Pending'),
+                            color: existingRequest!.isCompleted
+                                ? context.colors.success
+                                : (_withdrawn ? context.colors.textMuted : context.colors.warning),
+                            uppercase: true,
                           ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 24),
+                  if (_withdrawn) ...[
+                    AppInset(
+                      key: const Key('radiology-form-cancelled'),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(LucideIcons.ban, size: AppDimensions.iconSm, color: context.colors.textMuted),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              'Cancelled from the chart'
+                              '${_withdrawnReason == null ? '' : ': $_withdrawnReason'}. '
+                              'No report is filed on a cancelled study; the ward places a new request if it is wanted.',
+                              style: context.text.bodySmall.copyWith(color: context.colors.textBody),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
 
                   if (isRequestingMode) ...[
                     // Requesting Mode Card

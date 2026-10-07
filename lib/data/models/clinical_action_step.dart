@@ -69,9 +69,10 @@ enum ActionStepKind {
   stopSeries,
 
   /// A lab, an imaging study, a procedure or a consult not yet done is
-  /// withdrawn with a reason, through discontinue_order, which keeps the
-  /// reason on its history and in its details (discontinueReason). It reads
-  /// as withdrawn, not done, so a plan holding it can be closed.
+  /// withdrawn with a reason, through cancel_order (20261214200000), which
+  /// stores it as cancelled and keeps the reason on its history and in its
+  /// details (cancelReason). It reads as withdrawn, not done, so a plan
+  /// holding it can be closed.
   cancelOrder,
 }
 
@@ -135,9 +136,9 @@ class ActionStep {
   /// The rest of a repeating lab series is cancelled, with a reason.
   static const stopSeries = ActionStep._(ActionStepKind.stopSeries, 'Stop series');
 
-  /// An order not yet done is withdrawn, with a reason (discontinue_order).
+  /// An order not yet done is withdrawn, with a reason (cancel_order).
   static const cancelOrder =
-      ActionStep._(ActionStepKind.cancelOrder, 'Cancel', toStatus: 'discontinued');
+      ActionStep._(ActionStepKind.cancelOrder, 'Cancel', toStatus: 'cancelled');
 
   /// Whether taking the step closes the order - it leaves the pending list
   /// for Completed - so it is asked before it is taken, never one tap:
@@ -384,7 +385,7 @@ bool mayTakeActionStep(
       // The orderer's, as discontinuing is (stop_lab_series).
       return can(AppPermissions.createClinicalPlan);
     case ActionStepKind.cancelOrder:
-      // Whoever may place orders (discontinue_order).
+      // Whoever may place orders (cancel_order).
       return can(AppPermissions.createClinicalPlan);
   }
 }
@@ -498,8 +499,8 @@ const _ongoingStatuses = {
 ActionStanding actionStanding(ClinicalAction action, {DateTime? now}) {
   final status = action.status.toLowerCase();
   if (status == 'cancelled') return ActionStanding.withdrawn;
-  // A procedure or consult withdrawn before it was done (Cancel, through
-  // discontinue_order): their isCompleted counts discontinued as done.
+  // A procedure or consult withdrawn as discontinued, before Cancel wrote
+  // cancelled (20261214200000): their isCompleted counts discontinued as done.
   if (status == 'discontinued' && cancellableCategories.contains(action.actionCategory)) {
     return ActionStanding.withdrawn;
   }

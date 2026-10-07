@@ -133,9 +133,9 @@
     "radii": 5
   },
   "lib/ui/features/dashboard/views/radiology_portal_view.dart": {
-    "colours": 35,
-    "fontSizes": 11,
-    "radii": 14
+    "colours": 33,
+    "fontSizes": 10,
+    "radii": 13
   },
   "lib/ui/features/dashboard/views/results_inbox_view.dart": {
     "fontSizes": 4,
@@ -802,9 +802,9 @@
     "radii": 6
   },
   "lib/ui/features/radiology/views/radiology_form_view.dart": {
-    "colours": 11,
-    "fontSizes": 8,
-    "radii": 5
+    "colours": 10,
+    "fontSizes": 7,
+    "radii": 4
   },
   "lib/ui/features/roster/views/roster_config_view.dart": {
     "colours": 23,

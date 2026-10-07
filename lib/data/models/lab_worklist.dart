@@ -452,8 +452,10 @@ class LabWorklist {
       // A held order - post-op bloods waiting for the patient to arrive - is
       // not the laboratory's work until the ward releases it, nor a timed
       // draw before it comes due, and an outside lab's results, entered
-      // from the chart, never were.
-      for (final r in requests.where((r) => !r.isHeld && !r.isExternal && !isScheduledDraw(r, at)))
+      // from the chart, never were. A cancelled one no longer is: it is
+      // neither waiting nor done.
+      for (final r in requests.where(
+          (r) => !r.isHeld && !r.isExternal && !r.isWithdrawn && !isScheduledDraw(r, at)))
         LabWorklistItem(
           request: r,
           encounter: encounterById[r.encounterId] ?? placeholderEncounter(r),

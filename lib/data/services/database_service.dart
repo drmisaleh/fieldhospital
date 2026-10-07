@@ -1402,6 +1402,12 @@ abstract class DatabaseService {
   /// place orders. Throws without a reason, or on an order already closed.
   Future<void> discontinueOrder(String actionId, String reason);
 
+  /// Withdraws [actionId] - a lab, imaging study, procedure or consult with
+  /// no result yet - with [reason] (cancel_order), for whoever may place
+  /// orders. It is stored as cancelled, not discontinued. Throws without a
+  /// reason, on another kind of order, or on one already closed or resulted.
+  Future<void> cancelOrder(String actionId, String reason);
+
   /// Closes follow-up [actionId] as done (complete_follow_up), with an
   /// optional [note] of how, for clinicians and nurses. Throws on one already
   /// closed, or on an order that is not a follow-up.
@@ -7164,6 +7170,39 @@ class MockDatabaseService implements DatabaseService {
       kind: 'status',
       fromStatus: action.status,
       toStatus: 'discontinued',
+      byName: user?.name ?? 'Staff',
+      note: why,
+    ));
+  }
+
+  @override
+  Future<void> cancelOrder(String actionId, String reason) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals as cancel_order().
+    final why = reason.trim();
+    if (why.isEmpty) throw StateError('An order is cancelled with a reason.');
+    final i = _clinicalActions.indexWhere((a) => a.id == actionId);
+    if (i == -1) throw StateError('That order no longer exists.');
+    final action = _clinicalActions[i];
+    if (!cancellableCategories.contains(action.actionCategory)) {
+      throw StateError(
+          'Only a lab, an imaging study, a procedure or a consult is cancelled; other orders are discontinued.');
+    }
+    if (actionStanding(action).isClosed) throw StateError('This order is already closed.');
+    if (hasResult(action)) throw StateError('This order has a result; it can no longer be cancelled.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    _clinicalActions[i] = parseClinicalActionFromMap({
+      ...action.toMap(),
+      'status': 'cancelled',
+      'cancelReason': why,
+    });
+    _actionEvents.add(ActionEvent(
+      id: 'event_${DateTime.now().microsecondsSinceEpoch}',
+      actionId: actionId,
+      at: DateTime.now(),
+      kind: 'status',
+      fromStatus: action.status,
+      toStatus: 'cancelled',
       byName: user?.name ?? 'Staff',
       note: why,
     ));

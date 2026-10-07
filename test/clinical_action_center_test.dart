@@ -59,6 +59,13 @@ class _EncounterDb extends MockDatabaseService {
   Future<void> discontinueOrder(String actionId, String reason) async =>
       discontinued.add((actionId, reason));
 
+  /// Orders cancelled from the tab, and why.
+  final cancelled = <(String id, String reason)>[];
+
+  @override
+  Future<void> cancelOrder(String actionId, String reason) async =>
+      cancelled.add((actionId, reason));
+
   /// What action_events holds, by order.
   final events = <ActionEvent>[];
 
@@ -2759,7 +2766,7 @@ void main() {
       expect(canConfirm(), isFalse, reason: 'not without a reason');
       await tester.tap(find.text('Keep'));
       await tester.pumpAndSettle();
-      expect(db.discontinued, isEmpty);
+      expect(db.cancelled, isEmpty);
 
       await tester.tap(cancel);
       await tester.pumpAndSettle();
@@ -2767,8 +2774,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('confirm-cancel-order')));
       await tester.pumpAndSettle();
-      // Through discontinue_order, which keeps the reason on its history.
-      expect(db.discontinued, [('lab1', 'Ordered in error')]);
+      // Through cancel_order, which stores it as cancelled and keeps the
+      // reason on its history - not discontinue_order.
+      expect(db.cancelled, [('lab1', 'Ordered in error')]);
+      expect(db.discontinued, isEmpty);
       expect(db.statusUpdates, isEmpty);
     });
 
@@ -2802,6 +2811,30 @@ void main() {
     });
 
     testWidgets('cancelled, it reads as withdrawn, with its reason', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          parseClinicalActionFromMap({
+            ...lab('lab1', 'plan1', 'FBC', extra: seenByNursing).toMap(),
+            'status': 'cancelled',
+            'cancelReason': 'Duplicate request',
+          }),
+        ]),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(row('lab1'), findsNothing, reason: 'withdrawn is not done');
+      await chooseFilter(tester, 'All');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('order-stopped-lab1'))).data,
+        'Cancelled: Duplicate request',
+      );
+      expect(find.byKey(const Key('action-secondary-step-lab1')), findsNothing,
+          reason: 'nothing is left to do on it');
+    });
+
+    testWidgets('withdrawn as discontinued before cancel_order, it still reads as withdrawn',
+        (tester) async {
       await pumpCentre(
         tester,
         role: 'doctor',

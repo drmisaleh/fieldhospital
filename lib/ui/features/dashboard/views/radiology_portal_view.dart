@@ -12,8 +12,8 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
+import '../../../design_system/design_system.dart';
 
 enum PortalViewScope { allPending, singleDay }
 
@@ -143,7 +143,9 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
               timestamp: req.timestamp,
             );
         final order = _RadiologyOrderModel(encounter: enc, request: req);
-        if (!req.isCompleted) {
+        // A study cancelled from the chart is not the department's work:
+        // it shows in the day's full list, marked cancelled, and nowhere else.
+        if (!req.isCompleted && !req.isWithdrawn) {
           allPendingOrders.add(order);
         }
 
@@ -166,7 +168,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
       final int allPendingCount = allPendingOrders.length;
       final int dateTotalCount = dateOrders.length;
       final int datePendingCount = dateOrders
-          .where((o) => !o.request.isCompleted)
+          .where((o) => !o.request.isCompleted && !o.request.isWithdrawn)
           .length;
       final int dateCompletedCount = dateOrders
           .where((o) => o.request.isCompleted)
@@ -192,7 +194,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
             break;
           case PortalStatusFilter.pending:
             displayOrders = dateOrders
-                .where((o) => !o.request.isCompleted)
+                .where((o) => !o.request.isCompleted && !o.request.isWithdrawn)
                 .toList();
             sectionTitle =
                 'Pending Radiology Orders for ${DateFormat('MMMM dd, yyyy').format(selectedDate)} ($datePendingCount)';
@@ -574,66 +576,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
                                               ),
                                             ],
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color:
-                                                  (isCompleted
-                                                          ? const Color(
-                                                              0xFF10B981,
-                                                            )
-                                                          : const Color(
-                                                              0xFFF59E0B,
-                                                            ))
-                                                      .withValues(alpha: 0.1),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                              border: Border.all(
-                                                color:
-                                                    (isCompleted
-                                                            ? const Color(
-                                                                0xFF10B981,
-                                                              )
-                                                            : const Color(
-                                                                0xFFF59E0B,
-                                                              ))
-                                                        .withValues(alpha: 0.2),
-                                              ),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  isCompleted
-                                                      ? LucideIcons.check
-                                                      : LucideIcons.clock,
-                                                  size: 12,
-                                                  color: isCompleted
-                                                      ? const Color(0xFF10B981)
-                                                      : const Color(0xFFF59E0B),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  isCompleted
-                                                      ? 'Completed'
-                                                      : 'Pending',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: isCompleted
-                                                        ? const Color(
-                                                            0xFF10B981,
-                                                          )
-                                                        : const Color(
-                                                            0xFFF59E0B,
-                                                          ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
+                                          _statusBadge(context, order.request),
                                         ],
                                       ),
                                       const SizedBox(height: 8),
@@ -720,6 +663,24 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
         ),
       );
     });
+  }
+
+  /// Done, cancelled from the chart, or still to do.
+  Widget _statusBadge(BuildContext context, RadiologyActionOrder request) {
+    final colors = context.colors;
+    if (request.isCompleted) {
+      return AppBadge(label: 'Completed', color: colors.success, icon: LucideIcons.check, outlined: true);
+    }
+    if (request.isWithdrawn) {
+      return AppBadge(
+        key: Key('radiology-cancelled-${request.id}'),
+        label: 'Cancelled',
+        color: colors.textMuted,
+        icon: LucideIcons.ban,
+        outlined: true,
+      );
+    }
+    return AppBadge(label: 'Pending', color: colors.warning, icon: LucideIcons.clock, outlined: true);
   }
 
   Widget _buildMetricCard(

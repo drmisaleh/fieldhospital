@@ -37,8 +37,13 @@ Widget _progressBadge(
   required String label,
   Color? pending,
   IconData? icon,
+  bool withdrawn = false,
 }) {
   final colors = context.colors;
+  // Cancelled before it was done: neither waiting nor done.
+  if (withdrawn) {
+    return AppBadge(label: 'CANCELLED', color: colors.textMuted, icon: icon, outlined: true);
+  }
   return AppBadge(
     label: label,
     color: completed ? colors.success : (pending ?? colors.warning),
@@ -292,6 +297,7 @@ Widget buildEncounterLabTimelineCard(BuildContext context, LabActionOrder lab) {
       _progressBadge(
         context,
         completed: lab.isCompleted,
+        withdrawn: lab.isWithdrawn,
         label: lab.isCompleted ? 'COMPLETED' : 'PENDING LAB',
       ),
     ],
@@ -383,6 +389,7 @@ Widget buildEncounterRadiologyTimelineCard(
       _progressBadge(
         context,
         completed: rad.isCompleted,
+        withdrawn: rad.isWithdrawn,
         label: rad.isCompleted ? 'COMPLETED' : 'PENDING SCAN',
         // Imaging that is still to be done is "scheduled", not "attention".
         pending: const Color(0xFF3B82F6),
