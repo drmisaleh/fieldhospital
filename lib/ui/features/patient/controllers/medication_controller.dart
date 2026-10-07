@@ -684,6 +684,7 @@ class MedicationController extends GetxController {
     String? prnReason,
     String? preDoseAssessment,
     String? holdParameterReason,
+    String? earlyReason,
     required AdministrationStatus status,
     String? reasonNotGiven,
     String? notes,
@@ -883,6 +884,7 @@ class MedicationController extends GetxController {
           allergyAcknowledged: allergyAcknowledged,
           allergyReason: allergyReason,
           holdParameterReason: holdParameterReason,
+          earlyReason: earlyReason,
         ),
       );
     } on DoseChartingRefused catch (e) {

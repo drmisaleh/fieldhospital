@@ -79,6 +79,7 @@ void main() {
             String? prnReason,
             String? preDoseAssessment,
             String? holdParameterReason,
+            String? earlyReason,
             DateTime? actualTime,
             String? reasonNotGiven,
             String? notes,

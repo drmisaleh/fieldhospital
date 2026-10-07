@@ -2247,12 +2247,16 @@ class MedicationDoseOverrides {
   /// Why it was given although one of its hold parameters was met.
   final String? holdParameterReason;
 
+  /// Why a scheduled dose was given before its slot's window.
+  final String? earlyReason;
+
   const MedicationDoseOverrides({
     this.holdReason,
     this.prnReason,
     this.allergyAcknowledged = false,
     this.allergyReason,
     this.holdParameterReason,
+    this.earlyReason,
   });
 
   static String? _clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
@@ -2263,6 +2267,7 @@ class MedicationDoseOverrides {
         if (allergyAcknowledged) 'allergyAcknowledged': true,
         if (_clean(allergyReason) != null) 'allergyReason': _clean(allergyReason),
         if (_clean(holdParameterReason) != null) 'holdParameterReason': _clean(holdParameterReason),
+        if (_clean(earlyReason) != null) 'earlyReason': _clean(earlyReason),
       };
 }
 

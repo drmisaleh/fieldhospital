@@ -46,8 +46,10 @@ void main() {
 
   tearDown(() => ctrl.onClose());
 
-  Future<String> give(String orderId, {DateTime? slot, String? occurrenceId}) => ctrl.recordAdministration(
+  Future<String> give(String orderId, {DateTime? slot, String? occurrenceId, String? earlyReason}) =>
+      ctrl.recordAdministration(
     medicationOrderId: orderId,
+    earlyReason: earlyReason,
     doseOccurrenceId: occurrenceId,
     patientId: 'p1',
     encounterId: 'e1',
@@ -78,8 +80,8 @@ void main() {
       throwsA(isA<DuplicateAdministrationException>()),
       reason: 'the same slot by time, not only by occurrence id',
     );
-    // The next slot is a different dose.
-    await give(id, slot: t0.add(const Duration(hours: 12)));
+    // The next slot is a different dose - given hours early, so with a reason.
+    await give(id, slot: t0.add(const Duration(hours: 12)), earlyReason: 'Going to theatre');
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(ctrl.administrations.where((m) => m.status.countsAsAdministered), hasLength(2));
   });

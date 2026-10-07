@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/medication_scheduler_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
@@ -29,6 +30,7 @@ class AdministerMedicationDialog extends StatefulWidget {
     String? prnReason,
     String? preDoseAssessment,
     String? holdParameterReason,
+    String? earlyReason,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -252,6 +254,7 @@ class _AdministerMedicationDialogState
     _routeReasonController.dispose();
     _prnReasonController.dispose();
     _holdParamReasonController.dispose();
+    _earlyReasonController.dispose();
     _preDoseController.dispose();
     _reasonNotGivenController.dispose();
     _delayReasonController.dispose();
@@ -291,6 +294,16 @@ class _AdministerMedicationDialogState
       _routeUsedController.text.trim().isNotEmpty &&
       _routeUsedController.text.trim().toLowerCase() !=
           widget.order.route.trim().toLowerCase();
+
+  /// Given before its slot's window - an hour, or half a shorter interval:
+  /// a 06:00 dose at 22:00 the evening before is two doses eight hours apart.
+  bool get _isEarly {
+    final scheduled = widget.slot?.scheduledTime;
+    if (scheduled == null || _adminMode != AdminMode.given) return false;
+    return _actualTime.isBefore(scheduled.subtract(MedicationSchedulerService.slotMatchWindow(widget.order)));
+  }
+
+  final _earlyReasonController = TextEditingController();
 
   Duration? get _delayDuration {
     final scheduled = widget.slot?.scheduledTime;
@@ -1112,6 +1125,24 @@ class _AdministerMedicationDialogState
                       ),
                   ],
 
+                  // Given well before its time says why.
+                  if (_isEarly) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    TextFormField(
+                      key: const Key('administer-early-reason'),
+                      controller: _earlyReasonController,
+                      decoration: InputDecoration(
+                        labelText: 'Due at ${_formatTime(widget.slot!.scheduledTime)}. Why give it now? *',
+                        hintText: 'e.g. Going to theatre; clinic time',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      validator: (v) => _isEarly && (v == null || v.trim().isEmpty)
+                          ? 'Say why the dose is given early'
+                          : null,
+                    ),
+                  ],
+
                   // A route other than the one ordered says why.
                   if (_routeDiffers) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -1602,6 +1633,7 @@ class _AdministerMedicationDialogState
                                     injectionSite: _isInjection ? _injectionSite : null,
                                     prnReason: _isPrnDose ? _prnReasonController.text.trim() : null,
                                     preDoseAssessment: _isPrnDose ? _preDoseController.text.trim() : null,
+                                    earlyReason: _isEarly ? _earlyReasonController.text.trim() : null,
                                     holdParameterReason: _adminMode == AdminMode.given && _holdMet.isNotEmpty
                                         ? _holdParamReasonController.text.trim()
                                         : null,

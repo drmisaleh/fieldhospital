@@ -11021,6 +11021,16 @@ class MockDatabaseService implements DatabaseService {
       }
     }
     final isPrn = order.schedule.kind == ScheduleKind.prn;
+    // As the database: a scheduled dose given before its slot's window says why.
+    if (counts && record.eventType == null && slot != null) {
+      final window = MedicationSchedulerService.slotMatchWindow(order);
+      if (at.isBefore(slot.subtract(window)) && (overrides.earlyReason ?? '').trim().isEmpty) {
+        throw DoseChartingRefused(
+            'This dose is due at ${slot.hour.toString().padLeft(2, '0')}:${slot.minute.toString().padLeft(2, '0')}; '
+            'given ${slot.difference(at).inMinutes} min early it needs a reason.',
+            kind: 'early_dose');
+      }
+    }
     // As the database: a hold parameter met by the last day's latest reading
     // needs a reason to give the dose.
     if (counts && record.eventType == null && order.schedule.holdParameters.isNotEmpty) {

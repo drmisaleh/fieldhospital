@@ -137,6 +137,7 @@ void main() {
               String? prnReason,
               String? preDoseAssessment,
               String? holdParameterReason,
+              String? earlyReason,
               DateTime? actualTime,
               String? reasonNotGiven,
               String? notes,
@@ -210,6 +211,7 @@ void main() {
             String? prnReason,
             String? preDoseAssessment,
             String? holdParameterReason,
+            String? earlyReason,
             DateTime? actualTime,
             String? reasonNotGiven,
             String? notes,
@@ -238,5 +240,70 @@ void main() {
     await tester.tap(finalize);
     await tester.pumpAndSettle();
     expect(sites.single, 'Abdomen, left');
+  });
+
+  testWidgets('a dose given hours before its time asks why', (tester) async {
+    bigScreen(tester);
+    final o = order();
+    final due = DateTime.now().add(const Duration(hours: 3));
+    final early = <String?>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AdministerMedicationDialog(
+          order: o,
+          slot: MedicationChartSlot(
+            order: o,
+            occurrence: DoseOccurrence(
+              id: 'occ',
+              medicationOrderId: o.id,
+              patientId: 'p1',
+              encounterId: 'e1',
+              scheduledDateTime: due,
+              dose: o.dose,
+              doseUnit: o.unit,
+              route: o.route,
+              createdAt: now,
+            ),
+            scheduledTime: due,
+            shiftName: 'Afternoon',
+            displayStatus: AdministrationStatus.scheduled,
+          ),
+          onDocumented: ({
+            required AdministrationStatus status,
+            required String doseGiven,
+            required String routeUsed,
+            String? administeredBy,
+            String? administeredById,
+            String? witnessId,
+            String? witnessAttestationId,
+            String? injectionSite,
+            String? prnReason,
+            String? preDoseAssessment,
+            String? holdParameterReason,
+            String? earlyReason,
+            DateTime? actualTime,
+            String? reasonNotGiven,
+            String? notes,
+            bool overrideHold = false,
+            String? overrideReason,
+          }) async {
+            early.add(earlyReason);
+            return true;
+          },
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('administer-early-reason')), findsOneWidget);
+    final finalize = find.text('Finalize Administration');
+    await tester.ensureVisible(finalize);
+    await tester.tap(finalize);
+    await tester.pumpAndSettle();
+    expect(early, isEmpty);
+    await tester.enterText(find.byKey(const Key('administer-early-reason')), 'Going to theatre');
+    await tester.ensureVisible(finalize);
+    await tester.tap(finalize);
+    await tester.pumpAndSettle();
+    expect(early.single, 'Going to theatre');
   });
 }
