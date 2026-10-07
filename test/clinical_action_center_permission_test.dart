@@ -68,7 +68,10 @@ void main() {
     // The header's one way in renders whether or not there are plans yet.
     expect(find.byKey(const Key('new-plan-button')), findsOneWidget);
     expect(find.byKey(const Key('quick-order-menu')), findsOneWidget);
-    expect(find.byKey(const Key('empty-order-button')), findsOneWidget);
+    // The header's buttons are the only way in: the empty state no longer
+    // repeats them.
+    expect(find.byKey(const Key('no-orders-yet')), findsOneWidget);
+    expect(find.byKey(const Key('empty-order-button')), findsNothing);
     expect(find.text('Schedule Surgery'), findsNothing, reason: 'one of its choices now');
   });
 }

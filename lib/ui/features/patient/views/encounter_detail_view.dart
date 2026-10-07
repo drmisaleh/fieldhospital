@@ -1177,58 +1177,56 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 ),
 
                                 // TAB 5: ORDERS & PLAN TAB
-                                SingleChildScrollView(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1400,
-                                      ),
-                                      // The chart's own plans and orders:
-                                      // the tab used to query both again.
-                                      child: StreamBuilder<List<LabResult>>(
-                                        stream: _labResultsStream,
-                                        builder: (context, labResults) =>
-                                            StreamBuilder<List<StandingOrderCheck>>(
-                                          stream: _standingChecksStream,
-                                          // The session's vitals are this
-                                          // encounter's: a vitals entry is a
-                                          // vital-signs order carried out.
-                                          builder: (context, checks) {
-                                            Widget centre(DateTime? lastVitalsAt) =>
-                                                ClinicalActionCenterWidget(
-                                                  encounterId: encounter.id,
-                                                  patient: activePatient,
-                                                  encounter: encounter,
-                                                  plans: plansSnapshot.hasData
-                                                      ? plans
-                                                      : null,
-                                                  actions: actionsSnapshot.hasData
-                                                      ? actions
-                                                      : null,
-                                                  labResults:
-                                                      labResults.data ?? const [],
-                                                  standingChecks:
-                                                      checks.data ?? const [],
-                                                  lastVitalsAt: lastVitalsAt,
-                                                  // A failed stream is said,
-                                                  // not spun on or dropped.
-                                                  ordersError: actionsSnapshot.error ??
-                                                      plansSnapshot.error,
-                                                  labResultsError: labResults.error,
-                                                  standingChecksError: checks.error,
-                                                );
-                                            final session = _boundSession;
-                                            if (session == null) return centre(null);
-                                            return Obx(
-                                              () => centre(
-                                                _lastVitalsAt(session, encounter.id),
-                                              ),
-                                            );
-                                          },
+                                //
+                                // No page scroll: the tab scrolls itself and
+                                // builds its rows as they come into view. A
+                                // scroll view around it built every order at
+                                // once. Its padding and width cap ride in.
+                                //
+                                // The chart's own plans and orders: the tab
+                                // used to query both again.
+                                StreamBuilder<List<LabResult>>(
+                                  stream: _labResultsStream,
+                                  builder: (context, labResults) =>
+                                      StreamBuilder<List<StandingOrderCheck>>(
+                                    stream: _standingChecksStream,
+                                    // The session's vitals are this
+                                    // encounter's: a vitals entry is a
+                                    // vital-signs order carried out.
+                                    builder: (context, checks) {
+                                      Widget centre(DateTime? lastVitalsAt) =>
+                                          ClinicalActionCenterWidget(
+                                            encounterId: encounter.id,
+                                            patient: activePatient,
+                                            encounter: encounter,
+                                            plans: plansSnapshot.hasData
+                                                ? plans
+                                                : null,
+                                            actions: actionsSnapshot.hasData
+                                                ? actions
+                                                : null,
+                                            labResults:
+                                                labResults.data ?? const [],
+                                            standingChecks:
+                                                checks.data ?? const [],
+                                            lastVitalsAt: lastVitalsAt,
+                                            // A failed stream is said,
+                                            // not spun on or dropped.
+                                            ordersError: actionsSnapshot.error ??
+                                                plansSnapshot.error,
+                                            labResultsError: labResults.error,
+                                            standingChecksError: checks.error,
+                                            padding: const EdgeInsets.all(16),
+                                            maxContentWidth: 1400,
+                                          );
+                                      final session = _boundSession;
+                                      if (session == null) return centre(null);
+                                      return Obx(
+                                        () => centre(
+                                          _lastVitalsAt(session, encounter.id),
                                         ),
-                                      ),
-                                    ),
+                                      );
+                                    },
                                   ),
                                 ),
 

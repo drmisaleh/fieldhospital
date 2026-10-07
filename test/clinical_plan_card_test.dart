@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -27,6 +29,17 @@ class _PlanDb extends MockDatabaseService {
 
   /// When set, a status write fails the way a refused one does.
   bool refuseStatusWrites = false;
+
+  /// When set, the plan's medication log never arrives: a slow connection.
+  bool logPending = false;
+
+  @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForPlanStream(
+    String planId,
+  ) =>
+      logPending
+          ? StreamController<List<MedicationOrderActionLog>>().stream
+          : super.getMedicationOrderActionsForPlanStream(planId);
 
   @override
   Future<void> advanceLabSpecimen({
@@ -98,8 +111,9 @@ void main() {
     required String role,
     required List<ClinicalAction> orders,
     PlanStatus status = PlanStatus.active,
+    bool logPending = false,
   }) async {
-    final db = _PlanDb(orders);
+    final db = _PlanDb(orders)..logPending = logPending;
     Get.put<DatabaseService>(db);
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
     auth.user.value = UserProfile(
@@ -145,6 +159,18 @@ void main() {
     await tester.pumpAndSettle();
     return db;
   }
+
+  testWidgets('its orders show while its medication log is still loading', (tester) async {
+    await pumpCard(
+      tester,
+      role: 'doctor',
+      orders: [order('lab1', ActionCategory.laboratory, status: 'requested')],
+      logPending: true,
+    );
+    // It used to hide every order behind a spinner until the log came.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('order-row-lab1')), findsOneWidget);
+  });
 
   Finder stepOn(String id) => find.byKey(Key('action-step-$id'));
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../design_system/app_badge.dart';
 import 'package:get/get.dart';
@@ -71,6 +72,16 @@ class OrderRow extends StatelessWidget {
   /// order itself still show.
   final bool compact;
 
+  /// What the list worked out about this order when its data last changed:
+  /// its step, its latest lab values, where it stands. Worked out here, once
+  /// a build, when the row stands on its own.
+  final OrderFacts? facts;
+
+  /// Ticks each minute, for the row's "3h ago" and "Overdue by 45m": only
+  /// those lines are built again as the time passes, not the row or the
+  /// list around it.
+  final ValueListenable<DateTime>? clock;
+
   const OrderRow({
     super.key,
     required this.action,
@@ -84,6 +95,8 @@ class OrderRow extends StatelessWidget {
     this.isSelected = false,
     this.onSelected,
     this.compact = false,
+    this.facts,
+    this.clock,
   });
 
   static AuthController? get _auth =>
@@ -95,12 +108,7 @@ class OrderRow extends StatelessWidget {
   /// so a nurse acknowledges a standing order where a doctor discontinues
   /// it. None when there is nothing left to do from here, or when the server
   /// would refuse them.
-  static ActionStep? stepFor(ClinicalAction action) {
-    for (final step in actionSteps(action)) {
-      if (mayTakeActionStep(step, action.actionCategory, _can)) return step;
-    }
-    return null;
-  }
+  static ActionStep? stepFor(ClinicalAction action) => viewerStepFor(action, _can);
 
   /// A follow-up offers Cancel beside Mark done, to whoever may place
   /// orders: it is closed one way or the other, and both are theirs.
@@ -110,27 +118,30 @@ class OrderRow extends StatelessWidget {
   ///
   /// A lab, an imaging study, a procedure or a consult not yet done offers
   /// Cancel, with a reason, to the same.
-  static ActionStep? secondaryStepFor(ClinicalAction action) {
-    final first = stepFor(action);
-    if (first?.kind == ActionStepKind.completeFollowUp) {
-      return mayTakeActionStep(ActionStep.cancelFollowUp, action.actionCategory, _can)
-          ? ActionStep.cancelFollowUp
-          : null;
-    }
-    if (action is LabActionOrder &&
-        action.isInSeries &&
-        const {'requested', 'held'}.contains(action.status.toLowerCase()) &&
-        mayTakeActionStep(ActionStep.stopSeries, action.actionCategory, _can)) {
-      return ActionStep.stopSeries;
-    }
-    final cancel = cancelStepFor(action);
-    if (cancel != null &&
-        first?.kind != ActionStepKind.cancelOrder &&
-        mayTakeActionStep(cancel, action.actionCategory, _can)) {
-      return cancel;
-    }
-    return null;
+  static ActionStep? secondaryStepFor(ClinicalAction action) =>
+      viewerSecondaryStepFor(action, _can, first: stepFor(action));
+
+  /// The facts the list handed on, or worked out now for a row on its own.
+  OrderFacts _factsOf() {
+    final handed = facts;
+    if (handed != null && identical(handed.action, action)) return handed;
+    return OrderFacts.of(action, labResults: labResults, schedule: schedule, can: _can);
   }
+
+  /// [build] with the time as of now: the clock's, as it ticks, when there
+  /// is one; null without one, for the row's own idea of now.
+  Widget _timed(Widget Function(DateTime? at) build) {
+    final ticking = clock;
+    if (ticking == null) return build(null);
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: ticking,
+      builder: (_, at, _) => build(_later(at)),
+    );
+  }
+
+  /// The clock's time, or the schedule's when the list was worked out since
+  /// the clock last ticked.
+  DateTime _later(DateTime at) => at.isAfter(schedule.now) ? at : schedule.now;
 
   /// Whether the signed-in clinician is the doctor named on [action], who
   /// cosigns their own verbal order without a reason (cosign_order).
@@ -164,7 +175,7 @@ class OrderRow extends StatelessWidget {
   /// it off - and an imaging study its report and images, with the
   /// department's entry page one step on for whoever may enter results; they
   /// used to open straight onto that page, or nothing.
-  VoidCallback? _opener(BuildContext context) {
+  VoidCallback? _opener(BuildContext context, ActionStep? step) {
     final encounterId = encounter?.id ?? action.encounterId;
     void toChartTab(EncounterTab tab) =>
         context.go(AppLinks.encounter(encounterId, tab: tab));
@@ -191,7 +202,6 @@ class OrderRow extends StatelessWidget {
         if (order is! LabActionOrder) return history;
         final mayEnter =
             _can(AppPermissions.enterLabResults) && patient != null && encounter != null;
-        final step = stepFor(order);
         final review = step?.kind == ActionStepKind.review ? step : null;
         return () => LabResultSheet.show(
               context,
@@ -206,7 +216,6 @@ class OrderRow extends StatelessWidget {
         final order = action;
         if (order is! RadiologyActionOrder) return history;
         final mayReport = _can(AppPermissions.uploadImaging) && patient != null && encounter != null;
-        final step = stepFor(order);
         final review = step?.kind == ActionStepKind.review ? step : null;
         return () => ImagingReportSheet.show(
               context,
@@ -527,8 +536,8 @@ class OrderRow extends StatelessWidget {
     );
   }
 
-  String _ago(DateTime at) {
-    final waited = (now ?? DateTime.now()).difference(at);
+  String _ago(DateTime at, {DateTime? clockNow}) {
+    final waited = (now ?? clockNow ?? DateTime.now()).difference(at);
     return waited.inMinutes < 1
         ? 'just now'
         : waited.inHours < 1
@@ -539,10 +548,10 @@ class OrderRow extends StatelessWidget {
   }
 
   /// "Ordered 3h ago by Dr Haddad".
-  String _orderedLine() {
+  String _orderedLine(DateTime? clockNow) {
     final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
         action.requestedBy;
-    return 'Ordered ${_ago(action.createdAt)} by $by';
+    return 'Ordered ${_ago(action.createdAt, clockNow: clockNow)} by $by';
   }
 
   /// When a scheduled standing order was last done and is due again:
@@ -551,8 +560,7 @@ class OrderRow extends StatelessWidget {
   ///
   /// A follow-up says when it is due by: "Due by Thu 3 Oct 14:00 · in 2d",
   /// "Overdue by 6h · was due Wed 2 Oct 08:00".
-  ({String line, String when, DueState state})? _dueLine() {
-    final at = schedule.now;
+  ({String line, String when, DueState state})? _dueLine(DateTime at) {
     String clock(DateTime t) {
       final sameDay = t.year == at.year && t.month == at.month && t.day == at.day;
       return (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(t);
@@ -626,7 +634,7 @@ class OrderRow extends StatelessWidget {
 
   /// Who signed the result off, once someone has. Nothing while it waits:
   /// its badge says so.
-  String? _reviewLine() {
+  String? _reviewLine(DateTime? clockNow) {
     if (awaitsResultReview(action)) return null;
     final review = resultReviewOf(action);
     if (review == null) return null;
@@ -635,7 +643,7 @@ class OrderRow extends StatelessWidget {
     final by = review.reviewedBy ??
         _auth?.getUserName(review.reviewedById, fallback: 'a clinician') ??
         'a clinician';
-    return 'Reviewed by $by, ${_ago(review.reviewedAt)}';
+    return 'Reviewed by $by, ${_ago(review.reviewedAt, clockNow: clockNow)}';
   }
 
   /// A lab's values from its latest entry, each flagged against its test.
@@ -674,7 +682,6 @@ class OrderRow extends StatelessWidget {
     required Widget? labValueWrap,
     required String? result,
     required Color resultColor,
-    required ({String line, String when, DueState state})? due,
   }) {
     final colors = context.colors;
     final text = context.text;
@@ -684,9 +691,9 @@ class OrderRow extends StatelessWidget {
     final verbal = action.verbal;
     final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
         action.requestedBy;
-    final meta = [
+    String meta(DateTime? at) => [
       category.displayName,
-      '${_ago(action.createdAt)} by $by',
+      '${_ago(action.createdAt, clockNow: at)} by $by',
       if (verbal != null)
         '${verbal.mode == 'telephone' ? 'Telephone' : 'Verbal'}'
             '${verbal.isCosigned ? ', cosigned' : ''}',
@@ -695,7 +702,6 @@ class OrderRow extends StatelessWidget {
       if (action.isHeld && action.holdUntil != null) 'Held until ${action.holdUntil}',
       if (closed && action.discontinueReason != null) 'Stopped: ${action.discontinueReason}',
     ].join(' · ');
-    final dueNow = due != null && due.state != DueState.upcoming;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -742,22 +748,26 @@ class OrderRow extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.xxs),
-        Text.rich(
-          key: Key('order-compact-meta-${action.id}'),
-          TextSpan(
-            style: text.caption,
-            children: [
-              TextSpan(text: meta),
-              if (due != null)
-                TextSpan(
-                  text: ' · ${due.when}',
-                  style: dueNow
-                      ? TextStyle(color: due.state.color, fontWeight: FontWeight.bold)
-                      : null,
-                ),
-            ],
-          ),
-        ),
+        _timed((at) {
+          final due = _dueLine(at ?? schedule.now);
+          final dueNow = due != null && due.state != DueState.upcoming;
+          return Text.rich(
+            key: Key('order-compact-meta-${action.id}'),
+            TextSpan(
+              style: text.caption,
+              children: [
+                TextSpan(text: meta(at)),
+                if (due != null)
+                  TextSpan(
+                    text: ' · ${due.when}',
+                    style: dueNow
+                        ? TextStyle(color: due.state.color, fontWeight: FontWeight.bold)
+                        : null,
+                  ),
+              ],
+            ),
+          );
+        }),
         if (labValueWrap != null)
           Padding(
             key: Key('order-result-${action.id}'),
@@ -786,16 +796,17 @@ class OrderRow extends StatelessWidget {
     final surfaces = AppSurfaces.of(context);
     final muted = surfaces.secondaryText;
     final category = action.actionCategory;
-    final step = stepFor(action);
-    final onOpen = _opener(context);
-    final labValues = _labValues();
+    final f = _factsOf();
+    final step = f.step;
+    final onOpen = _opener(context, step);
+    final labValues = f.latestResults;
     final result = labValues.isEmpty ? _result() : null;
     final critical = labValues.any((r) => r.isCritical);
     // A local, so the type check promotes it.
     final imaging = action;
     final criticalFinding = imaging is RadiologyActionOrder ? imaging.criticalFinding : null;
-    final reviewLine = _reviewLine();
-    final dueLine = _dueLine();
+    final reviewLine = _reviewLine(null);
+    final dueLine = _dueLine(clock == null ? schedule.now : _later(clock!.value));
     final criticalResponse =
         reviewLine == null ? null : resultReviewOf(action)?.criticalResponse?.trim();
     // A critical value is red whatever else is true of the row. Otherwise an
@@ -878,6 +889,7 @@ class OrderRow extends StatelessWidget {
       return _frame(
         context,
         step: step,
+        secondary: f.secondaryStep,
         onOpen: onOpen,
         details: _compactDetails(
           context,
@@ -885,7 +897,6 @@ class OrderRow extends StatelessWidget {
           labValueWrap: labValues.isEmpty ? null : labValueWrap,
           result: result,
           resultColor: resultColor,
-          due: dueLine,
         ),
       );
     }
@@ -927,7 +938,7 @@ class OrderRow extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        _timed((at) => Text(_orderedLine(at), style: TextStyle(fontSize: 12, color: muted))),
         if (action.protocol case final protocol?)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xxs),
@@ -996,15 +1007,18 @@ class OrderRow extends StatelessWidget {
         if (dueLine != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              dueLine.line,
-              key: Key('order-due-${action.id}'),
-              style: TextStyle(
-                fontSize: 12,
-                color: dueLine.state == DueState.upcoming ? muted : dueLine.state.color,
-                fontWeight: dueLine.state == DueState.upcoming ? null : FontWeight.bold,
-              ),
-            ),
+            child: _timed((at) {
+              final due = at == null ? dueLine : _dueLine(at) ?? dueLine;
+              return Text(
+                due.line,
+                key: Key('order-due-${action.id}'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: due.state == DueState.upcoming ? muted : due.state.color,
+                  fontWeight: due.state == DueState.upcoming ? null : FontWeight.bold,
+                ),
+              );
+            }),
           ),
         if (description != null && description.isNotEmpty)
           Padding(
@@ -1043,11 +1057,11 @@ class OrderRow extends StatelessWidget {
         if (reviewLine != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              reviewLine,
-              key: Key('order-review-${action.id}'),
-              style: TextStyle(fontSize: 12, color: muted),
-            ),
+            child: _timed((at) => Text(
+                  _reviewLine(at) ?? reviewLine,
+                  key: Key('order-review-${action.id}'),
+                  style: TextStyle(fontSize: 12, color: muted),
+                )),
           ),
         if (criticalResponse != null && criticalResponse.isNotEmpty)
           Padding(
@@ -1063,7 +1077,13 @@ class OrderRow extends StatelessWidget {
       ],
     );
 
-    return _frame(context, step: step, onOpen: onOpen, details: details);
+    return _frame(
+      context,
+      step: step,
+      secondary: f.secondaryStep,
+      onOpen: onOpen,
+      details: details,
+    );
   }
 
   /// The row around its text: the batch checkbox, the tap that opens the
@@ -1072,10 +1092,11 @@ class OrderRow extends StatelessWidget {
     BuildContext context, {
     required Widget details,
     required ActionStep? step,
+    required ActionStep? secondary,
     required VoidCallback? onOpen,
   }) {
     final muted = AppSurfaces.of(context).secondaryText;
-    final secondary = isSelectable ? null : secondaryStepFor(action);
+    final beside = isSelectable ? null : secondary;
     final primaryButton = step == null || isSelectable
         ? null
         : OutlinedButton(
@@ -1090,7 +1111,7 @@ class OrderRow extends StatelessWidget {
             ),
             child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
           );
-    final stepButton = secondary == null
+    final stepButton = beside == null
         ? primaryButton
         : Wrap(
             spacing: AppSpacing.xs,
@@ -1099,8 +1120,8 @@ class OrderRow extends StatelessWidget {
             children: [
               TextButton(
                 key: Key('action-secondary-step-${action.id}'),
-                onPressed: () => _takeStep(context, secondary),
-                child: Text(secondary.label),
+                onPressed: () => _takeStep(context, beside),
+                child: Text(beside.label),
               ),
               ?primaryButton,
             ],

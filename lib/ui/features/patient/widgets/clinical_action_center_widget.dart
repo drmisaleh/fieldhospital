@@ -1,5 +1,6 @@
 import 'consents/consent_gate.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -56,6 +57,12 @@ class ClinicalActionCenterWidget extends StatefulWidget {
   /// due may be wrong.
   final Object? standingChecksError;
 
+  /// Around the tab's content, inside its scroll view, and the widest the
+  /// content runs: the tab scrolls itself, its rows built as they come
+  /// into view, so the chart hands these in rather than wrapping it.
+  final EdgeInsetsGeometry padding;
+  final double? maxContentWidth;
+
   const ClinicalActionCenterWidget({
     super.key,
     required this.encounterId,
@@ -69,6 +76,8 @@ class ClinicalActionCenterWidget extends StatefulWidget {
     this.ordersError,
     this.labResultsError,
     this.standingChecksError,
+    this.padding = EdgeInsets.zero,
+    this.maxContentWidth,
   });
 
   @override
@@ -113,26 +122,104 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
   }
 
-  /// Obs fall due while nobody touches the screen, so the list is worked out
-  /// again every minute.
+  /// Obs fall due while nobody touches the screen. Each minute the rows'
+  /// "3h ago" and "Overdue by 45m" move on, and only they are built again;
+  /// the list is worked out again only when an order has come due, gone
+  /// overdue, or a timed draw's time has come.
   late final Timer _clock;
+  final ValueNotifier<DateTime> _clockNow = ValueNotifier(DateTime.now());
 
-  /// When each standing order is next due, as of this build.
-  StandingSchedule _schedule = StandingSchedule.none;
+  /// Every order's step, latest values and standing, and the worklist's
+  /// order over them: worked out once per change of the orders, results,
+  /// checks or viewer, not on every rebuild.
+  OrderFactsIndex _facts = OrderFactsIndex.empty;
+  Object? _factsKey;
+
+  /// Set when the minute moved an order on: the facts are worked out again.
+  bool _clockMoved = false;
+
+  /// When each standing order is next due, as of the facts.
+  StandingSchedule get _schedule => _facts.schedule;
 
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
   }
 
   @override
   void dispose() {
     _clock.cancel();
+    _clockNow.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Who is looking, and what their role may do: the steps offered follow it.
+  static Object? _viewerKey() {
+    if (!Get.isRegistered<AuthController>()) return null;
+    final auth = Get.find<AuthController>();
+    final user = auth.user.value;
+    return (user?.uid, user?.role, auth.rolesLoaded.value, auth.rolesMap[user?.role]);
+  }
+
+  static bool _can(String permission) =>
+      Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
+
+  /// The facts, worked out again only when what they come from has changed.
+  OrderFactsIndex _ensureFacts() {
+    final key = (
+      widget.actions,
+      widget.labResults,
+      widget.standingChecks,
+      widget.lastVitalsAt,
+      _viewerKey(),
+    );
+    final last = _factsKey;
+    final same = last is (Object?, Object?, Object?, Object?, Object?) &&
+        identical(last.$1, key.$1) &&
+        identical(last.$2, key.$2) &&
+        identical(last.$3, key.$3) &&
+        last.$4 == key.$4 &&
+        last.$5 == key.$5;
+    if (same && !_clockMoved) return _facts;
+    _factsKey = key;
+    _clockMoved = false;
+    final actions = widget.actions ?? const <ClinicalAction>[];
+    _facts = OrderFactsIndex.of(
+      actions: actions,
+      labResults: widget.labResults,
+      schedule: StandingSchedule.of(
+        actions: actions,
+        checks: widget.standingChecks,
+        lastVitalsAt: widget.lastVitalsAt,
+        now: DateTime.now(),
+      ),
+      can: _can,
+    );
+    return _facts;
+  }
+
+  /// A minute on: the rows' times move on, and the list is worked out again
+  /// only if some order now stands elsewhere - come due, gone overdue.
+  void _tick() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final actions = widget.actions ?? const <ClinicalAction>[];
+    final schedule = StandingSchedule.of(
+      actions: actions,
+      checks: widget.standingChecks,
+      lastVitalsAt: widget.lastVitalsAt,
+      now: now,
+    );
+    final moved = actions.any((a) {
+      final f = _facts.of(a);
+      return schedule.stateOf(a) != f.dueState ||
+          schedule.standingOf(a) != f.standing ||
+          isScheduledDraw(a, now) != f.awaitsDrawTime;
+    });
+    if (moved) setState(() => _clockMoved = true);
+    _clockNow.value = now;
   }
 
   /// Whoever carries out nursing care acknowledges new orders.
@@ -393,6 +480,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ActionFilter.all => LucideIcons.layers,
       };
 
+  /// Where the order sets are: the plan form, whose order-set row opens the
+  /// picker. The orders-only form offers none yet, and neither form opens on
+  /// the picker by itself, so this is one tap short of the picker.
+  void _openOrderSets(BuildContext context) => ClinicalPlanFormView.open(
+        context,
+        encounterId: widget.encounterId,
+        encounter: widget.encounter,
+        patient: widget.patient,
+      );
+
   /// The order form for orders placed outside any plan, on [section].
   void _openOrderForm(BuildContext context, {ActionCategory section = ActionCategory.laboratory}) {
     ClinicalPlanFormView.openOrders(
@@ -415,6 +512,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     required String label,
     required String tooltip,
     required void Function(ActionCategory section) onOpen,
+    List<Widget> leadingMenuChildren = const [],
   }) {
     const corner = Radius.circular(AppRadius.button);
     return Row(
@@ -435,6 +533,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         const SizedBox(width: 1),
         MenuAnchor(
           menuChildren: [
+            ...leadingMenuChildren,
             for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
               MenuItemButton(
                 key: Key('$keyPrefix-${section.name}'),
@@ -466,357 +565,63 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   @override
   Widget build(BuildContext context) {
     final surfaces = AppSurfaces.of(context);
-    _schedule = StandingSchedule.of(
-      actions: widget.actions ?? const [],
-      checks: widget.standingChecks,
-      lastVitalsAt: widget.lastVitalsAt,
-      now: DateTime.now(),
-    );
-    final counts = categoryCounts(widget.actions ?? const [], _statusFilter, schedule: _schedule);
+    final facts = _ensureFacts();
+    final actions = widget.actions;
+    // Until there is an order or a plan, the tab offers only the ways to
+    // place one.
+    final hasOrders = widget.ordersError == null &&
+        actions != null &&
+        (actions.isNotEmpty || (widget.plans?.isNotEmpty ?? false));
+    final counts = facts.categoryCounts(actions ?? const [], _statusFilter);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Modern Command Header & KPI Ribbon Card.
-        Container(
-          decoration: BoxDecoration(
-            color: surfaces.card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: surfaces.border),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // The title, and what may be started from here.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 20),
-                          SizedBox(width: 8),
-                          // Wraps on a phone at a large text size.
-                          Flexible(
-                            child: Text(
-                              'Orders & Plan',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          // One order, or a few, outside any plan: what is
-                          // placed most. A plan is for a round's worth.
-                          if (_canCreatePlan)
-                            _splitButton(
-                              context,
-                              keyPrefix: 'quick-order',
-                              mainKey: 'quick-order-main-button',
-                              label: 'Order',
-                              tooltip: 'Order from a specific category',
-                              onOpen: (section) => _openOrderForm(context, section: section),
-                            ),
-                          // A plan is chosen as a whole, in its form, which has
-                          // its own section tabs: no menu of sections here.
-                          if (_canCreatePlan)
-                            OutlinedButton.icon(
-                              key: const Key('new-plan-button'),
-                              onPressed: () => _openCreatePlanDialog(context),
-                              icon: const Icon(LucideIcons.clipboardList, size: AppDimensions.iconSm),
-                              label: const Text('New plan'),
-                            ),
-                          // The ward writes down what a doctor orders by voice
-                          // or telephone, for that doctor to cosign. The
-                          // theme's outlined button, as New plan beside it.
-                          if (_canEnterVerbalOrder)
-                            OutlinedButton.icon(
-                              key: const Key('verbal-order-button'),
-                              // Refused, with a word why, when the chart has
-                              // no patient to enter it on.
-                              onPressed: () => enterVerbalOrderDialog(
-                                context,
-                                encounterId: widget.encounterId,
-                                patientId:
-                                    widget.patient?.id ?? widget.encounter?.patientId ?? '',
-                                patient: widget.patient,
-                                encounter: widget.encounter,
-                              ),
-                              icon: const Icon(LucideIcons.phoneCall, size: AppDimensions.iconSm),
-                              label: const Text('Verbal order'),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+    final slivers = <Widget>[
+      SliverToBoxAdapter(child: _header(context, surfaces, counts, hasOrders: hasOrders)),
+      const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
 
-              const Divider(height: 1),
+      // Operated on without consent: a second doctor confirms it.
+      SliverToBoxAdapter(child: PendingOverridesBanner(encounterId: widget.encounterId)),
 
-              // One toolbar: which orders, grouped how, of what kind, and a
-              // search. It wraps on a phone; it used to take three rows
-              // before the first order.
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final f in ActionFilter.values)
-                        ChoiceChip(
-                          avatar: Icon(
-                            _statusIcon(f),
-                            size: 14,
-                            color: _statusFilter == f ? Colors.white : _statusColor(f),
-                          ),
-                          label: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  f.label,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: _statusFilter == f ? Colors.white : null,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: (_statusFilter == f ? Colors.white : _statusColor(f))
-                                      .withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${(widget.actions ?? const []).where((a) => f.admits(a, schedule: _schedule)).length}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: _statusFilter == f ? Colors.white : _statusColor(f),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          selected: _statusFilter == f,
-                          // The chosen filter keeps its hue under the pointer
-                          // (Material dropped it on hover, leaving white text
-                          // on white) and its own icon, not a checkmark; one
-                          // not chosen tints in its hue as it is hovered.
-                          showCheckmark: false,
-                          color: WidgetStateProperty.resolveWith(
-                            (states) => states.contains(WidgetState.selected)
-                                ? _statusColor(f)
-                                : states.contains(WidgetState.hovered)
-                                    ? AppColors.tint(_statusColor(f))
-                                    : null,
-                          ),
-                          side: BorderSide(
-                            color: _statusFilter == f ? _statusColor(f) : surfaces.border,
-                          ),
-                          onSelected: (_) => setState(() {
-                            _statusFilter = f;
-                            _clearSelection();
-                          }),
-                        ),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 240),
-                        child: AppTabBar<String>(
-                          selectedValue: _selectedViewMode,
-                          items: const [
-                            AppTabItem(
-                              value: 'actions',
-                              label: 'All orders',
-                              icon: LucideIcons.listCheck,
-                            ),
-                            AppTabItem(
-                              value: 'plans',
-                              label: 'By plan',
-                              icon: LucideIcons.gitCommit,
-                            ),
-                          ],
-                          onSelected: (val) {
-                            setState(() {
-                              _selectedViewMode = val;
-                              _batchMode = false;
-                              _selectedActionIds.clear();
-                            });
-                          },
-                        ),
-                      ),
-                      // How much of each order to show: every detail, or one
-                      // dense row each, for scanning a long list. Icons, each
-                      // named in its tooltip.
-                      SizedBox(
-                        width: 104,
-                        child: AppTabBar<bool>(
-                          tabKey: const Key('order-density-toggle'),
-                          selectedValue: _compact,
-                          items: [
-                            _densityTab(false, 'Full list', LucideIcons.rows2),
-                            _densityTab(true, 'Compact list', LucideIcons.rows4),
-                          ],
-                          onSelected: _setCompact,
-                        ),
-                      ),
-                      if (_selectedViewMode == 'actions') _categoryFilter(surfaces, counts),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 140, maxWidth: 220),
-                        child: Container(
-                          // 38px at 100%; taller, not clipped, as the text grows.
-                          constraints: const BoxConstraints(minHeight: 38),
-                          decoration: BoxDecoration(
-                            color: surfaces.inset,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: surfaces.border),
-                          ),
-                          child: TextField(
-                            key: const Key('orders-search-field'),
-                            controller: _searchController,
-                            onChanged: (val) => setState(() {
-                              _searchQuery = val;
-                              _clearSelection();
-                            }),
-                            style: const TextStyle(fontSize: 13),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              prefixIconConstraints: _fieldIconBox(context, 36),
-                              suffixIconConstraints: _fieldIconBox(context, 36),
-                              hintText: 'Search orders, plans...',
-                              hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
-                              prefixIcon:
-                                  Icon(LucideIcons.search, size: 16, color: surfaces.mutedText),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(LucideIcons.x, size: 14),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() {
-                                          _searchQuery = '';
-                                          _clearSelection();
-                                        });
-                                      },
-                                    )
-                                  : null,
-                              border: InputBorder.none,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (_selectedViewMode == 'actions')
-                        OutlinedButton.icon(
-                          key: const Key('batch-mode-toggle'),
-                          onPressed: () {
-                            setState(() {
-                              _batchMode = !_batchMode;
-                              if (!_batchMode) {
-                                _selectedActionIds.clear();
-                              }
-                            });
-                          },
-                          icon: Icon(
-                            _batchMode ? LucideIcons.x : LucideIcons.checkCheck,
-                            size: 16,
-                            color: _batchMode ? AppTheme.action : surfaces.mutedText,
-                          ),
-                          label: Text(
-                            _batchMode ? 'Done' : 'Batch actions',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: _batchMode ? AppTheme.action : null,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor:
-                                _batchMode ? AppTheme.action.withValues(alpha: 0.08) : null,
-                            side: BorderSide(
-                              color: _batchMode ? AppTheme.action : surfaces.border,
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            minimumSize: const Size(0, 38),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // Operated on without consent: a second doctor confirms it.
-        PendingOverridesBanner(encounterId: widget.encounterId),
-
-        // Orders shown without their results' flags would read as normal.
-        if (widget.ordersError == null &&
-            (widget.labResultsError != null || widget.standingChecksError != null))
-          Padding(
+      // Orders shown without their results' flags would read as normal.
+      if (widget.ordersError == null &&
+          (widget.labResultsError != null || widget.standingChecksError != null))
+        SliverToBoxAdapter(
+          child: Padding(
             key: const Key('orders-partial-error'),
             padding: const EdgeInsets.only(bottom: AppSpacing.lg),
             child: AppCard(
-            child: AppErrorState(
-              title: widget.labResultsError != null
-                  ? 'Lab results could not be loaded'
-                  : 'Standing-order checks could not be loaded',
-              message: [
-                if (widget.labResultsError != null)
-                  'Critical and abnormal values are not flagged below, and results '
-                      'may be missing. Check the lab portal before acting on a lab.',
-                if (widget.standingChecksError != null)
-                  'When standing orders were last done, and when they are next due, '
-                      'may be wrong.',
-                'Reopen the chart when the connection is back.',
-              ].join(' '),
-            ),
+              child: AppErrorState(
+                title: widget.labResultsError != null
+                    ? 'Lab results could not be loaded'
+                    : 'Standing-order checks could not be loaded',
+                message: [
+                  if (widget.labResultsError != null)
+                    'Critical and abnormal values are not flagged below, and results '
+                        'may be missing. Check the lab portal before acting on a lab.',
+                  if (widget.standingChecksError != null)
+                    'When standing orders were last done, and when they are next due, '
+                        'may be wrong.',
+                  'Reopen the chart when the connection is back.',
+                ].join(' '),
+              ),
             ),
           ),
+        ),
 
-        if (widget.actions != null)
-          if (widget.actions!.where((a) => a.isHeld).toList() case final held
-              when held.isNotEmpty)
-            _heldBanner(held),
+      if (actions != null)
+        if (actions.where((a) => a.isHeld).toList() case final held when held.isNotEmpty)
+          SliverToBoxAdapter(child: _heldBanner(held)),
 
-        if (_canAcknowledge && widget.actions != null)
-          if ((widget.actions!.where(awaitsAcknowledgement).toList()
-                ..sort(worklistOrder(widget.labResults, schedule: _schedule)))
-              case final unseen when unseen.isNotEmpty)
-            _newOrdersBanner(unseen),
+      if (_canAcknowledge && actions != null)
+        if ((actions.where(awaitsAcknowledgement).toList()..sort(facts.worklist))
+            case final unseen when unseen.isNotEmpty)
+          SliverToBoxAdapter(child: _newOrdersBanner(unseen)),
 
-        // Plan cards list their orders from the encounter's, so the plan view
-        // waits for both lists - unless one could not be loaded, which is
-        // said, not waited on.
-        if (widget.ordersError != null)
-          AppCard(
+      // Plan cards list their orders from the encounter's, so the plan view
+      // waits for both lists - unless one could not be loaded, which is
+      // said, not waited on.
+      if (widget.ordersError != null)
+        SliverToBoxAdapter(
+          child: AppCard(
             key: const Key('orders-load-error'),
             child: AppErrorState(
               title: 'Orders could not be loaded',
@@ -825,16 +630,360 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                   'chart when the connection is back. '
                   '(${'${widget.ordersError}'.replaceFirst('Bad state: ', '')})',
             ),
-          )
-        else if (_selectedViewMode == 'plans')
-          widget.plans == null || widget.actions == null
-              ? _loading()
-              : _buildPlanList(context, surfaces, widget.plans!, widget.actions!)
-        else
-          widget.actions == null
-              ? _loading()
-              : _buildActionList(context, surfaces, widget.actions!),
+          ),
+        )
+      else if (_selectedViewMode == 'plans')
+        ...(widget.plans == null || actions == null
+            ? [SliverToBoxAdapter(child: _loading())]
+            : _planSlivers(context, surfaces, widget.plans!, actions))
+      else
+        ...(actions == null
+            ? [SliverToBoxAdapter(child: _loading())]
+            : _actionSlivers(context, surfaces, actions)),
+    ];
+
+    // The tab scrolls itself, and builds its rows only as they come into
+    // view: it used to be one long column inside the chart's scroll view,
+    // every row of every section built at once.
+    return CustomScrollView(
+      key: const Key('orders-scroll'),
+      slivers: [
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            final padding = widget.padding.resolve(Directionality.of(context));
+            final max = widget.maxContentWidth;
+            final side = max == null
+                ? 0.0
+                : math.max(0.0, (constraints.crossAxisExtent - padding.horizontal - max) / 2);
+            return SliverPadding(
+              padding: padding.add(EdgeInsets.symmetric(horizontal: side)),
+              sliver: SliverMainAxisGroup(slivers: slivers),
+            );
+          },
+        ),
       ],
+    );
+  }
+
+  /// The title, the ways to place an order, and - once there are orders -
+  /// the toolbar that chooses which are shown.
+  Widget _header(
+    BuildContext context,
+    AppSurfaces surfaces,
+    Map<ActionCategory, int> counts, {
+    required bool hasOrders,
+  }) {
+    return // Modern Command Header & KPI Ribbon Card.
+    Container(
+      decoration: BoxDecoration(
+        color: surfaces.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: surfaces.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The title, and what may be started from here.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 20),
+                      SizedBox(width: 8),
+                      // Wraps on a phone at a large text size.
+                      Flexible(
+                        child: Text(
+                          'Orders & Plan',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      // One order, or a few, outside any plan: what is
+                      // placed most. A plan is for a round's worth.
+                      if (_canCreatePlan)
+                        _splitButton(
+                          context,
+                          keyPrefix: 'quick-order',
+                          mainKey: 'quick-order-main-button',
+                          label: 'Order',
+                          tooltip: 'Order from a specific category',
+                          onOpen: (section) => _openOrderForm(context, section: section),
+                          // A round's worth at once, from an order set.
+                          leadingMenuChildren: [
+                            MenuItemButton(
+                              key: const Key('quick-order-order-set'),
+                              leadingIcon: const Icon(
+                                LucideIcons.libraryBig,
+                                size: AppDimensions.iconSm,
+                              ),
+                              onPressed: () => _openOrderSets(context),
+                              child: const Text('Order set'),
+                            ),
+                            const Divider(height: 1),
+                          ],
+                        ),
+                      // A plan is chosen as a whole, in its form, which has
+                      // its own section tabs: no menu of sections here.
+                      if (_canCreatePlan)
+                        OutlinedButton.icon(
+                          key: const Key('new-plan-button'),
+                          onPressed: () => _openCreatePlanDialog(context),
+                          icon: const Icon(LucideIcons.clipboardList, size: AppDimensions.iconSm),
+                          label: const Text('New plan'),
+                        ),
+                      // The ward writes down what a doctor orders by voice
+                      // or telephone, for that doctor to cosign. The
+                      // theme's outlined button, as New plan beside it.
+                      if (_canEnterVerbalOrder)
+                        OutlinedButton.icon(
+                          key: const Key('verbal-order-button'),
+                          // Refused, with a word why, when the chart has
+                          // no patient to enter it on.
+                          onPressed: () => enterVerbalOrderDialog(
+                            context,
+                            encounterId: widget.encounterId,
+                            patientId:
+                                widget.patient?.id ?? widget.encounter?.patientId ?? '',
+                            patient: widget.patient,
+                            encounter: widget.encounter,
+                          ),
+                          icon: const Icon(LucideIcons.phoneCall, size: AppDimensions.iconSm),
+                          label: const Text('Verbal order'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // One toolbar: which orders, grouped how, of what kind, and a
+          // search. It wraps on a phone; it used to take three rows
+          // before the first order. Nothing to filter on an empty tab:
+          // it shows only the ways to place the first order.
+          if (hasOrders) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final f in ActionFilter.values)
+                    ChoiceChip(
+                      avatar: Icon(
+                        _statusIcon(f),
+                        size: 14,
+                        color: _statusFilter == f ? Colors.white : _statusColor(f),
+                      ),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              f.label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _statusFilter == f ? Colors.white : null,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: (_statusFilter == f ? Colors.white : _statusColor(f))
+                                  .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${(widget.actions ?? const []).where((a) => _facts.admits(f, a)).length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _statusFilter == f ? Colors.white : _statusColor(f),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      selected: _statusFilter == f,
+                      // The chosen filter keeps its hue under the pointer
+                      // (Material dropped it on hover, leaving white text
+                      // on white) and its own icon, not a checkmark; one
+                      // not chosen tints in its hue as it is hovered.
+                      showCheckmark: false,
+                      color: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.selected)
+                            ? _statusColor(f)
+                            : states.contains(WidgetState.hovered)
+                                ? AppColors.tint(_statusColor(f))
+                                : null,
+                      ),
+                      side: BorderSide(
+                        color: _statusFilter == f ? _statusColor(f) : surfaces.border,
+                      ),
+                      onSelected: (_) => setState(() {
+                        _statusFilter = f;
+                        _clearSelection();
+                        // Cards the clinician has not opened or closed open
+                        // as this filter opens them.
+                        _planOpenByDefault.clear();
+                      }),
+                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 240),
+                    child: AppTabBar<String>(
+                      selectedValue: _selectedViewMode,
+                      items: const [
+                        AppTabItem(
+                          value: 'actions',
+                          label: 'All orders',
+                          icon: LucideIcons.listCheck,
+                        ),
+                        AppTabItem(
+                          value: 'plans',
+                          label: 'By plan',
+                          icon: LucideIcons.gitCommit,
+                        ),
+                      ],
+                      onSelected: (val) {
+                        setState(() {
+                          _selectedViewMode = val;
+                          _batchMode = false;
+                          _selectedActionIds.clear();
+                        });
+                      },
+                    ),
+                  ),
+                  // How much of each order to show: every detail, or one
+                  // dense row each, for scanning a long list. Icons, each
+                  // named in its tooltip.
+                  SizedBox(
+                    width: 104,
+                    child: AppTabBar<bool>(
+                      tabKey: const Key('order-density-toggle'),
+                      selectedValue: _compact,
+                      items: [
+                        _densityTab(false, 'Full list', LucideIcons.rows2),
+                        _densityTab(true, 'Compact list', LucideIcons.rows4),
+                      ],
+                      onSelected: _setCompact,
+                    ),
+                  ),
+                  if (_selectedViewMode == 'actions') _categoryFilter(surfaces, counts),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 140, maxWidth: 220),
+                    child: Container(
+                      // 38px at 100%; taller, not clipped, as the text grows.
+                      constraints: const BoxConstraints(minHeight: 38),
+                      decoration: BoxDecoration(
+                        color: surfaces.inset,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: surfaces.border),
+                      ),
+                      child: TextField(
+                        key: const Key('orders-search-field'),
+                        controller: _searchController,
+                        onChanged: (val) => setState(() {
+                          _searchQuery = val;
+                          _clearSelection();
+                        }),
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIconConstraints: _fieldIconBox(context, 36),
+                          suffixIconConstraints: _fieldIconBox(context, 36),
+                          hintText: 'Search orders, plans...',
+                          hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
+                          prefixIcon:
+                              Icon(LucideIcons.search, size: 16, color: surfaces.mutedText),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(LucideIcons.x, size: 14),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() {
+                                      _searchQuery = '';
+                                      _clearSelection();
+                                    });
+                                  },
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_selectedViewMode == 'actions')
+                    OutlinedButton.icon(
+                      key: const Key('batch-mode-toggle'),
+                      onPressed: () {
+                        setState(() {
+                          _batchMode = !_batchMode;
+                          if (!_batchMode) {
+                            _selectedActionIds.clear();
+                          }
+                        });
+                      },
+                      icon: Icon(
+                        _batchMode ? LucideIcons.x : LucideIcons.checkCheck,
+                        size: 16,
+                        color: _batchMode ? AppTheme.action : surfaces.mutedText,
+                      ),
+                      label: Text(
+                        _batchMode ? 'Done' : 'Batch actions',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _batchMode ? AppTheme.action : null,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor:
+                            _batchMode ? AppTheme.action.withValues(alpha: 0.08) : null,
+                        side: BorderSide(
+                          color: _batchMode ? AppTheme.action : surfaces.border,
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: const Size(0, 38),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -877,7 +1026,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         constraints: const BoxConstraints(minHeight: 38),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: chosen == null ? null : chosen.color.withValues(alpha: 0.1),
+          color: chosen?.color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: chosen?.color ?? surfaces.border),
         ),
@@ -1090,7 +1239,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     final actionable = <(ClinicalAction, ActionStep)>[];
     var criticalHeldBack = 0;
     for (final a in selectedActions) {
-      final step = OrderRow.stepFor(a);
+      final step = _facts.of(a).step;
       if (step == null || !_batchable(a, step)) continue;
       // A critical value is read and acted on one at a time, never signed
       // off unseen among a dozen normal ones.
@@ -1212,56 +1361,77 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         children: [
           Icon(LucideIcons.clipboardList, size: 48, color: surfaces.faintIcon),
           const SizedBox(height: 12),
-          Text('No orders yet', style: context.text.cardTitle, textAlign: TextAlign.center),
-          const SizedBox(height: AppSpacing.xsPlus),
           Text(
-            'Place an order on its own, or start a plan to group a round\'s '
-            'laboratory, imaging, medication and care orders.',
+            'No orders yet',
+            key: const Key('no-orders-yet'),
+            style: context.text.cardTitle,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xsPlus),
+          // The ways in are the buttons above, and only they: the empty tab
+          // used to offer Order and Start a plan twice, under a toolbar of
+          // filters with nothing to filter.
+          Text(
+            _canCreatePlan
+                ? 'Place an order on its own, an order set, or start a plan to group '
+                    'a round\'s laboratory, imaging, medication and care orders, '
+                    'from the buttons above.'
+                : 'Orders placed on this encounter will show here.',
             textAlign: TextAlign.center,
             style: context.text.bodySmall,
           ),
-          if (_canCreatePlan) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                FilledButton.icon(
-                  key: const Key('empty-order-button'),
-                  onPressed: () => _openOrderForm(context),
-                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
-                  label: const Text('Order'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openCreatePlanDialog(context),
-                  icon: const Icon(LucideIcons.clipboardList, size: AppDimensions.iconSm),
-                  label: const Text('Start a plan'),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildPlanList(
-    BuildContext context,
-    AppSurfaces surfaces,
-    List<ClinicalPlan> allPlans,
-    List<ClinicalAction> actions,
-  ) {
-    if (allPlans.isEmpty && actions.isEmpty) return _noOrdersYet(context, surfaces);
+  /// Whether each plan's card is open, as the clinician left it: kept by
+  /// plan, so a filter change or a card scrolled out of view and back opens
+  /// it as it was. Cards used to be keyed by the filter too, so every change
+  /// of filter closed and reopened each one, and its medication log.
+  final Map<String, bool> _planOpen = {};
+
+  /// How each card first opened under the current filter, until the
+  /// clinician opens or closes it: under All the first plan only, under any
+  /// other filter every plan, which then lists only the orders it shows.
+  final Map<String, bool> _planOpenByDefault = {};
+
+  bool _isPlanOpen(String planId, {required bool first}) =>
+      _planOpen[planId] ??
+      _planOpenByDefault.putIfAbsent(
+        planId,
+        () => _statusFilter != ActionFilter.all || first,
+      );
+
+  /// The plans the view lists, most pressing first, and what they were
+  /// worked out from.
+  List<ClinicalPlan>? _shownPlans;
+  Object? _shownPlansKey;
+
+  List<ClinicalPlan> _plansShown(List<ClinicalPlan> allPlans, List<ClinicalAction> actions) {
+    final key = (allPlans, _facts, _statusFilter, _searchQuery);
+    final last = _shownPlansKey;
+    if (_shownPlans != null &&
+        last is (Object?, Object?, Object?, Object?) &&
+        identical(last.$1, key.$1) &&
+        identical(last.$2, key.$2) &&
+        last.$3 == key.$3 &&
+        last.$4 == key.$4) {
+      return _shownPlans!;
+    }
+    _shownPlansKey = key;
 
     // A filter chooses orders, not plans: a plan shows when some order in it
     // matches, and its card then lists only those.
-    var shown = _statusFilter == ActionFilter.all
+    final withShown = _statusFilter == ActionFilter.all
+        ? null
+        : {
+            for (final a in actions)
+              if (_facts.admits(_statusFilter, a)) a.planId,
+          };
+    var shown = withShown == null
         ? allPlans
-        : allPlans
-            .where((p) => actions.any(
-                (a) => a.planId == p.id && _statusFilter.admits(a, schedule: _schedule)))
-            .toList();
+        : allPlans.where((p) => withShown.contains(p.id)).toList();
 
     // Search query filter across plans & their contained orders.
     if (_searchQuery.trim().isNotEmpty) {
@@ -1281,30 +1451,46 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
     // Most pressing first, as the list of every order runs: the plan with a
     // critical result nobody has read, or a STAT order, above a routine one.
-    final plans = plansByUrgency(
-      shown,
-      actions,
-      widget.labResults,
-      _statusFilter,
-      schedule: _schedule,
-    );
-    if (plans.isEmpty) {
-      return _nothingMatches(
-        surfaces,
-        _searchQuery.isNotEmpty
-            ? 'No plans matching "$_searchQuery".'
-            : 'No ${_statusFilter.label.toLowerCase()} orders in any plan.',
-      );
+    return _shownPlans = _facts.plansByUrgency(shown, actions, _statusFilter);
+  }
+
+  List<Widget> _planSlivers(
+    BuildContext context,
+    AppSurfaces surfaces,
+    List<ClinicalPlan> allPlans,
+    List<ClinicalAction> actions,
+  ) {
+    if (allPlans.isEmpty && actions.isEmpty) {
+      return [SliverToBoxAdapter(child: _noOrdersYet(context, surfaces))];
     }
 
-    return Column(
-      children: [
-        for (final plan in plans)
-          ClinicalPlanCard(
-            key: ValueKey((plan.id, _statusFilter)),
+    final plans = _plansShown(allPlans, actions);
+    if (plans.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _nothingMatches(
+            surfaces,
+            _searchQuery.isNotEmpty
+                ? 'No plans matching "$_searchQuery".'
+                : 'No ${_statusFilter.label.toLowerCase()} orders in any plan.',
+          ),
+        ),
+      ];
+    }
+
+    final indexOf = {for (final (i, p) in plans.indexed) p.id: i};
+    return [
+      SliverList.builder(
+        itemCount: plans.length,
+        // A card keeps its place as plans arrive above it.
+        findChildIndexCallback: (key) => key is ValueKey<String> ? indexOf[key.value] : null,
+        itemBuilder: (context, i) {
+          final plan = plans[i];
+          return ClinicalPlanCard(
+            key: ValueKey(plan.id),
             plan: plan,
-            initiallyExpanded:
-                _statusFilter != ActionFilter.all || plan.id == plans.first.id,
+            expanded: _isPlanOpen(plan.id, first: i == 0),
+            onExpandedChanged: (open) => setState(() => _planOpen[plan.id] = open),
             filter: _statusFilter,
             encounterActions: actions,
             plans: allPlans,
@@ -1312,25 +1498,32 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             encounter: widget.encounter,
             labResults: widget.labResults,
             schedule: _schedule,
+            facts: _facts,
+            clock: _clockNow,
             compactOrders: _compact,
-          ),
-      ],
-    );
+          );
+        },
+      ),
+    ];
   }
 
   /// A result nobody has signed off whose latest entry holds a critical value.
-  bool _awaitsCriticalReview(ClinicalAction a) =>
-      awaitsResultReview(a) && hasCriticalResult(a, widget.labResults);
+  bool _awaitsCriticalReview(ClinicalAction a) => _facts.of(a).criticalUnread;
 
   /// A timed lab draw not yet due: the 06:00 bloods, at 22:00.
-  bool _isScheduled(ClinicalAction a) => isScheduledDraw(a, _schedule.now);
+  bool _isScheduled(ClinicalAction a) => _facts.of(a).awaitsDrawTime;
 
   bool _isNeedsAttention(ClinicalAction a) {
-    if (actionStanding(a).isClosed || a.isHeld || _isScheduled(a)) return false;
-    if (_awaitsCriticalReview(a)) return true;
+    final f = _facts.of(a);
+    if (f.isClosed || a.isHeld || f.awaitsDrawTime) return false;
+    if (f.criticalUnread) return true;
     // A refused specimen is a redraw somebody has to do.
     if (a is LabActionOrder && a.isRejected) return true;
-    if (_schedule.isOverdue(a)) return true;
+    if (f.isOverdue) return true;
+    // A standing order in force is carried out round after round: urgent
+    // or not, it waits under way until it falls due, rather than sitting
+    // here for as long as it stands.
+    if (isStandingOrder(a) && f.standing == ActionStanding.ongoing) return false;
     // STAT ranks above urgent, so it cannot wait below it.
     return a.priority.level >= ActionPriority.urgent.level;
   }
@@ -1343,7 +1536,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   static const _needsAttentionSubtitle =
       'Emergency, STAT or urgent orders, overdue standing orders, and critical results not yet reviewed';
 
-  Widget _buildOrderSectionCard({
+  /// One section of the list as a card: its heading, then its rows, each
+  /// built only as it scrolls into view.
+  Widget _orderSection({
     required BuildContext context,
     required AppSurfaces surfaces,
     required String title,
@@ -1352,120 +1547,146 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     required List<ClinicalAction> actions,
     String? subtitle,
   }) {
-    if (actions.isEmpty) return const SizedBox.shrink();
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: surfaces.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 16, color: accentColor),
-                ),
-                const SizedBox(width: 10),
-                // Title, count and what the section holds on one line where
-                // they fit; on a phone or at a large text size they wrap,
-                // the description whole rather than cut off.
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
+    final indexOf = {for (final (i, a) in actions.indexed) a.id: i};
+    return SliverPadding(
+      key: Key('order-section-$title'),
+      padding: const EdgeInsets.only(bottom: 16),
+      sliver: DecoratedSliver(
+        decoration: BoxDecoration(
+          color: surfaces.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: surfaces.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.02),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(icon, size: 16, color: accentColor),
                         ),
-                        child: Text(
-                          '${actions.length}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: accentColor,
+                        const SizedBox(width: 10),
+                        // Title, count and what the section holds on one line where
+                        // they fit; on a phone or at a large text size they wrap,
+                        // the description whole rather than cut off.
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: accentColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${actions.length}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                    color: accentColor,
+                                  ),
+                                ),
+                              ),
+                              if (subtitle != null)
+                                Text(
+                                  subtitle,
+                                  style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                                ),
+                            ],
                           ),
                         ),
-                      ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle,
-                          style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  const Divider(height: 1),
+                ],
+              ),
             ),
-          ),
-          const Divider(height: 1),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: actions.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, idx) {
-              final act = actions[idx];
-              return OrderRow(
-                action: act,
-                patient: widget.patient,
-                encounter: widget.encounter,
-                labResults: widget.labResults,
-                schedule: _schedule,
-                compact: _compact,
-                isSelectable: _batchMode,
-                isSelected: _selectedActionIds.contains(act.id),
-                onSelected: (val) {
-                  setState(() {
-                    if (val == true) {
-                      _selectedActionIds.add(act.id);
-                    } else {
-                      _selectedActionIds.remove(act.id);
-                    }
-                  });
-                },
-              );
-            },
-          ),
-        ],
+            SliverList.separated(
+              itemCount: actions.length,
+              findItemIndexCallback: (key) => key is ValueKey<String> ? indexOf[key.value] : null,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, idx) {
+                final act = actions[idx];
+                return OrderRow(
+                  key: ValueKey(act.id),
+                  action: act,
+                  patient: widget.patient,
+                  encounter: widget.encounter,
+                  labResults: widget.labResults,
+                  schedule: _schedule,
+                  facts: _facts.of(act),
+                  clock: _clockNow,
+                  compact: _compact,
+                  isSelectable: _batchMode,
+                  isSelected: _selectedActionIds.contains(act.id),
+                  onSelected: (val) {
+                    setState(() {
+                      if (val == true) {
+                        _selectedActionIds.add(act.id);
+                      } else {
+                        _selectedActionIds.remove(act.id);
+                      }
+                    });
+                  },
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildActionList(BuildContext context, AppSurfaces surfaces, List<ClinicalAction> actions) {
-    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, surfaces);
+  /// The orders the list shows, most pressing first, and what they were
+  /// worked out from: filtered and sorted once per change, not each build.
+  List<ClinicalAction>? _shownActions;
+  Object? _shownActionsKey;
 
+  List<ClinicalAction> _actionsShown(List<ClinicalAction> all) {
+    final key = (_facts, _selectedCategoryFilter, _statusFilter, _searchQuery);
+    final last = _shownActionsKey;
+    if (_shownActions != null &&
+        last is (Object?, Object?, Object?, Object?) &&
+        identical(last.$1, key.$1) &&
+        last.$2 == key.$2 &&
+        last.$3 == key.$3 &&
+        last.$4 == key.$4) {
+      return _shownActions!;
+    }
+    _shownActionsKey = key;
+
+    var actions = all;
     if (_selectedCategoryFilter != null) {
       actions = actions.where((a) => filterCategory(a) == _selectedCategoryFilter).toList();
     }
 
     // Status filter
-    actions = actions.where((a) => _statusFilter.admits(a, schedule: _schedule)).toList();
+    actions = actions.where((a) => _facts.admits(_statusFilter, a)).toList();
 
     // Search query filter
     if (_searchQuery.trim().isNotEmpty) {
@@ -1482,156 +1703,122 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
 
     // Sort: critical unread first, then by urgency & age
-    actions.sort(worklistOrder(widget.labResults, schedule: _schedule));
+    return _shownActions = actions.toList()..sort(_facts.worklist);
+  }
 
-    if (actions.isEmpty) {
-      return _nothingMatches(
-        surfaces,
-        _searchQuery.isNotEmpty
-            ? 'No orders matching "$_searchQuery".'
-            : _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
-                ? 'Nothing is waiting to be done.'
-                : 'No matching orders.',
-      );
+  List<Widget> _actionSlivers(
+    BuildContext context,
+    AppSurfaces surfaces,
+    List<ClinicalAction> all,
+  ) {
+    if (all.isEmpty && (widget.plans?.isEmpty ?? true)) {
+      return [SliverToBoxAdapter(child: _noOrdersYet(context, surfaces))];
     }
 
-    if (_statusFilter == ActionFilter.all) {
-      final needsAttention = actions.where(_isNeedsAttention).toList();
-      final completed = actions.where((a) => actionStanding(a).isClosed).toList();
-      final held = actions.where((a) => a.isHeld).toList();
-      final scheduled = actions.where(_isScheduled).toList()
-        ..sort((a, b) => (a as LabActionOrder).drawAt!.compareTo((b as LabActionOrder).drawAt!));
-      final active = actions
-          .where((a) =>
-              !_isNeedsAttention(a) &&
-              !actionStanding(a).isClosed &&
-              !a.isHeld &&
-              !_isScheduled(a))
-          .toList();
+    final actions = _actionsShown(all);
+    if (actions.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _nothingMatches(
+            surfaces,
+            _searchQuery.isNotEmpty
+                ? 'No orders matching "$_searchQuery".'
+                : _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
+                    ? 'Nothing is waiting to be done.'
+                    : 'No matching orders.',
+          ),
+        ),
+      ];
+    }
 
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
-          if (needsAttention.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: _needsAttentionTitle,
-              icon: LucideIcons.alertTriangle,
-              accentColor: const Color(0xFFDC2626),
-              subtitle: _needsAttentionSubtitle,
-              actions: needsAttention,
-            ),
-          if (active.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: 'Active Orders',
-              icon: LucideIcons.clock,
-              accentColor: const Color(0xFF2563EB),
-              subtitle: 'In progress or pending execution',
-              actions: active,
-            ),
-          if (scheduled.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: 'Scheduled Draws',
-              icon: LucideIcons.calendarClock,
-              accentColor: ActionStanding.scheduled.color,
-              subtitle: 'Timed for later; each comes due shortly before its time',
-              actions: scheduled,
-            ),
-          if (held.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: 'Held Until Released',
-              icon: LucideIcons.pauseCircle,
-              accentColor: ActionStanding.held.color,
-              subtitle: 'Written to start later, not yet in force',
-              actions: held,
-            ),
-          if (completed.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: 'Completed & History',
-              icon: LucideIcons.checkCircle2,
-              accentColor: const Color(0xFF059669),
-              subtitle: 'Signed off, performed, or cancelled',
-              actions: completed,
-            ),
-        ],
+    Widget section(
+      String title,
+      IconData icon,
+      Color accent,
+      String subtitle,
+      List<ClinicalAction> rows,
+    ) =>
+        _orderSection(
+          context: context,
+          surfaces: surfaces,
+          title: title,
+          icon: icon,
+          accentColor: accent,
+          subtitle: subtitle,
+          actions: rows,
+        );
+
+    final batchBar = [
+      if (_batchMode) SliverToBoxAdapter(child: _buildBatchActionBar(context, surfaces, actions)),
+    ];
+
+    if (_statusFilter == ActionFilter.all) {
+      final needsAttention = <ClinicalAction>[];
+      final completed = <ClinicalAction>[];
+      final held = <ClinicalAction>[];
+      final scheduled = <ClinicalAction>[];
+      final active = <ClinicalAction>[];
+      for (final a in actions) {
+        final attention = _isNeedsAttention(a);
+        final closed = _facts.of(a).isClosed;
+        if (attention) needsAttention.add(a);
+        if (closed) completed.add(a);
+        if (a.isHeld) held.add(a);
+        if (_isScheduled(a)) scheduled.add(a);
+        if (!attention && !closed && !a.isHeld && !_isScheduled(a)) active.add(a);
+      }
+      scheduled.sort(
+        (a, b) => (a as LabActionOrder).drawAt!.compareTo((b as LabActionOrder).drawAt!),
       );
+
+      return [
+        ...batchBar,
+        if (needsAttention.isNotEmpty)
+          section(_needsAttentionTitle, LucideIcons.alertTriangle, const Color(0xFFDC2626),
+              _needsAttentionSubtitle, needsAttention),
+        if (active.isNotEmpty)
+          section('Active Orders', LucideIcons.clock, const Color(0xFF2563EB),
+              'In progress or pending execution', active),
+        if (scheduled.isNotEmpty)
+          section('Scheduled Draws', LucideIcons.calendarClock, ActionStanding.scheduled.color,
+              'Timed for later; each comes due shortly before its time', scheduled),
+        if (held.isNotEmpty)
+          section('Held Until Released', LucideIcons.pauseCircle, ActionStanding.held.color,
+              'Written to start later, not yet in force', held),
+        if (completed.isNotEmpty)
+          section('Completed & History', LucideIcons.checkCircle2, const Color(0xFF059669),
+              'Signed off, performed, or cancelled', completed),
+      ];
     }
 
     if (_statusFilter == ActionFilter.pending) {
       final urgentPending = actions.where(_isNeedsAttention).toList();
       final regularPending = actions.where((a) => !_isNeedsAttention(a)).toList();
 
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
-          if (urgentPending.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: _needsAttentionTitle,
-              icon: LucideIcons.alertTriangle,
-              accentColor: const Color(0xFFDC2626),
-              subtitle: _needsAttentionSubtitle,
-              actions: urgentPending,
-            ),
-          if (regularPending.isNotEmpty)
-            _buildOrderSectionCard(
-              context: context,
-              surfaces: surfaces,
-              title: 'Pending Orders',
-              icon: LucideIcons.clock,
-              accentColor: const Color(0xFFD97706),
-              subtitle: 'Waiting to be performed or collected',
-              actions: regularPending,
-            ),
-        ],
-      );
+      return [
+        ...batchBar,
+        if (urgentPending.isNotEmpty)
+          section(_needsAttentionTitle, LucideIcons.alertTriangle, const Color(0xFFDC2626),
+              _needsAttentionSubtitle, urgentPending),
+        if (regularPending.isNotEmpty)
+          section('Pending Orders', LucideIcons.clock, const Color(0xFFD97706),
+              'Waiting to be performed or collected', regularPending),
+      ];
     }
 
     if (_statusFilter == ActionFilter.ongoing) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
-          _buildOrderSectionCard(
-            context: context,
-            surfaces: surfaces,
-            title: 'Ongoing Clinical Actions',
-            icon: LucideIcons.activity,
-            accentColor: const Color(0xFF2563EB),
-            subtitle: 'Currently in progress or continuous monitoring',
-            actions: actions,
-          ),
-        ],
-      );
+      return [
+        ...batchBar,
+        section('Ongoing Clinical Actions', LucideIcons.activity, const Color(0xFF2563EB),
+            'Currently in progress or continuous monitoring', actions),
+      ];
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
-        _buildOrderSectionCard(
-          context: context,
-          surfaces: surfaces,
-          title: 'Completed Orders',
-          icon: LucideIcons.checkCircle2,
-          accentColor: const Color(0xFF059669),
-          subtitle: 'Performed, reviewed, or closed',
-          actions: actions,
-        ),
-      ],
-    );
+    return [
+      ...batchBar,
+      section('Completed Orders', LucideIcons.checkCircle2, const Color(0xFF059669),
+          'Performed, reviewed, or closed', actions),
+    ];
   }
 }
 

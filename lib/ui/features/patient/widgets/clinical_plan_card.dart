@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
@@ -50,6 +51,21 @@ class ClinicalPlanCard extends StatefulWidget {
   /// chose.
   final bool compactOrders;
 
+  /// Whether the card is open, when the list keeps that for each plan - so
+  /// a card built again, scrolled back into view or under another filter,
+  /// opens as the clinician left it. Null: the card keeps it itself, from
+  /// [initiallyExpanded].
+  final bool? expanded;
+  final ValueChanged<bool>? onExpandedChanged;
+
+  /// The encounter's orders worked out once by the list: each row's step,
+  /// latest values and standing, and the worklist's order. Worked out here
+  /// when the card stands on its own.
+  final OrderFactsIndex? facts;
+
+  /// Ticks each minute, for the rows' "3h ago" and "Overdue by 45m".
+  final ValueListenable<DateTime>? clock;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
@@ -62,14 +78,26 @@ class ClinicalPlanCard extends StatefulWidget {
     this.filter = ActionFilter.all,
     this.schedule = StandingSchedule.none,
     this.compactOrders = false,
+    this.expanded,
+    this.onExpandedChanged,
+    this.facts,
+    this.clock,
   });
 
   @override
   State<ClinicalPlanCard> createState() => _ClinicalPlanCardState();
 }
 
-class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
+class _ClinicalPlanCardState extends State<ClinicalPlanCard>
+    with AutomaticKeepAliveClientMixin {
   late bool _isExpanded;
+
+  bool get _open => widget.expanded ?? _isExpanded;
+
+  /// An open card stays built while it is scrolled out of view, so its
+  /// medication log is not opened again each time it comes back.
+  @override
+  bool get wantKeepAlive => _open;
 
   /// What was done to medications under this plan: the one thing the
   /// encounter's lists do not hold. It used to be one of three live queries
@@ -79,17 +107,94 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
   @override
   void initState() {
-    super.initState();
+    // Before the keep-alive mixin's initState asks whether the card is open.
     _isExpanded = widget.initiallyExpanded;
+    super.initState();
+    _ensureLogsStream();
   }
 
+  @override
+  void didUpdateWidget(covariant ClinicalPlanCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureLogsStream();
+    if (oldWidget.expanded != widget.expanded) updateKeepAlive();
+  }
+
+  /// The log is opened once the card is first opened, and once per plan.
   void _ensureLogsStream() {
+    if (!_open) return;
     if (_planId != widget.plan.id || _logsStream == null) {
       _planId = widget.plan.id;
       _logsStream = Get.find<DatabaseService>()
           .getMedicationOrderActionsForPlanStream(widget.plan.id);
     }
   }
+
+  void _toggle() {
+    final next = !_open;
+    final onChanged = widget.onExpandedChanged;
+    if (onChanged != null) {
+      // The list keeps it; the card opens its log when handed the change.
+      onChanged(next);
+      return;
+    }
+    setState(() => _isExpanded = next);
+    _ensureLogsStream();
+    updateKeepAlive();
+  }
+
+  OrderFactsIndex? _ownFacts;
+  (Object?, Object?, Object?)? _ownFactsKey;
+
+  /// The list's facts, or the card's own, worked out once per change of the
+  /// orders, results or schedule it is handed.
+  OrderFactsIndex get _facts {
+    final handed = widget.facts;
+    if (handed != null) return handed;
+    final key = (widget.encounterActions, widget.labResults, widget.schedule);
+    if (_ownFacts == null || !_sameKey(_ownFactsKey!, key)) {
+      _ownFactsKey = key;
+      _ownFacts = OrderFactsIndex.of(
+        actions: widget.encounterActions,
+        labResults: widget.labResults,
+        schedule: widget.schedule,
+        can: _can,
+      );
+    }
+    return _ownFacts!;
+  }
+
+  static bool _sameKey((Object?, Object?, Object?) a, (Object?, Object?, Object?) b) =>
+      identical(a.$1, b.$1) && identical(a.$2, b.$2) && identical(a.$3, b.$3);
+
+  /// The rows last listed, and what they were listed from.
+  List<ClinicalAction>? _rows;
+  (Object?, Object?, Object?, Object?, Object?)? _rowsKey;
+
+  List<ClinicalAction> _rowsFor(List<MedicationOrderActionLog> logs) {
+    final facts = _facts;
+    final key = (widget.encounterActions, logs, widget.plans, widget.filter, facts);
+    final last = _rowsKey;
+    if (_rows == null ||
+        last == null ||
+        !identical(last.$1, key.$1) ||
+        !identical(last.$2, key.$2) ||
+        !identical(last.$3, key.$3) ||
+        last.$4 != key.$4 ||
+        !identical(last.$5, key.$5)) {
+      _rowsKey = key;
+      _rows = planOrders(
+        planId: widget.plan.id,
+        encounterActions: widget.encounterActions,
+        logs: logs,
+        plans: widget.plans,
+      ).where((a) => facts.admits(widget.filter, a)).toList()
+        ..sort(facts.worklist);
+    }
+    return _rows!;
+  }
+
+  static const _noLogs = <MedicationOrderActionLog>[];
 
   bool _can(String permission) =>
       Get.isRegistered<AuthController>() &&
@@ -219,7 +324,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isExpanded) _ensureLogsStream();
+    super.build(context);
     final surfaces = AppSurfaces.of(context);
     final plan = widget.plan;
     final progress = planProgress(plan.id, widget.encounterActions);
@@ -247,7 +352,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         children: [
           // Header Card Section
           InkWell(
-            onTap: () => setState(() => _isExpanded = !_isExpanded),
+            onTap: _toggle,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -433,7 +538,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       ],
                     ),
                   Icon(
-                    _isExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                    _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
                     color: surfaces.mutedText,
                   ),
                 ],
@@ -464,25 +569,14 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
               ),
             ),
 
-          // Expandable Action List Stream
-          if (_isExpanded)
+          // The plan's orders. They show while its medication log loads:
+          // only what was done to a medication under the plan waits on it,
+          // and it used to hide every order behind a spinner till then.
+          if (_open)
             StreamBuilder<List<MedicationOrderActionLog>>(
               stream: _logsStream,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                  );
-                }
-
-                final actions = planOrders(
-                  planId: plan.id,
-                  encounterActions: widget.encounterActions,
-                  logs: snapshot.data ?? const [],
-                  plans: widget.plans,
-                ).where((a) => widget.filter.admits(a, schedule: widget.schedule)).toList()
-                  ..sort(worklistOrder(widget.labResults, schedule: widget.schedule));
+                final actions = _rowsFor(snapshot.data ?? _noLogs);
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
@@ -496,31 +590,29 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   );
                 }
 
+                // The card is built only as it scrolls into view, so its
+                // rows are a plain column: a shrink-wrapped list inside a
+                // scroll view built every row anyway.
+                final facts = _facts;
                 return Column(
                   children: [
                     const Divider(height: 1),
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: actions.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        indent: 56,
-                        color: surfaces.divider,
+                    for (final (idx, action) in actions.indexed) ...[
+                      if (idx > 0)
+                        Divider(height: 1, indent: 56, color: surfaces.divider),
+                      OrderRow(
+                        action: action,
+                        patient: widget.patient,
+                        encounter: widget.encounter,
+                        labResults: widget.labResults,
+                        schedule: widget.schedule,
+                        facts: facts.of(action),
+                        clock: widget.clock,
+                        // A medication's changes are the full row's.
+                        showMedicationTrail: !widget.compactOrders,
+                        compact: widget.compactOrders,
                       ),
-                      itemBuilder: (context, idx) {
-                        return OrderRow(
-                          action: actions[idx],
-                          patient: widget.patient,
-                          encounter: widget.encounter,
-                          labResults: widget.labResults,
-                          schedule: widget.schedule,
-                          // A medication's changes are the full row's.
-                          showMedicationTrail: !widget.compactOrders,
-                          compact: widget.compactOrders,
-                        );
-                      },
-                    ),
+                    ],
                   ],
                 );
               },

@@ -388,6 +388,48 @@ bool mayTakeActionStep(
   }
 }
 
+/// The step [can] - the viewer's permissions - is offered on [action]: the
+/// first on the order they may take, so a nurse acknowledges a standing order
+/// where a doctor discontinues it. None when there is nothing left to do from
+/// here, or when the server would refuse them.
+ActionStep? viewerStepFor(ClinicalAction action, bool Function(String permission) can) {
+  for (final step in actionSteps(action)) {
+    if (mayTakeActionStep(step, action.actionCategory, can)) return step;
+  }
+  return null;
+}
+
+/// The step offered beside [first] ([viewerStepFor]), if any. A follow-up
+/// offers Cancel beside Mark done, to whoever may place orders: it is closed
+/// one way or the other, and both are theirs. A draw of a repeating lab
+/// series offers Stop series beside its own step, to the same. A lab, an
+/// imaging study, a procedure or a consult not yet done offers Cancel, with
+/// a reason, to the same.
+ActionStep? viewerSecondaryStepFor(
+  ClinicalAction action,
+  bool Function(String permission) can, {
+  required ActionStep? first,
+}) {
+  if (first?.kind == ActionStepKind.completeFollowUp) {
+    return mayTakeActionStep(ActionStep.cancelFollowUp, action.actionCategory, can)
+        ? ActionStep.cancelFollowUp
+        : null;
+  }
+  if (action is LabActionOrder &&
+      action.isInSeries &&
+      const {'requested', 'held'}.contains(action.status.toLowerCase()) &&
+      mayTakeActionStep(ActionStep.stopSeries, action.actionCategory, can)) {
+    return ActionStep.stopSeries;
+  }
+  final cancel = cancelStepFor(action);
+  if (cancel != null &&
+      first?.kind != ActionStepKind.cancelOrder &&
+      mayTakeActionStep(cancel, action.actionCategory, can)) {
+    return cancel;
+  }
+  return null;
+}
+
 /// Whether nursing has yet to see [action]: an open order nobody who carries
 /// out nursing care has acknowledged, or acted on. A medication has its own
 /// verification, and a closed order nothing left to see. A nursing
@@ -521,6 +563,177 @@ bool awaitsResultReview(ClinicalAction action) {
   return reviewedFor == null || !reviewedFor.isAtSameMomentAs(completedAt);
 }
 
+/// What the Orders & Plan list shows of one order, worked out once when the
+/// encounter's orders, lab results, standing-order checks or the viewer
+/// change - not again on every rebuild of every row. A row used to work out
+/// its step two or three times a build, and scan every lab result of the
+/// encounter for its own.
+class OrderFacts {
+  final ClinicalAction action;
+
+  /// The step the viewer is offered, and the one beside it.
+  final ActionStep? step;
+  final ActionStep? secondaryStep;
+
+  /// A lab's values from its latest entry; empty for anything else.
+  final List<LabResult> latestResults;
+
+  /// Where it stands against the schedule's clock: a standing order that is
+  /// due is pending ([StandingSchedule.standingOf]).
+  final ActionStanding standing;
+
+  /// Due, overdue or not yet, for a standing order, follow-up or timed draw.
+  final DueState? dueState;
+
+  /// A result no clinician has signed off.
+  final bool awaitsReview;
+
+  /// A critical value in the latest entry, or a critical imaging finding.
+  final bool criticalResult;
+
+  /// Finished with, one way or the other, as [actionStanding] says.
+  final bool isClosed;
+
+  /// A timed lab draw not yet due, at the schedule's time.
+  final bool awaitsDrawTime;
+
+  const OrderFacts._({
+    required this.action,
+    required this.step,
+    required this.secondaryStep,
+    required this.latestResults,
+    required this.standing,
+    required this.dueState,
+    required this.awaitsReview,
+    required this.criticalResult,
+    required this.isClosed,
+    required this.awaitsDrawTime,
+  });
+
+  /// How many times an order's facts have been worked out: tests count it
+  /// to show a rebuild does not work them out again.
+  static int debugComputeCount = 0;
+
+  /// [action]'s facts. [labResults] may be every result of the encounter,
+  /// or only this order's.
+  factory OrderFacts.of(
+    ClinicalAction action, {
+    Iterable<LabResult> labResults = const [],
+    StandingSchedule schedule = StandingSchedule.none,
+    required bool Function(String permission) can,
+  }) {
+    debugComputeCount++;
+    final step = viewerStepFor(action, can);
+    final latest = action is LabActionOrder
+        ? LabResult.latestFor(action.id, labResults)
+        : const <LabResult>[];
+    return OrderFacts._(
+      action: action,
+      step: step,
+      secondaryStep: viewerSecondaryStepFor(action, can, first: step),
+      latestResults: latest,
+      standing: schedule.standingOf(action),
+      dueState: schedule.stateOf(action),
+      awaitsReview: awaitsResultReview(action),
+      criticalResult: switch (action) {
+        LabActionOrder _ => latest.any((r) => r.isCritical),
+        RadiologyActionOrder a => a.criticalFinding != null,
+        _ => false,
+      },
+      isClosed: actionStanding(action, now: schedule.now).isClosed,
+      awaitsDrawTime: isScheduledDraw(action, schedule.now),
+    );
+  }
+
+  /// A critical result nobody has read: the thing to act on now.
+  bool get criticalUnread => awaitsReview && criticalResult;
+
+  bool get isOverdue => dueState == DueState.overdue;
+}
+
+/// Every order's [OrderFacts] on an encounter, and the worklist's order over
+/// them, built once per change of what they are worked out from.
+class OrderFactsIndex {
+  final StandingSchedule schedule;
+  final bool Function(String permission) _can;
+  final Map<String, List<LabResult>> _resultsByOrder;
+  final Map<String, OrderFacts> _byId;
+
+  /// Orders the index was not built from - a medication a plan's log
+  /// rebuilds - worked out once each, when first asked for.
+  final _extra = Expando<OrderFacts>();
+
+  OrderFactsIndex._(this.schedule, this._can, this._resultsByOrder, this._byId);
+
+  factory OrderFactsIndex.of({
+    required Iterable<ClinicalAction> actions,
+    Iterable<LabResult> labResults = const [],
+    StandingSchedule schedule = StandingSchedule.none,
+    required bool Function(String permission) can,
+  }) {
+    final byOrder = <String, List<LabResult>>{};
+    for (final r in labResults) {
+      (byOrder[r.actionId] ??= []).add(r);
+    }
+    return OrderFactsIndex._(schedule, can, byOrder, {
+      for (final a in actions)
+        a.id: OrderFacts.of(
+          a,
+          labResults: byOrder[a.id] ?? const [],
+          schedule: schedule,
+          can: can,
+        ),
+    });
+  }
+
+  static final empty = OrderFactsIndex._(StandingSchedule.none, (_) => false, const {}, const {});
+
+  /// [action]'s facts: those built for it, or worked out now for an order
+  /// the index was not built from.
+  OrderFacts of(ClinicalAction action) {
+    final known = _byId[action.id];
+    if (known != null && identical(known.action, action)) return known;
+    return _extra[action] ??= OrderFacts.of(
+      action,
+      labResults: _resultsByOrder[action.id] ?? const [],
+      schedule: schedule,
+      can: _can,
+    );
+  }
+
+  /// Whether [filter] shows [action].
+  bool admits(ActionFilter filter, ClinicalAction action) =>
+      filter.admitsStanding(of(action).standing);
+
+  /// [worklistOrder], from the facts: the same order, without working out
+  /// each order's results again for every comparison.
+  int worklist(ClinicalAction a, ClinicalAction b) {
+    final fa = of(a), fb = of(b);
+    if (fa.criticalUnread != fb.criticalUnread) return fa.criticalUnread ? -1 : 1;
+    if (fa.isOverdue != fb.isOverdue) return fa.isOverdue ? -1 : 1;
+    return _compareForWorklist(a, b, (x) => identical(x, a) ? fa.standing : fb.standing);
+  }
+
+  /// How many orders [filter] shows in each category ([categoryCounts]).
+  Map<ActionCategory, int> categoryCounts(Iterable<ClinicalAction> actions, ActionFilter filter) {
+    final counts = <ActionCategory, int>{};
+    for (final a in actions) {
+      if (!admits(filter, a)) continue;
+      final category = filterCategory(a);
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /// [plans] most pressing first ([plansByUrgency]).
+  List<ClinicalPlan> plansByUrgency(
+    Iterable<ClinicalPlan> plans,
+    Iterable<ClinicalAction> actions,
+    ActionFilter filter,
+  ) =>
+      _plansBy(plans, actions, worklist, (a) => admits(filter, a));
+}
+
 /// [plans] in the order they need attention: each by its most pressing
 /// order under [filter], ranked as [worklistOrder] ranks orders - a critical
 /// result nobody has read, then what waits by urgency and age, then what is
@@ -533,10 +746,23 @@ List<ClinicalPlan> plansByUrgency(
   ActionFilter filter, {
   StandingSchedule? schedule,
 }) {
-  final order = worklistOrder(labResults, schedule: schedule);
+  return _plansBy(
+    plans,
+    actions,
+    worklistOrder(labResults, schedule: schedule),
+    (a) => filter.admits(a, schedule: schedule),
+  );
+}
+
+List<ClinicalPlan> _plansBy(
+  Iterable<ClinicalPlan> plans,
+  Iterable<ClinicalAction> actions,
+  Comparator<ClinicalAction> order,
+  bool Function(ClinicalAction) admits,
+) {
   final head = <String, ClinicalAction>{};
   for (final a in actions) {
-    if (!filter.admits(a, schedule: schedule)) continue;
+    if (!admits(a)) continue;
     final held = head[a.planId];
     if (held == null || order(a, held) < 0) head[a.planId] = a;
   }
@@ -700,8 +926,11 @@ enum ActionFilter {
 
   /// With a [schedule], a standing order that is due is pending until it is
   /// done, then ongoing again (StandingSchedule.standingOf).
-  bool admits(ClinicalAction action, {StandingSchedule? schedule}) {
-    final standing = schedule?.standingOf(action) ?? actionStanding(action);
+  bool admits(ClinicalAction action, {StandingSchedule? schedule}) =>
+      admitsStanding(schedule?.standingOf(action) ?? actionStanding(action));
+
+  /// Whether an order standing at [standing] is shown.
+  bool admitsStanding(ActionStanding standing) {
     return switch (this) {
       ActionFilter.all => true,
       ActionFilter.pending => standing == ActionStanding.pending,

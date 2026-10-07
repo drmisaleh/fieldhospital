@@ -895,6 +895,37 @@ void main() {
       final byDefault = [...orders]..sort(compareForWorklist);
       expect(ordered(orders, const []), byDefault.map((o) => o.id).toList());
     });
+
+    test('the facts index orders them the same, each order worked out once', () {
+      final orders = [
+        emergency(),
+        lab('normal'),
+        lab('critical'),
+        lab('read', review: {
+          'resultReviewedAt': '2026-09-29T10:30:00.000Z',
+          'resultReviewedFor': '2026-09-29T10:00:00.000Z',
+        }),
+      ];
+      final results = [
+        potassium('critical', LabResultFlag.criticalHigh),
+        potassium('normal', LabResultFlag.normal),
+        potassium('read', LabResultFlag.criticalHigh),
+      ];
+      OrderFacts.debugComputeCount = 0;
+      final index = OrderFactsIndex.of(actions: orders, labResults: results, can: (_) => true);
+      expect(OrderFacts.debugComputeCount, orders.length);
+
+      final byIndex = ([...orders]..sort(index.worklist)).map((o) => o.id).toList();
+      expect(byIndex, ordered([...orders], results));
+      expect(OrderFacts.debugComputeCount, orders.length,
+          reason: 'sorting worked an order out again');
+
+      // Each order's latest values, and its step, from the one pass.
+      expect(index.of(orders[2]).latestResults.single.flag, LabResultFlag.criticalHigh);
+      expect(index.of(orders[2]).criticalUnread, isTrue);
+      expect(index.of(orders[3]).criticalUnread, isFalse, reason: 'read');
+      expect(index.of(orders[2]).step, ActionStep.review);
+    });
   });
 
   group('plans run in the order they need attention', () {

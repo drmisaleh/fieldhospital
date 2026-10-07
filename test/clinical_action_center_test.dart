@@ -21,6 +21,8 @@ import 'package:icrc_fieldhospital/data/services/device_settings.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_card.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/order_row.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/verbal_order_dialog.dart';
 import 'package:icrc_fieldhospital/ui/design_system/app_dialog.dart';
 import 'package:icrc_fieldhospital/ui/design_system/app_states.dart';
@@ -344,22 +346,21 @@ void main() {
       routes: [
         GoRoute(
           path: '/',
+          // The tab scrolls itself, building its rows as they come into view.
           builder: (_, _) => Scaffold(
-            body: SingleChildScrollView(
-              child: ValueListenableBuilder(
-                valueListenable: db.chart,
-                builder: (_, chart, _) => ClinicalActionCenterWidget(
-                  encounterId: 'e1',
-                  patient: _patient,
-                  encounter: _encounter,
-                  plans: chart.$1,
-                  actions: chart.$2,
-                  labResults: db.labResults,
-                  standingChecks: db.standingChecks,
-                  lastVitalsAt: db.lastVitalsAt,
-                  ordersError: ordersError,
-                  labResultsError: labResultsError,
-                ),
+            body: ValueListenableBuilder(
+              valueListenable: db.chart,
+              builder: (_, chart, _) => ClinicalActionCenterWidget(
+                encounterId: 'e1',
+                patient: _patient,
+                encounter: _encounter,
+                plans: chart.$1,
+                actions: chart.$2,
+                labResults: db.labResults,
+                standingChecks: db.standingChecks,
+                lastVitalsAt: db.lastVitalsAt,
+                ordersError: ordersError,
+                labResultsError: labResultsError,
               ),
             ),
           ),
@@ -2964,6 +2965,194 @@ void main() {
       expect(find.byKey(const Key('orders-partial-error')), findsOneWidget);
       expect(find.text('Lab results could not be loaded'), findsOneWidget);
       expect(row('lab1'), findsOneWidget);
+    });
+  });
+
+  group('a long chart stays quick', () {
+    /// [n] procedures waiting in plan1, oldest first.
+    List<ClinicalAction> many(int n) => [
+          for (var i = 0; i < n; i++)
+            procedure('p$i', 'plan1', 'Dressing $i', ago: Duration(minutes: 1000 - i)),
+        ];
+
+    testWidgets('builds only the rows in view, and the rest as they scroll in', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(plans: [plan('plan1', 'Ward round')], orders: many(150)),
+        height: 1000,
+      );
+
+      final built = find.byType(OrderRow, skipOffstage: false).evaluate().length;
+      expect(built, greaterThan(0));
+      expect(built, lessThan(40), reason: 'all 150 rows were built at once');
+      expect(row('p149'), findsNothing);
+
+      await tester.scrollUntilVisible(row('p149'), 600,
+          scrollable: find.descendant(
+            of: find.byKey(const Key('orders-scroll')),
+            matching: find.byType(Scrollable),
+          ).first);
+      expect(row('p149'), findsOneWidget);
+      expect(find.byType(OrderRow, skipOffstage: false).evaluate().length, lessThan(40));
+    });
+
+    testWidgets('works out each order once per change of the data, not each rebuild',
+        (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Ward round')],
+        orders: [
+          for (var i = 0; i < 5; i++) lab('lab$i', 'plan1', 'FBC'),
+        ],
+        labResults: [
+          LabResult(
+            id: 'r1',
+            actionId: 'lab0',
+            patientId: 'p1',
+            encounterId: 'e1',
+            componentCode: 'hb',
+            componentName: 'Hb',
+            textValue: '9.2',
+            flag: LabResultFlag.low,
+            reportedAt: DateTime.now(),
+            createdAt: DateTime.now(),
+          ),
+        ],
+      );
+      OrderFacts.debugComputeCount = 0;
+      await pumpCentre(tester, role: 'doctor', db: db);
+      expect(OrderFacts.debugComputeCount, 5);
+
+      // A search, the density, the filter, a minute on: the rows are built
+      // again, their facts are not worked out again.
+      await tester.enterText(find.byKey(const Key('orders-search-field')), 'FBC');
+      await tester.pumpAndSettle();
+      await chooseDensity(tester, 'Compact list');
+      await chooseFilter(tester, 'All');
+      await tester.pump(const Duration(minutes: 1));
+      expect(OrderFacts.debugComputeCount, 5);
+
+      // New orders arrive: each is worked out once more.
+      db.chart.value = (db.chart.value.$1, [
+        ...db.chart.value.$2!,
+        lab('lab5', 'plan1', 'U&E'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(OrderFacts.debugComputeCount, 11);
+    });
+
+    testWidgets('a filter change keeps each plan card, open or closed as it was', (tester) async {
+      final db = _EncounterDb(
+        plans: [
+          plan('plan1', 'Admission plan'),
+          plan('plan2', 'Ward round'),
+          plan('plan3', 'Theatre plan'),
+        ],
+        orders: [
+          procedure('proc1', 'plan1', 'Wound wash', priority: ActionPriority.urgent),
+          procedure('proc2', 'plan2', 'Chest drain', ago: const Duration(hours: 3)),
+          procedure('proc3', 'plan3', 'Suture removal', ago: const Duration(hours: 2)),
+        ],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'All');
+      await chooseView(tester, 'By plan');
+
+      // Under All the first plan opens; the clinician opens the second.
+      final card = tester.state(find.byKey(const ValueKey('plan1')));
+      expect(find.text('Wound wash'), findsOneWidget);
+      expect(find.text('Chest drain'), findsNothing);
+      expect(find.text('Suture removal'), findsNothing);
+      await tester.tap(find.text('Ward round'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chest drain'), findsOneWidget);
+      // And closes the first.
+      await tester.tap(find.text('Admission plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wound wash'), findsNothing);
+
+      await chooseFilter(tester, 'Pending');
+      expect(tester.state(find.byKey(const ValueKey('plan1'))), same(card),
+          reason: 'the card was disposed and built afresh');
+      expect(find.text('Wound wash'), findsNothing, reason: 'closed, it stays closed');
+      expect(find.text('Chest drain'), findsOneWidget, reason: 'open, it stays open');
+      expect(find.text('Suture removal'), findsOneWidget,
+          reason: 'one never touched opens as Pending opens every plan');
+      expect(db.opened.where((q) => q == 'medication log of plan1'), hasLength(1),
+          reason: 'its medication log was opened again');
+      expect(db.opened.where((q) => q == 'medication log of plan2'), hasLength(1));
+      expect(find.byType(ClinicalPlanCard), findsNWidgets(3));
+    });
+
+    testWidgets('an urgent standing order in force waits under way, not in Needs Attention',
+        (tester) async {
+      Finder inSection(String title, String id) => find.descendant(
+            of: find.byKey(Key('order-section-$title')),
+            matching: row(id),
+          );
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          // In force, never due: kept to, not repeated.
+          order('ni1', 'plan1', ActionCategory.nursingInstruction,
+              status: 'acknowledged',
+              priority: ActionPriority.urgent,
+              fields: {'instruction': 'Keep nil by mouth', ...seenByNursing}),
+          // Hourly, never done, three hours old: overdue.
+          order('mon1', 'plan1', ActionCategory.monitoring,
+              priority: ActionPriority.urgent,
+              ago: const Duration(hours: 3),
+              fields: {'parameter': 'Neuro obs', 'frequency': 'q1h', ...seenByNursing}),
+          procedure('proc1', 'plan1', 'Chest drain', priority: ActionPriority.urgent),
+        ]),
+      );
+      await chooseFilter(tester, 'All');
+
+      expect(inSection('Active Orders', 'ni1'), findsOneWidget);
+      expect(inSection('Needs Attention', 'ni1'), findsNothing);
+      expect(inSection('Needs Attention', 'mon1'), findsOneWidget,
+          reason: 'overdue, it needs attention whatever it is');
+      expect(inSection('Needs Attention', 'proc1'), findsOneWidget);
+    });
+
+    testWidgets('an empty tab offers only the ways to place an order', (tester) async {
+      final db = _EncounterDb();
+      await pumpCentre(tester, role: 'admin', db: db);
+
+      for (final key in ['quick-order-split-button', 'new-plan-button', 'verbal-order-button']) {
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
+      expect(find.byKey(const Key('no-orders-yet')), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+      for (final key in [
+        'orders-search-field',
+        'batch-mode-toggle',
+        'order-density-toggle',
+        'category-filter',
+        'empty-order-button',
+      ]) {
+        expect(find.byKey(Key(key)), findsNothing, reason: key);
+      }
+      expect(find.text('By plan'), findsNothing);
+
+      // The first order brings the toolbar.
+      db.chart.value = (const [], [procedure('proc1', 'plan1', 'Chest drain')]);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChoiceChip), findsNWidgets(ActionFilter.values.length));
+      expect(find.byKey(const Key('orders-search-field')), findsOneWidget);
+      expect(find.byKey(const Key('batch-mode-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('order-density-toggle')), findsOneWidget);
+    });
+
+    testWidgets('an order set is one step from the Order menu', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+      await tester.tap(find.byKey(const Key('quick-order-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('quick-order-order-set')));
+      await tester.pumpAndSettle();
+      // The plan form, whose order-set row opens the picker.
+      expect(find.text('plan form laboratory'), findsOneWidget);
     });
   });
 }
