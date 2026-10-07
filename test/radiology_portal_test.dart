@@ -27,7 +27,12 @@ void main() {
   late String oldCancelId;
 
   RadiologyActionOrder study(String patientId, String encounterId, String site, String status) {
-    final at = DateTime.now().subtract(const Duration(minutes: 30));
+    // Earlier today, never yesterday: just after midnight, "30 minutes ago"
+    // was a day the single-day lists do not show.
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day);
+    final earlier = now.subtract(const Duration(minutes: 30));
+    final at = earlier.isBefore(midnight) ? midnight : earlier;
     return RadiologyActionOrder(
       id: '',
       patientId: patientId,
