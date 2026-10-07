@@ -1090,7 +1090,8 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
-  Future<void> cosignOrder(String actionId) => _sp.db.cosignOrder(actionId);
+  Future<void> cosignOrder(String actionId, {String? reason}) =>
+      _sp.db.cosignOrder(actionId, reason: reason);
 
   @override
   Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement) =>
@@ -1763,8 +1764,9 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
+    String? requestId,
   }) =>
-      _sp.db.createClinicalPlanWithActions(plan: plan, actions: actions);
+      _sp.db.createClinicalPlanWithActions(plan: plan, actions: actions, requestId: requestId);
 
   @override
   Future<void> updateClinicalPlan(ClinicalPlan plan) =>

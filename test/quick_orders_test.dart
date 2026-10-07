@@ -104,6 +104,7 @@ class _OrdersDb extends MockDatabaseService {
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
+    String? requestId,
   }) async {
     created.add(plan);
     return 'new-plan';

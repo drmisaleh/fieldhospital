@@ -2722,9 +2722,9 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> cosignOrder(String actionId) async {
+  Future<void> cosignOrder(String actionId, {String? reason}) async {
     try {
-      await _db.rpc('cosign_order', params: {'p_action_id': actionId});
+      await _db.rpc('cosign_order', params: {'p_action_id': actionId, 'p_reason': reason});
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -5100,6 +5100,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
+    String? requestId,
   }) async {
     // One transaction: create_clinical_plan writes the plan, its actions and
     // every medication change, or none of them. Anything refused - a second
@@ -5132,7 +5133,9 @@ class SupabaseDatabaseService implements DatabaseService {
       final planId = await _db.rpc(
         'create_clinical_plan',
         params: {
-          'p_plan': planRow,
+          // The save's own id, when the app made one: a retry after a lost
+          // answer returns this plan rather than making a second.
+          'p_plan': requestId == null ? planRow : {...planRow, 'id': requestId},
           'p_actions': actionRows,
           'p_medication_ops': medicationOps,
         },

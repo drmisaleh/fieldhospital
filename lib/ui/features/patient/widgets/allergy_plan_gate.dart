@@ -34,6 +34,7 @@ Future<String?> submitClinicalPlanWithAllergyGate(
   required ClinicalPlan plan,
   required List<ClinicalAction> actions,
   bool intoExistingPlan = false,
+  String? requestId,
 }) =>
     _withAllergyGate(
       context,
@@ -42,7 +43,7 @@ Future<String?> submitClinicalPlanWithAllergyGate(
       actions: actions,
       save: (items) => intoExistingPlan
           ? db.addToClinicalPlan(plan: plan, actions: items)
-          : db.createClinicalPlanWithActions(plan: plan, actions: items),
+          : db.createClinicalPlanWithActions(plan: plan, actions: items, requestId: requestId),
     );
 
 /// Places [actions] on the encounter outside any plan (place_orders), after

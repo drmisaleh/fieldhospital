@@ -1105,9 +1105,14 @@ abstract class DatabaseService {
   // Clinical Plans & Actions
   Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId);
   Stream<List<ClinicalPlan>> getPlansForPatientStream(String patientId);
+  ///
+  /// [requestId] is the id the app made for this save (a uuid). Sent again
+  /// after a lost answer, the same request returns the plan already made
+  /// instead of making a second (create_clinical_plan, 20261213200000).
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
+    String? requestId,
   });
 
   /// Adds [actions] to [plan], which already exists, all of them or none
@@ -1439,7 +1444,9 @@ abstract class DatabaseService {
   });
 
   /// Cosigns verbal order [actionId] (cosign_order).
-  Future<void> cosignOrder(String actionId);
+  /// Cosigns a verbal order: by the doctor who gave it, or by another
+  /// cosigner with [reason] (cosign_order, 20261213200000).
+  Future<void> cosignOrder(String actionId, {String? reason});
 
   /// The orders (not medications) of [encounterIds], for the ward list to
   /// count what waits on each patient. Empty ids, an empty list.
@@ -7185,7 +7192,7 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> cosignOrder(String actionId) async {
+  Future<void> cosignOrder(String actionId, {String? reason}) async {
     final i = _clinicalActions.indexWhere((a) => a.id == actionId);
     if (i == -1) throw StateError('That order no longer exists.');
     final a = _clinicalActions[i];
@@ -7193,6 +7200,13 @@ class MockDatabaseService implements DatabaseService {
     if (verbal == null) throw StateError('Only a verbal or telephone order is cosigned.');
     if (verbal.isCosigned) return;
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    // As cosign_order (20261213200000): the doctor who gave it, or a reason.
+    if (user != null &&
+        a.requestedById != user.uid &&
+        (reason == null || reason.trim().isEmpty)) {
+      throw StateError(
+          'This order was given by another doctor. Say why you are cosigning it for them.');
+    }
     _clinicalActions[i] = parseClinicalActionFromMap({
       ...a.toMap(),
       'orderMode': verbal.mode,
@@ -8500,12 +8514,16 @@ class MockDatabaseService implements DatabaseService {
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
+    String? requestId,
   }) async {
     await Future.delayed(const Duration(milliseconds: 300));
+    // The same save sent again: the plan it already made.
+    if (requestId != null && _clinicalPlans.any((p) => p.id == requestId)) {
+      return requestId;
+    }
     _checkPlanItems(plan.encounterId, actions);
-    final planId = plan.id.isEmpty
-        ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
-        : plan.id;
+    final planId = requestId ??
+        (plan.id.isEmpty ? 'plan_${DateTime.now().millisecondsSinceEpoch}' : plan.id);
     final now = DateTime.now();
     final user = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser

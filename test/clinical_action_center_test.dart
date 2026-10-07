@@ -110,7 +110,8 @@ class _EncounterDb extends MockDatabaseService {
   }
 
   @override
-  Future<void> cosignOrder(String actionId) async => cosigned.add(actionId);
+  Future<void> cosignOrder(String actionId, {String? reason}) async =>
+      cosigned.add(actionId);
 
   @override
   Future<int> releaseOrders(List<String> actionIds) async {
