@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:get/get.dart';
 
 import '../../../../../data/models/clinical_service.dart';
@@ -135,31 +136,33 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   final labReqs = patientCtrl.allLabRequests
       .where((l) => l.encounterId == encounter.id)
       .toList();
+  // One event per lab: its result once there is one (saying when it was
+  // ordered), its order until then. A finished lab used to appear twice,
+  // as two full cards of the same request.
   for (final lab in labReqs) {
+    final resulted = lab.testResults.isNotEmpty || lab.status == 'completed';
     events.add(
-      EncounterEventItem(
-        id: 'lab_ord_${lab.id}',
-        date: lab.timestamp,
-        type: TimelineEventType.labOrdered,
-        lab: lab,
-        title: 'Lab Ordered: ${lab.title}',
-        subtitle: 'Priority: ${lab.priority.displayName}',
-        statusText: lab.status,
-      ),
+      resulted
+          ? EncounterEventItem(
+              id: 'lab_res_${lab.id}',
+              date: lab.completedAt ?? lab.timestamp,
+              type: TimelineEventType.labResult,
+              lab: lab,
+              title: 'Lab Result Ready: ${lab.title}',
+              subtitle:
+                  '${lab.testResults.length} parameter(s) reported · ordered ${DateFormat('MMM d, HH:mm').format(lab.timestamp)}',
+              statusText: lab.status,
+            )
+          : EncounterEventItem(
+              id: 'lab_ord_${lab.id}',
+              date: lab.timestamp,
+              type: TimelineEventType.labOrdered,
+              lab: lab,
+              title: 'Lab Ordered: ${lab.title}',
+              subtitle: 'Priority: ${lab.priority.displayName}',
+              statusText: lab.status,
+            ),
     );
-    if (lab.testResults.isNotEmpty || lab.status == 'completed') {
-      events.add(
-        EncounterEventItem(
-          id: 'lab_res_${lab.id}',
-          date: lab.completedAt ?? lab.timestamp,
-          type: TimelineEventType.labResult,
-          lab: lab,
-          title: 'Lab Result Ready: ${lab.title}',
-          subtitle: '${lab.testResults.length} parameter(s) reported',
-          statusText: lab.status,
-        ),
-      );
-    }
   }
 
   // 8. Radiology Requests

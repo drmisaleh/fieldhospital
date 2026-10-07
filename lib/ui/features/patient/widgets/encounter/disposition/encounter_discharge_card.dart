@@ -103,7 +103,14 @@ Future<void> confirmEncounterDischargeRevert(
 }
 
 // --- DISCHARGE CARD ---
-Widget buildEncounterDischargeCard(BuildContext context, ClinicalService encounter) {
+///
+/// [showActions] adds Revert, Print and Edit; off on the Disposition tab,
+/// whose header already has them.
+Widget buildEncounterDischargeCard(
+  BuildContext context,
+  ClinicalService encounter, {
+  bool showActions = true,
+}) {
   final theme = Theme.of(context);
   final isDark = theme.brightness == Brightness.dark;
 
@@ -344,11 +351,8 @@ Widget buildEncounterDischargeCard(BuildContext context, ClinicalService encount
           ),
         ],
 
-        const SizedBox(height: 16),
-        const Divider(height: 1),
-        const SizedBox(height: 16),
-
-        if (canEdit || authCtrl.user.value?.isAdmin == true) ...[
+        if (showActions &&
+            (canEdit || authCtrl.can(AppPermissions.closeEncounter))) ...[
           const SizedBox(height: 16),
           const Divider(height: 1),
           const SizedBox(height: 12),

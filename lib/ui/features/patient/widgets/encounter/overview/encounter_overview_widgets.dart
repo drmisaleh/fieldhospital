@@ -274,6 +274,8 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
   @override
   late final List<SurfacePlacement> universalDefault = const [
     SurfacePlacement(widgetId: 'clinical_status', colSpan: 12, rowSpan: 5),
+    // Once discharged, the summary is what the chart is opened for.
+    SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
     SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
     SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),
@@ -282,7 +284,6 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
-    SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
   ];
 
   /// Starting arrangements per role.
@@ -300,6 +301,8 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     // Obs first: a nurse on a round is reading and recording numbers.
     'nurse': [
       SurfacePlacement(widgetId: 'clinical_status', colSpan: 12, rowSpan: 5),
+      // Once discharged, the summary is what the chart is opened for.
+      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'vitals', colSpan: 8, rowSpan: 6),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 4, rowSpan: 6),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
@@ -307,12 +310,13 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 12, rowSpan: 4),
-      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
     ],
     // Modules and the narrative first: what is being treated, and what has
     // happened since the last review.
     'doctor': [
       SurfacePlacement(widgetId: 'clinical_status', colSpan: 12, rowSpan: 5),
+      // Once discharged, the summary is what the chart is opened for.
+      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
@@ -321,12 +325,13 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
-      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
     ],
     // Outstanding operative work first; vitals matter but are not the reason a
     // surgeon opens the chart.
     'surgeon': [
       SurfacePlacement(widgetId: 'clinical_status', colSpan: 12, rowSpan: 5),
+      // Once discharged, the summary is what the chart is opened for.
+      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
@@ -335,7 +340,6 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
-      SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
     ],
   };
 }

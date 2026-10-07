@@ -244,11 +244,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// go, so a tab's position is looked up here rather than taken from its
   /// enum index.
   ///
-  /// The invariant every reader depends on: the fixed seven come first, and
+  /// The invariant every reader depends on: the fixed eight come first, and
   /// every conditional tab after them. Break it and the enum index and the
   /// screen index stop agreeing, which is why nothing may use the former.
   List<ChartTab> _visibleTabs = [
-    for (final t in EncounterTab.values.take(7)) ChartTab(t),
+    for (final t in EncounterTab.values.take(8)) ChartTab(t),
   ];
   bool? _userMciModeOverride;
 
@@ -331,7 +331,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       );
 
   /// Moves to [tab] by its position on screen, not its enum index: the tabs
-  /// after the fixed six come and go, so the two are not the same number.
+  /// after the fixed eight come and go, so the two are not the same number.
   /// Silently does nothing when the tab is not on screen - a module tab can
   /// be detached while something still holds a jump to it.
   void _goToTab(EncounterTab tab) => _goToChartTab(ChartTab(tab));
@@ -611,16 +611,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         administrations,
                       );
 
-                  final hasDispositionAction =
-                      actions.any(
-                        (a) =>
-                            a.actionCategory == ActionCategory.disposition ||
-                            a is DispositionActionOrder ||
-                            a is ReferralActionOrder,
-                      ) ||
-                      encounter.dischargeDateTime != null ||
-                      encounter.disposition != null;
-
                   // One list, read three times below - the TabBar's tabs and
                   // the TabBarView's children must stay in lockstep with what
                   // the controller was built for.
@@ -653,9 +643,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ]);
                   } else {
                     _ensureTabController([
-                      for (final t in EncounterTab.values.take(7)) ChartTab(t),
-                      if (hasDispositionAction)
-                        const ChartTab(EncounterTab.disposition),
+                      // Disposition always: it used to appear only once a
+                      // disposition order existed, shifting every module
+                      // tab along and moving a clinician's place.
+                      for (final t in EncounterTab.values.take(8)) ChartTab(t),
                       ...moduleTabs,
                     ]);
                   }
@@ -1002,11 +993,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                               LucideIcons.clipboardList,
                                               'Orders & Plan',
                                             ),
-                                            if (hasDispositionAction)
-                                              _buildCompactTab(
-                                                LucideIcons.share2,
-                                                'Disposition / Referral',
-                                              ),
+                                            _buildCompactTab(
+                                              LucideIcons.share2,
+                                              'Disposition / Referral',
+                                            ),
                                             for (final m in modules)
                                               _buildCompactTab(
                                                 m.definition.icon,
@@ -1236,8 +1226,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   ),
                                 ),
 
-                                // TAB 6: DISPOSITION / REFERRAL TAB
-                                if (hasDispositionAction)
+                                // TAB 7: DISPOSITION / REFERRAL TAB
                                   SingleChildScrollView(
                                     padding: const EdgeInsets.all(16),
                                     child: Center(

@@ -6,8 +6,6 @@ import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../encounter_detail_shared.dart';
 import '../encounter_arrival_info_dialog.dart';
-import '../../allergies/patient_allergy_panel.dart';
-import '../../../../../widgets/allergy_banner_chip.dart';
 import '../encounter_attending_line.dart';
 
 /// The one-line strip of things that are true of the whole visit: when it
@@ -71,10 +69,8 @@ Widget buildEncounterVisitMetadataCard(
                   color: isDark ? Colors.grey[600] : Colors.grey[400],
                 ),
               ),
-              AllergyBannerChip(
-                patient: patient,
-                onTap: () => showAllergyRecord(context, patient, encounterId: encounter.id),
-              ),
+              // No allergy chip here: the header carries it on every tab,
+              // and the clinical status card above asks for a missing record.
               EncounterAttendingLine(encounter: encounter),
               if (arrivalSummary.isNotEmpty) ...[
                 Text(

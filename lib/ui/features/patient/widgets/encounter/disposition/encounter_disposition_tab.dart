@@ -188,7 +188,7 @@ class EncounterDispositionTab extends StatelessWidget {
               authCtrl,
             )
           else
-            buildEncounterDischargeCard(context, encounter),
+            buildEncounterDischargeCard(context, encounter, showActions: false),
           const SizedBox(height: 16),
         ] else ...[
           // When visit is still in progress (pending execution):
@@ -844,7 +844,13 @@ Widget buildEncounterPendingDispositionCard(
               if (!isReferral && order.status != 'completed' && order.status != 'executed') ...[
                 ElevatedButton.icon(
                   icon: const Icon(LucideIcons.clipboardCheck, size: 14),
-                  label: const Text('Execute & Finalize Discharge'),
+                  // A transfer moves the patient and leaves the encounter
+                  // open; it is not a discharge.
+                  label: Text(
+                    order.disposition == EncounterDisposition.internalTransfer
+                        ? 'Carry Out Transfer'
+                        : 'Execute & Finalize Discharge',
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0D9488),
                     foregroundColor: Colors.white,

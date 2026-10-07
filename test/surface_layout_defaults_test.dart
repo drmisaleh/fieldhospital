@@ -29,9 +29,13 @@ void main() {
     // Open follow-ups joined it after (20261109100000): a follow-up from an
     // earlier visit, under what is still open on this one. Checkpoint forms
     // after that (20261114100000): what this encounter still has to record.
-    // Consents under them (20261116100000): who agreed to what.
+    // Consents under them (20261116100000): who agreed to what. The
+    // discharge summary moved up under clinical status: it shows only once
+    // the encounter is discharged, and then it is what the chart is opened
+    // for.
     expect(registry.universalDefault.map((p) => p.widgetId), [
       'clinical_status',
+      'discharge_summary',
       'specialty_lenses',
       'visit_metadata',
       'vitals',
@@ -40,7 +44,6 @@ void main() {
       'open_follow_ups',
       'checkpoint_forms',
       'consents',
-      'discharge_summary',
     ]);
     // Activity and actions shared a row before, and still do.
     expect(
