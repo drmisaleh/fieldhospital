@@ -106,6 +106,16 @@ void main() {
       expect(find.byKey(const ValueKey('mar-row-menu-Ceftriaxone')), findsNothing);
       await unmount(tester);
     });
+
+    testWidgets('anyone may open the shift handover', (tester) async {
+      await pumpTab(tester, role: 'nurse');
+      await tester.tap(find.byKey(const Key('mar-handover-open')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('mar-handover')), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await unmount(tester);
+    });
   });
 
   group('staged changes are not lost to one tap', () {

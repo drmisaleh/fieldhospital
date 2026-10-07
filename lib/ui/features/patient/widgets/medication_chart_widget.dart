@@ -20,6 +20,8 @@ import 'medication_action_dialogs.dart';
 import 'infusion_action_dialog.dart';
 import 'staged_medication_plan_dialog.dart';
 import 'amend_dose_dialog.dart';
+import 'medication_handover_dialog.dart';
+import '../../../../data/models/medication_handover.dart';
 import 'medication_plan_history_badge.dart';
 import 'medication_version_badge.dart';
 import 'quick_adjust_medication_dialog.dart';
@@ -863,6 +865,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
             runSpacing: AppSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              // An icon beside History: the header is one row on a laptop.
+              IconButton.outlined(
+                key: const Key('mar-handover-open'),
+                tooltip: 'Shift handover',
+                onPressed: _openHandover,
+                icon: const Icon(
+                  LucideIcons.clipboardList,
+                  size: AppDimensions.iconSm,
+                ),
+              ),
               OutlinedButton.icon(
                 key: const Key('mar-history-open'),
                 onPressed: _openHistory,
@@ -883,6 +895,22 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
           ),
         ],
       ),
+    );
+  }
+
+  /// The shift's handover, read from the chart as it is now.
+  void _openHandover() {
+    final proj = _medController.chartProjection.value;
+    if (proj == null) return;
+    final handover = MedicationHandover.of(
+      projection: proj,
+      orders: _medController.orders,
+      administrations: _medController.administrations,
+      now: DateTime.now(),
+    );
+    showAppDialog<void>(
+      context: context,
+      builder: (_) => MedicationHandoverDialog(handover: handover),
     );
   }
 
