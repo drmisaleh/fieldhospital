@@ -484,11 +484,6 @@
   "lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart": {
     "radii": 1
   },
-  "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
-    "colours": 132,
-    "fontSizes": 50,
-    "radii": 40
-  },
   "lib/ui/features/patient/widgets/diagnosis_form_dialog.dart": {
     "colours": 2,
     "fontSizes": 16,
@@ -684,6 +679,45 @@
     "colours": 34,
     "fontSizes": 16,
     "radii": 9
+  },
+  "lib/ui/features/patient/widgets/plan_form/categories.dart": {
+    "colours": 10,
+    "fontSizes": 10,
+    "radii": 10
+  },
+  "lib/ui/features/patient/widgets/plan_form/disposition_section.dart": {
+    "colours": 11
+  },
+  "lib/ui/features/patient/widgets/plan_form/imaging_section.dart": {
+    "radii": 1
+  },
+  "lib/ui/features/patient/widgets/plan_form/medication_section.dart": {
+    "colours": 5
+  },
+  "lib/ui/features/patient/widgets/plan_form/plan_details.dart": {
+    "colours": 18,
+    "fontSizes": 6,
+    "radii": 7
+  },
+  "lib/ui/features/patient/widgets/plan_form/procedure_surgery_section.dart": {
+    "colours": 3,
+    "fontSizes": 3
+  },
+  "lib/ui/features/patient/widgets/plan_form/save.dart": {
+    "fontSizes": 1
+  },
+  "lib/ui/features/patient/widgets/plan_form/staged_list.dart": {
+    "colours": 32,
+    "fontSizes": 9,
+    "radii": 8
+  },
+  "lib/ui/features/patient/widgets/plan_form/staging.dart": {
+    "colours": 1
+  },
+  "lib/ui/features/patient/widgets/plan_form/surgery_pickers.dart": {
+    "colours": 52,
+    "fontSizes": 21,
+    "radii": 14
   },
   "lib/ui/features/patient/widgets/prescription_list_widget.dart": {
     "colours": 1,
