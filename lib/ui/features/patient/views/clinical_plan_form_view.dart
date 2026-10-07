@@ -111,9 +111,26 @@ class ClinicalPlanFormView extends StatefulWidget {
 class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   String? _diagnosesBoundTo;
 
-  /// Binds the diagnoses once the encounter list holds this encounter, for a
-  /// cold deep link that arrives before it does.
+  /// This page's encounter and its patient, as [_resolveSubject] last found
+  /// them. The page's Obx reads these, not the hospital-wide lists: reading
+  /// `allEncounters` and `patients` there rebuilt the whole order form -
+  /// some fifty fields - whenever anyone was admitted or updated anywhere,
+  /// as encounter_detail_view.dart found for the chart.
+  final Rx<ClinicalService?> _encounter = Rx<ClinicalService?>(null);
+  final Rx<Patient?> _patient = Rx<Patient?>(null);
+
+  /// What was published last, in full: neither model defines `==`, and both
+  /// lists are rebuilt from the wire on every emission.
+  String? _encounterSignature;
+  String? _patientSignature;
+
+  /// Watch the lists off the build path, for a cold deep link that arrives
+  /// before they hold this encounter, and for changes to it.
   Worker? _encountersWorker;
+  Worker? _patientsWorker;
+
+  /// The route's hand-off, kept for the workers, which have no context.
+  Map<Object?, Object?> _routeExtra = const {};
 
   DashboardController get _dashCtrl => Get.isRegistered<DashboardController>()
       ? Get.find<DashboardController>()
@@ -122,39 +139,60 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   @override
   void initState() {
     super.initState();
-    _encountersWorker = ever(_dashCtrl.allEncounters, (_) => _bindDiagnosesIfKnown());
+    _encountersWorker = ever(_dashCtrl.allEncounters, (_) => _resolveSubject());
+    _patientsWorker = ever(Get.find<PatientController>().patients, (_) => _resolveSubject());
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _bindDiagnosesIfKnown();
+    _routeExtra = _extra(context);
+    // An encounter older than the working set is fetched as it is opened.
+    _dashCtrl.requireEncounter(widget.encounterId);
+    _resolveSubject();
   }
 
   @override
   void didUpdateWidget(covariant ClinicalPlanFormView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.encounterId != widget.encounterId) _bindDiagnosesIfKnown();
+    if (oldWidget.encounterId != widget.encounterId) {
+      _dashCtrl.requireEncounter(widget.encounterId);
+      _resolveSubject();
+    }
   }
 
   @override
   void dispose() {
     _encountersWorker?.dispose();
+    _patientsWorker?.dispose();
     super.dispose();
   }
 
-  /// This page's encounter, from the encounter list or the object handed in.
-  ClinicalService? _resolveEncounter(Map<Object?, Object?> extra) {
-    final handed = extra['encounter'] is ClinicalService ? extra['encounter'] as ClinicalService : null;
-    return _dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == widget.encounterId) ??
-        (handed?.id == widget.encounterId ? handed : null);
-  }
-
-  /// Binds the encounter's diagnoses once the encounter is known; outside
-  /// the build, so no observable is written from an Obx builder.
-  void _bindDiagnosesIfKnown() {
+  /// Finds this page's encounter - in the encounter list, or the object
+  /// handed in - and its patient, and publishes them only when either has
+  /// changed. Then binds the encounter's diagnoses, outside any build.
+  void _resolveSubject() {
     if (!mounted) return;
-    final encounter = _resolveEncounter(_extra(context));
+    final extra = _routeExtra;
+    final handed = extra['encounter'] is ClinicalService ? extra['encounter'] as ClinicalService : null;
+    final encounter = _dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == widget.encounterId) ??
+        (handed?.id == widget.encounterId ? handed : null);
+    final handedPatient = extra['patient'] is Patient ? extra['patient'] as Patient : null;
+    final patient = encounter == null
+        ? null
+        : Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == encounter.patientId) ??
+            handedPatient;
+
+    final encounterSignature = encounter?.toMap().toString();
+    if (encounterSignature != _encounterSignature) {
+      _encounterSignature = encounterSignature;
+      _encounter.value = encounter;
+    }
+    final patientSignature = patient?.toMap().toString();
+    if (patientSignature != _patientSignature) {
+      _patientSignature = patientSignature;
+      _patient.value = patient;
+    }
     if (encounter != null) _bindDiagnoses(encounter);
   }
 
@@ -254,12 +292,11 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
     final extra = _extra(context);
-    final handedPatient = extra['patient'] is Patient
-        ? extra['patient'] as Patient
-        : null;
 
     return Obx(() {
-      final encounter = _resolveEncounter(extra);
+      // This encounter and its patient only; _resolveSubject did the looking
+      // up, and this rebuilds only when what it found changed.
+      final encounter = _encounter.value;
 
       if (encounter == null) {
         return Scaffold(
@@ -274,11 +311,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
         );
       }
 
-      final patient =
-          patientCtrl.patients.firstWhereOrNull(
-            (p) => p.id == encounter.patientId,
-          ) ??
-          handedPatient;
+      final patient = _patient.value;
 
       Widget form(ClinicalPlan? addingTo) => Scaffold(
         backgroundColor: isDark

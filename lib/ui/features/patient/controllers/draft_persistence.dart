@@ -22,10 +22,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Only JSON-encodable values. Text bound through `FormDraft.bindText` always
 /// qualifies, and that is the bulk of what a clinician types. A value put
-/// through `FormDraft.setValue` is persisted only if it survives [jsonEncode]
-/// — `clinical_plan_form`'s draft, which holds DateTimes, Sets and staged
-/// action objects, does not, and keeps the in-memory behaviour it had before.
-/// Skipping is silent and lossless: nothing changes for those forms.
+/// through `FormDraft.setValue` is persisted only if it survives [jsonEncode];
+/// one that does not (a DateTime, a Set, a model object) stays in memory and
+/// is lost to a restart, without a word. So a form that wants its draft back
+/// after a restart writes JSON: `clinical_plan_form` keeps its staged orders
+/// as their maps, its choices by name and its dates as ISO text.
 ///
 /// ## Patient data on disk
 ///

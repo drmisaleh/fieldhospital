@@ -121,7 +121,7 @@ void main() {
     });
 
     test('a value JSON cannot carry stays in memory rather than crashing', () {
-      // clinical_plan_form's draft holds DateTimes, Sets and staged actions.
+      // A DateTime, a Set or a model object, which JSON cannot carry.
       final store = openChart('p1');
       store.form('plan:e1').setValue('state', {
         'text.summary': 'kept',

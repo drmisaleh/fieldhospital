@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
+import 'dart:math' show Random;
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -156,6 +158,112 @@ class PlanFormDiagnoses {
   }
 }
 
+/// [value] as JSON can carry it: a date as UTC ISO text, an enum by name, a
+/// set as a list. Anything else JSON cannot carry becomes null rather than
+/// costing the whole draft (DraftPersistence drops a value it cannot encode).
+Object? _draftJson(Object? value) {
+  if (value == null || value is String || value is bool) return value;
+  if (value is num) return value.isFinite ? value : null;
+  if (value is DateTime) return value.toUtc().toIso8601String();
+  if (value is Enum) return value.name;
+  if (value is Map) {
+    return <String, Object?>{
+      for (final e in value.entries) e.key.toString(): _draftJson(e.value),
+    };
+  }
+  if (value is Iterable) return [for (final e in value) _draftJson(e)];
+  return null;
+}
+
+DateTime? _draftDate(Object? value) =>
+    value is String ? DateTime.tryParse(value)?.toLocal() : null;
+
+T? _draftEnum<T extends Enum>(List<T> values, Object? value) =>
+    value is String ? values.asNameMap()[value] : null;
+
+/// A staged order as the plan form's draft keeps it: JSON, so a refresh or a
+/// restart brings it back. Its own [ClinicalAction.toMap], what every order
+/// carries beside it, and the few fields a staged medicine has that its map
+/// leaves out.
+Map<String, Object?> stagedActionToDraft(ClinicalAction action) {
+  final map = _draftJson({...action.toMap(), ...action.carriedDetails}) as Map<String, Object?>;
+  if (action is MedicationActionOrder) {
+    map['draft.actionChanges'] = _draftJson(action.actionChanges);
+    map['draft.originStartedById'] = action.originStartedById;
+    map['draft.actionLogId'] = action.actionLogId;
+  }
+  return map;
+}
+
+/// The order [stagedActionToDraft] wrote, or null when [raw] is not one.
+ClinicalAction? stagedActionFromDraft(Object? raw) {
+  if (raw is! Map) return null;
+  try {
+    final map = Map<String, dynamic>.from(raw);
+    final action = parseClinicalActionFromMap(map);
+    if (action is! MedicationActionOrder) return action;
+    final changes = map['draft.actionChanges'];
+    return MedicationActionOrder(
+      id: action.id,
+      patientId: action.patientId,
+      encounterId: action.encounterId,
+      planId: action.planId,
+      diagnosisId: action.diagnosisId,
+      requestedBy: action.requestedBy,
+      requestedById: action.requestedById,
+      createdAt: action.createdAt,
+      updatedAt: action.updatedAt,
+      priority: action.priority,
+      status: action.status,
+      orderType: action.orderType,
+      medication: action.medication,
+      dose: action.dose,
+      route: action.route,
+      frequency: action.frequency,
+      duration: action.duration,
+      indication: action.indication,
+      instructions: action.instructions,
+      actionLogId: map['draft.actionLogId'] as String?,
+      originPlanId: action.originPlanId,
+      originPlanTitle: action.originPlanTitle,
+      originStartedAt: action.originStartedAt,
+      originStartedBy: action.originStartedBy,
+      originStartedById: map['draft.originStartedById'] as String?,
+      actionReason: action.actionReason,
+      actionChanges: changes is Map
+          ? {
+              for (final e in changes.entries)
+                if (e.value is Map)
+                  e.key.toString(): {
+                    for (final f in (e.value as Map).entries) f.key.toString(): '${f.value}',
+                  },
+            }
+          : null,
+      therapyCategory: action.therapyCategory,
+      fluidProfile: action.fluidProfile,
+      underlyingOrder: action.underlyingOrder,
+    );
+  } catch (e) {
+    // One unreadable order is dropped rather than the whole draft.
+    debugPrint('A staged order in the plan draft could not be read: $e');
+    return null;
+  }
+}
+
+/// A new id for one save of a plan: a version 4 uuid, which
+/// create_clinical_plan takes as the plan's id and answers again with the
+/// plan already made when the same save is sent twice.
+String newPlanSaveRequestId([Random? random]) {
+  final r = random ?? Random.secure();
+  // Bytes one at a time: on the web `1 << 32` is 0.
+  final bytes = List<int>.generate(16, (_) => r.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+      '${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
 /// The new clinical plan form: one plan, the orders staged under it, and the
 /// narrative that ties them together.
 ///
@@ -165,9 +273,10 @@ class PlanFormDiagnoses {
 ///
 /// Everything typed or chosen is mirrored into the chart's draft store, so
 /// leaving the form any way other than Save or Discard - the tab strip, the
-/// sidebar, Back - loses nothing. The store is in memory: a browser reload
-/// reopens the form on the right section (the URL owns that) but not what was
-/// typed, and closing the chart's tab discards the draft with the chart.
+/// sidebar, Back - loses nothing. The snapshot is plain JSON (staged orders
+/// by their maps, choices by name, dates as ISO text), so the store's disk
+/// copy brings it back after a browser reload or a restart too; closing the
+/// chart's tab discards the draft with the chart.
 class ClinicalPlanForm extends StatefulWidget {
   final String patientId;
   final String encounterId;
@@ -839,29 +948,41 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'dispositionReceivingPhone': _dispositionReceivingPhoneCtrl,
       };
 
-  /// Everything the clinician can change, except the section (the URL's).
+  /// Everything the clinician can change, except the section (the URL's), as
+  /// plain JSON: the store's disk copy keeps only what JSON carries, and a
+  /// value it cannot carry was dropped there without a word - every staged
+  /// order lost to a refresh.
   Map<String, Object?> _snapshot() => {
         for (final field in _textFields.entries)
           'text.${field.key}': field.value.text,
-        'planType': _selectedPlanType,
+        'planType': _selectedPlanType.name,
         'narrativeCustomized': _isNarrativeCustomized,
-        'stagedActions': List.of(_stagedActions),
+        'stagedActions': [for (final a in _stagedActions) stagedActionToDraft(a)],
+        'holdUntil': _holdUntil,
+        'placeIntoPlanId': _placeIntoPlanId,
         'labTests': List.of(_selectedLabTests),
-        'labPriority': _labPriority,
-        'labTiming': _labTiming,
+        'labPriority': _labPriority?.name,
+        'labTiming': {
+          'choice': _labTiming.choice,
+          'drawAt': _draftJson(_labTiming.drawAt),
+          'everyHours': _labTiming.everyHours,
+          'count': _labTiming.count,
+        },
         'imagingModality': _imagingModality,
         'imagingContrast': _imagingContrast,
-        'imagingPriority': _imagingPriority,
-        'procPriority': _procPriority,
-        'bedsidePriority': _bedsidePriority,
+        'imagingPriority': _imagingPriority?.name,
+        'procPriority': _procPriority?.name,
+        'bedsidePriority': _bedsidePriority?.name,
         'procConsent': _procConsent,
         'consultSpecialty': _consultSpecialty,
-        'consultPriority': _consultPriority,
+        'consultPriority': _consultPriority?.name,
         'surgeryRoom': _surgeryRoom,
         'surgeryUrgency': _surgeryUrgency,
-        'surgeryScheduledDate': _surgeryScheduledDate,
-        'surgeryTime': _surgeryTime,
-        'surgeryRegion': _surgeryRegion,
+        'surgeryScheduledDate': _draftJson(_surgeryScheduledDate),
+        'surgeryTime': _surgeryTime == null
+            ? null
+            : {'hour': _surgeryTime!.hour, 'minute': _surgeryTime!.minute},
+        'surgeryRegion': _surgeryRegion?.name,
         'surgeryConsentObtained': _surgeryConsentObtained,
         'surgeryIsTimeTBD': _surgeryIsTimeTBD,
         'editingActionIndex': _editingActionIndex,
@@ -869,17 +990,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'leadSurgeonId': _leadSurgeonId,
         'assistantSurgeonId': _assistantSurgeonId,
         'showAssistantSurgeonField': _showAssistantSurgeonField,
-        'surgeryDiagnoses': Set.of(_selectedSurgeryDiagnoses),
+        'surgeryDiagnoses': List.of(_selectedSurgeryDiagnoses),
         'surgeryDiagnosesPopulated': _hasInitialSurgeryDiagnosisPopulated,
-        'followUpTargetDate': _followUpTargetDate,
-        'disposition': _selectedDisposition,
+        'careKind': _careKind?.name,
+        'careSpec': _careSpec == null ? null : _draftJson(_careSpec!.toMap()),
+        'followUpTargetDate': _draftJson(_followUpTargetDate),
+        'disposition': _selectedDisposition?.name,
         'dispositionIsImmediate': _dispositionIsImmediate,
         'dispositionCondition': _dispositionCondition,
-        'dispositionClinic': _dispositionClinic,
-        'dispositionOpdDate': _dispositionOpdDate,
-        'dispositionWard': _dispositionWard,
-        'dispositionWardId': _dispositionWardId,
-        'dispositionScheduledAdmDate': _dispositionScheduledAdmDate,
+        'dispositionClinicId': _dispositionClinic?.id,
+        'dispositionOpdDate': _draftJson(_dispositionOpdDate),
+        'dispositionWardId': _dispositionWard?.id ?? _dispositionWardId,
+        'dispositionScheduledAdmDate': _draftJson(_dispositionScheduledAdmDate),
         'dispositionIsDaycare': _dispositionIsDaycare,
         'takeHomeMeds': List.of(_takeHomeMeds),
         'transportMode': _dispositionTransportMode,
@@ -890,6 +1012,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'chkFollowUpCommunicated': _chkDischargeFollowUpCommunicated,
       };
 
+  /// Puts back what [_snapshot] wrote. A key that is missing, or holds
+  /// something else, leaves its field as it is.
   void _apply(Map<String, Object?> draft) {
     T read<T>(String key, T current) {
       if (!draft.containsKey(key)) return current;
@@ -897,10 +1021,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       return value is T ? value : current;
     }
 
+    List<String> strings(String key, List<String> current) {
+      final value = draft[key];
+      return value is List ? [for (final s in value) if (s is String) s] : current;
+    }
+
+    // A nullable choice, by name: present and null is "not chosen".
+    T? choice<T extends Enum>(String key, List<T> values, T? current) =>
+        draft.containsKey(key) ? _draftEnum(values, draft[key]) : current;
+
+    DateTime? date(String key, DateTime? current) =>
+        draft.containsKey(key) ? _draftDate(draft[key]) : current;
+
     for (final field in _textFields.entries) {
       field.value.text = read('text.${field.key}', field.value.text);
     }
-    _selectedPlanType = read('planType', _selectedPlanType);
+    _selectedPlanType = _draftEnum(PlanType.values, draft['planType']) ?? _selectedPlanType;
     if (_hasInitialManagementPlan &&
         _selectedPlanType == PlanType.initialManagement) {
       final oldDefaultTitle = PlanType.initialManagement.displayName;
@@ -911,58 +1047,94 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       }
     }
     _isNarrativeCustomized = read('narrativeCustomized', _isNarrativeCustomized);
-    _stagedActions
-      ..clear()
-      ..addAll(read('stagedActions', List.of(_stagedActions)));
+    final staged = draft['stagedActions'];
+    if (staged is List) {
+      _stagedActions
+        ..clear()
+        ..addAll([for (final raw in staged) ?stagedActionFromDraft(raw)]);
+    }
+    _holdUntil = read<String?>('holdUntil', _holdUntil);
+    _placeIntoPlanId = read<String?>('placeIntoPlanId', _placeIntoPlanId);
+    final labTests = strings('labTests', List.of(_selectedLabTests));
     _selectedLabTests
       ..clear()
-      ..addAll(read('labTests', List.of(_selectedLabTests)));
-    _labPriority = read('labPriority', _labPriority);
-    _labTiming = read('labTiming', _labTiming);
-    _imagingModality = read('imagingModality', _imagingModality);
+      ..addAll(labTests);
+    _labPriority = choice('labPriority', ActionPriority.values, _labPriority);
+    final timing = draft['labTiming'];
+    if (timing is Map) {
+      _labTiming = LabDrawTiming(
+        choice: timing['choice'] is String ? timing['choice'] as String : 'now',
+        drawAt: _draftDate(timing['drawAt']),
+        everyHours: (timing['everyHours'] as num?)?.toInt(),
+        count: (timing['count'] as num?)?.toInt() ?? LabDrawTiming.now.count,
+      );
+    }
+    _imagingModality = read<String?>('imagingModality', _imagingModality);
     _imagingContrast = read('imagingContrast', _imagingContrast);
-    _imagingPriority = read('imagingPriority', _imagingPriority);
-    _procPriority = read('procPriority', _procPriority);
-    _bedsidePriority = read('bedsidePriority', _bedsidePriority);
+    _imagingPriority = choice('imagingPriority', ActionPriority.values, _imagingPriority);
+    _procPriority = choice('procPriority', ActionPriority.values, _procPriority);
+    _bedsidePriority = choice('bedsidePriority', ActionPriority.values, _bedsidePriority);
     _procConsent = read('procConsent', _procConsent);
-    _consultSpecialty = read('consultSpecialty', _consultSpecialty);
-    _consultPriority = read('consultPriority', _consultPriority);
+    _consultSpecialty = read<String?>('consultSpecialty', _consultSpecialty);
+    _consultPriority = choice('consultPriority', ActionPriority.values, _consultPriority);
     _surgeryRoom = read('surgeryRoom', _surgeryRoom);
-    _surgeryUrgency = read('surgeryUrgency', _surgeryUrgency);
-    _surgeryScheduledDate = read('surgeryScheduledDate', _surgeryScheduledDate);
-    _surgeryTime = read('surgeryTime', _surgeryTime);
-    _surgeryRegion = read('surgeryRegion', _surgeryRegion);
+    _surgeryUrgency = read<String?>('surgeryUrgency', _surgeryUrgency);
+    _surgeryScheduledDate = date('surgeryScheduledDate', _surgeryScheduledDate);
+    if (draft.containsKey('surgeryTime')) {
+      final t = draft['surgeryTime'];
+      _surgeryTime = t is Map && t['hour'] is num && t['minute'] is num
+          ? TimeOfDay(hour: (t['hour'] as num).toInt(), minute: (t['minute'] as num).toInt())
+          : null;
+    }
+    _surgeryRegion = choice('surgeryRegion', AnatomicalRegion.values, _surgeryRegion);
     _surgeryConsentObtained = read('surgeryConsentObtained', _surgeryConsentObtained);
     _surgeryIsTimeTBD = read('surgeryIsTimeTBD', _surgeryIsTimeTBD);
-    _editingActionIndex = read('editingActionIndex', _editingActionIndex);
-    _editingSurgeryId = read('editingSurgeryId', _editingSurgeryId);
-    _leadSurgeonId = read('leadSurgeonId', _leadSurgeonId);
-    _assistantSurgeonId = read('assistantSurgeonId', _assistantSurgeonId);
+    _editingActionIndex = read<int?>('editingActionIndex', _editingActionIndex);
+    _editingSurgeryId = read<String?>('editingSurgeryId', _editingSurgeryId);
+    _leadSurgeonId = read<String?>('leadSurgeonId', _leadSurgeonId);
+    _assistantSurgeonId = read<String?>('assistantSurgeonId', _assistantSurgeonId);
     _showAssistantSurgeonField = read('showAssistantSurgeonField', _showAssistantSurgeonField);
+    final surgeryDiagnoses = strings('surgeryDiagnoses', List.of(_selectedSurgeryDiagnoses));
     _selectedSurgeryDiagnoses
       ..clear()
-      ..addAll(read('surgeryDiagnoses', Set.of(_selectedSurgeryDiagnoses)));
+      ..addAll(surgeryDiagnoses);
     _hasInitialSurgeryDiagnosisPopulated = read('surgeryDiagnosesPopulated', _hasInitialSurgeryDiagnosisPopulated);
-    _followUpTargetDate = read('followUpTargetDate', _followUpTargetDate);
-    final dTypeName = read<dynamic>('disposition', read<dynamic>('dischargeType', null));
-    if (dTypeName is String) {
-      _selectedDisposition = EncounterDisposition.fromString(dTypeName);
-    } else if (dTypeName is EncounterDisposition) {
-      _selectedDisposition = dTypeName;
+    _careKind = choice('careKind', CareOrderKind.values, _careKind);
+    if (draft.containsKey('careSpec')) {
+      final spec = draft['careSpec'];
+      _careSpec = _careKind != null && spec is Map ? CareSpec.fromMap(_careKind!, spec) : null;
     }
-    _dispositionIsImmediate = read('dispositionIsImmediate', _dispositionIsImmediate);
-    _dispositionCondition = read('dispositionCondition', _dispositionCondition);
-    _dispositionClinic = read('dispositionClinic', _dispositionClinic);
-    _dispositionOpdDate = read('dispositionOpdDate', _dispositionOpdDate);
-    _dispositionWard = read('dispositionWard', _dispositionWard);
-    _dispositionWardId = read('dispositionWardId', _dispositionWardId);
-    _dispositionScheduledAdmDate = read('dispositionScheduledAdmDate', _dispositionScheduledAdmDate);
+    _followUpTargetDate = date('followUpTargetDate', _followUpTargetDate);
+    if (draft.containsKey('disposition')) {
+      final name = draft['disposition'];
+      _selectedDisposition = _draftEnum(EncounterDisposition.values, name) ??
+          (name is String ? EncounterDisposition.fromString(name) : null);
+    }
+    _dispositionIsImmediate = read<bool?>('dispositionIsImmediate', _dispositionIsImmediate);
+    _dispositionCondition = read<String?>('dispositionCondition', _dispositionCondition);
+    final patientCtrl = Get.isRegistered<PatientController>() ? Get.find<PatientController>() : null;
+    if (draft.containsKey('dispositionClinicId')) {
+      final id = draft['dispositionClinicId'];
+      // The list's own instance: the clinic dropdown matches by identity.
+      _dispositionClinic = id is String
+          ? patientCtrl?.outpatientClinics.firstWhereOrNull((c) => c.id == id)
+          : null;
+    }
+    _dispositionOpdDate = date('dispositionOpdDate', _dispositionOpdDate);
+    if (draft.containsKey('dispositionWardId')) {
+      _dispositionWardId = read<String?>('dispositionWardId', null);
+      _dispositionWard = _dispositionWardId == null
+          ? null
+          : patientCtrl?.wards.firstWhereOrNull((w) => w.id == _dispositionWardId);
+    }
+    _dispositionScheduledAdmDate = date('dispositionScheduledAdmDate', _dispositionScheduledAdmDate);
     _dispositionIsDaycare = read('dispositionIsDaycare', _dispositionIsDaycare);
+    final takeHome = strings('takeHomeMeds', List.of(_takeHomeMeds));
     _takeHomeMeds
       ..clear()
-      ..addAll(read('takeHomeMeds', List.of(_takeHomeMeds)));
-    _dispositionTransportMode = read('transportMode', _dispositionTransportMode);
-    _dispositionEscort = read('escort', _dispositionEscort);
+      ..addAll(takeHome);
+    _dispositionTransportMode = read<String?>('transportMode', _dispositionTransportMode);
+    _dispositionEscort = read<String?>('escort', _dispositionEscort);
     _chkDischargeVitalsStable = read('chkVitalsStable', _chkDischargeVitalsStable);
     _chkDischargeLinesRemoved = read('chkLinesRemoved', _chkDischargeLinesRemoved);
     _chkDischargeMedsExplained = read('chkMedsExplained', _chkDischargeMedsExplained);
@@ -972,8 +1144,31 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   bool _isPristine(Map<String, Object?> snapshot) =>
       const DeepCollectionEquality().equals(snapshot, _pristine);
 
+  /// How long the form waits after the last change before mirroring itself:
+  /// a snapshot walks some fifty fields and every staged order, which is too
+  /// much for every keystroke and nothing once a burst of typing stops.
+  static const _draftDelay = Duration(milliseconds: 400);
+  Timer? _draftTimer;
+  bool _disposed = false;
+
+  /// Mirror the form into the draft store once it has been still for
+  /// [_draftDelay].
+  void _scheduleDraftSync() {
+    if (_finished || _disposed) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(_draftDelay, _syncDraft);
+  }
+
+  /// Mirror it now: leaving, closing, and before a save.
+  void _flushDraft() {
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    _syncDraft();
+  }
+
   /// Mirror the form into the draft store.
   void _syncDraft() {
+    _draftTimer = null;
     if (_finished) return;
     final snapshot = _snapshot();
     _pendingDraft = _isPristine(snapshot) ? null : snapshot;
@@ -1006,7 +1201,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   void _autoFillAndRebuild(VoidCallback change) {
     super.setState(() => _autoFill(change));
-    _syncDraft();
+    _scheduleDraftSync();
   }
 
   /// Every setState is a possible edit: mirror it, and report a section
@@ -1015,7 +1210,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   void setState(VoidCallback fn) {
     final section = _selectedCategory;
     super.setState(fn);
-    _syncDraft();
+    _scheduleDraftSync();
     if (_selectedCategory != section) {
       widget.onSectionChanged?.call(_selectedCategory);
     }
@@ -1030,12 +1225,52 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
+  /// Whether anything is staged or filled in: what Discard would throw away.
+  bool get _hasWork => _stagedActions.isNotEmpty || !_isPristine(_snapshot());
+
+  /// Discard, after asking when there is anything to lose. It sits beside
+  /// Save, and one slip used to throw away a whole plan's orders.
+  Future<void> _confirmDiscard() async {
+    if (_hasWork) {
+      final staged = _stagedActions.length;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('discard-plan-dialog'),
+          title: Text(widget.outsidePlan ? 'Discard these orders?' : 'Discard this plan?'),
+          content: Text(
+            staged == 0
+                ? 'What you entered will be lost.'
+                : '$staged staged order${staged == 1 ? '' : 's'} and what you '
+                    'entered will be lost.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('discard-plan-keep'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              key: const Key('discard-plan-confirm'),
+              style: AppButtonStyles.destructive(ctx),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    _finish(PlanFormExit.discarded);
+  }
+
   /// Leave through the header or footer. Closing keeps the draft; Discard
   /// throws it away. Save has its own path in [_savePlan].
   void _finish(PlanFormExit exit) {
     if (exit == PlanFormExit.keptDraft) {
-      _syncDraft();
+      _flushDraft();
     } else {
+      _draftTimer?.cancel();
       _finished = true;
       _draft.discard();
     }
@@ -1182,6 +1417,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _pristine = _snapshot();
     final draft = _draft.value<Map<String, Object?>>('state');
     if (draft != null) _apply(draft);
+    // Typing reaches the draft without a rebuild per keystroke.
+    for (final c in _textFields.values) {
+      c.addListener(_scheduleDraftSync);
+    }
     if (Get.isRegistered<DatabaseService>()) {
       _templatesSub = Get.find<DatabaseService>()
           .getClinicalPlanTemplatesStream()
@@ -1195,7 +1434,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   void dispose() {
     _templatesSub?.cancel();
     // Leaving by any route but Save or Discard: keep what was typed.
-    _syncDraft();
+    _flushDraft();
+    _disposed = true;
     _plansEncounterSub?.cancel();
     _dxEncounterSub?.cancel();
     _dxPatientSub?.cancel();
@@ -3296,6 +3536,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
 
     _saveInFlight = true;
+    // What is on screen reaches the draft before anything is written, so a
+    // save that fails leaves it there to come back to.
+    _flushDraft();
     try {
       if (!await _stageWhatIsFilledIn()) return;
 
@@ -3428,15 +3671,43 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   /// press of Save is ignored meanwhile.
   bool _saveInFlight = false;
 
+  /// The id this plan's save goes under, made when Save is first pressed and
+  /// sent again by a retry: a save whose answer was lost may have made the
+  /// plan, and create_clinical_plan answers the same id with that plan
+  /// instead of making a second. Cleared by a successful save.
+  String? _saveRequestId;
+
+  /// What [_saveRequestId] was made for. A retry of something else - an
+  /// order added, the title changed - is a new save with a new id.
+  String? _saveRequestFor;
+
+  String _saveRequestIdFor(ClinicalPlan plan) {
+    final content = jsonEncode({
+      'title': plan.title,
+      'type': plan.planType.name,
+      'summary': plan.summary,
+      'holdUntil': _holdUntil,
+      'orders': [for (final a in _stagedActions) stagedActionToDraft(a)],
+    });
+    if (_saveRequestId == null || _saveRequestFor != content) {
+      _saveRequestId = newPlanSaveRequestId();
+      _saveRequestFor = content;
+    }
+    return _saveRequestId!;
+  }
+
   /// The checks that ask before anything is written, then the save itself.
   Future<void> _saveStaged(AuthController authCtrl) async {
+    // The encounter's orders, read once for both checks below.
+    final existing = _stagedActions.isEmpty
+        ? const <ClinicalAction>[]
+        : await Get.find<DatabaseService>()
+            .getActionsForEncounterStream(widget.encounterId)
+            .first;
 
     // The database refuses a second open disposition order on an encounter
     // (actions_one_open_disposition); say so before anything is written.
     if (_stagedActions.any((a) => a is DispositionActionOrder)) {
-      final existing = await Get.find<DatabaseService>()
-          .getActionsForEncounterStream(widget.encounterId)
-          .first;
       final open = existing
           .whereType<DispositionActionOrder>()
           .where((o) => o.isOpen);
@@ -3453,9 +3724,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     // "FBC already pending": asked before a patient is bled twice for one
     // test. Never refused - a second FBC after a transfusion is often right.
     if (_stagedActions.isNotEmpty) {
-      final existing = await Get.find<DatabaseService>()
-          .getActionsForEncounterStream(widget.encounterId)
-          .first;
       final duplicates = duplicateOrders(_stagedActions, existing, now: DateTime.now());
       if (duplicates.isNotEmpty) {
         if (!mounted) return;
@@ -3539,11 +3807,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         db: db,
         plan: plan,
         actions: _ordersToSave,
+        requestId: _saveRequestIdFor(plan),
       );
       if (saved == null) return;
 
       // Discard even if the clinician navigated away mid-save: the plan
       // exists now, and restoring its draft would invite a duplicate.
+      _saveRequestId = null;
+      _saveRequestFor = null;
       _finished = true;
       _draft.discard();
       if (mounted) widget.onExit?.call(PlanFormExit.saved);
@@ -4984,9 +5255,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               // Discard, not Cancel: closing already keeps the draft, so
               // this button is the one that throws it away.
               TextButton(
-                onPressed: _isSaving
-                    ? null
-                    : () => _finish(PlanFormExit.discarded),
+                key: const Key('plan-discard'),
+                onPressed: _isSaving ? null : _confirmDiscard,
                 child: const Text('Discard'),
               ),
               const SizedBox(width: 12),
@@ -5210,7 +5480,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   /// One-tap frequencies for [controller], the chosen one in [hue]; any
   /// other is typed.
-  Widget _frequencyChips(String keyPrefix, TextEditingController controller, Color hue) {
+  /// The common frequencies for [controller], the one typed shown as
+  /// chosen. Follows the field by itself: typing in it used to rebuild the
+  /// whole form on every keystroke to keep these in step.
+  Widget _frequencyChips(String keyPrefix, TextEditingController controller, Color hue) =>
+      ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => _frequencyChipRow(keyPrefix, controller, hue),
+      );
+
+  Widget _frequencyChipRow(String keyPrefix, TextEditingController controller, Color hue) {
     final current = controller.text.trim().toLowerCase();
     return Wrap(
       spacing: AppSpacing.sm,
@@ -5979,7 +6258,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 TextField(
                   key: const Key('surgery-surgeon'),
                   controller: _surgerySurgeonController,
-                  onChanged: (_) => setState(() => _leadSurgeonId = null),
+                  // A typed name is no chosen staff member. Not a rebuild
+                  // per keystroke: the chips below follow the text on their
+                  // own, and the draft follows the controller.
+                  onChanged: (_) => _leadSurgeonId = null,
                   decoration: const InputDecoration(
                     labelText: 'Lead surgeon *',
                     hintText: 'On-Duty Surgeon, or a name',
@@ -5994,7 +6276,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 besideFlex: false,
               ),
               const SizedBox(height: AppSpacing.sm),
-              Wrap(
+              ListenableBuilder(
+                listenable: _surgerySurgeonController,
+                builder: (context, _) => Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
@@ -6030,6 +6314,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     }),
                   ),
                 ],
+              ),
               ),
               const SizedBox(height: AppSpacing.md),
               if (_showAssistantSurgeonField)
@@ -6194,7 +6479,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               TextField(
                 key: const Key('monitoring-frequency-field'),
                 controller: _monFreqController,
-                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Frequency',
                   hintText: 'e.g. q15m, q4h, daily',
@@ -6254,7 +6538,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               TextField(
                 key: const Key('nursing-frequency-field'),
                 controller: _nursingFreqController,
-                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Frequency',
                   hintText: 'e.g. q2h, BD - leave empty for once',

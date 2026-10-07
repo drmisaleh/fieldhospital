@@ -116,6 +116,9 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    // Something is filled in, so it asks first.
+    await tester.tap(find.byKey(const Key('discard-plan-confirm')));
     await tester.pump();
 
     expect(exits, [PlanFormExit.discarded]);
