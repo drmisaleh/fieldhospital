@@ -1157,62 +1157,21 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       } else if (chosenId != null && selectedEntry != null) {
                         return Column(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.lg,
-                                vertical: AppSpacing.sm,
+                            NoteReaderBar(
+                              onBack: () {
+                                _selectEntry(null);
+                              },
+                              navigation: _buildNoteNavigationControl(
+                                context: context,
+                                notes: orderedNotes,
+                                currentNote: selectedEntry,
+                                isDark: isDark,
                               ),
-                              color: colors.fill,
-                              child: LayoutBuilder(
-                                builder: (context, barConstraints) {
-                                  return SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    physics: const ClampingScrollPhysics(),
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        minWidth: barConstraints.maxWidth,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          TextButton.icon(
-                                            icon: const Icon(
-                                              LucideIcons.arrowLeft,
-                                              size: AppDimensions.iconSm,
-                                            ),
-                                            label: const Text('Back to Notes'),
-                                            onPressed: () {
-                                              _selectEntry(null);
-                                            },
-                                          ),
-                                          const SizedBox(width: AppSpacing.sm),
-                                          _buildNoteNavigationControl(
-                                            context: context,
-                                            notes: orderedNotes,
-                                            currentNote: selectedEntry,
-                                            isDark: isDark,
-                                          ),
-                                          if (workspace.hasDraft &&
-                                              workspace.dock.value ==
-                                                  DraftDock.hidden) ...[
-                                            const Spacer(),
-                                            const SizedBox(
-                                              width: AppSpacing.sm,
-                                            ),
-                                            OutlinedButton.icon(
-                                              icon: const Icon(
-                                                LucideIcons.filePenLine,
-                                                size: AppDimensions.iconXs,
-                                              ),
-                                              label: const Text('Resume Draft'),
-                                              onPressed: workspace.dockBack,
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                              onResumeDraft:
+                                  workspace.hasDraft &&
+                                      workspace.dock.value == DraftDock.hidden
+                                  ? workspace.dockBack
+                                  : null,
                             ),
                             Expanded(
                               child: _buildNoteReaderPane(
@@ -2408,6 +2367,73 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               );
             }),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The bar over a note read at phone width: back to the list, the note's
+/// place among the others, and, while a draft is hidden, the way back to it.
+///
+/// A Wrap, not a Row in a horizontal scroller: the resume button sits at the
+/// far end while everything fits on one line and wraps under the rest when
+/// it does not, at any width and text size.
+class NoteReaderBar extends StatelessWidget {
+  final VoidCallback onBack;
+  final Widget navigation;
+
+  /// Shown as "Resume Draft" when non-null: a draft is open and hidden.
+  final VoidCallback? onResumeDraft;
+
+  const NoteReaderBar({
+    super.key,
+    required this.onBack,
+    required this.navigation,
+    this.onResumeDraft,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final resume = onResumeDraft;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      color: context.colors.fill,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              TextButton.icon(
+                icon: const Icon(
+                  LucideIcons.arrowLeft,
+                  size: AppDimensions.iconSm,
+                ),
+                label: const Text('Back to Notes'),
+                onPressed: onBack,
+              ),
+              navigation,
+            ],
+          ),
+          if (resume != null)
+            OutlinedButton.icon(
+              icon: const Icon(
+                LucideIcons.filePenLine,
+                size: AppDimensions.iconXs,
+              ),
+              label: const Text('Resume Draft'),
+              onPressed: resume,
+            ),
         ],
       ),
     );

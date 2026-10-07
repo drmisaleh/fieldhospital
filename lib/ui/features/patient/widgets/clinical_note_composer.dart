@@ -570,8 +570,13 @@ class _ComposerHeader extends StatelessWidget {
               spacing: 12,
               runSpacing: 8,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                // A Wrap, not a Row: at large text the title wraps and the
+                // status chip moves under it rather than pushing past the
+                // edge.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       noteTitleOf(note),
@@ -580,7 +585,6 @@ class _ComposerHeader extends StatelessWidget {
                         fontSize: 15,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     _StatusChip(controller: controller),
                   ],
                 ),
@@ -768,13 +772,15 @@ class _StatusChip extends StatelessWidget {
                   color: textColor,
                 ),
               ),
-            Text(
-              label,
-              key: const Key('composer-status'),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: textColor,
+            Flexible(
+              child: Text(
+                label,
+                key: const Key('composer-status'),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                ),
               ),
             ),
           ],
@@ -906,15 +912,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   late final ValueNotifier<List<String>> _missingHeadings;
   late final ValueNotifier<String> _previewText;
 
-  Duration get _syncDebounceDelay =>
-      _c.checkpointDelay == Duration.zero
-          ? Duration.zero
-          : const Duration(milliseconds: 250);
+  Duration get _syncDebounceDelay => _c.checkpointDelay == Duration.zero
+      ? Duration.zero
+      : const Duration(milliseconds: 250);
 
-  Duration get _previewDebounceDelay =>
-      _c.checkpointDelay == Duration.zero
-          ? Duration.zero
-          : const Duration(milliseconds: 300);
+  Duration get _previewDebounceDelay => _c.checkpointDelay == Duration.zero
+      ? Duration.zero
+      : const Duration(milliseconds: 300);
 
   ClinicalNoteComposerController get _c => widget.controller;
 
@@ -1618,7 +1622,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       final document = _text.text;
       final parsed = _sectionsOf(document);
       scheduleMicrotask(
-        () => _syncSections(controller: controller, document: document, parsed: parsed),
+        () => _syncSections(
+          controller: controller,
+          document: document,
+          parsed: parsed,
+        ),
       );
     }
     _missingHeadings.dispose();
@@ -1701,8 +1709,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   bool _hasAllergiesHeading(String doc) {
     final headings = NoteDocument.headings(doc);
     for (final h in headings) {
-      final norm = h.title.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-      if (norm == 'allergies' || norm == 'allergy' || norm == 'knownallergies') {
+      final norm = h.title.trim().toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9]'),
+        '',
+      );
+      if (norm == 'allergies' ||
+          norm == 'allergy' ||
+          norm == 'knownallergies') {
         return true;
       }
     }
@@ -1751,7 +1764,9 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     List<PatientAllergy> rows = const [];
     try {
       if (Get.isRegistered<DatabaseService>()) {
-        rows = await Get.find<DatabaseService>().getPatientAllergiesOnce(currentPatient.id);
+        rows = await Get.find<DatabaseService>().getPatientAllergiesOnce(
+          currentPatient.id,
+        );
       }
     } catch (_) {}
 
@@ -1780,10 +1795,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         );
       });
       if (mounted) {
-        AppToast.snackbar(
-          'Allergies Synced',
-          'Allergies updated in note',
-        );
+        AppToast.snackbar('Allergies Synced', 'Allergies updated in note');
       }
     }
   }
@@ -2047,7 +2059,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         ),
       );
       _c.setDocument(rebuilt);
-      _missingHeadings.value = NoteDocument.missingTemplateHeadings(rebuilt, specs);
+      _missingHeadings.value = NoteDocument.missingTemplateHeadings(
+        rebuilt,
+        specs,
+      );
       if (_previewing || !_c.isEditable) {
         _previewText.value = rebuilt;
       }
@@ -2811,10 +2826,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                       IconButton(
                         key: Key('composer-guide-btn-$_key'),
                         tooltip: 'What You Can Do (Guide & Cheatsheet)',
-                        icon: const Icon(
-                          LucideIcons.helpCircle,
-                          size: 15,
-                        ),
+                        icon: const Icon(LucideIcons.helpCircle, size: 15),
                         visualDensity: VisualDensity.compact,
                         onPressed: _openHelpGuide,
                       ),
@@ -2895,7 +2907,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            toolbar,
+            // At large text in a short pane the toolbar can be taller than
+            // the room it has. It never takes more than half: past that it
+            // scrolls on its own and the document keeps the rest.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
+              child: SingleChildScrollView(primary: false, child: toolbar),
+            ),
             Expanded(
               child: Stack(
                 children: [
@@ -3393,7 +3411,9 @@ class _SectionPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                _OriginBadge(origin: origin),
+                // The origin is words as well as an icon, so at large text
+                // it gives way too instead of pushing the pill past the edge.
+                Flexible(child: _OriginBadge(origin: origin)),
               ],
             ),
           ),
@@ -3430,19 +3450,21 @@ class _MissingSectionsBar extends StatelessWidget {
         children: [
           const Icon(LucideIcons.sparkles, size: 13, color: Color(0xFF0D9488)),
           const SizedBox(width: 6),
-          Text(
-            'Missing sections:',
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF0D9488),
-            ),
-          ),
-          const SizedBox(width: 8),
+          // The label scrolls with the chips: at large text a label held
+          // outside the scroller would leave them no room.
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  Text(
+                    'Missing sections:',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF0D9488),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   for (final title in missing)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
@@ -3487,10 +3509,7 @@ class _AllergiesSyncBar extends StatelessWidget {
   final Future<void> Function() onUpdate;
   final Future<void> Function() onSync;
 
-  const _AllergiesSyncBar({
-    required this.onUpdate,
-    required this.onSync,
-  });
+  const _AllergiesSyncBar({required this.onUpdate, required this.onSync});
 
   @override
   Widget build(BuildContext context) {
@@ -3509,80 +3528,124 @@ class _AllergiesSyncBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(LucideIcons.shieldAlert, size: 14, color: Color(0xFF0D9488)),
+          const Icon(
+            LucideIcons.shieldAlert,
+            size: 14,
+            color: Color(0xFF0D9488),
+          ),
           const SizedBox(width: 8),
+          // The message on the left and the two buttons on the right while
+          // they fit on one line; when they do not (a narrow panel, large
+          // text) the buttons wrap under the message.
           Expanded(
-            child: Text(
-              'Allergies section detected in note',
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF0F172A),
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          InkWell(
-            key: const Key('btn-sync-bar-update-allergies'),
-            onTap: onUpdate,
-            borderRadius: BorderRadius.circular(5),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0284C7).withValues(alpha: 0.2)
-                    : const Color(0xFFE0F2FE),
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: const Color(0xFF0284C7).withValues(alpha: 0.4),
-                ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.shield, size: 12, color: Color(0xFF0284C7)),
-                  SizedBox(width: 4),
-                  Text(
-                    'Update Allergies',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0284C7),
-                    ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Text(
+                  'Allergies section detected in note',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFFE2E8F0)
+                        : const Color(0xFF0F172A),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          InkWell(
-            key: const Key('btn-sync-bar-sync-allergies'),
-            onTap: onSync,
-            borderRadius: BorderRadius.circular(5),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.2 : 0.12),
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: const Color(0xFF0D9488).withValues(alpha: 0.5),
                 ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.refreshCw, size: 12, color: Color(0xFF0D9488)),
-                  SizedBox(width: 4),
-                  Text(
-                    'Sync to Note',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0D9488),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    InkWell(
+                      key: const Key('btn-sync-bar-update-allergies'),
+                      onTap: onUpdate,
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF0284C7).withValues(alpha: 0.2)
+                              : const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: const Color(
+                              0xFF0284C7,
+                            ).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.shield,
+                              size: 12,
+                              color: Color(0xFF0284C7),
+                            ),
+                            SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Update Allergies',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0284C7),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                    InkWell(
+                      key: const Key('btn-sync-bar-sync-allergies'),
+                      onTap: onSync,
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(
+                            0xFF0D9488,
+                          ).withValues(alpha: isDark ? 0.2 : 0.12),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: const Color(
+                              0xFF0D9488,
+                            ).withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.refreshCw,
+                              size: 12,
+                              color: Color(0xFF0D9488),
+                            ),
+                            SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Sync to Note',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0D9488),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -3674,7 +3737,9 @@ class _OriginBadge extends StatelessWidget {
           }, size: 13),
           const SizedBox(width: 4),
           // Text as well as an icon: §50, no meaning carried by shape alone.
-          Text(origin.displayName, style: theme.textTheme.labelSmall),
+          Flexible(
+            child: Text(origin.displayName, style: theme.textTheme.labelSmall),
+          ),
         ],
       ),
     );
@@ -4150,9 +4215,19 @@ class _ComposerStatusBar extends StatelessWidget {
           ? 0
           : RegExp(r'\S+').allMatches(docText.trim()).length;
 
+      final countStyle = TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      // A floor rather than a fixed height, and a Wrap rather than a Row:
+      // at large text the counts move under the attribution instead of
+      // running off the edge.
       return Container(
-        height: 28,
+        constraints: const BoxConstraints(minHeight: 28),
         padding: const EdgeInsets.symmetric(horizontal: 16),
+        alignment: Alignment.centerLeft,
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
           border: Border(
@@ -4163,10 +4238,14 @@ class _ComposerStatusBar extends StatelessWidget {
             ),
           ),
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: _AttributionLine(
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              _AttributionLine(
                 note: note,
                 style: TextStyle(
                   fontSize: 11,
@@ -4175,42 +4254,25 @@ class _ComposerStatusBar extends StatelessWidget {
                       : const Color(0xFF64748B),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '$wordCount words',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
-                fontFeatures: const [FontFeature.tabularFigures()],
+              Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('$wordCount words', style: countStyle),
+                  Text(
+                    '·',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? const Color(0xFF64748B)
+                          : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                  Text('${docText.length} chars', style: countStyle),
+                ],
               ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '·',
-              style: TextStyle(
-                fontSize: 11,
-                color: isDark
-                    ? const Color(0xFF64748B)
-                    : const Color(0xFF94A3B8),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '${docText.length} chars',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     });
