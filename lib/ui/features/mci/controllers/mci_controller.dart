@@ -214,7 +214,7 @@ class MciController extends GetxController {
             (triageCounts[enc.triageLevel!] ?? 0) + 1;
       }
       final pat = patientsById[enc.patientId];
-      final isUndischarged = enc.dischargeDateTime == null;
+      final isUndischarged = enc.isOpen;
       final isUnidentified = pat?.isUnidentified ?? false;
 
       if (isUndischarged) activeCount++;

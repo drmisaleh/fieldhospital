@@ -785,6 +785,29 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> markEncounterOpenedInError(String encounterId, String reason) async {
+    try {
+      await _db.rpc('mark_encounter_opened_in_error', params: {
+        'p_encounter_id': encounterId,
+        'p_reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> restoreEncounterOpenedInError(String encounterId) async {
+    try {
+      await _db.rpc('restore_encounter_opened_in_error', params: {
+        'p_encounter_id': encounterId,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<Map<String, String>> getOpdVisitReasons(List<String> encounterIds) async {
     if (encounterIds.isEmpty) return const {};
     final rows = await _db.rpc('opd_visit_reasons', params: {'p_encounter_ids': encounterIds});

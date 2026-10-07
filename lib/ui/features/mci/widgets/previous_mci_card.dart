@@ -522,7 +522,7 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
     Patient? pat,
     bool isDark,
   ) {
-    final isUndischarged = enc.dischargeDateTime == null;
+    final isUndischarged = enc.isOpen;
     final isUnidentified = pat?.isUnidentified ?? false;
     final tag = enc.casualtyTag ?? enc.icrcId ?? 'TAG';
     final name = pat?.name ?? 'Unknown Casualty';

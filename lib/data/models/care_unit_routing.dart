@@ -200,7 +200,7 @@ class CareUnitRouter {
     final wardList = wards.toList();
     final counts = <String, int>{};
     for (final e in encounters) {
-      if (e.type != ServiceType.admission || e.dischargeDateTime != null) continue;
+      if (e.type != ServiceType.admission || !e.isOpen) continue;
       final ward = _first(wardList, e.isOnWard);
       if (ward != null) counts.update(ward.id, (n) => n + 1, ifAbsent: () => 1);
     }

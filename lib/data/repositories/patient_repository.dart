@@ -255,6 +255,14 @@ class PatientRepository {
     return _db.deleteEncounter(encounterId);
   }
 
+  /// See [DatabaseService.markEncounterOpenedInError].
+  Future<void> markEncounterOpenedInError(String encounterId, String reason) =>
+      _db.markEncounterOpenedInError(encounterId, reason);
+
+  /// See [DatabaseService.restoreEncounterOpenedInError].
+  Future<void> restoreEncounterOpenedInError(String encounterId) =>
+      _db.restoreEncounterOpenedInError(encounterId);
+
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) {
     return _db.getClinicalEntriesStream(encounterId);
   }

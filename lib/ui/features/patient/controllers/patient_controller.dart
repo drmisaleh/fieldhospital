@@ -1180,28 +1180,6 @@ class PatientController extends GetxController {
     }
   }
 
-  Future<void> deleteEncounter(String encounterId) async {
-    try {
-      isLoading.value = true;
-      await _patientRepo.deleteEncounter(encounterId);
-      allEncounters.removeWhere((e) => e.id == encounterId);
-      selectedPatientEncounters.removeWhere((e) => e.id == encounterId);
-      allEncounters.refresh();
-      selectedPatientEncounters.refresh();
-      _showNotification(
-        'Success',
-        'Clinical encounter deleted successfully',
-      );
-    } catch (e) {
-      _showNotification(
-        'Error',
-        'Failed to delete encounter: $e',
-      );
-    } finally {
-      isLoading.value = false;
-    }
-  }
-
   // --- Service lines and ER rooms -----------------------------------------
 
   MasterDataAuditEvent _masterDataAudit(String action, String reason) {

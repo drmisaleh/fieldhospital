@@ -283,7 +283,7 @@ class DashboardController extends GetxController {
     int admMonth = 0;
 
     for (final e in allEncounters) {
-      if (e.type == ServiceType.admission && e.dischargeDateTime == null) {
+      if (e.type == ServiceType.admission && e.isOpen) {
         activeAdm++;
       }
 

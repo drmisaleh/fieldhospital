@@ -464,6 +464,14 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.deleteEncounter(encounterId);
 
   @override
+  Future<void> markEncounterOpenedInError(String encounterId, String reason) =>
+      _sp.db.markEncounterOpenedInError(encounterId, reason);
+
+  @override
+  Future<void> restoreEncounterOpenedInError(String encounterId) =>
+      _sp.db.restoreEncounterOpenedInError(encounterId);
+
+  @override
   Future<void> signOffOpdVisit({
     required String encounterId,
     required String patientId,

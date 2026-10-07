@@ -613,10 +613,13 @@ void main() {
       expect(controller.allEncounters.any((e) => e.id == encId), isTrue);
       expect(controller.selectedPatientEncounters.any((e) => e.id == encId), isTrue);
 
-      // Test deleteEncounter
-      await controller.deleteEncounter(encId);
-      expect(controller.allEncounters.any((e) => e.id == encId), isFalse);
-      expect(controller.selectedPatientEncounters.any((e) => e.id == encId), isFalse);
+      // An encounter opened in error is closed and kept, never deleted.
+      await controller.patientRepo.markEncounterOpenedInError(encId, 'Wrong patient');
+      final closed = (await db.getEncountersStream(patient.id).first)
+          .firstWhere((e) => e.id == encId);
+      expect(closed.cancelledAt, isNotNull);
+      expect(closed.cancelReason, 'Wrong patient');
+      expect(closed.isOpen, isFalse);
     });
   });
 }

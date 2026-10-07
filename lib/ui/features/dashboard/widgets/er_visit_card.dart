@@ -40,7 +40,7 @@ class ErVisitCard extends StatelessWidget {
     final patientCtrl = Get.find<PatientController>();
     final authCtrl = Get.find<AuthController>();
 
-    final isVisitActive = visit.dischargeDateTime == null;
+    final isVisitActive = visit.isOpen;
     final canEdit = authCtrl.can(AppPermissions.editEncounter);
 
     final isUnidentified = patient?.isUnidentified == true ||

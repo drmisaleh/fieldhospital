@@ -57,7 +57,7 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
 
       // Active ER bays & Surgical backlog
       final activeErEncounters = dashCtrl?.allEncounters
-              .where((e) => e.type == ServiceType.er && e.dischargeDateTime == null)
+              .where((e) => e.type == ServiceType.er && e.isOpen)
               .length ??
           total;
       const int erCapacity = 12;

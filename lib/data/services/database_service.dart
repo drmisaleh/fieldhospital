@@ -154,6 +154,17 @@ abstract class DatabaseService {
 
   Future<void> deleteEncounter(String encounterId);
 
+  /// Closes encounter [encounterId] as opened in error, with [reason]
+  /// (mark_encounter_opened_in_error, 20261211200000): an outpatient visit
+  /// as [setOpdVisitState] cancels it; an ER visit or an admission only
+  /// while nothing clinical is on it and before its discharge. The
+  /// encounter is kept, closed, in the patient's history. Throws with the
+  /// server's words when it is refused.
+  Future<void> markEncounterOpenedInError(String encounterId, String reason);
+
+  /// Undoes [markEncounterOpenedInError].
+  Future<void> restoreEncounterOpenedInError(String encounterId);
+
   /// Signs outpatient visit [encounterId] off (sign_off_opd_visit): places
   /// the disposition [order] - home, or back to the clinic - and carries it
   /// out as [executeEncounterDischarge] does, in one transaction. A refusal
@@ -2976,6 +2987,70 @@ class MockDatabaseService implements DatabaseService {
       }
       _encounters.refresh();
     }
+  }
+
+  @override
+  Future<void> markEncounterOpenedInError(String encounterId, String reason) async {
+    // Mirrors mark_encounter_opened_in_error (20261211200000).
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why the encounter was opened in error.');
+    }
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId was not found.');
+    final enc = _encounters[idx];
+    if (enc.type == ServiceType.opd) {
+      await setOpdVisitState(encounterId, OpdVisitState.cancelled, reason: reason.trim());
+      return;
+    }
+    if (enc.cancelledAt != null) {
+      throw StateError('This encounter is already marked opened in error.');
+    }
+    if (enc.dischargeDateTime != null) {
+      throw StateError(
+          'This encounter has been discharged; revert the discharge before closing it as opened in error.');
+    }
+    if (_encounterHoldsClinicalRecord(encounterId)) {
+      throw StateError(
+          'This encounter has care recorded on it (orders, a signed note, a diagnosis or a result); discharge it instead.');
+    }
+    _encounters[idx] = enc.copyWith(cancelledAt: DateTime.now(), cancelReason: reason.trim());
+    _encounters.refresh();
+  }
+
+  /// As encounter_holds_clinical_record.
+  bool _encounterHoldsClinicalRecord(String encounterId) =>
+      _clinicalActions.any((a) =>
+          a.encounterId == encounterId &&
+          !{'cancelled', 'discontinued'}.contains(a.status.toLowerCase())) ||
+      _medicationOrders.any((m) =>
+          m.encounterId == encounterId &&
+          !{
+            MedicationOrderStatus.draft,
+            MedicationOrderStatus.cancelled,
+            MedicationOrderStatus.discontinued,
+          }.contains(m.status)) ||
+      _medicationAdministrations.any((x) => x.encounterId == encounterId) ||
+      _clinicalEntries.any((e) =>
+          e.encounterId == encounterId && e.status == ClinicalNoteStatus.signed) ||
+      _diagnoses.any((d) => d.encounterId == encounterId) ||
+      _surgicalProcedures.any((s) => s.encounterId == encounterId) ||
+      _labResults.any((r) => r.encounterId == encounterId) ||
+      _deliveries.any((b) => b.encounterId == encounterId);
+
+  @override
+  Future<void> restoreEncounterOpenedInError(String encounterId) async {
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId was not found.');
+    final enc = _encounters[idx];
+    if (enc.type == ServiceType.opd) {
+      await restoreOpdVisit(encounterId);
+      return;
+    }
+    if (enc.cancelledAt == null) {
+      throw StateError('This encounter is not marked opened in error.');
+    }
+    _encounters[idx] = enc.copyWith(clearCancellation: true);
+    _encounters.refresh();
   }
 
   @override

@@ -25,6 +25,8 @@ import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
 import 'clinical_plan_form_view.dart';
 import '../widgets/discharge_encounter_dialog.dart';
+import '../widgets/encounter_opened_in_error.dart';
+import '../widgets/profile/patient_identity_banners.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../../workspace/widgets/workspace_back.dart';
@@ -193,6 +195,7 @@ class PatientDetailView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          PatientIdentityBanners(patient: patient),
                           _buildDemographicsCard(context, patient),
                           const SizedBox(height: 24),
                           _buildAnthropometricsProfileCard(
@@ -252,6 +255,7 @@ class PatientDetailView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  PatientIdentityBanners(patient: patient),
                   _buildDemographicsCard(context, patient),
                   const SizedBox(height: 32),
                   _buildAnthropometricsProfileCard(
@@ -420,7 +424,9 @@ class PatientDetailView extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          patient.ageString,
+                          patient.dobIsEstimated
+                              ? '~${patient.ageString} (estimated)'
+                              : patient.ageString,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: Colors.grey[600],
@@ -499,8 +505,8 @@ class PatientDetailView extends StatelessWidget {
               _buildInfoBlock(
                 context,
                 LucideIcons.calendar,
-                'Date of Birth',
-                dobFormatted,
+                patient.dobIsEstimated ? 'Date of Birth (estimated)' : 'Date of Birth',
+                patient.dobIsEstimated ? '~$dobFormatted' : dobFormatted,
               ),
               _buildInfoBlock(
                 context,
@@ -1389,7 +1395,7 @@ class PatientDetailView extends StatelessWidget {
                                             },
                                           ),
                                         )
-                                      else if (enc.dischargeDateTime == null) ...[
+                                      else if (enc.isOpen) ...[
                                         if (enc.type != ServiceType.er &&
                                             enc.type != ServiceType.opd) ...[
                                           if (activeSurgery != null)
@@ -1986,7 +1992,7 @@ class PatientDetailView extends StatelessWidget {
                                   ),
                                 ] else ...[
                                   if (enc.type == ServiceType.er) ...[
-                                    if (enc.dischargeDateTime == null &&
+                                    if (enc.isOpen &&
                                         (authCtrl.can(AppPermissions.createClinicalPlan) ||
                                             authCtrl.can(AppPermissions.nursingCarePlans) ||
                                             authCtrl.can(AppPermissions.closeEncounter))) ...[
@@ -2145,32 +2151,38 @@ class PatientDetailView extends StatelessWidget {
                                     },
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                TextButton.icon(
-                                  icon: const Icon(
-                                    LucideIcons.trash2,
-                                    size: 12,
-                                  ),
-                                  label: const Text(
-                                    'Delete',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: const Color(0xFFBE123C),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
+                                if (authCtrl.can(AppPermissions.editEncounter) &&
+                                    (canMarkOpenedInError(enc) ||
+                                        enc.cancelledAt != null)) ...[
+                                  const SizedBox(width: 8),
+                                  TextButton.icon(
+                                    icon: Icon(
+                                      enc.cancelledAt == null
+                                          ? LucideIcons.fileX
+                                          : LucideIcons.undo2,
+                                      size: 12,
                                     ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
+                                    label: Text(
+                                      enc.cancelledAt == null
+                                          ? 'Opened in Error'
+                                          : 'Restore',
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFBE123C),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () => enc.cancelledAt == null
+                                        ? markEncounterOpenedInError(context, enc)
+                                        : restoreEncounterOpenedInError(enc),
                                   ),
-                                  onPressed: () => _confirmDeleteEncounter(
-                                    context,
-                                    patientCtrl,
-                                    enc.id,
-                                  ),
-                                ),
+                                ],
                               ],
                             ),
                           ],
@@ -2257,41 +2269,6 @@ class PatientDetailView extends StatelessWidget {
     context.go(
       AppLinks.encounterVitals(enc.id),
       extra: {'patient': patient, 'encounter': enc, 'existingVital': null},
-    );
-  }
-
-  void _confirmDeleteEncounter(
-    BuildContext context,
-    PatientController patientCtrl,
-    String encounterId,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Encounter'),
-          content: const Text(
-            'Are you sure you want to delete this clinical encounter? This action cannot be undone and will remove all associated logs.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444),
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () async {
-                Navigator.pop(context);
-                await patientCtrl.deleteEncounter(encounterId);
-              },
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
     );
   }
 

@@ -468,7 +468,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     final outliers = dashCtrl.allEncounters
         .where((e) =>
             e.type == ServiceType.admission &&
-            e.dischargeDateTime == null &&
+            e.isOpen &&
             e.serviceLineId == lineId &&
             !lineWards.any(e.isOnWard))
         .toList();

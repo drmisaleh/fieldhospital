@@ -87,7 +87,7 @@ class WardOrderSignalsController extends GetxController {
   void _follow(List<ClinicalService> encounters) {
     final ids = {
       for (final e in encounters)
-        if (e.type.name == 'admission' && e.dischargeDateTime == null) e.id,
+        if (e.type.name == 'admission' && e.isOpen) e.id,
     };
     if (ids.length == _boundIds.length && ids.containsAll(_boundIds)) return;
     _boundIds = ids;

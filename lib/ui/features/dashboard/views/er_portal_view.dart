@@ -192,7 +192,7 @@ class _ErPortalTabState extends State<ErPortalTab>
                   final visits = _getFilteredVisits();
                   final totalVisits = visits.length;
                   final activeVisits = visits
-                      .where((e) => e.dischargeDateTime == null)
+                      .where((e) => e.isOpen)
                       .length;
                   final dischargedVisits = visits
                       .where((e) => e.dischargeDateTime != null)
