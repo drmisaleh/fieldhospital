@@ -3,7 +3,6 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
@@ -11,6 +10,7 @@ import '../../../../data/models/order_history.dart';
 import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import 'order_change_dialogs.dart';
 import 'order_row.dart';
@@ -27,7 +27,7 @@ class OrderHistorySheet extends StatefulWidget {
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        constraints: const BoxConstraints(maxWidth: 640),
+        constraints: const BoxConstraints(maxWidth: AppDimensions.dialogLarge),
         builder: (_) => OrderHistorySheet(action: action),
       );
 
@@ -49,7 +49,7 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final surfaces = AppSurfaces.of(context);
+    final text = context.text;
     final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
     String? name(String? by) => by == null ? null : auth?.getUserName(by, fallback: by) ?? by;
     // Whoever may place orders repeats one, or changes a standing order still
@@ -66,7 +66,12 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lgPlus,
+            0,
+            AppSpacing.lgPlus,
+            AppSpacing.lgPlus,
+          ),
           child: Column(
             key: Key('order-history-${action.id}'),
             mainAxisSize: MainAxisSize.min,
@@ -74,23 +79,22 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
             children: [
               Row(
                 children: [
-                  Icon(action.actionCategory.icon, color: action.actionCategory.color, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      action.title,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                    ),
+                  Icon(
+                    action.actionCategory.icon,
+                    color: action.actionCategory.color,
+                    size: AppDimensions.iconLg,
                   ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: Text(action.title, style: text.dialogTitle)),
                   ActionStatusBadge(action: action),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 '${action.actionCategory.displayName} · ${action.priority.displayName}',
-                style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                style: text.caption,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
               Flexible(
                 child: FutureBuilder<List<ActionEvent>>(
                   future: _events,
@@ -100,7 +104,7 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
                       if (!events.hasData && !events.hasError) {
                         return const Center(
                           child: Padding(
-                            padding: EdgeInsets.all(24),
+                            padding: EdgeInsets.all(AppSpacing.xl),
                             child: CircularProgressIndicator(),
                           ),
                         );
@@ -115,10 +119,10 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
                         children: [
                           if (events.hasError)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.only(bottom: AppSpacing.md),
                               child: Text(
                                 'The full history could not be loaded; this is what the order itself records.',
-                                style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                                style: text.helper,
                               ),
                             ),
                           for (final (i, e) in entries.indexed)
@@ -134,27 +138,25 @@ class _OrderHistorySheetState extends State<OrderHistorySheet> {
                 ),
               ),
               if (canRepeat || canModify) ...[
-                const Divider(height: 24),
+                const Divider(height: AppSpacing.xl),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
                   alignment: WrapAlignment.end,
                   children: [
                     if (canModify)
                       OutlinedButton.icon(
                         key: const Key('order-modify'),
                         onPressed: () => then(modifyStandingOrder),
-                        icon: const Icon(LucideIcons.pencil, size: 16),
+                        icon: const Icon(LucideIcons.pencil, size: AppDimensions.iconSm),
                         label: const Text('Modify'),
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                       ),
                     if (canRepeat)
                       FilledButton.icon(
                         key: const Key('order-repeat'),
                         onPressed: () => then(repeatOrder),
-                        icon: const Icon(LucideIcons.repeat, size: 16),
+                        icon: const Icon(LucideIcons.repeat, size: AppDimensions.iconSm),
                         label: const Text('Repeat'),
-                        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
                       ),
                   ],
                 ),
@@ -176,8 +178,9 @@ class _Entry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surfaces = AppSurfaces.of(context);
-    final dot = entry.closing ? ActionStanding.withdrawn.color : AppTheme.action;
+    final colors = context.colors;
+    final text = context.text;
+    final dot = entry.closing ? ActionStanding.withdrawn.color : colors.accent;
     final when = DateFormat('d MMM HH:mm').format(entry.at);
     return IntrinsicHeight(
       child: Row(
@@ -187,35 +190,35 @@ class _Entry extends StatelessWidget {
             width: 20,
             child: Column(
               children: [
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.xs),
                 Icon(
                   entry.closing ? LucideIcons.circleSlash : LucideIcons.circleDot,
-                  size: 14,
+                  size: AppDimensions.iconXs,
                   color: dot,
                 ),
                 if (!last)
                   Expanded(
-                    child: Container(width: 2, color: surfaces.divider),
+                    child: Container(width: 2, color: colors.divider),
                   ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: AppSpacing.smPlus),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: AppSpacing.mdPlus),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(entry.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  Text(
-                    by == null ? when : '$when · $by',
-                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                  ),
+                  Text(entry.title, style: text.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  )),
+                  Text(by == null ? when : '$when · $by', style: text.helper),
                   if (entry.note != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(entry.note!, style: const TextStyle(fontSize: 13)),
+                      padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                      child: Text(entry.note!, style: text.body),
                     ),
                 ],
               ),

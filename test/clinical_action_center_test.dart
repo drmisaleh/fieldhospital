@@ -448,12 +448,14 @@ void main() {
   });
 
   group('it takes its neutral colours from the theme', () {
+    // The header is an AppCard, which draws its shell with a DecoratedBox
+    // (as a Container with a decoration does).
     Iterable<Color?> cardColours(WidgetTester tester) => tester
-        .widgetList<Container>(find.ancestor(
+        .widgetList<DecoratedBox>(find.ancestor(
           of: find.text('Orders & Plan'),
-          matching: find.byType(Container),
+          matching: find.byType(DecoratedBox),
         ))
-        .map((c) => (c.decoration as BoxDecoration?)?.color);
+        .map((d) => (d.decoration as BoxDecoration?)?.color);
 
     testWidgets('the theme\'s, when it has them', (tester) async {
       const marked = Color(0xFF123456);

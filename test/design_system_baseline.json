@@ -468,11 +468,6 @@
     "fontSizes": 7,
     "radii": 6
   },
-  "lib/ui/features/patient/widgets/clinical_action_center_widget.dart": {
-    "colours": 11,
-    "fontSizes": 20,
-    "radii": 14
-  },
   "lib/ui/features/patient/widgets/clinical_entry_history_dialog.dart": {
     "colours": 52,
     "fontSizes": 36,
@@ -482,16 +477,12 @@
     "fontSizes": 3
   },
   "lib/ui/features/patient/widgets/clinical_note_composer.dart": {
-    "colours": 87,
-    "fontSizes": 12,
+    "colours": 82,
+    "fontSizes": 11,
     "radii": 23
   },
   "lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart": {
     "radii": 1
-  },
-  "lib/ui/features/patient/widgets/clinical_plan_card.dart": {
-    "fontSizes": 8,
-    "radii": 7
   },
   "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
     "colours": 132,
@@ -665,14 +656,6 @@
     "colours": 62,
     "fontSizes": 16,
     "radii": 15
-  },
-  "lib/ui/features/patient/widgets/order_history_sheet.dart": {
-    "fontSizes": 6
-  },
-  "lib/ui/features/patient/widgets/order_row.dart": {
-    "colours": 2,
-    "fontSizes": 14,
-    "radii": 5
   },
   "lib/ui/features/patient/widgets/pathways/mhpss_pathway_tab.dart": {
     "colours": 21,

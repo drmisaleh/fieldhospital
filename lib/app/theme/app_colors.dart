@@ -34,6 +34,7 @@ abstract final class AppPalette {
   // text on a light card, filled buttons and destructive actions.
   static const emerald500 = Color(0xFF10B981);
   static const emerald600 = Color(0xFF059669);
+  static const emerald700 = Color(0xFF047857);
   static const amber500 = Color(0xFFF59E0B);
   static const amber600 = Color(0xFFD97706);
   static const amber700 = Color(0xFFB45309);
@@ -41,6 +42,10 @@ abstract final class AppPalette {
   static const red600 = Color(0xFFDC2626);
   static const red400 = Color(0xFFF87171);
   static const blue500 = Color(0xFF3B82F6);
+
+  /// The old accent, kept as the hue of an order under way
+  /// (`ActionStanding.ongoing`). Not an accent: use [teal600] for that.
+  static const blue600 = Color(0xFF2563EB);
   static const blue700 = Color(0xFF1D4ED8);
   static const sky600 = Color(0xFF0284C7);
 

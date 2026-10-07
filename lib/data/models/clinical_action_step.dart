@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 
+import '../../app/theme/app_colors.dart';
 import 'app_permissions.dart';
 import 'clinical_action_models.dart';
 import 'clinical_plan_model.dart';
@@ -454,26 +455,29 @@ bool awaitsAcknowledgement(ClinicalAction action, {DateTime? now}) {
 /// antibiotic both read as pending.
 enum ActionStanding {
   /// Waiting for someone to do something.
-  pending(Color(0xFFD97706)),
+  pending(AppPalette.amber600),
 
   /// Under way: a medication being given or paused, monitoring in force, a
   /// surgery on its way through theatre.
-  ongoing(Color(0xFF2563EB)),
+  ongoing(AppPalette.blue600),
 
-  /// Done.
-  done(Color(0xFF10B981)),
+  /// Done. Dark enough that white text on it (a selected filter chip)
+  /// reads at 5.5:1 and green text on a tint stays readable; emerald500
+  /// gave white text 2.5:1, emerald600 3.8:1.
+  done(AppPalette.emerald700),
 
   /// Cancelled, or stopped before it was done.
-  withdrawn(Color(0xFF64748B)),
+  withdrawn(AppPalette.slate500),
 
   /// Written to start later, and not yet released.
-  held(Color(0xFF6366F1)),
+  held(AppPalette.indigo500),
 
   /// Timed for later - the 06:00 bloods ordered on the evening round - and
   /// not yet due (LabDrawDue): nobody's to do yet.
-  scheduled(Color(0xFF0891B2));
+  scheduled(AppPalette.cyan600);
 
-  /// Its badge's colour.
+  /// Its badge's colour: a meaning hue, the same in light and dark, named
+  /// in [AppPalette] rather than written out here.
   final Color color;
 
   const ActionStanding(this.color);

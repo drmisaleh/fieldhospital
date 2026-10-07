@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/order_repeat.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
 import 'standing_frequency_hint.dart';
 
 // Repeat and Modify, offered on an order's history to whoever may place
@@ -98,27 +99,10 @@ class _RepeatDialogState extends State<_RepeatDialog> {
           title: Text(p?.title ?? ClinicalPlan.orderListTitle),
           onTap: () => setState(() => _plan = p),
         );
-    return AlertDialog(
-      title: Text('Repeat ${widget.action.title}?'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('A new order, as this one was written, waiting to be done.'),
-            if (widget.plans.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text('Add it to', style: TextStyle(fontWeight: FontWeight.w600)),
-              for (final p in widget.plans) option(p),
-              option(null),
-            ] else ...[
-              const SizedBox(height: 8),
-              const Text('Outside any plan: no plan on this encounter is open.'),
-            ],
-          ],
-        ),
-      ),
+    return AppDialog(
+      title: 'Repeat ${widget.action.title}?',
+      icon: LucideIcons.repeat,
+      maxWidth: AppDimensions.dialogSmall,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
@@ -127,6 +111,28 @@ class _RepeatDialogState extends State<_RepeatDialog> {
           child: const Text('Repeat'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'A new order, as this one was written, waiting to be done.',
+            style: context.text.body,
+          ),
+          if (widget.plans.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text('Add it to', style: context.text.label),
+            for (final p in widget.plans) option(p),
+            option(null),
+          ] else ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Outside any plan: no plan on this encounter is open.',
+              style: context.text.body,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -214,67 +220,10 @@ class _ModifyDialogState extends State<_ModifyDialog> {
   Widget build(BuildContext context) {
     final ready = _what.text.trim().isNotEmpty && _reason.text.trim().isNotEmpty;
     void changed(_) => setState(() {});
-    return AlertDialog(
-      title: const Text('Modify this order'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '"${widget.action.title}" is discontinued and the changed order written in its '
-                'place. Nursing acknowledges it again.',
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('modify-what-field'),
-                controller: _what,
-                onChanged: changed,
-                enabled: _care == null,
-                decoration: InputDecoration(
-                  labelText: _monitoring ? 'Monitoring parameter' : 'Instruction',
-                  helperText: _care == null
-                      ? null
-                      : 'To change the ${_care.label.toLowerCase()}, order the new one - it replaces this.',
-                  helperMaxLines: 2,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('modify-frequency-field'),
-                controller: _frequency,
-                onChanged: changed,
-                decoration: const InputDecoration(
-                  labelText: 'Frequency (e.g. q1h, q4h, BD)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              StandingFrequencyHint(controller: _frequency, fallback: _monitoring ? null : _what),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _notes,
-                decoration: InputDecoration(
-                  labelText: _monitoring ? 'Instructions' : 'Notes',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('modify-reason-field'),
-                controller: _reason,
-                onChanged: changed,
-                decoration: const InputDecoration(
-                  labelText: 'Reason for the change',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppDialog(
+      title: 'Modify this order',
+      icon: LucideIcons.pencil,
+      maxWidth: AppDimensions.dialogMedium,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
@@ -298,6 +247,57 @@ class _ModifyDialogState extends State<_ModifyDialog> {
           child: const Text('Modify'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '"${widget.action.title}" is discontinued and the changed order written in its '
+            'place. Nursing acknowledges it again.',
+            style: context.text.body,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          TextField(
+            key: const Key('modify-what-field'),
+            controller: _what,
+            onChanged: changed,
+            enabled: _care == null,
+            decoration: InputDecoration(
+              labelText: _monitoring ? 'Monitoring parameter' : 'Instruction',
+              helperText: _care == null
+                  ? null
+                  : 'To change the ${_care.label.toLowerCase()}, order the new one - it replaces this.',
+              helperMaxLines: 2,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          TextField(
+            key: const Key('modify-frequency-field'),
+            controller: _frequency,
+            onChanged: changed,
+            decoration: const InputDecoration(
+              labelText: 'Frequency (e.g. q1h, q4h, BD)',
+            ),
+          ),
+          StandingFrequencyHint(controller: _frequency, fallback: _monitoring ? null : _what),
+          const SizedBox(height: AppSpacing.field),
+          TextField(
+            controller: _notes,
+            decoration: InputDecoration(
+              labelText: _monitoring ? 'Instructions' : 'Notes',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          TextField(
+            key: const Key('modify-reason-field'),
+            controller: _reason,
+            onChanged: changed,
+            decoration: const InputDecoration(
+              labelText: 'Reason for the change',
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

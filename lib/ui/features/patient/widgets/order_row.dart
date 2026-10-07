@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../../design_system/app_badge.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -8,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
@@ -21,7 +19,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
+import '../../../design_system/design_system.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'consents/consent_gate.dart';
 import 'discharge_encounter_dialog.dart';
@@ -793,8 +791,8 @@ class OrderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surfaces = AppSurfaces.of(context);
-    final muted = surfaces.secondaryText;
+    final text = context.text;
+    final muted = context.colors.textSecondary;
     final category = action.actionCategory;
     final f = _factsOf();
     final step = f.step;
@@ -864,13 +862,13 @@ class OrderRow extends StatelessWidget {
 
     // Each value opens its trend: this patient's results of it over time.
     final labValueWrap = Wrap(
-      spacing: 14,
-      runSpacing: 4,
+      spacing: AppSpacing.mdPlus,
+      runSpacing: AppSpacing.xs,
       children: [
         for (final value in labValues)
           InkWell(
             key: Key('lab-trend-open-${action.id}-${value.componentCode}'),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xs)),
             onTap: () => LabTrendSheet.show(
               context,
               patientId: action.patientId,
@@ -905,8 +903,8 @@ class OrderRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          spacing: 8,
-          runSpacing: 4,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             // The category once, in words beside its icon. It used to be a
@@ -914,13 +912,16 @@ class OrderRow extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(category.icon, size: 14, color: category.color),
-                const SizedBox(width: 4),
+                Icon(category.icon, size: AppDimensions.iconXs, color: category.color),
+                const SizedBox(width: AppSpacing.xs),
                 // "Imaging / Radiology" wraps on a phone at a large text size.
                 Flexible(
                   child: Text(
                     category.displayName,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+                    style: AppTypography.label.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: category.color,
+                    ),
                   ),
                 ),
               ],
@@ -928,17 +929,15 @@ class OrderRow extends StatelessWidget {
             ...flags,
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           action.title,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 15,
+          style: text.cardTitle.copyWith(
             decoration: actionStanding(action).isClosed ? TextDecoration.lineThrough : null,
           ),
         ),
-        const SizedBox(height: 2),
-        _timed((at) => Text(_orderedLine(at), style: TextStyle(fontSize: 12, color: muted))),
+        const SizedBox(height: AppSpacing.xxs),
+        _timed((at) => Text(_orderedLine(at), style: text.bodySmall.copyWith(color: muted))),
         if (action.protocol case final protocol?)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xxs),
@@ -949,12 +948,12 @@ class OrderRow extends StatelessWidget {
                 'no cosign needed',
               ].join(' · '),
               key: Key('order-protocol-${action.id}'),
-              style: context.text.caption.copyWith(color: muted),
+              style: text.caption.copyWith(color: muted),
             ),
           ),
         if (action.verbal case final verbal?)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
               [
                 '${verbal.mode == 'telephone' ? 'Telephone' : 'Verbal'} order, read back',
@@ -964,8 +963,7 @@ class OrderRow extends StatelessWidget {
                     : 'awaiting cosign',
               ].join(' · '),
               key: Key('order-verbal-${action.id}'),
-              style: TextStyle(
-                fontSize: 12,
+              style: text.bodySmall.copyWith(
                 color: verbal.isCosigned ? muted : ActionStanding.pending.color,
                 fontWeight: verbal.isCosigned ? null : FontWeight.w600,
               ),
@@ -973,47 +971,42 @@ class OrderRow extends StatelessWidget {
           ),
         if (action.isHeld)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
               'Held until released${action.holdUntil == null ? '' : ': ${action.holdUntil}'}',
               key: Key('order-held-${action.id}'),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: ActionStanding.held.color,
-              ),
+              style: text.label.copyWith(color: ActionStanding.held.color),
             ),
           ),
         // A draw of a repeating series says which, drawn or not.
         if (order case LabActionOrder(isInSeries: true) when dueLine == null)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
               '${LabRepeat.describeEvery(order.seriesEveryHours ?? 24)} series · '
               'draw ${order.seriesIndex} of ${order.seriesCount}',
               key: Key('order-series-${action.id}'),
-              style: context.text.bodySmall.copyWith(color: muted),
+              style: text.bodySmall.copyWith(color: muted),
             ),
           ),
         if (actionStanding(action).isClosed && action.discontinueReason != null)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
               'Stopped: ${action.discontinueReason}',
               key: Key('order-stopped-${action.id}'),
-              style: TextStyle(fontSize: 12, color: muted),
+              style: text.bodySmall.copyWith(color: muted),
             ),
           ),
         if (dueLine != null)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: _timed((at) {
               final due = at == null ? dueLine : _dueLine(at) ?? dueLine;
               return Text(
                 due.line,
                 key: Key('order-due-${action.id}'),
-                style: TextStyle(
-                  fontSize: 12,
+                style: text.bodySmall.copyWith(
                   color: due.state == DueState.upcoming ? muted : due.state.color,
                   fontWeight: due.state == DueState.upcoming ? null : FontWeight.bold,
                 ),
@@ -1022,54 +1015,60 @@ class OrderRow extends StatelessWidget {
           ),
         if (description != null && description.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(description, style: TextStyle(fontSize: 13, color: muted)),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Text(description, style: text.body.copyWith(color: muted)),
           ),
         if (labValues.isNotEmpty)
           Container(
             key: Key('order-result-${action.id}'),
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            margin: const EdgeInsets.only(top: AppSpacing.xsPlus),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.smPlus,
+              vertical: AppSpacing.xsPlus,
+            ),
             decoration: BoxDecoration(
-              color: resultColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
+              color: AppColors.tint(resultColor),
+              borderRadius: AppRadius.buttonAll,
             ),
             child: labValueWrap,
           ),
         if (result != null)
           Container(
             key: Key('order-result-${action.id}'),
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            margin: const EdgeInsets.only(top: AppSpacing.xsPlus),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.smPlus,
+              vertical: AppSpacing.xsPlus,
+            ),
             decoration: BoxDecoration(
-              color: resultColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
+              color: AppColors.tint(resultColor),
+              borderRadius: AppRadius.buttonAll,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(LucideIcons.fileCheck, size: 15, color: resultColor),
-                const SizedBox(width: 6),
-                Expanded(child: Text(result, style: const TextStyle(fontSize: 13))),
+                Icon(LucideIcons.fileCheck, size: AppDimensions.iconSm, color: resultColor),
+                const SizedBox(width: AppSpacing.xsPlus),
+                Expanded(child: Text(result, style: text.body)),
               ],
             ),
           ),
         if (reviewLine != null)
           Padding(
-            padding: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: _timed((at) => Text(
                   _reviewLine(at) ?? reviewLine,
                   key: Key('order-review-${action.id}'),
-                  style: TextStyle(fontSize: 12, color: muted),
+                  style: text.bodySmall.copyWith(color: muted),
                 )),
           ),
         if (criticalResponse != null && criticalResponse.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
             child: Text(
               'Acted on: $criticalResponse',
               key: Key('order-critical-response-${action.id}'),
-              style: TextStyle(fontSize: 12, color: muted, fontStyle: FontStyle.italic),
+              style: text.bodySmall.copyWith(color: muted, fontStyle: FontStyle.italic),
             ),
           ),
         if (showMedicationTrail && action is MedicationActionOrder)
@@ -1095,7 +1094,7 @@ class OrderRow extends StatelessWidget {
     required ActionStep? secondary,
     required VoidCallback? onOpen,
   }) {
-    final muted = AppSurfaces.of(context).secondaryText;
+    final colors = context.colors;
     final beside = isSelectable ? null : secondary;
     final primaryButton = step == null || isSelectable
         ? null
@@ -1104,12 +1103,14 @@ class OrderRow extends StatelessWidget {
             onPressed: () => _takeStep(context, step),
             style: OutlinedButton.styleFrom(
               // A 48dp target: pressed on a ward, often gloved.
-              minimumSize: const Size(64, 40),
+              minimumSize: const Size(64, AppDimensions.buttonMinHeight),
               tapTargetSize: MaterialTapTargetSize.padded,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.mdPlus),
             ),
-            child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+            child: Text(
+              step.label,
+              style: AppTypography.button.copyWith(fontWeight: FontWeight.bold),
+            ),
           );
     final stepButton = beside == null
         ? primaryButton
@@ -1126,17 +1127,15 @@ class OrderRow extends StatelessWidget {
               ?primaryButton,
             ],
           );
-    return Container(
-      decoration: BoxDecoration(
-        color: isSelected ? AppTheme.action.withValues(alpha: 0.08) : null,
-      ),
+    return DecoratedBox(
+      decoration: BoxDecoration(color: isSelected ? colors.selected : null),
       child: InkWell(
         key: Key('order-row-${action.id}'),
         onTap: isSelectable ? () => onSelected?.call(!isSelected) : onOpen,
         child: Padding(
           padding: compact
               ? const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xsPlus)
-              : const EdgeInsets.all(12),
+              : AppInsets.cardDense,
           // On a phone at a large text size the step goes under the order,
           // where it used to push the row off the screen.
           child: LayoutBuilder(
@@ -1150,7 +1149,7 @@ class OrderRow extends StatelessWidget {
                 children: [
                   if (isSelectable)
                     Padding(
-                      padding: EdgeInsets.only(right: 8, top: compact ? 0 : 4),
+                      padding: EdgeInsets.only(right: AppSpacing.sm, top: compact ? 0 : AppSpacing.xs),
                       child: SizedBox(
                         width: 24,
                         height: 24,
@@ -1158,8 +1157,10 @@ class OrderRow extends StatelessWidget {
                           key: Key('order-select-${action.id}'),
                           value: isSelected,
                           onChanged: onSelected,
-                          activeColor: AppTheme.action,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                          activeColor: colors.accent,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(AppRadius.xs)),
+                          ),
                         ),
                       ),
                     ),
@@ -1172,13 +1173,17 @@ class OrderRow extends StatelessWidget {
                         : details,
                   ),
                   if (stepButton != null && !stacked) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpacing.sm),
                     stepButton,
                   ],
                   if (onOpen != null && !isSelectable)
                     Padding(
-                      padding: EdgeInsets.only(left: 4, top: compact ? 0 : 12),
-                      child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
+                      padding: EdgeInsets.only(left: AppSpacing.xs, top: compact ? 0 : AppSpacing.md),
+                      child: Icon(
+                        LucideIcons.chevronRight,
+                        size: AppDimensions.iconMd,
+                        color: colors.textSecondary,
+                      ),
                     ),
                 ],
               );
@@ -1219,42 +1224,11 @@ class _CriticalResponseDialogState extends State<_CriticalResponseDialog> {
   Widget build(BuildContext context) {
     final response = _controller.text.trim();
     final critical = LabResultFlag.criticalHigh.color;
-    return AlertDialog(
-      icon: Icon(LucideIcons.triangleAlert, color: critical, size: 28),
-      title: const Text('Sign off a critical result'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            for (final value in widget.values) _LabValue(result: value),
-            if (widget.finding case final finding?)
-              Text(
-                'Critical finding: $finding',
-                key: const Key('critical-response-finding'),
-                style: context.text.body.copyWith(color: critical, fontWeight: FontWeight.bold),
-              ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('critical-response-field'),
-              controller: _controller,
-              autofocus: true,
-              minLines: 2,
-              maxLines: 4,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'What was done about it',
-                hintText: 'e.g. Repeat K+ sent, calcium gluconate given, surgeon informed',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return AppDialog(
+      title: 'Sign off a critical result',
+      icon: LucideIcons.triangleAlert,
+      color: critical,
+      maxWidth: AppDimensions.dialogSmall,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1266,6 +1240,35 @@ class _CriticalResponseDialogState extends State<_CriticalResponseDialog> {
           child: const Text('Sign off'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.title, style: context.text.cardTitle),
+          const SizedBox(height: AppSpacing.xsPlus),
+          for (final value in widget.values) _LabValue(result: value),
+          if (widget.finding case final finding?)
+            Text(
+              'Critical finding: $finding',
+              key: const Key('critical-response-finding'),
+              style: context.text.body.copyWith(color: critical, fontWeight: FontWeight.bold),
+            ),
+          const SizedBox(height: AppSpacing.lg),
+          TextField(
+            key: const Key('critical-response-field'),
+            controller: _controller,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'What was done about it',
+              hintText: 'e.g. Repeat K+ sent, calcium gluconate given, surgeon informed',
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1289,7 +1292,7 @@ class _LabValue extends StatelessWidget {
     final unit = result.unit?.trim();
     return Text.rich(
       TextSpan(
-        style: const TextStyle(fontSize: 13),
+        style: AppTypography.tableCell,
         children: [
           TextSpan(text: '${result.componentName} '),
           TextSpan(
@@ -1306,9 +1309,9 @@ class _LabValue extends StatelessWidget {
             ),
           // It may still change: say so beside the value, not elsewhere.
           if (result.isPreliminary)
-            const TextSpan(
+            TextSpan(
               text: ' · PRELIMINARY',
-              style: TextStyle(color: Color(0xFF7C3AED), fontWeight: FontWeight.bold, fontSize: 11),
+              style: AppTypography.badge.copyWith(color: newOrderColor),
             ),
         ],
       ),
@@ -1318,7 +1321,8 @@ class _LabValue extends StatelessWidget {
 
 /// The colour of an order nursing has yet to acknowledge, on its pill and on
 /// the banner that lists them.
-const newOrderColor = Color(0xFF7C3AED);
+/// The violet is also what marks a lab value as preliminary.
+const newOrderColor = AppPalette.violet600;
 
 class _Pill extends StatelessWidget {
   final String label;

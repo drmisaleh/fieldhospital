@@ -1,10 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -16,6 +14,7 @@ import '../../../../data/models/plan_orders.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 import '../views/clinical_plan_form_view.dart';
@@ -325,299 +324,240 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final surfaces = AppSurfaces.of(context);
+    final colors = context.colors;
+    final text = context.text;
     final plan = widget.plan;
     final progress = planProgress(plan.id, widget.encounterActions);
-    final hue = plan.isOrderList ? context.colors.accent : plan.planType.color;
+    final hue = plan.isOrderList ? colors.accent : plan.planType.color;
+    final meta = text.bodySmall.copyWith(color: colors.textMuted);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: hue.withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Card Section
-          InkWell(
-            onTap: _toggle,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: hue.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      plan.isOrderList ? LucideIcons.clipboardPlus : plan.planType.icon,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        borderColor: AppColors.tintBorder(hue),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header Card Section
+            InkWell(
+              onTap: _toggle,
+              borderRadius: AppRadius.cardAll,
+              child: Padding(
+                padding: AppInsets.card,
+                child: Row(
+                  children: [
+                    AppIconTile(
+                      icon: plan.isOrderList ? LucideIcons.clipboardPlus : plan.planType.icon,
                       color: hue,
-                      size: 24,
+                      size: AppIconTileSize.page,
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Wraps: in a Row these ran off a phone-width screen.
-                        // The orders placed outside a plan have no type or
-                        // status of their own to show.
-                        if (!plan.isOrderList) ...[
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: plan.planType.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                plan.planType.displayName,
-                                style: TextStyle(
-                                  color: plan.planType.color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: plan.status.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                plan.status.displayName,
-                                style: TextStyle(
-                                  color: plan.status.color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                    const SizedBox(width: AppSpacing.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Wraps: in a Row these ran off a phone-width screen.
+                          // The orders placed outside a plan have no type or
+                          // status of their own to show.
+                          if (!plan.isOrderList) ...[
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.xs,
+                            children: [
+                              AppBadge(label: plan.planType.displayName, color: plan.planType.color),
+                              AppBadge(label: plan.status.displayName, color: plan.status.color),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.xsPlus),
                           ],
-                        ),
-                        const SizedBox(height: 6),
-                        ],
-                        Text(
-                          plan.displayTitle,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        const SizedBox(height: 4),
-                        // Who made the list of orders outside a plan, and
-                        // when, says nothing: each order carries its own.
-                        if (plan.isOrderList)
-                          Text(
-                            'Each placed on its own, not as part of a plan',
-                            style: context.text.caption,
-                          )
-                        else
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 2,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(LucideIcons.user, size: 13, color: surfaces.mutedText),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
-                                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(LucideIcons.clock, size: 13, color: surfaces.mutedText),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    DateFormat('MMM d, yyyy • HH:mm').format(plan.createdAt),
-                                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        // How far it has got, seen without opening it.
-                        if (progress.total > 0)
-                          Padding(
-                            key: Key('plan-progress-${plan.id}'),
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value: progress.done / progress.total,
-                                      minHeight: 6,
-                                      color: ActionStanding.done.color,
-                                      backgroundColor: surfaces.border,
+                          Text(plan.displayTitle, style: text.sectionTitle),
+                          const SizedBox(height: AppSpacing.xs),
+                          // Who made the list of orders outside a plan, and
+                          // when, says nothing: each order carries its own.
+                          if (plan.isOrderList)
+                            Text(
+                              'Each placed on its own, not as part of a plan',
+                              style: text.caption,
+                            )
+                          else
+                          Wrap(
+                            spacing: AppSpacing.md,
+                            runSpacing: AppSpacing.xxs,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.user, size: AppDimensions.iconXs, color: colors.textMuted),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
+                                      style: meta,
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  '${progress.done} of ${progress.total} done',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: surfaces.secondaryText,
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.clock, size: AppDimensions.iconXs, color: colors.textMuted),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      DateFormat('MMM d, yyyy • HH:mm').format(plan.createdAt),
+                                      style: meta,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
+                            ],
                           ),
-                      ],
-                    ),
-                  ),
-                  if (_can(AppPermissions.createClinicalPlan) &&
-                      (_isOpen || _planMoves.isNotEmpty))
-                    PopupMenuButton<Object>(
-                      key: Key('plan-menu-${plan.id}'),
-                      tooltip: 'Plan',
-                      icon: Icon(
-                        LucideIcons.ellipsisVertical,
-                        size: 20,
-                        color: surfaces.mutedText,
+                          // How far it has got, seen without opening it.
+                          if (progress.total > 0)
+                            Padding(
+                              key: Key('plan-progress-${plan.id}'),
+                              padding: const EdgeInsets.only(top: AppSpacing.sm),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xs)),
+                                      child: LinearProgressIndicator(
+                                        value: progress.done / progress.total,
+                                        minHeight: 6,
+                                        color: ActionStanding.done.color,
+                                        backgroundColor: colors.border,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.smPlus),
+                                  Text(
+                                    '${progress.done} of ${progress.total} done',
+                                    style: text.label.copyWith(color: colors.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
-                      onSelected: (choice) => choice is PlanStatus
-                          ? _changePlanStatus(choice)
-                          : _addOrders(),
-                      itemBuilder: (_) => [
-                        // More orders into this plan, rather than a new plan
-                        // for each one. Open plans only: a closed one is
-                        // reopened first.
-                        if (_isOpen)
-                          PopupMenuItem<Object>(
-                            key: Key('plan-add-orders-${plan.id}'),
-                            value: _addOrdersChoice,
-                            child: const Row(
-                              children: [
-                                Icon(LucideIcons.plus, size: 16),
-                                SizedBox(width: 10),
-                                Flexible(child: Text('Add orders')),
-                              ],
-                            ),
-                          ),
-                        for (final to in _planMoves)
-                          PopupMenuItem<Object>(
-                            value: to,
-                            child: Row(
-                              children: [
-                                Icon(_planMoveIcon(to), size: 16),
-                                const SizedBox(width: 10),
-                                Flexible(child: Text(_planMoveLabel(to))),
-                              ],
-                            ),
-                          ),
-                      ],
                     ),
-                  Icon(
-                    _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                    color: surfaces.mutedText,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Narrative Plan Summary Box
-          if (!plan.isOrderList && plan.summary != null && plan.summary!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: surfaces.inset,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: surfaces.border),
-                ),
-                child: Text(
-                  plan.summary!,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontStyle: FontStyle.italic,
-                    color: surfaces.insetText,
-                  ),
-                ),
-              ),
-            ),
-
-          // The plan's orders. They show while its medication log loads:
-          // only what was done to a medication under the plan waits on it,
-          // and it used to hide every order behind a spinner till then.
-          if (_open)
-            StreamBuilder<List<MedicationOrderActionLog>>(
-              stream: _logsStream,
-              builder: (context, snapshot) {
-                final actions = _rowsFor(snapshot.data ?? _noLogs);
-                if (actions.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      widget.filter == ActionFilter.all
-                          ? 'No associated actions found for this plan.'
-                          : 'No ${widget.filter.label.toLowerCase()} orders '
-                              '${plan.isOrderList ? 'here' : 'in this plan'}.',
-                      style: TextStyle(color: surfaces.mutedText, fontSize: 12),
-                    ),
-                  );
-                }
-
-                // The card is built only as it scrolls into view, so its
-                // rows are a plain column: a shrink-wrapped list inside a
-                // scroll view built every row anyway.
-                final facts = _facts;
-                return Column(
-                  children: [
-                    const Divider(height: 1),
-                    for (final (idx, action) in actions.indexed) ...[
-                      if (idx > 0)
-                        Divider(height: 1, indent: 56, color: surfaces.divider),
-                      OrderRow(
-                        action: action,
-                        patient: widget.patient,
-                        encounter: widget.encounter,
-                        labResults: widget.labResults,
-                        schedule: widget.schedule,
-                        facts: facts.of(action),
-                        clock: widget.clock,
-                        // A medication's changes are the full row's.
-                        showMedicationTrail: !widget.compactOrders,
-                        compact: widget.compactOrders,
+                    if (_can(AppPermissions.createClinicalPlan) &&
+                        (_isOpen || _planMoves.isNotEmpty))
+                      PopupMenuButton<Object>(
+                        key: Key('plan-menu-${plan.id}'),
+                        tooltip: 'Plan',
+                        icon: Icon(
+                          LucideIcons.ellipsisVertical,
+                          size: AppDimensions.iconLg,
+                          color: colors.textMuted,
+                        ),
+                        onSelected: (choice) => choice is PlanStatus
+                            ? _changePlanStatus(choice)
+                            : _addOrders(),
+                        itemBuilder: (_) => [
+                          // More orders into this plan, rather than a new plan
+                          // for each one. Open plans only: a closed one is
+                          // reopened first.
+                          if (_isOpen)
+                            PopupMenuItem<Object>(
+                              key: Key('plan-add-orders-${plan.id}'),
+                              value: _addOrdersChoice,
+                              child: const Row(
+                                children: [
+                                  Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                                  SizedBox(width: AppSpacing.smPlus),
+                                  Flexible(child: Text('Add orders')),
+                                ],
+                              ),
+                            ),
+                          for (final to in _planMoves)
+                            PopupMenuItem<Object>(
+                              value: to,
+                              child: Row(
+                                children: [
+                                  Icon(_planMoveIcon(to), size: AppDimensions.iconSm),
+                                  const SizedBox(width: AppSpacing.smPlus),
+                                  Flexible(child: Text(_planMoveLabel(to))),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
-                    ],
+                    Icon(
+                      _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                      color: colors.textMuted,
+                    ),
                   ],
-                );
-              },
+                ),
+              ),
             ),
-        ],
+
+            // Narrative Plan Summary Box
+            if (!plan.isOrderList && plan.summary != null && plan.summary!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: AppInset(
+                    child: Text(
+                      plan.summary!,
+                      style: text.body.copyWith(fontStyle: FontStyle.italic),
+                    ),
+                  ),
+                ),
+              ),
+
+            // The plan's orders. They show while its medication log loads:
+            // only what was done to a medication under the plan waits on it,
+            // and it used to hide every order behind a spinner till then.
+            if (_open)
+              StreamBuilder<List<MedicationOrderActionLog>>(
+                stream: _logsStream,
+                builder: (context, snapshot) {
+                  final actions = _rowsFor(snapshot.data ?? _noLogs);
+                  if (actions.isEmpty) {
+                    return Padding(
+                      padding: AppInsets.card,
+                      child: Text(
+                        widget.filter == ActionFilter.all
+                            ? 'No associated actions found for this plan.'
+                            : 'No ${widget.filter.label.toLowerCase()} orders '
+                                '${plan.isOrderList ? 'here' : 'in this plan'}.',
+                        style: meta,
+                      ),
+                    );
+                  }
+
+                  // The card is built only as it scrolls into view, so its
+                  // rows are a plain column: a shrink-wrapped list inside a
+                  // scroll view built every row anyway.
+                  final facts = _facts;
+                  return Column(
+                    children: [
+                      const Divider(height: 1),
+                      for (final (idx, action) in actions.indexed) ...[
+                        if (idx > 0)
+                          Divider(height: 1, indent: 56, color: colors.divider),
+                        OrderRow(
+                          action: action,
+                          patient: widget.patient,
+                          encounter: widget.encounter,
+                          labResults: widget.labResults,
+                          schedule: widget.schedule,
+                          facts: facts.of(action),
+                          clock: widget.clock,
+                          // A medication's changes are the full row's.
+                          showMedicationTrail: !widget.compactOrders,
+                          compact: widget.compactOrders,
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
