@@ -708,6 +708,24 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     );
   }
 
+  /// The encounter's dose slots by their key, built once per projection:
+  /// a cell looked through every slot of every order, up to 14 days ahead,
+  /// for its own - 24 cells a row, every row, every rebuild.
+  MedicationChartProjection? _indexedProjection;
+  Map<String, DoseOccurrence> _occurrencesByKey = const {};
+
+  Map<String, DoseOccurrence> _occurrenceIndex() {
+    final proj = _medController.chartProjection.value;
+    if (proj == null || !identical(proj, _indexedProjection)) {
+      _indexedProjection = proj;
+      _occurrencesByKey = {
+        for (final o in _medController.occurrences)
+          MedicationSchedulerService.generateOccurrenceId(o.medicationOrderId, o.scheduledDateTime): o,
+      };
+    }
+    return _occurrencesByKey;
+  }
+
   DoseOccurrence _findOrCreateOccurrence(
     MedicationOrder order,
     DateTime scheduledDateTime, {
@@ -718,16 +736,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       scheduledDateTime,
     );
 
-    final existing = _medController.occurrences.firstWhereOrNull(
-      (o) =>
-          o.id == generatedId ||
-          (o.medicationOrderId == order.id &&
-              o.scheduledDateTime
-                      .difference(scheduledDateTime)
-                      .abs()
-                      .inMinutes <
-                  5),
-    );
+    final existing = _occurrenceIndex()[generatedId] ??
+        _medController.occurrences.firstWhereOrNull(
+          (o) =>
+              o.medicationOrderId == order.id &&
+              o.scheduledDateTime.difference(scheduledDateTime).abs().inMinutes < 5,
+        );
 
     if (existing != null) {
       return existing;
@@ -1915,6 +1929,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                             order,
                             _selectedDate,
                           );
+                      // Each slot's own record, matched once for the row as
+                      // the projection matches them.
+                      final records = MedicationSchedulerService.matchDaySlots(
+                        order: order,
+                        slots: dailySlots,
+                        records: proj.marHistory,
+                        occurrencesByKey: _occurrenceIndex(),
+                      );
 
                       return Container(
                         height: rowHeight,
@@ -1926,8 +1948,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                         child: Row(
                           children: hours.map((h) {
                             final isCurrentHour = isToday && h == currentHour;
-                            final matchingSlotTime = dailySlots
-                                .firstWhereOrNull((st) => st.hour == h);
+                            // Every slot in the hour: a q30min order has two,
+                            // and the second was never drawn.
+                            final slotsInHour =
+                                dailySlots.where((st) => st.hour == h).toList();
 
                             return Container(
                               width: dims.hourWidth,
@@ -1955,7 +1979,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                       : BorderSide(color: context.colors.fill),
                                 ),
                               ),
-                              child: matchingSlotTime == null
+                              child: slotsInHour.isEmpty
                                   ? Text(
                                       '·',
                                       style: TextStyle(
@@ -1968,11 +1992,20 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                             : FontWeight.normal,
                                       ),
                                     )
-                                  : _buildMatrixCell(
-                                      order,
-                                      matchingSlotTime,
-                                      proj,
-                                    ),
+                                  : slotsInHour.length == 1
+                                      ? _buildMatrixCell(
+                                          order,
+                                          slotsInHour.single,
+                                          records[slotsInHour.single],
+                                        )
+                                      : Row(
+                                          children: [
+                                            for (final slot in slotsInHour)
+                                              Expanded(
+                                                child: _buildMatrixCell(order, slot, records[slot]),
+                                              ),
+                                          ],
+                                        ),
                             );
                           }).toList(),
                         ),
@@ -1988,21 +2021,56 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     );
   }
 
+  /// An hour of a PRN row in which doses were given: what, when, by whom.
+  /// Never overdue - a PRN is not due - and never charted again from here.
+  Widget _buildPrnGivenCell(MedicationOrder order, List<MedicationAdministrationRecord> given) {
+    final colors = context.colors;
+    final counted = given.where((m) => m.status.countsAsAdministered).toList();
+    final latest = (given.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt))).first;
+    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    final tip = [
+      for (final m in given)
+        '${m.status.displayName} at ${DateFormat('HH:mm').format(m.administeredTime!)}'
+            '${m.doseGiven == null ? '' : ' · ${m.doseGiven} ${m.administeredDoseUnit ?? ''}'.trimRight()}'
+            ' by ${auth?.getUserName(m.administeredById, fallback: 'Nurse') ?? 'Nurse'}',
+    ].join('\n');
+    final color = counted.isNotEmpty ? colors.success : colors.textMuted;
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        key: ValueKey('mar-prn-given-${order.id}-${latest.administeredTime!.hour}'),
+        onTap: () => _showOccurrenceDetailsDialog(MedicationChartSlot(
+          order: order,
+          occurrence: _findOrCreateOccurrence(order, latest.administeredTime!),
+          scheduledTime: latest.administeredTime!,
+          shiftName: MedicationSchedulerService.getShiftName(latest.administeredTime!),
+          administrationRecord: latest,
+          displayStatus: latest.status,
+        )),
+        borderRadius: AppRadius.badgeAll,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs, horizontal: AppSpacing.xs),
+          decoration: BoxDecoration(
+            color: AppColors.tint(color),
+            borderRadius: AppRadius.badgeAll,
+            border: Border.all(color: color),
+          ),
+          child: Text(
+            counted.length > 1 ? '✓×${counted.length}' : (counted.isEmpty ? '–' : '✓'),
+            textAlign: TextAlign.center,
+            style: context.text.caption.copyWith(color: color, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One scheduled slot's cell, from the record that answers for it.
   Widget _buildMatrixCell(
     MedicationOrder order,
     DateTime slotTime,
-    MedicationChartProjection proj,
+    MedicationAdministrationRecord? mar,
   ) {
-    final mar = proj.marHistory.firstWhereOrNull(
-      (m) =>
-          m.medicationOrderId == order.id &&
-          m.scheduledTime != null &&
-          m.scheduledTime!.year == slotTime.year &&
-          m.scheduledTime!.month == slotTime.month &&
-          m.scheduledTime!.day == slotTime.day &&
-          m.scheduledTime!.hour == slotTime.hour,
-    );
-
     final timeLabel = DateFormat('HH:mm').format(slotTime);
     final now = DateTime.now();
 
@@ -2731,6 +2799,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
                         // Order Rows
                         ...prnOrders.map((order) {
+                          // A PRN has no slots: its doses, by the hour they
+                          // were given, gathered once for the row.
+                          final givenByHour = <int, List<MedicationAdministrationRecord>>{};
+                          for (final m in proj.marHistory) {
+                            final at = m.administeredTime;
+                            if (m.medicationOrderId != order.id || at == null) continue;
+                            if (!DateUtils.isSameDay(at, _selectedDate)) continue;
+                            (givenByHour[at.hour] ??= []).add(m);
+                          }
                           return Container(
                             height: dims.prnRowHeight,
                             decoration: BoxDecoration(
@@ -2752,29 +2829,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                   0,
                                 );
 
-                                // Check if MAR record exists at this hour
-                                final mar = proj.marHistory.firstWhereOrNull(
-                                  (m) =>
-                                      m.medicationOrderId == order.id &&
-                                      ((m.administeredTime != null &&
-                                              m.administeredTime!.year ==
-                                                  _selectedDate.year &&
-                                              m.administeredTime!.month ==
-                                                  _selectedDate.month &&
-                                              m.administeredTime!.day ==
-                                                  _selectedDate.day &&
-                                              m.administeredTime!.hour == h) ||
-                                          (m.scheduledTime != null &&
-                                              m.scheduledTime!.year ==
-                                                  _selectedDate.year &&
-                                              m.scheduledTime!.month ==
-                                                  _selectedDate.month &&
-                                              m.scheduledTime!.day ==
-                                                  _selectedDate.day &&
-                                              m.scheduledTime!.hour == h)),
-                                );
-
-                                if (mar != null) {
+                                final given = givenByHour[h];
+                                if (given != null && given.isNotEmpty) {
                                   return Container(
                                     width: dims.hourWidth,
                                     padding: const EdgeInsets.symmetric(
@@ -2784,39 +2840,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       color: isCurrentHour
-                                          ? AppColors.tint(
-                                              context.colors.warning,
-                                            )
+                                          ? AppColors.tint(context.colors.warning)
                                           : null,
                                       border: Border(
                                         right: BorderSide(
-                                          color: AppColors.tint(
-                                            context.colors.warning,
-                                          ),
+                                          color: AppColors.tint(context.colors.warning),
                                         ),
                                       ),
                                     ),
-                                    child: _buildMatrixCell(
-                                      order,
-                                      slotTime,
-                                      proj,
-                                    ),
+                                    child: _buildPrnGivenCell(order, given),
                                   );
                                 }
 
-                                final slotObj = MedicationChartSlot(
-                                  order: order,
-                                  occurrence: _findOrCreateOccurrence(
-                                    order,
-                                    slotTime,
-                                  ),
-                                  scheduledTime: slotTime,
-                                  shiftName:
-                                      MedicationSchedulerService.getShiftName(
-                                        slotTime,
-                                      ),
-                                  displayStatus: AdministrationStatus.scheduled,
-                                );
 
                                 return Container(
                                   width: dims.hourWidth,
@@ -2840,10 +2875,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                   child: Tooltip(
                                     message: order.isOnHold
                                         ? 'PRN order is ON HOLD (${DateFormat('HH:00').format(slotTime)}). Tap to document held state or clinical override.'
-                                        : 'Click to record PRN dose for ${DateFormat('HH:00').format(slotTime)}',
+                                        : 'Record a PRN dose',
                                     child: InkWell(
-                                      onTap: () =>
-                                          _openAdministerDialog(order, slotObj),
+                                      // A PRN dose has no slot: it was given
+                                      // "at 09:00" when the 09 cell was
+                                      // tapped, whenever it was given.
+                                      onTap: () => _openAdministerDialog(order),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           vertical: 10,

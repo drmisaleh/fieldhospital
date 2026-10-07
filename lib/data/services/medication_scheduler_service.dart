@@ -686,6 +686,86 @@ class MedicationSchedulerService {
   /// Whether a dose at [scheduled] is overdue at [now]: past [dueWindow].
   static bool isOverdueAt(DateTime scheduled, DateTime now) => now.isAfter(scheduled.add(dueWindow));
 
+  /// The dose record that answers for [order]'s [slot]: one charted against
+  /// one of [occurrenceIds] first, then the nearest by scheduled time inside
+  /// [slotMatchWindow]; each record answers for one slot ([claimed], which
+  /// this adds to). Among records for the same slot, one that counts as
+  /// given wins over a refusal, and the newest over an older one: a dose
+  /// charted "refused" and then "given" read as refused, because the grid
+  /// took the first record in the hour, whatever it was.
+  static MedicationAdministrationRecord? matchSlotRecord({
+    required MedicationOrder order,
+    required DateTime slot,
+    required Set<String> occurrenceIds,
+    required Iterable<MedicationAdministrationRecord> records,
+    required Set<String> claimed,
+  }) {
+    int rank(MedicationAdministrationRecord a, MedicationAdministrationRecord b) {
+      if (a.status.countsAsAdministered != b.status.countsAsAdministered) {
+        return a.status.countsAsAdministered ? -1 : 1;
+      }
+      return b.createdAt.compareTo(a.createdAt);
+    }
+
+    final mine = [
+      for (final m in records)
+        if (m.medicationOrderId == order.id && m.eventType == null && !claimed.contains(m.id)) m,
+    ];
+    final byId = mine.where((m) => m.doseOccurrenceId != null && occurrenceIds.contains(m.doseOccurrenceId)).toList()
+      ..sort(rank);
+    MedicationAdministrationRecord? match = byId.firstOrNull;
+    if (match == null) {
+      final window = slotMatchWindow(order);
+      final near = <MedicationAdministrationRecord>[];
+      Duration? nearest;
+      for (final m in mine) {
+        if (m.doseOccurrenceId != null && m.doseOccurrenceId!.isNotEmpty) continue;
+        final t = m.scheduledTime;
+        if (t == null) continue;
+        final gap = t.difference(slot).abs();
+        if (gap >= window) continue;
+        if (nearest == null || gap < nearest) {
+          nearest = gap;
+          near
+            ..clear()
+            ..add(m);
+        } else if (gap == nearest) {
+          near.add(m);
+        }
+      }
+      near.sort(rank);
+      match = near.firstOrNull;
+    }
+    if (match != null) claimed.add(match.id);
+    return match;
+  }
+
+  /// [order]'s dose records on the slots of one day, each slot answered by
+  /// [matchSlotRecord]. Built once for a grid row, so a cell does not search
+  /// every record of the encounter.
+  static Map<DateTime, MedicationAdministrationRecord> matchDaySlots({
+    required MedicationOrder order,
+    required List<DateTime> slots,
+    required Iterable<MedicationAdministrationRecord> records,
+    Map<String, DoseOccurrence> occurrencesByKey = const {},
+  }) {
+    final claimed = <String>{};
+    final out = <DateTime, MedicationAdministrationRecord>{};
+    for (final slot in [...slots]..sort()) {
+      final key = generateOccurrenceId(order.id, slot);
+      final occ = occurrencesByKey[key];
+      final match = matchSlotRecord(
+        order: order,
+        slot: slot,
+        occurrenceIds: {key, ?occ?.id},
+        records: records,
+        claimed: claimed,
+      );
+      if (match != null) out[slot] = match;
+    }
+    return out;
+  }
+
   /// Projects the dynamic eMAR workspace from orders, occurrences, and administration records.
   static MedicationChartProjection projectChart({
     required List<MedicationOrder> orders,
@@ -775,34 +855,13 @@ class MedicationSchedulerService {
 
         final shift = getShiftName(occ.scheduledDateTime);
 
-        // The MAR record for this slot: by occurrence id first, then the
-        // nearest by time inside the slot window, each record claimed once.
-        MedicationAdministrationRecord? matchingMar;
-        final occKeys = {occ.id, occKey};
-        for (final mar in marRecords) {
-          if (mar.medicationOrderId != order.id || claimedMarIds.contains(mar.id)) continue;
-          final marDoseOccId = mar.doseOccurrenceId;
-          if (marDoseOccId != null && occKeys.contains(marDoseOccId)) {
-            matchingMar = mar;
-            break;
-          }
-        }
-        if (matchingMar == null) {
-          final window = slotMatchWindow(order);
-          Duration? nearestGap;
-          for (final mar in marRecords) {
-            if (mar.medicationOrderId != order.id || claimedMarIds.contains(mar.id)) continue;
-            if (mar.doseOccurrenceId != null && mar.doseOccurrenceId!.isNotEmpty) continue;
-            final t = mar.scheduledTime;
-            if (t == null) continue;
-            final gap = t.difference(occ.scheduledDateTime).abs();
-            if (gap < window && (nearestGap == null || gap < nearestGap)) {
-              matchingMar = mar;
-              nearestGap = gap;
-            }
-          }
-        }
-        if (matchingMar != null) claimedMarIds.add(matchingMar.id);
+        final matchingMar = matchSlotRecord(
+          order: order,
+          slot: occ.scheduledDateTime,
+          occurrenceIds: {occ.id, occKey},
+          records: marRecords,
+          claimed: claimedMarIds,
+        );
 
         // Determine status
         AdministrationStatus displayStatus;

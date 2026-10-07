@@ -271,4 +271,42 @@ void main() {
       expect(p.dueNowSlots.map((s) => s.scheduledTime), isNot(contains(late)));
     });
   });
+
+  group("a slot's cell shows that slot's own record", () {
+    final o = order(course: CourseKind.untilDiscontinued, maxDoseCount: null, intervalHours: 8);
+    final slot = DateTime(2026, 10, 1, 8);
+    MedicationAdministrationRecord rec(String id, AdministrationStatus status, DateTime created,
+            {DateTime? scheduled}) =>
+        MedicationAdministrationRecord(
+          id: id,
+          medicationOrderId: o.id,
+          doseOccurrenceId: scheduled == null ? MedicationSchedulerService.generateOccurrenceId(o.id, slot) : null,
+          patientId: 'p1',
+          encounterId: 'e1',
+          scheduledTime: scheduled ?? slot,
+          administeredTime: created,
+          doseGiven: '1',
+          administeredDoseUnit: 'g',
+          status: status,
+          createdAt: created,
+        );
+
+    test('refused, then given: it reads as given', () {
+      final refused = rec('r', AdministrationStatus.refused, DateTime(2026, 10, 1, 8, 5));
+      final given = rec('g', AdministrationStatus.given, DateTime(2026, 10, 1, 8, 40));
+      final m = MedicationSchedulerService.matchDaySlots(order: o, slots: [slot], records: [refused, given]);
+      expect(m[slot]!.id, 'g');
+    });
+
+    test('two slots in one hour each get their own record', () {
+      final q30 = order(course: CourseKind.untilDiscontinued, maxDoseCount: null, intervalHours: 8);
+      final a = DateTime(2026, 10, 1, 8);
+      final b = DateTime(2026, 10, 1, 8, 30);
+      final ra = rec('a', AdministrationStatus.given, a, scheduled: a);
+      final rb = rec('b', AdministrationStatus.given, b, scheduled: b);
+      final m = MedicationSchedulerService.matchDaySlots(order: q30, slots: [a, b], records: [rb, ra]);
+      expect(m[a]!.id, 'a');
+      expect(m[b]!.id, 'b');
+    });
+  });
 }
