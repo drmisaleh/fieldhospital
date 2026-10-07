@@ -230,4 +230,45 @@ void main() {
       expect(MedicationSchedulerService.isOverdueAt(t, t.add(const Duration(minutes: 31))), isTrue);
     });
   });
+
+  group('a dose still outstanding from last night is still due', () {
+    // Two-hourly from 08:00: 22:00 and 02:00 are slots.
+    final o = order(course: CourseKind.untilDiscontinued, maxDoseCount: null, intervalHours: 2);
+    // 22:00 yesterday, 02:00 today.
+    final late = DateTime(2026, 10, 1, 22);
+    final early = DateTime(2026, 10, 2, 2);
+    MedicationChartProjection at(DateTime now, {List<MedicationAdministrationRecord> mar = const []}) =>
+        MedicationSchedulerService.projectChart(
+          orders: [o],
+          marRecords: mar,
+          existingOccurrences: [occ(o, late), occ(o, early)],
+          referenceTime: now,
+        );
+
+    test('at 01:00 the 22:00 dose is in Due now, not in a shift', () {
+      final p = at(DateTime(2026, 10, 2, 1));
+      // Midnight used to drop it from every list.
+      expect(p.dueNowSlots.map((s) => s.scheduledTime), contains(late));
+      expect(p.eveningSlots.map((s) => s.scheduledTime), isNot(contains(late)),
+          reason: "today's shifts are today's");
+    });
+
+    test('once it is charted it is gone', () {
+      final given = MedicationAdministrationRecord(
+        id: 'm1',
+        medicationOrderId: o.id,
+        doseOccurrenceId: MedicationSchedulerService.generateOccurrenceId(o.id, late),
+        patientId: 'p1',
+        encounterId: 'e1',
+        scheduledTime: late,
+        administeredTime: late,
+        doseGiven: '1',
+        administeredDoseUnit: 'g',
+        status: AdministrationStatus.given,
+        createdAt: late,
+      );
+      final p = at(DateTime(2026, 10, 2, 1), mar: [given]);
+      expect(p.dueNowSlots.map((s) => s.scheduledTime), isNot(contains(late)));
+    });
+  });
 }

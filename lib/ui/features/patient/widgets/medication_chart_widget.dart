@@ -101,7 +101,27 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToCurrentHour();
     });
+
+    _minuteTimer = Timer.periodic(const Duration(minutes: 1), (_) => _medController.tick());
+    _loadingTimer = Timer(const Duration(seconds: 4), _medController.stopWaitingForData);
+
+    // Past midnight, a chart left on today moves to the new today: it
+    // went on showing yesterday's grid.
+    var lastTick = _medController.clock.value;
+    _dayWorker = ever<DateTime>(_medController.clock, (now) {
+      final wasToday = DateUtils.isSameDay(_selectedDate, lastTick);
+      final newDay = !DateUtils.isSameDay(now, lastTick);
+      lastTick = now;
+      if (mounted && wasToday && newDay) setState(() => _selectedDate = now);
+    });
   }
+
+  Worker? _dayWorker;
+
+  /// The minute clock, while this chart is on screen; and the time after
+  /// which it stops waiting for a stream that has not answered.
+  Timer? _minuteTimer;
+  Timer? _loadingTimer;
 
   bool _mirroring = false;
 
@@ -116,6 +136,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   @override
   void dispose() {
+    _minuteTimer?.cancel();
+    _loadingTimer?.cancel();
+    _dayWorker?.dispose();
     _matrixScrollController.dispose();
     _prnScrollController.dispose();
     super.dispose();
@@ -1403,6 +1426,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
     final fluids = FluidMarSection(
       orders: proj.activeOrders,
+      bloodOrders: _medController.orders.where(TransfusionProgress.isTransfusionOrder).toList(),
       administrations: _medController.administrations.toList(),
       occurrences: _medController.occurrences.toList(),
       fluidRecords: _medController.fluidRecords.toList(),

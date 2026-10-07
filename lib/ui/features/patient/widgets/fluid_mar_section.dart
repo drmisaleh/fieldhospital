@@ -85,6 +85,11 @@ class FluidPurposeBadge extends StatelessWidget {
 /// Continuous Infusions section.
 class FluidMarSection extends StatelessWidget {
   final List<MedicationOrder> orders;
+
+  /// Every blood order of the encounter, finished ones too, for the
+  /// massive-transfusion totals: counted over the live orders only, "PRBC
+  /// 6" fell to "PRBC 2" as each pack completed. Defaults to [orders].
+  final List<MedicationOrder>? bloodOrders;
   final List<MedicationAdministrationRecord> administrations;
   final List<DoseOccurrence> occurrences;
   final List<FluidRecord> fluidRecords;
@@ -103,6 +108,7 @@ class FluidMarSection extends StatelessWidget {
   const FluidMarSection({
     super.key,
     required this.orders,
+    this.bloodOrders,
     required this.administrations,
     required this.onChangeBag,
     required this.onStartBolus,
@@ -151,8 +157,8 @@ class FluidMarSection extends StatelessWidget {
     final pastReaction = transfusions.isEmpty
         ? null
         : transfusionObservations.lastWhereOrNullReaction();
-    final given = TransfusionProgress.unitsGiven(orders, administrations);
-    final packs = {for (final o in orders) ?o.fluidProfile?.blood?.mtpPack};
+    final given = TransfusionProgress.unitsGiven(bloodOrders ?? orders, administrations);
+    final packs = {for (final o in bloodOrders ?? orders) ?o.fluidProfile?.blood?.mtpPack};
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),

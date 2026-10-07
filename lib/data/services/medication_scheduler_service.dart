@@ -672,6 +672,9 @@ class MedicationSchedulerService {
   static const Duration dueWindow = Duration(minutes: 30);
   static const Duration missedAfter = Duration(hours: 2);
 
+  /// How far back "Due now" looks for a dose still outstanding.
+  static const Duration lookBackWindow = Duration(hours: 24);
+
   /// How far ahead "Next 6 hours" looks.
   static const Duration upcomingHorizon = Duration(hours: 6);
 
@@ -754,17 +757,21 @@ class MedicationSchedulerService {
         continue;
       }
 
-      // Calculate occurrences for today's projection
+      // Today's doses, and the last day's: a 22:00 dose still outstanding at
+      // 01:00 was in no list once midnight passed. Before today, a dose
+      // shows only in "Due now", and only while nothing is charted for it.
+      final lookBack = now.subtract(lookBackWindow);
       final dayOccurrences = calculateDoseOccurrences(
         order,
-        startWindow: todayStart,
+        startWindow: lookBack.isBefore(todayStart) ? lookBack : todayStart,
         endWindow: todayEnd,
       );
 
       for (final rawOcc in dayOccurrences) {
         final occKey = generateOccurrenceId(rawOcc.medicationOrderId, rawOcc.scheduledDateTime);
         final occ = existingMap[occKey] ?? existingMap[rawOcc.id] ?? rawOcc;
-        allOccurrences.add(occ);
+        final beforeToday = occ.scheduledDateTime.isBefore(todayStart);
+        if (!beforeToday) allOccurrences.add(occ);
 
         final shift = getShiftName(occ.scheduledDateTime);
 
@@ -831,6 +838,20 @@ class MedicationSchedulerService {
           isDueNow: isDueNow,
           isOverdue: isOverdue,
         );
+
+        if (beforeToday) {
+          // Yesterday's, still outstanding: not charted, not held, not
+          // refused or marked not given on its slot.
+          final outstanding = isOverdue &&
+              occ.status != DoseOccurrenceStatus.held &&
+              occ.status != DoseOccurrenceStatus.refused &&
+              occ.status != DoseOccurrenceStatus.notGiven &&
+              occ.status != DoseOccurrenceStatus.omitted &&
+              occ.status != DoseOccurrenceStatus.cancelled &&
+              occ.status != DoseOccurrenceStatus.administered;
+          if (outstanding) dueNowSlots.add(slot);
+          continue;
+        }
 
         if (shift == 'Morning') {
           morningSlots.add(slot);

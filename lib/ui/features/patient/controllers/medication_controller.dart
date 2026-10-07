@@ -224,6 +224,33 @@ class MedicationController extends GetxController {
     return plan.id;
   }
 
+  /// The chart's clock, a minute at a time, moved on by [tick] while a
+  /// chart is on screen. Due, overdue and missed are worked out from the
+  /// time, and the chart only rebuilt when its data changed: a 10:00 dose
+  /// still read "scheduled" at 11:30 on a quiet ward, and the 15-minute
+  /// transfusion check never fell due. Each tick reworks the projection.
+  final Rx<DateTime> clock = DateTime.now().obs;
+
+  void tick() {
+    clock.value = DateTime.now();
+    _scheduleProjectionUpdate();
+  }
+
+  /// Until the encounter's orders are first heard from, the chart says it
+  /// is loading - not "No Scheduled Medication Regimens Active", which a
+  /// nurse on a slow network read as the patient having none.
+  void _ordersArrived() {
+    _finishLoading();
+  }
+
+  void _finishLoading() {
+    if (isLoading.value) isLoading.value = false;
+  }
+
+  /// Stops saying "loading" when a stream has not answered in time -
+  /// offline - rather than spinning for ever. The chart calls it.
+  void stopWaitingForData() => _finishLoading();
+
   /// Staged changes of encounters bound before, kept until they come back.
   final Map<String, List<StagedMedicationChange>> _stagedByEncounter = {};
 
@@ -268,7 +295,10 @@ class MedicationController extends GetxController {
     // StreamSubscription handle back to cancel on rebind/close — bindStream
     // stores its subscription in GetX's private internal bookkeeping, tied
     // to widget-observation lifecycle rather than this controller's.
-    _ordersSub = _db.getMedicationOrdersForEncounterStream(encounterId).listen(orders.assignAll);
+    _ordersSub = _db.getMedicationOrdersForEncounterStream(encounterId).listen((list) {
+      orders.assignAll(list);
+      _ordersArrived();
+    });
     _adminsSub = _db
         .getMedicationAdministrationsForEncounterStream(encounterId)
         .listen(administrations.assignAll);
@@ -279,12 +309,15 @@ class MedicationController extends GetxController {
         .listen(transfusionObservations.assignAll);
 
     // Batch update chart projection when any stream changes
-    _ordersWorker = ever(orders, (_) => _scheduleProjectionUpdate());
+    _ordersWorker = ever(orders, (_) {
+      _ordersArrived();
+      _scheduleProjectionUpdate();
+    });
     _adminsWorker = ever(administrations, (_) => _scheduleProjectionUpdate());
     _occurrencesWorker = ever(occurrences, (_) => _scheduleProjectionUpdate());
 
     _scheduleProjectionUpdate();
-    isLoading.value = false;
+    clock.value = DateTime.now();
   }
 
   void _disposeBindings() {
@@ -351,6 +384,7 @@ class MedicationController extends GetxController {
       orders: activeOrdersList,
       marRecords: marList,
       existingOccurrences: occList,
+      referenceTime: DateTime.now(),
     );
     chartProjection.value = proj;
 
