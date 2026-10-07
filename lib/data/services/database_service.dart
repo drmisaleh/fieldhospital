@@ -11021,6 +11021,22 @@ class MockDatabaseService implements DatabaseService {
       }
     }
     final isPrn = order.schedule.kind == ScheduleKind.prn;
+    // As the database: a hold parameter met by the last day's latest reading
+    // needs a reason to give the dose.
+    if (counts && record.eventType == null && order.schedule.holdParameters.isNotEmpty) {
+      final dayAgo = DateTime.now().subtract(const Duration(hours: 24));
+      final recent = _vitals.where((v) => v.patientId == order.patientId && v.timestamp.isAfter(dayAgo)).toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final met = <String>[];
+      for (final h in order.schedule.holdParameters) {
+        final reading = recent.map(h.readingIn).whereType<num>().firstOrNull;
+        if (reading != null && h.isMetBy(reading)) met.add('${h.vitalLabel} ${h.op} ${h.value} (latest $reading)');
+      }
+      if (met.isNotEmpty && (overrides.holdParameterReason ?? '').trim().isEmpty) {
+        throw DoseChartingRefused('Hold parameter met: ${met.join('; ')}. Hold the dose, or give it with a reason.',
+            kind: 'hold_parameter_met');
+      }
+    }
     if (counts &&
         record.eventType == null &&
         isPrn &&

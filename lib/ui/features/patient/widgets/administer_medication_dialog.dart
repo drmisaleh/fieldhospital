@@ -28,6 +28,7 @@ class AdministerMedicationDialog extends StatefulWidget {
     String? injectionSite,
     String? prnReason,
     String? preDoseAssessment,
+    String? holdParameterReason,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -104,6 +105,37 @@ class _AdministerMedicationDialogState
       _adminMode == AdminMode.given &&
       (widget.order.scheduleType == MedicationScheduleType.prn ||
           widget.order.schedule.kind == ScheduleKind.prn);
+
+  /// The order's hold parameters against the patient's latest reading of
+  /// each in the last day: (parameter, reading or null, when).
+  late final List<(HoldParameter, num?, DateTime?)> _holdChecks = () {
+    final params = widget.order.schedule.holdParameters;
+    if (params.isEmpty || !Get.isRegistered<PatientController>()) {
+      return [for (final h in params) (h, null, null)];
+    }
+    final dayAgo = DateTime.now().subtract(const Duration(hours: 24));
+    final recent = Get.find<PatientController>()
+        .allVitals
+        .where((v) => v.patientId == widget.order.patientId && v.timestamp.isAfter(dayAgo))
+        .toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return [
+      for (final h in params)
+        () {
+          for (final v in recent) {
+            final r = h.readingIn(v);
+            if (r != null) return (h, r, v.timestamp);
+          }
+          return (h, null, null);
+        }(),
+    ];
+  }();
+
+  /// Hold parameters the latest vitals meet.
+  List<(HoldParameter, num?, DateTime?)> get _holdMet =>
+      [for (final c in _holdChecks) if (c.$2 != null && c.$1.isMetBy(c.$2!)) c];
+
+  final _holdParamReasonController = TextEditingController();
 
   /// Where an IM or SC dose went; asked only for an injection.
   String? _injectionSite;
@@ -219,6 +251,7 @@ class _AdministerMedicationDialogState
     _routeUsedController.dispose();
     _routeReasonController.dispose();
     _prnReasonController.dispose();
+    _holdParamReasonController.dispose();
     _preDoseController.dispose();
     _reasonNotGivenController.dispose();
     _delayReasonController.dispose();
@@ -946,6 +979,53 @@ class _AdministerMedicationDialogState
                     ),
                   ),
 
+                  // The order's hold parameters, against the latest vitals.
+                  if (_holdChecks.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    AppInset(
+                      key: const Key('administer-hold-parameters'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (h, reading, at) in _holdChecks)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
+                              child: Text(
+                                reading == null
+                                    ? '${h.label}: no reading in the last day - take it before giving'
+                                    : '${h.label}: latest ${HoldParameter.format(reading)} ${h.unit} at '
+                                        '${DateFormat('HH:mm').format(at!)}${h.isMetBy(reading) ? ' - MET' : ''}',
+                                style: context.text.bodySmall.copyWith(
+                                  color: reading == null
+                                      ? context.colors.warningStrong
+                                      : (h.isMetBy(reading) ? context.colors.dangerStrong : context.colors.textBody),
+                                  fontWeight: reading != null && h.isMetBy(reading) ? FontWeight.w700 : null,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (_adminMode == AdminMode.given && _holdMet.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      TextFormField(
+                        key: const Key('administer-hold-param-reason'),
+                        controller: _holdParamReasonController,
+                        decoration: const InputDecoration(
+                          labelText: 'A hold parameter is met. Why give it anyway? *',
+                          hintText: 'Or chart it as not given: held',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        validator: (v) => _adminMode == AdminMode.given &&
+                                _holdMet.isNotEmpty &&
+                                (v == null || v.trim().isEmpty)
+                            ? 'Hold the dose, or say why it is given'
+                            : null,
+                      ),
+                    ],
+                  ],
+
                   // A PRN dose: what for, and how the patient is before it.
                   if (_isPrnDose) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -1522,6 +1602,9 @@ class _AdministerMedicationDialogState
                                     injectionSite: _isInjection ? _injectionSite : null,
                                     prnReason: _isPrnDose ? _prnReasonController.text.trim() : null,
                                     preDoseAssessment: _isPrnDose ? _preDoseController.text.trim() : null,
+                                    holdParameterReason: _adminMode == AdminMode.given && _holdMet.isNotEmpty
+                                        ? _holdParamReasonController.text.trim()
+                                        : null,
                                     actualTime: _actualTime,
                                     reasonNotGiven: finalReasonNotGiven,
                                     notes: notesList.isNotEmpty

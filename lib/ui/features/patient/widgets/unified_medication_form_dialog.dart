@@ -227,6 +227,15 @@ class _UnifiedMedicationFormDialogState
   // Custom Schedule State
   String _customScheduleMode = 'weekdays'; // 'weekdays' | 'interval'
   Set<int> _customWeekdays = {1, 3, 5}; // 1=Mon .. 7=Sun
+
+  /// When a dose is held - "hold if systolic BP < 90" - read against the
+  /// latest vitals when it is due (HoldParameter).
+  late List<HoldParameter> _holdParameters = [
+    ...?widget.originalOrder?.schedule.holdParameters,
+  ];
+  String? _newHoldVital;
+  String _newHoldOp = '<';
+  final _newHoldValue = TextEditingController();
   late TextEditingController _customIntervalController;
   String _customIntervalUnit = 'Hours'; // 'Hours' | 'Days'
 
@@ -478,6 +487,7 @@ class _UnifiedMedicationFormDialogState
 
   @override
   void dispose() {
+    _newHoldValue.dispose();
     _medNameController.dispose();
     _doseController.dispose();
     _unitController.dispose();
@@ -500,6 +510,93 @@ class _UnifiedMedicationFormDialogState
     _customIntervalController.dispose();
     _medNameFocus.dispose();
     super.dispose();
+  }
+
+  /// The conditions under which a dose is held, and one more to add.
+  Widget _buildHoldParameters() {
+    final colors = context.colors;
+    return Column(
+      key: const Key('med-hold-parameters'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Hold parameters', style: context.text.label),
+        const SizedBox(height: AppSpacing.xs),
+        if (_holdParameters.isNotEmpty)
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final h in _holdParameters)
+                InputChip(
+                  label: Text(h.label),
+                  onDeleted: () => setState(() => _holdParameters.remove(h)),
+                ),
+            ],
+          ),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 200,
+              child: DropdownButtonFormField<String>(
+                key: const Key('med-hold-vital'),
+                isExpanded: true,
+                initialValue: _newHoldVital,
+                decoration: const InputDecoration(labelText: 'Hold if', isDense: true),
+                items: [
+                  for (final e in HoldParameter.vitals.entries)
+                    DropdownMenuItem(value: e.key, child: Text(e.value.$1)),
+                ],
+                onChanged: (v) => setState(() => _newHoldVital = v),
+              ),
+            ),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: '<', label: Text('below')),
+                ButtonSegment(value: '>', label: Text('above')),
+              ],
+              selected: {_newHoldOp},
+              onSelectionChanged: (v) => setState(() => _newHoldOp = v.first),
+            ),
+            SizedBox(
+              width: 120,
+              child: TextField(
+                key: const Key('med-hold-value'),
+                controller: _newHoldValue,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Value',
+                  suffixText: _newHoldVital == null ? null : HoldParameter.vitals[_newHoldVital]!.$2,
+                  isDense: true,
+                ),
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('med-hold-add'),
+              icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+              label: const Text('Add'),
+              onPressed: () {
+                final value = num.tryParse(_newHoldValue.text.trim());
+                if (_newHoldVital == null || value == null) return;
+                setState(() {
+                  _holdParameters.add(HoldParameter(vital: _newHoldVital!, op: _newHoldOp, value: value));
+                  _newHoldVital = null;
+                  _newHoldValue.clear();
+                });
+              },
+            ),
+          ],
+        ),
+        if (_holdParameters.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Text('None. The dose is given as scheduled.', style: context.text.helper.copyWith(color: colors.textMuted)),
+          ),
+      ],
+    );
   }
 
   void _applyCatalogItem(Map<String, String> item) {
@@ -681,7 +778,10 @@ class _UnifiedMedicationFormDialogState
       dose: dose,
       unit: unit,
       route: route,
-      schedule: schedule,
+      // Hold parameters are for doses; an infusion is titrated instead.
+      schedule: _scheduleType == MedicationScheduleType.continuous
+          ? schedule
+          : schedule.copyWith(holdParameters: _holdParameters),
       course: course,
       startAt: _startAt,
       indication: indication.isNotEmpty ? indication : null,
@@ -2205,6 +2305,10 @@ class _UnifiedMedicationFormDialogState
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  if (_scheduleType != MedicationScheduleType.continuous) ...[
+                    _buildHoldParameters(),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
                   TextFormField(
                     controller: _instructionsController,
                     maxLines: 2,

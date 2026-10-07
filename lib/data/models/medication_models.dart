@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'clinical_action_models.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import 'fluid_therapy.dart';
+import 'vital_entry.dart';
 
 export 'fluid_therapy.dart';
 
@@ -101,6 +102,10 @@ class MedicationSchedule {
   final String? minInfusionRate; // e.g. "2 mL/hr"
   final String? maxInfusionRate; // e.g. "30 mL/hr"
 
+  /// When a dose is held rather than given - "hold if systolic BP < 90" -
+  /// read against the latest vitals when it is due. Empty for none.
+  final List<HoldParameter> holdParameters;
+
   const MedicationSchedule({
     required this.kind,
     this.intervalHours,
@@ -119,6 +124,7 @@ class MedicationSchedule {
     this.titrationTarget,
     this.minInfusionRate,
     this.maxInfusionRate,
+    this.holdParameters = const [],
   });
 
   String get formattedSchedule {
@@ -215,6 +221,7 @@ class MedicationSchedule {
       'titrationTarget': titrationTarget,
       'minInfusionRate': minInfusionRate,
       'maxInfusionRate': maxInfusionRate,
+      if (holdParameters.isNotEmpty) 'holdParameters': [for (final h in holdParameters) h.toMap()],
     };
   }
 
@@ -240,6 +247,10 @@ class MedicationSchedule {
       titrationTarget: map['titrationTarget']?.toString(),
       minInfusionRate: map['minInfusionRate']?.toString(),
       maxInfusionRate: map['maxInfusionRate']?.toString(),
+      holdParameters: [
+        for (final h in (map['holdParameters'] as List?) ?? const [])
+          if (h is Map) ?HoldParameter.fromMap(Map<String, dynamic>.from(h)),
+      ],
     );
   }
 
@@ -350,6 +361,7 @@ class MedicationSchedule {
     String? titrationTarget,
     String? minInfusionRate,
     String? maxInfusionRate,
+    List<HoldParameter>? holdParameters,
   }) {
     return MedicationSchedule(
       kind: kind ?? this.kind,
@@ -369,7 +381,66 @@ class MedicationSchedule {
       titrationTarget: titrationTarget ?? this.titrationTarget,
       minInfusionRate: minInfusionRate ?? this.minInfusionRate,
       maxInfusionRate: maxInfusionRate ?? this.maxInfusionRate,
+      holdParameters: holdParameters ?? this.holdParameters,
     );
+  }
+}
+
+/// One condition under which a dose is held: a vital below or above a
+/// value. Read against the latest vitals when the dose is due; the
+/// database reads the same (record_medication_administration).
+class HoldParameter {
+  /// sbp, hr, rr, spo2, temp, glucose.
+  final String vital;
+
+  /// '<' or '>'.
+  final String op;
+  final num value;
+
+  const HoldParameter({required this.vital, required this.op, required this.value});
+
+  static const vitals = {
+    'sbp': ('Systolic BP', 'mmHg'),
+    'hr': ('Heart rate', '/min'),
+    'rr': ('Respiratory rate', '/min'),
+    'spo2': ('SpO2', '%'),
+    'temp': ('Temperature', '°C'),
+    'glucose': ('Blood glucose', 'mmol/L'),
+  };
+
+  String get vitalLabel => vitals[vital]?.$1 ?? vital;
+  String get unit => vitals[vital]?.$2 ?? '';
+
+  /// "Hold if Systolic BP < 90 mmHg".
+  String get label => 'Hold if $vitalLabel $op ${_fmt(value)} $unit'.trim();
+
+  static String _fmt(num v) => v == v.roundToDouble() ? v.round().toString() : v.toString();
+
+  /// A reading as it is shown: 84, not 84.0.
+  static String format(num v) => _fmt(v);
+
+  /// The reading of this vital in [v], or null when it was not taken.
+  num? readingIn(VitalEntry v) => switch (vital) {
+        'sbp' => int.tryParse((v.bloodPressure ?? '').split('/').first.trim()),
+        'hr' => v.heartRate,
+        'rr' => v.respiratoryRate,
+        'spo2' => v.spo2,
+        'temp' => v.temperature,
+        'glucose' => v.bloodGlucoseLevel,
+        _ => null,
+      };
+
+  /// Whether [reading] means the dose is held.
+  bool isMetBy(num reading) => op == '<' ? reading < value : reading > value;
+
+  Map<String, dynamic> toMap() => {'vital': vital, 'op': op, 'value': value};
+
+  static HoldParameter? fromMap(Map<String, dynamic> map) {
+    final vital = map['vital']?.toString();
+    final op = map['op']?.toString();
+    final value = map['value'];
+    if (vital == null || (op != '<' && op != '>') || value is! num) return null;
+    return HoldParameter(vital: vital, op: op!, value: value);
   }
 }
 
@@ -2173,11 +2244,15 @@ class MedicationDoseOverrides {
   /// Why it was given anyway; needed for an allergy recorded since the order.
   final String? allergyReason;
 
+  /// Why it was given although one of its hold parameters was met.
+  final String? holdParameterReason;
+
   const MedicationDoseOverrides({
     this.holdReason,
     this.prnReason,
     this.allergyAcknowledged = false,
     this.allergyReason,
+    this.holdParameterReason,
   });
 
   static String? _clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
@@ -2187,6 +2262,7 @@ class MedicationDoseOverrides {
         if (_clean(prnReason) != null) 'prnReason': _clean(prnReason),
         if (allergyAcknowledged) 'allergyAcknowledged': true,
         if (_clean(allergyReason) != null) 'allergyReason': _clean(allergyReason),
+        if (_clean(holdParameterReason) != null) 'holdParameterReason': _clean(holdParameterReason),
       };
 }
 
