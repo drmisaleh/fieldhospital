@@ -10,6 +10,7 @@ import '../../../../../data/models/anthropometric_measurement.dart';
 import '../../../../../data/models/clinical_value_interpretation.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../workspace/widgets/patient_scope.dart';
+import '../profile/patient_measurements_card.dart';
 import '../../../../../app/routes/app_links.dart';
 import '../../controllers/patient_controller.dart';
 
@@ -35,73 +36,59 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
+    final tabHeight = AppDimensions.forText(
+      context,
+      32,
+      fontSize: AppTypography.label.fontSize!,
+    );
 
     return DefaultTabController(
       length: 2,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+      child: AppCard(
+        padding: EdgeInsets.zero,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Segmented Header Toolbar
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.smPlus,
+                vertical: AppSpacing.sm,
+              ),
               decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0F172A)
-                    : const Color(0xFFF8FAFC),
+                color: colors.inset,
                 borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(16),
+                  top: Radius.circular(AppRadius.card),
                 ),
-                border: Border(
-                  bottom: BorderSide(
-                    color: isDark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFE2E8F0),
-                  ),
-                ),
+                border: Border(bottom: BorderSide(color: colors.border)),
               ),
               child: TabBar(
                 indicatorSize: TabBarIndicatorSize.tab,
                 indicator: BoxDecoration(
-                  color: const Color(0xFF059669),
-                  borderRadius: BorderRadius.circular(20),
+                  color: colors.successStrong,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(AppRadius.pill),
+                  ),
                 ),
-                labelColor: Colors.white,
-                unselectedLabelColor: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
-                labelStyle: const TextStyle(
+                labelColor: colors.onAccent,
+                unselectedLabelColor: colors.textMuted,
+                labelStyle: AppTypography.label.copyWith(
                   fontWeight: FontWeight.bold,
-                  fontSize: 12,
                 ),
                 dividerColor: Colors.transparent,
                 // The labels are Flexible because half a tab strip is
                 // narrower than either label wants; a clipped label still names
                 // its tab, where an overflowing one shows nothing at all.
-                tabs: const [
+                tabs: [
                   Tab(
-                    height: 32,
-                    child: Row(
+                    height: tabHeight,
+                    child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(LucideIcons.activity, size: 14),
-                        SizedBox(width: 6),
+                        Icon(LucideIcons.activity, size: AppDimensions.iconXs),
+                        SizedBox(width: AppSpacing.xsPlus),
                         Flexible(
                           child: Text(
                             'Vital Signs',
@@ -113,12 +100,12 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                     ),
                   ),
                   Tab(
-                    height: 32,
-                    child: Row(
+                    height: tabHeight,
+                    child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(LucideIcons.scale, size: 14),
-                        SizedBox(width: 6),
+                        Icon(LucideIcons.scale, size: AppDimensions.iconXs),
+                        SizedBox(width: AppSpacing.xsPlus),
                         Flexible(
                           child: Text(
                             'Growth & Body',
@@ -136,11 +123,14 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
             // TabBar View Body. A TabBarView still has to be given a
             // height, but the number is derived from how many rows the tiles
             // reflow into rather than hand-set, so a card narrow enough to need
-            // three rows grows one instead of clipping it.
+            // three rows grows one instead of clipping it. Large text counts
+            // as a narrower card (fewer columns), and the rows grow with it.
             LayoutBuilder(
               builder: (context, constraints) {
-                final vitalsColumns = _metricColumns(constraints.maxWidth, 3);
-                final growthColumns = _metricColumns(constraints.maxWidth, 2);
+                final textWidth =
+                    constraints.maxWidth / AppDimensions.textFactor(context);
+                final vitalsColumns = _metricColumns(textWidth, 3);
+                final growthColumns = _metricColumns(textWidth, 2);
                 final vitalsRows = _metricRows(
                   _vitalsMetricCount,
                   vitalsColumns,
@@ -153,6 +143,7 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                 return SizedBox(
                   // One box serves both tabs, so it fits whichever wants more.
                   height: _metricBodyHeight(
+                    context,
                     vitalsRows > growthRows ? vitalsRows : growthRows,
                   ),
                   child: TabBarView(
@@ -165,7 +156,6 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                         encounter,
                         canEdit,
                         patientCtrl,
-                        isDark,
                         vitalsColumns,
                       ),
 
@@ -176,7 +166,6 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                         encounter,
                         canEdit,
                         patientCtrl,
-                        isDark,
                         growthColumns,
                       ),
                     ],
@@ -191,15 +180,125 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
   }
 }
 
+/// The line above a grid: when it was recorded, then "Full View" and the
+/// record button. The heading gives way first: the actions beside it are
+/// the part of this row a clinician has to be able to reach, so they keep
+/// their width and, when even that is more than the card has (large text
+/// on a phone), wrap under each other rather than run off the edge.
+Widget _buildGridHeader(
+  BuildContext context, {
+  required String heading,
+  required String actionLabel,
+  required Color actionColor,
+  required bool canEdit,
+  required VoidCallback onTap,
+}) {
+  final colors = context.colors;
+  final link = colors.successStrong;
+  return ConstrainedBox(
+    constraints: BoxConstraints(
+      minHeight: AppDimensions.scaled(context, _metricHeaderHeight),
+    ),
+    child: LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(
+            child: Text(
+              heading,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.caption.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.smPlus,
+              runSpacing: AppSpacing.xxs,
+              children: [
+                InkWell(
+                  onTap: onTap,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Full View',
+                        style: AppTypography.badge.copyWith(color: link),
+                      ),
+                      const SizedBox(width: AppSpacing.xxs),
+                      Icon(
+                        LucideIcons.arrowUpRight,
+                        size: AppDimensions.iconXs,
+                        color: link,
+                      ),
+                    ],
+                  ),
+                ),
+                if (canEdit)
+                  InkWell(
+                    onTap: onTap,
+                    borderRadius: AppRadius.badgeAll,
+                    child: Container(
+                      padding: AppInsets.badge,
+                      decoration: BoxDecoration(
+                        color: actionColor,
+                        borderRadius: AppRadius.badgeAll,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.plus,
+                            size: AppDimensions.iconXs,
+                            color: colors.onAccent,
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                          Text(
+                            actionLabel,
+                            style: AppTypography.badge.copyWith(
+                              color: colors.onAccent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A tab's page: the heading and grid, padded. It is sized to fit (see
+/// [_metricBodyHeight]); should a value still need more room than that - a
+/// long value wrapping at a very large text size - the page scrolls rather
+/// than cut it off.
+class _MetricPage extends StatelessWidget {
+  final Widget child;
+  const _MetricPage({required this.child});
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    primary: false,
+    padding: const EdgeInsets.all(_metricGridPadding),
+    children: [child],
+  );
+}
+
 Widget _buildMinimalVitalsGrid(
   BuildContext context,
   Patient patient,
   ClinicalService encounter,
   bool canEdit,
   PatientController patientCtrl,
-  bool isDark,
   int columns,
 ) {
+  final colors = context.colors;
   final session = PatientScope.sessionOrFocused(context);
   // An Obx: the vitals arrive after the overview is first drawn, and nothing
   // else rebuilds this card when they do. Without it a fresh chart said "No
@@ -244,94 +343,21 @@ Widget _buildMinimalVitalsGrid(
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(10),
+    return _MetricPage(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // The heading gives way first: the actions beside it are the
-              // part of this row a clinician has to be able to reach.
-              Flexible(
-                child: Text(
-                  lastRecordedStr != null
-                      ? 'Recorded: $lastRecordedStr · ${vitalsAge(newest!.timestamp)}'
-                      : (loaded ? 'No Vitals Recorded' : 'Loading vitals…'),
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  InkWell(
-                    onTap: navigateToVitalForm,
-                    child: const Row(
-                      children: [
-                        Text(
-                          'Full View',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF059669),
-                          ),
-                        ),
-                        SizedBox(width: 2),
-                        Icon(
-                          LucideIcons.arrowUpRight,
-                          size: 12,
-                          color: Color(0xFF059669),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (canEdit) ...[
-                    const SizedBox(width: 10),
-                    InkWell(
-                      onTap: navigateToVitalForm,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(
-                              LucideIcons.plus,
-                              size: 10,
-                              color: Colors.white,
-                            ),
-                            SizedBox(width: 2),
-                            Text(
-                              'Record',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+          _buildGridHeader(
+            context,
+            heading: lastRecordedStr != null
+                ? 'Recorded: $lastRecordedStr · ${vitalsAge(newest!.timestamp)}'
+                : (loaded ? 'No Vitals Recorded' : 'Loading vitals…'),
+            actionLabel: 'Record',
+            actionColor: colors.danger,
+            canEdit: canEdit,
+            onTap: navigateToVitalForm,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: _metricHeaderGap),
           Builder(
             builder: (context) {
               final String sixthLabel = bg != null
@@ -352,12 +378,12 @@ Widget _buildMinimalVitalsGrid(
                         ? LucideIcons.brain
                         : LucideIcons.activity);
               final Color sixthColor = bg != null
-                  ? const Color(0xFFE11D48)
+                  ? AppPalette.pink500
                   : (newest?.consciousLevel != null
-                        ? const Color(0xFF8B5CF6)
-                        : const Color(0xFF6366F1));
+                        ? AppPalette.violet500
+                        : AppPalette.indigo500);
 
-              return _buildMetricGrid(columns, [
+              return _buildMetricGrid(context, columns, [
                 _buildMinimalMetricTile(
                   context: context,
                   label: 'Blood Pressure',
@@ -365,8 +391,7 @@ Widget _buildMinimalVitalsGrid(
                   badgeColor: _flagColor(context, flags['bp']),
                   value: bp,
                   icon: LucideIcons.activity,
-                  color: const Color(0xFFA855F7),
-                  isDark: isDark,
+                  color: AppPalette.violet600,
                   onTap: navigateToVitalForm,
                 ),
                 _buildMinimalMetricTile(
@@ -376,8 +401,7 @@ Widget _buildMinimalVitalsGrid(
                   badgeColor: _flagColor(context, flags['hr']),
                   value: hr,
                   icon: LucideIcons.heart,
-                  color: const Color(0xFFEF4444),
-                  isDark: isDark,
+                  color: colors.danger,
                   onTap: navigateToVitalForm,
                 ),
                 _buildMinimalMetricTile(
@@ -387,8 +411,7 @@ Widget _buildMinimalVitalsGrid(
                   badgeColor: _flagColor(context, flags['temp']),
                   value: temp,
                   icon: LucideIcons.thermometer,
-                  color: const Color(0xFFF97316),
-                  isDark: isDark,
+                  color: AppPalette.orange500,
                   onTap: navigateToVitalForm,
                 ),
                 _buildMinimalMetricTile(
@@ -399,7 +422,6 @@ Widget _buildMinimalVitalsGrid(
                   value: spo2,
                   icon: LucideIcons.percent,
                   color: const Color(0xFF3B82F6),
-                  isDark: isDark,
                   onTap: navigateToVitalForm,
                 ),
                 _buildMinimalMetricTile(
@@ -409,8 +431,7 @@ Widget _buildMinimalVitalsGrid(
                   badgeColor: _flagColor(context, flags['rr']),
                   value: rr,
                   icon: LucideIcons.wind,
-                  color: const Color(0xFF14B8A6),
-                  isDark: isDark,
+                  color: AppPalette.teal500,
                   onTap: navigateToVitalForm,
                 ),
                 _buildMinimalMetricTile(
@@ -423,7 +444,6 @@ Widget _buildMinimalVitalsGrid(
                       : null,
                   icon: sixthIcon,
                   color: sixthColor,
-                  isDark: isDark,
                   onTap: navigateToVitalForm,
                 ),
               ]);
@@ -483,7 +503,6 @@ Widget _buildMinimalAnthropometricsGrid(
   ClinicalService encounter,
   bool canEdit,
   PatientController patientCtrl,
-  bool isDark,
   int columns,
 ) {
   // An Obx for the same reason as the vitals grid: the measurements
@@ -530,102 +549,28 @@ Widget _buildMinimalAnthropometricsGrid(
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(10),
+    return _MetricPage(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // The heading gives way first: the actions beside it are the
-              // part of this row a clinician has to be able to reach.
-              Flexible(
-                child: Text(
-                  lastRecordedStr != null
-                      ? 'Measured: $lastRecordedStr'
-                      : 'No Physical Measurements',
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  InkWell(
-                    onTap: navigateToAnthropometricsForm,
-                    child: const Row(
-                      children: [
-                        Text(
-                          'Full View',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF059669),
-                          ),
-                        ),
-                        SizedBox(width: 2),
-                        Icon(
-                          LucideIcons.arrowUpRight,
-                          size: 12,
-                          color: Color(0xFF059669),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (canEdit) ...[
-                    const SizedBox(width: 10),
-                    InkWell(
-                      onTap: navigateToAnthropometricsForm,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF059669),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(
-                              LucideIcons.plus,
-                              size: 10,
-                              color: Colors.white,
-                            ),
-                            SizedBox(width: 2),
-                            Text(
-                              'Log',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+          _buildGridHeader(
+            context,
+            heading: lastRecordedStr != null
+                ? 'Measured: $lastRecordedStr'
+                : 'No Physical Measurements',
+            actionLabel: 'Log',
+            actionColor: context.colors.successStrong,
+            canEdit: canEdit,
+            onTap: navigateToAnthropometricsForm,
           ),
-          const SizedBox(height: 8),
-          _buildMetricGrid(columns, [
+          const SizedBox(height: _metricHeaderGap),
+          _buildMetricGrid(context, columns, [
             _buildMinimalMetricTile(
               context: context,
               label: 'Weight',
               value: weight,
               icon: LucideIcons.scale,
               color: const Color(0xFF3B82F6),
-              isDark: isDark,
               onTap: navigateToAnthropometricsForm,
             ),
             _buildMinimalMetricTile(
@@ -633,8 +578,7 @@ Widget _buildMinimalAnthropometricsGrid(
               label: 'Height',
               value: height,
               icon: LucideIcons.ruler,
-              color: const Color(0xFF8B5CF6),
-              isDark: isDark,
+              color: AppPalette.violet500,
               onTap: navigateToAnthropometricsForm,
             ),
             _buildMinimalMetricTile(
@@ -642,10 +586,12 @@ Widget _buildMinimalAnthropometricsGrid(
               label: 'Body Mass Index',
               value: bmi,
               icon: LucideIcons.activity,
-              color: const Color(0xFF10B981),
+              color: AppPalette.emerald500,
               badgeText: newest?.bmiCategory,
-              badgeColor: _getBmiColor(newest?.bmiCategory),
-              isDark: isDark,
+              badgeColor: PatientMeasurementsCard.bmiHue(
+                context,
+                newest?.bmiCategory,
+              ),
               onTap: navigateToAnthropometricsForm,
             ),
             _buildMinimalMetricTile(
@@ -653,7 +599,7 @@ Widget _buildMinimalAnthropometricsGrid(
               label: 'MUAC',
               value: muac,
               icon: LucideIcons.heartPulse,
-              color: const Color(0xFFF59E0B),
+              color: AppPalette.amber500,
               badgeText: newest?.muacCategory != null
                   ? (newest!.muacCategory!.contains('SAM')
                         ? 'SAM'
@@ -661,8 +607,10 @@ Widget _buildMinimalAnthropometricsGrid(
                               ? 'MAM'
                               : 'Normal'))
                   : null,
-              badgeColor: _getMuacColor(newest?.muacCategory),
-              isDark: isDark,
+              badgeColor: PatientMeasurementsCard.muacHue(
+                context,
+                newest?.muacCategory,
+              ),
               onTap: navigateToAnthropometricsForm,
             ),
           ]),
@@ -680,15 +628,21 @@ const int _growthMetricCount = 4;
 /// Below this a tile's label is squeezed past reading, so the grid drops a
 /// column rather than keep holding the same number across.
 const double _minMetricTileWidth = 150;
-const double _metricTileGap = 6;
+const double _metricTileGap = AppSpacing.xsPlus;
 
 /// The padding and heading the grid sits under, both fixed in the grids below.
-const double _metricGridPadding = 10;
+const double _metricGridPadding = AppSpacing.smPlus;
 const double _metricHeaderHeight = 20;
-const double _metricHeaderGap = 8;
+const double _metricHeaderGap = AppSpacing.sm;
+
+/// A tile at 100% text with its flag wrapped under the value: the padding,
+/// a caption line, a clinical value line and a badge line, with their gaps.
+const double _metricThreeLineTileHeight = 64;
 
 /// The widest grid [width] has room for, counting down from the [wideColumns]
-/// the design asks for at full width.
+/// the design asks for at full width. [width] is the card's width over the
+/// text factor, so at large text the grid drops columns as a narrower card
+/// would, and each tile keeps room for its value.
 int _metricColumns(double width, int wideColumns) {
   var columns = wideColumns;
   while (columns > 1) {
@@ -702,165 +656,125 @@ int _metricColumns(double width, int wideColumns) {
 
 int _metricRows(int tiles, int columns) => (tiles + columns - 1) ~/ columns;
 
+/// The height each tile row is given in a body of [rows] rows.
+double _metricRowHeight(BuildContext context, int rows) => AppDimensions.scaled(
+  context,
+  rows <= 2 ? 80.5 : _metricThreeLineTileHeight,
+);
+
 /// The height a body of [rows] tile rows needs.
 ///
 /// Two rows come out at exactly the 215px this card was hand-set to, so the
-/// full-width card is unchanged. More rows than that only happen once the card
-/// is too narrow to hold its tiles across, where a shorter tile reads better
-/// than a stretched one anyway.
-double _metricBodyHeight(int rows) {
-  final rowHeight = rows <= 2 ? 80.5 : 52.0;
+/// full-width card is unchanged at 100% text. More rows than that only happen
+/// once the card is too narrow to hold its tiles across, where a shorter tile
+/// reads better than a stretched one - but never shorter than a tile whose
+/// flag has dropped under its value (label, value, flag: three lines) needs.
+/// The heading and the rows, which hold text, grow with the user's text size;
+/// the padding and gaps do not.
+double _metricBodyHeight(BuildContext context, int rows) {
+  final rowHeight = _metricRowHeight(context, rows);
   return _metricGridPadding * 2 +
-      _metricHeaderHeight +
+      AppDimensions.scaled(context, _metricHeaderHeight) +
       _metricHeaderGap +
       rows * rowHeight +
       (rows - 1) * _metricTileGap;
 }
 
-/// Lays [tiles] out [columns] across, in rows that share the height going
-/// spare.
+/// Lays [tiles] out [columns] across, in rows of at least the height
+/// [_metricBodyHeight] allowed each, and taller when a tile's text needs it.
+/// The tiles of a row share its height.
 ///
 /// A short last row is padded with empty slots so its tiles keep the width of
 /// the tiles above them instead of stretching to fill the row.
-Widget _buildMetricGrid(int columns, List<Widget> tiles) {
+Widget _buildMetricGrid(BuildContext context, int columns, List<Widget> tiles) {
+  final rowCount = _metricRows(tiles.length, columns);
+  final minRowHeight = _metricRowHeight(context, rowCount);
   final rows = <Widget>[];
   for (var i = 0; i < tiles.length; i += columns) {
     final end = i + columns;
     final slice = tiles.sublist(i, end > tiles.length ? tiles.length : end);
     rows.add(
-      Expanded(
-        child: Row(
-          children: [
-            for (var c = 0; c < columns; c++) ...[
-              if (c > 0) const SizedBox(width: _metricTileGap),
-              Expanded(
-                child: c < slice.length ? slice[c] : const SizedBox.shrink(),
-              ),
+      ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minRowHeight),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var c = 0; c < columns; c++) ...[
+                if (c > 0) const SizedBox(width: _metricTileGap),
+                Expanded(
+                  child: c < slice.length ? slice[c] : const SizedBox.shrink(),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  return Expanded(
-    child: Column(
-      children: [
-        for (var r = 0; r < rows.length; r++) ...[
-          if (r > 0) const SizedBox(height: _metricTileGap),
-          rows[r],
-        ],
+  return Column(
+    children: [
+      for (var r = 0; r < rows.length; r++) ...[
+        if (r > 0) const SizedBox(height: _metricTileGap),
+        rows[r],
       ],
-    ),
+    ],
   );
 }
 
+/// One measurement: its icon on the measurement's hue, the label, and the
+/// value, which wraps rather than being cut. An out-of-range flag or a
+/// category sits after the value, and drops under it when there is no room.
 Widget _buildMinimalMetricTile({
   required BuildContext context,
   required String label,
   required String value,
   required IconData icon,
   required Color color,
-  required bool isDark,
   String? badgeText,
   Color? badgeColor,
   VoidCallback? onTap,
 }) {
-  return InkWell(
+  return AppCard(
+    color: context.colors.inset,
+    radius: AppRadius.inset,
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.smPlus,
+      vertical: AppSpacing.xsPlus,
+    ),
     onTap: onTap,
-    borderRadius: BorderRadius.circular(10),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+    child: Row(
+      children: [
+        AppIconTile(icon: icon, color: color, size: AppIconTileSize.small),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: context.text.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xxs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(value, style: context.text.clinicalValue),
+                  if (badgeText != null)
+                    AppBadge(label: badgeText, color: badgeColor ?? color),
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 14, color: color),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B),
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 1),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        value,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (badgeText != null) ...[
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeColor ?? color,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          badgeText,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 8,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     ),
   );
-}
-
-Color _getBmiColor(String? category) {
-  if (category == null) return Colors.grey;
-  if (category == 'Underweight') return Colors.blue;
-  if (category == 'Normal weight') return const Color(0xFF10B981);
-  if (category == 'Overweight') return Colors.orange;
-  return Colors.red;
-}
-
-Color _getMuacColor(String? category) {
-  if (category == null) return Colors.grey;
-  if (category.contains('SAM')) return Colors.red;
-  if (category.contains('MAM')) return Colors.orange;
-  return const Color(0xFF10B981);
 }

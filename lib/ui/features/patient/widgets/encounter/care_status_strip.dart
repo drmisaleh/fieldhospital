@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/care_order_kind.dart';
 import '../../../../../data/models/clinical_action_models.dart';
+import '../../../../design_system/design_system.dart';
 
 /// What is in force on how this patient is cared for, beside their allergies
 /// in the chart's header: the code status always - "Code status not
@@ -35,11 +36,6 @@ class CareStatusStrip extends StatelessWidget {
 
   bool _shows(CareOrderKind kind) => kinds?.contains(kind) ?? kind.inHeader;
 
-  static const _red = Color(0xFFDC2626);
-  static const _amber = Color(0xFFD97706);
-  static const _green = Color(0xFF059669);
-  static const _slate = Color(0xFF475569);
-
   static IconData _icon(CareOrderKind kind) => switch (kind) {
         CareOrderKind.codeStatus => LucideIcons.heartPulse,
         CareOrderKind.isolation => LucideIcons.biohazard,
@@ -54,7 +50,11 @@ class CareStatusStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
+    final red = colors.dangerStrong;
+    final amber = colors.warningStrong;
+    final green = colors.successStrong;
+    final slate = colors.textSecondary;
     final care = CareInForce.of(actions);
     final code = care.codeStatus;
 
@@ -67,39 +67,50 @@ class CareStatusStrip extends StatelessWidget {
       String? tooltip,
       NursingInstructionActionOrder? order,
     }) {
-      final body = Container(
-        key: key,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: filled ? color : color.withValues(alpha: isDark ? 0.2 : 0.1),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: color.withValues(alpha: filled ? 1 : 0.5)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 11, color: filled ? Colors.white : color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: filled ? Colors.white : color,
+      // A warning code status (DNR) is filled, so it reads before anything
+      // else in the header; the rest are outlined badges in their hue.
+      final Widget body = filled
+          ? Container(
+              key: key,
+              padding: AppInsets.badge,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: AppRadius.badgeAll,
+                border: Border.all(color: color),
               ),
-            ),
-          ],
-        ),
-      );
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // The icon size AppBadge draws with.
+                  Icon(icon, size: 12, color: colors.onAccent),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: AppTypography.badge.copyWith(
+                        color: colors.onAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : AppBadge(
+              key: key,
+              label: label,
+              icon: icon,
+              color: color,
+              outlined: true,
+            );
       final open = onOpen;
       return Padding(
-        padding: const EdgeInsets.only(right: 6),
+        padding: const EdgeInsets.only(right: AppSpacing.xsPlus),
         child: Tooltip(
           message: tooltip ?? label,
           child: order == null || open == null
               ? body
               : InkWell(
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: AppRadius.badgeAll,
                   onTap: () => open(order),
                   child: body,
                 ),
@@ -115,7 +126,7 @@ class CareStatusStrip extends StatelessWidget {
           key: const Key('care-chip-codeStatus'),
           label: compact ? 'Code ?' : 'Code status not recorded',
           icon: LucideIcons.circleHelp,
-          color: _amber,
+          color: amber,
         )
       else
         () {
@@ -124,7 +135,7 @@ class CareStatusStrip extends StatelessWidget {
             key: const Key('care-chip-codeStatus'),
             label: spec.headerLabel,
             icon: _icon(CareOrderKind.codeStatus),
-            color: spec.isWarning ? _red : _green,
+            color: spec.isWarning ? red : green,
             filled: spec.isWarning,
             tooltip: code.title,
             order: code,
@@ -146,7 +157,7 @@ class CareStatusStrip extends StatelessWidget {
         icon: kind == CareOrderKind.diet && specs.any((s) => s.choice == 'npo')
             ? LucideIcons.utensilsCrossed
             : _icon(kind),
-        color: warning ? _red : (kind == CareOrderKind.precaution ? _amber : _slate),
+        color: warning ? red : (kind == CareOrderKind.precaution ? amber : slate),
         tooltip: orders.map((o) => o.title).join('\n'),
         order: orders.length == 1 ? orders.single : null,
       ));

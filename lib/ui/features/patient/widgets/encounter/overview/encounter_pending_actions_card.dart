@@ -11,6 +11,7 @@ import '../../../../surgery/controllers/surgery_controller.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../../controllers/patient_controller.dart';
 import '../../../../../../data/models/lab_draw_schedule.dart';
+import '../../../../../design_system/design_system.dart';
 
 /// What has been ordered and not yet done: labs, imaging, surgery, consults and
 /// nursing actions, gathered from the four places they are recorded.
@@ -27,7 +28,7 @@ Widget buildEncounterPendingActionsCard(
   required void Function(EncounterTab) onGoToTab,
   List<ClinicalAction> actions = const [],
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
   final surgeryCtrl = Get.find<SurgeryController>();
 
   final List<Map<String, String>> pendingItems = [];
@@ -195,88 +196,54 @@ Widget buildEncounterPendingActionsCard(
 
   final totalPending = pendingItems.length;
 
-  return Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-      ),
-    ),
+  return AppCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Flexible so the heading can be cut when the card is narrow. The
-            // count is not inside the Flexible: how many things are outstanding
-            // is the one part of this header that must never be the part that
-            // gets dropped.
-            Flexible(
+        // The title wraps when the card is narrow. The count is not part of
+        // the title: how many things are outstanding is the one part of this
+        // header that must never be the part that gets dropped.
+        // The count and link have at most half the row; the link wraps
+        // inside it at a large text size, the count never does.
+        LayoutBuilder(
+          builder: (context, constraints) => AppSectionHeader(
+            icon: LucideIcons.clipboardList,
+            title: 'PENDING ACTIONS',
+            color: colors.warning,
+            tintTitle: false,
+            trailing: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    LucideIcons.clipboardList,
-                    size: 16,
-                    color: Color(0xFFF59E0B),
-                  ),
-                  const SizedBox(width: 8),
-                  const Flexible(
-                    child: Text(
-                      'PENDING ACTIONS',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.4,
+                  if (totalPending > 0)
+                    AppBadge(
+                      label: '$totalPending',
+                      color: colors.warningStrong,
+                    ),
+                  Flexible(
+                    child: TextButton(
+                      onPressed: () => onGoToTab(EncounterTab.orders),
+                      child: const Text(
+                        'Open Orders →',
+                        textAlign: TextAlign.end,
                       ),
                     ),
                   ),
-                  if (totalPending > 0) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '$totalPending',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFFD97706),
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
-            TextButton(
-              onPressed: () => onGoToTab(EncounterTab.orders),
-              child: const Text(
-                'Open Orders →',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
+          ),
         ),
-        const Divider(height: 16),
+        const Divider(height: AppSpacing.lg),
         if (totalPending == 0)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
             child: Text(
               'No pending clinical actions',
-              style: TextStyle(
-                fontSize: 12,
+              style: context.text.bodySmall.copyWith(
                 fontStyle: FontStyle.italic,
-                color: Colors.grey[500],
+                color: colors.textMuted,
               ),
             ),
           )
@@ -305,46 +272,22 @@ Widget _buildPendingItemRow(
   required String category,
   required String priority,
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
   return Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Row(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            category,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-          ),
-        ),
-        const SizedBox(width: 8),
+        AppBadge.neutral(context, category),
+        const SizedBox(width: AppSpacing.sm),
+        // What was ordered: wrapped, never cut.
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            style: AppTypography.label.copyWith(color: colors.textPrimary),
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: const Text(
-            'Pending',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFFD97706),
-            ),
-          ),
-        ),
+        const SizedBox(width: AppSpacing.sm),
+        AppBadge(label: 'Pending', color: colors.warningStrong),
       ],
     ),
   );

@@ -159,7 +159,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
 
     // One walk of the list for all eight chip counts. It was eight.
     var clinicalNotesCount = 0;
@@ -191,469 +191,409 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           ? events
           : events.where((e) => _matchesFilter(e, filter)).toList();
 
-      return Container(
+      return SizedBox(
         width: double.infinity,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: CustomScrollView(
-          // The chart's own, so that changing the filter - which rebuilds
-          // everything below - does not drop the clinician back to the top.
-          controller: _feedScrollController,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // UNIFIED CLINICAL TIMELINE TOOLBAR
-                    LayoutBuilder(
-                      builder: (context, toolbarConstraints) {
-                        final isNarrow = toolbarConstraints.maxWidth < 800;
+        child: AppCard(
+          padding: EdgeInsets.zero,
+          child: ClipRRect(
+            borderRadius: AppRadius.cardAll,
+            child: CustomScrollView(
+              // The chart's own, so that changing the filter - which rebuilds
+              // everything below - does not drop the clinician back to the top.
+              controller: _feedScrollController,
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.smPlus,
+                    AppSpacing.lg,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // UNIFIED CLINICAL TIMELINE TOOLBAR
+                        LayoutBuilder(
+                          builder: (context, toolbarConstraints) {
+                            // Large text needs the room a narrower toolbar would.
+                            final isNarrow =
+                                toolbarConstraints.maxWidth /
+                                    AppDimensions.textFactor(context) <
+                                800;
 
-                        final filterChipsWidget = SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _buildFilterChip(
-                                'all',
-                                'All (${events.length})',
-                                filter,
-                                isDark,
+                            final filterChipsWidget = SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _buildFilterChip(
+                                    'all',
+                                    'All (${events.length})',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'notes',
+                                    'Notes ($clinicalNotesCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'diagnosis',
+                                    'Diagnoses ($diagnosisCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'plan',
+                                    'Plans ($planCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'medications',
+                                    'Meds ($medsCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'labs',
+                                    'Labs ($labsCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'radiology',
+                                    'Radiology ($radiologyCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'surgeries',
+                                    'Surgeries ($surgeriesCount)',
+                                    filter,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xsPlus),
+                                  _buildFilterChip(
+                                    'vitals',
+                                    'Vitals ($vitalsCount)',
+                                    filter,
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'notes',
-                                'Notes ($clinicalNotesCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'diagnosis',
-                                'Diagnoses ($diagnosisCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'plan',
-                                'Plans ($planCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'medications',
-                                'Meds ($medsCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'labs',
-                                'Labs ($labsCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'radiology',
-                                'Radiology ($radiologyCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'surgeries',
-                                'Surgeries ($surgeriesCount)',
-                                filter,
-                                isDark,
-                              ),
-                              const SizedBox(width: 6),
-                              _buildFilterChip(
-                                'vitals',
-                                'Vitals ($vitalsCount)',
-                                filter,
-                                isDark,
-                              ),
-                            ],
-                          ),
-                        );
+                            );
 
-                        final actionsWidget = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Dedicated Notes Tab Shortcut
-                            if (widget.onGoToTab != null)
-                              OutlinedButton.icon(
-                                onPressed: () =>
-                                    widget.onGoToTab!(EncounterTab.notes),
-                                icon: const Icon(
-                                  LucideIcons.fileText,
-                                  size: 13,
-                                ),
-                                label: const Text(
-                                  'Notes Workspace',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
+                            final actionsWidget = Wrap(
+                              spacing: AppSpacing.xsPlus,
+                              runSpacing: AppSpacing.xsPlus,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                // Dedicated Notes Tab Shortcut
+                                if (widget.onGoToTab != null)
+                                  OutlinedButton.icon(
+                                    onPressed: () =>
+                                        widget.onGoToTab!(EncounterTab.notes),
+                                    icon: const Icon(
+                                      LucideIcons.fileText,
+                                      size: AppDimensions.iconXs,
+                                    ),
+                                    label: Text(
+                                      'Notes Workspace',
+                                      style: AppTypography.label.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.accent,
+                                      side: BorderSide(color: colors.accent),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSpacing.smPlus,
+                                        vertical: AppSpacing.xsPlus,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: AppRadius.badgeAll,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: const Color(0xFF0D9488),
-                                  side: const BorderSide(
-                                    color: Color(0xFF0D9488),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(width: 6),
 
-                            // Order & Procedure Menu. Every item opens the plan form.
-                            if (authCtrl.can(AppPermissions.createClinicalPlan))
-                              PopupMenuButton<String>(
-                                tooltip: 'Order / Procedure',
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF0D9488),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        LucideIcons.plus,
-                                        size: 13,
-                                        color: Colors.white,
+                                // Order & Procedure Menu. Every item opens the plan form.
+                                if (authCtrl.can(
+                                  AppPermissions.createClinicalPlan,
+                                ))
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Order / Procedure',
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSpacing.smPlus,
+                                        vertical: AppSpacing.xsPlus,
                                       ),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        'Order / Procedure',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                        ),
+                                      decoration: BoxDecoration(
+                                        color: colors.accent,
+                                        borderRadius: AppRadius.badgeAll,
                                       ),
-                                      SizedBox(width: 2),
-                                      Icon(
-                                        LucideIcons.chevronDown,
-                                        size: 12,
-                                        color: Colors.white,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                onSelected: (val) {
-                                  if (!canEdit) {
-                                    showEncounterPermissionDenied();
-                                    return;
-                                  }
-                                  if (val == 'lab') {
-                                    showEncounterRequestLabDialog(
-                                      context,
-                                      patientCtrl,
-                                      encounter,
-                                    );
-                                  } else if (val == 'rad') {
-                                    showEncounterRequestRadiologyDialog(
-                                      context,
-                                      patientCtrl,
-                                      encounter,
-                                    );
-                                  } else if (val == 'med') {
-                                    showEncounterPrescribeMedicationDialog(
-                                      context,
-                                      patientCtrl,
-                                      encounter,
-                                    );
-                                  } else if (val == 'surgery') {
-                                    showEncounterAddSurgeryDialog(
-                                      context,
-                                      patient,
-                                      encounter,
-                                    );
-                                  } else if (val == 'plan') {
-                                    showEncounterClinicalPlanDialog(
-                                      context,
-                                      patientCtrl,
-                                      encounter,
-                                    );
-                                  }
-                                },
-                                itemBuilder: (context) => [
-                                  const PopupMenuItem(
-                                    value: 'plan',
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.clipboardCheck,
-                                          size: 16,
-                                          color: AppTheme.action,
-                                        ),
-                                        SizedBox(width: 8),
-                                        Text('Clinical Plan & Orders'),
-                                      ],
-                                    ),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'lab',
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.flaskConical,
-                                          size: 16,
-                                          color: Color(0xFF8B5CF6),
-                                        ),
-                                        SizedBox(width: 8),
-                                        Text('Order Lab Test'),
-                                      ],
-                                    ),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'rad',
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.fileImage,
-                                          size: 16,
-                                          color: Color(0xFF0284C7),
-                                        ),
-                                        SizedBox(width: 8),
-                                        Text('Order Radiology Scan'),
-                                      ],
-                                    ),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'med',
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.pill,
-                                          size: 16,
-                                          color: Color(0xFF059669),
-                                        ),
-                                        SizedBox(width: 8),
-                                        Text('Prescribe Medication'),
-                                      ],
-                                    ),
-                                  ),
-                                  if (encounter.type != ServiceType.er)
-                                    const PopupMenuItem(
-                                      value: 'surgery',
                                       child: Row(
+                                        mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            LucideIcons.scissors,
-                                            size: 16,
-                                            color: Color(0xFF0D9488),
+                                            LucideIcons.plus,
+                                            size: AppDimensions.iconXs,
+                                            color: colors.onAccent,
                                           ),
-                                          SizedBox(width: 8),
-                                          Text('Schedule Surgery'),
+                                          const SizedBox(width: AppSpacing.xs),
+                                          Flexible(
+                                            child: Text(
+                                              'Order / Procedure',
+                                              style: AppTypography.label
+                                                  .copyWith(
+                                                    color: colors.onAccent,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: AppSpacing.xxs),
+                                          Icon(
+                                            LucideIcons.chevronDown,
+                                            size: AppDimensions.iconXs,
+                                            color: colors.onAccent,
+                                          ),
                                         ],
                                       ),
                                     ),
+                                    onSelected: (val) {
+                                      if (!canEdit) {
+                                        showEncounterPermissionDenied();
+                                        return;
+                                      }
+                                      if (val == 'lab') {
+                                        showEncounterRequestLabDialog(
+                                          context,
+                                          patientCtrl,
+                                          encounter,
+                                        );
+                                      } else if (val == 'rad') {
+                                        showEncounterRequestRadiologyDialog(
+                                          context,
+                                          patientCtrl,
+                                          encounter,
+                                        );
+                                      } else if (val == 'med') {
+                                        showEncounterPrescribeMedicationDialog(
+                                          context,
+                                          patientCtrl,
+                                          encounter,
+                                        );
+                                      } else if (val == 'surgery') {
+                                        showEncounterAddSurgeryDialog(
+                                          context,
+                                          patient,
+                                          encounter,
+                                        );
+                                      } else if (val == 'plan') {
+                                        showEncounterClinicalPlanDialog(
+                                          context,
+                                          patientCtrl,
+                                          encounter,
+                                        );
+                                      }
+                                    },
+                                    itemBuilder: (context) => [
+                                      _menuItem(
+                                        'plan',
+                                        LucideIcons.clipboardCheck,
+                                        AppTheme.action,
+                                        'Clinical Plan & Orders',
+                                      ),
+                                      _menuItem(
+                                        'lab',
+                                        LucideIcons.flaskConical,
+                                        AppPalette.violet500,
+                                        'Order Lab Test',
+                                      ),
+                                      _menuItem(
+                                        'rad',
+                                        LucideIcons.fileImage,
+                                        AppPalette.sky600,
+                                        'Order Radiology Scan',
+                                      ),
+                                      _menuItem(
+                                        'med',
+                                        LucideIcons.pill,
+                                        AppPalette.emerald600,
+                                        'Prescribe Medication',
+                                      ),
+                                      if (encounter.type != ServiceType.er)
+                                        _menuItem(
+                                          'surgery',
+                                          LucideIcons.scissors,
+                                          AppPalette.teal600,
+                                          'Schedule Surgery',
+                                        ),
+                                    ],
+                                  ),
+
+                                // Generate Document
+                                IconButton(
+                                  tooltip: 'Generate Document',
+                                  icon: const Icon(
+                                    LucideIcons.fileText,
+                                    size: AppDimensions.iconSm,
+                                  ),
+                                  color: _documentHue,
+                                  style: IconButton.styleFrom(
+                                    padding: const EdgeInsets.all(
+                                      AppSpacing.xsPlus,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    side: BorderSide(
+                                      color: AppColors.tintBorder(_documentHue),
+                                    ),
+                                    shape: const RoundedRectangleBorder(
+                                      borderRadius: AppRadius.badgeAll,
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    GenerateDocumentDialog.show(
+                                      context: context,
+                                      encounter: encounter,
+                                      patient: patient,
+                                      entries: PatientScope.sessionOrFocused(
+                                        context,
+                                      ).selectedEncounterClinicalEntries,
+                                    );
+                                  },
+                                ),
+                              ],
+                            );
+
+                            if (isNarrow) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  actionsWidget,
+                                  const SizedBox(height: AppSpacing.sm),
+                                  filterChipsWidget,
                                 ],
-                              ),
-                            const SizedBox(width: 6),
+                              );
+                            }
 
-                            // Generate Document
-                            IconButton(
-                              tooltip: 'Generate Document',
-                              icon: const Icon(LucideIcons.fileText, size: 15),
-                              color: const Color(0xFF6366F1),
-                              style: IconButton.styleFrom(
-                                padding: const EdgeInsets.all(6),
-                                visualDensity: VisualDensity.compact,
-                                side: BorderSide(
-                                  color: const Color(
-                                    0xFF6366F1,
-                                  ).withValues(alpha: 0.4),
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                              ),
-                              onPressed: () {
-                                GenerateDocumentDialog.show(
-                                  context: context,
-                                  encounter: encounter,
-                                  patient: patient,
-                                  entries: PatientScope.sessionOrFocused(
-                                    context,
-                                  ).selectedEncounterClinicalEntries,
-                                );
-                              },
-                            ),
-                          ],
-                        );
-
-                        if (isNarrow) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              actionsWidget,
-                              const SizedBox(height: 8),
-                              filterChipsWidget,
-                            ],
-                          );
-                        }
-
-                        return Row(
-                          children: [
-                            Expanded(child: filterChipsWidget),
-                            const SizedBox(width: 10),
-                            actionsWidget,
-                          ],
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 8),
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-                  ],
-                ),
-              ),
-            ),
-
-            // TIMELINE CONTENT FEED
-            //
-            // Built on demand. As a Column it built every event on the
-            // chart on every rebuild: fine for a short ER visit, and the
-            // reason a long admission crawled.
-            if (filteredEvents.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                sliver: SliverToBoxAdapter(
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF0F172A)
-                          : const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          LucideIcons.clipboard,
-                          size: 40,
-                          color: Colors.grey[400],
+                            return Row(
+                              children: [
+                                Expanded(child: filterChipsWidget),
+                                const SizedBox(width: AppSpacing.smPlus),
+                                actionsWidget,
+                              ],
+                            );
+                          },
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No Events Logged in this Category',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Use the action buttons above to log clinical notes, order laboratory/radiology tests, or schedule surgeries.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
+
+                        const SizedBox(height: AppSpacing.sm),
+                        const Divider(height: 1),
+                        const SizedBox(height: AppSpacing.smPlus),
                       ],
                     ),
                   ),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                sliver: SliverList.builder(
-                  itemCount: filteredEvents.length,
-                  itemBuilder: (context, index) {
-                    final item = filteredEvents[index];
-                    final isLast = index == filteredEvents.length - 1;
-                    return RepaintBoundary(
-                      key: ValueKey('tl_${item.id}'),
-                      child: _buildUnifiedTimelineItemNode(
-                        context,
-                        patient,
-                        encounter,
-                        item,
-                        isLast,
-                        canEdit,
+
+                // TIMELINE CONTENT FEED
+                //
+                // Built on demand. As a Column it built every event on the
+                // chart on every rebuild: fine for a short ER visit, and the
+                // reason a long admission crawled.
+                if (filteredEvents.isEmpty)
+                  const SliverPadding(
+                    padding: _feedPadding,
+                    sliver: SliverToBoxAdapter(
+                      child: AppInset(
+                        padding: EdgeInsets.zero,
+                        child: AppEmptyState(
+                          icon: LucideIcons.clipboard,
+                          title: 'No Events Logged in this Category',
+                          message:
+                              'Use the action buttons above to log clinical notes, order laboratory/radiology tests, or schedule surgeries.',
+                        ),
                       ),
-                    );
-                  },
-                ),
-              ),
-          ],
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: _feedPadding,
+                    sliver: SliverList.builder(
+                      itemCount: filteredEvents.length,
+                      itemBuilder: (context, index) {
+                        final item = filteredEvents[index];
+                        final isLast = index == filteredEvents.length - 1;
+                        return RepaintBoundary(
+                          key: ValueKey('tl_${item.id}'),
+                          child: _buildUnifiedTimelineItemNode(
+                            context,
+                            patient,
+                            encounter,
+                            item,
+                            isLast,
+                            canEdit,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       );
     });
   }
 
-  Widget _buildFilterChip(
-    String key,
+  /// Around the feed, below the toolbar.
+  static const _feedPadding = EdgeInsets.fromLTRB(
+    AppSpacing.lgPlus,
+    0,
+    AppSpacing.lgPlus,
+    AppSpacing.lgPlus,
+  );
+
+  /// Documents' hue, a category's, on the Generate Document button.
+  static const _documentHue = AppPalette.indigo500;
+
+  PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    Color hue,
     String label,
-    String activeKey,
-    bool isDark,
   ) {
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: AppDimensions.iconSm, color: hue),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(child: Text(label)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterChip(String key, String label, String activeKey) {
+    final colors = context.colors;
     final bool isActive = key == activeKey;
     return ChoiceChip(
       label: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
+        style: AppTypography.label.copyWith(
           fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-          color: isActive
-              ? Colors.white
-              : (isDark ? Colors.grey[300] : const Color(0xFF475569)),
+          color: isActive ? colors.onAccent : colors.textSecondary,
         ),
       ),
       selected: isActive,
-      color: AppChip.fill(context, selected: const Color(0xFF6366F1), unselected: isDark
-          ? const Color(0xFF0F172A)
-          : const Color(0xFFF1F5F9)),
-      side: BorderSide(
-        color: isActive
-            ? const Color(0xFF6366F1)
-            : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+      color: AppChip.fill(
+        context,
+        selected: colors.accent,
+        unselected: colors.fill,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      side: BorderSide(color: isActive ? colors.accent : colors.border),
+      shape: const StadiumBorder(),
       onSelected: (selected) {
         if (selected) {
           _setFilter(key);
@@ -668,116 +608,56 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
     IconData icon,
     Color color,
   ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
     final dateStr = DateFormat('MMM dd, yyyy • HH:mm').format(item.date);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 18, color: color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title ?? 'Clinical Event',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      dateStr,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? Colors.grey[400]
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (item.statusText != null && item.statusText!.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    item.statusText!.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: AppCard(
+        borderColor: AppColors.tintBorder(color),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppSectionHeader(
+              icon: icon,
+              color: color,
+              tintTitle: false,
+              title: item.title ?? 'Clinical Event',
+              subtitle: dateStr,
+              trailing: item.statusText != null && item.statusText!.isNotEmpty
+                  ? AppBadge(
+                      label: item.statusText!.toUpperCase(),
                       color: color,
+                    )
+                  : null,
+            ),
+            if (item.subtitle != null && item.subtitle!.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.smPlus),
+              Text(item.subtitle!, style: context.text.body),
+            ],
+            if (item.authorName != null && item.authorName!.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  Icon(
+                    LucideIcons.user,
+                    size: AppDimensions.iconXs,
+                    color: colors.textMuted,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: Text(
+                      item.authorName!,
+                      style: context.text.bodySmall.copyWith(
+                        color: colors.textMuted,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          if (item.subtitle != null && item.subtitle!.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              item.subtitle!,
-              style: TextStyle(
-                fontSize: 13,
-                color: isDark ? Colors.grey[300] : const Color(0xFF334155),
+                ],
               ),
-            ),
+            ],
           ],
-          if (item.authorName != null && item.authorName!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  LucideIcons.user,
-                  size: 13,
-                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  item.authorName!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -814,7 +694,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.clipboardCheck,
-          const Color(0xFF6366F1),
+          AppPalette.indigo500,
         );
 
       case TimelineEventType.vitalSigns:
@@ -822,7 +702,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.activity,
-          const Color(0xFFEC4899),
+          AppPalette.pink500,
         );
 
       case TimelineEventType.diagnosis:
@@ -830,7 +710,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.stethoscope,
-          const Color(0xFFEF4444),
+          AppPalette.red500,
         );
 
       case TimelineEventType.medicationOrdered:
@@ -838,7 +718,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.pill,
-          const Color(0xFF10B981),
+          AppPalette.emerald500,
         );
 
       case TimelineEventType.medicationAdministered:
@@ -846,7 +726,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.syringe,
-          const Color(0xFF059669),
+          AppPalette.emerald600,
         );
 
       case TimelineEventType.labOrdered:
@@ -855,7 +735,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.flaskConical,
-            color: const Color(0xFF8B5CF6),
+            color: AppPalette.violet500,
             isLast: isLast,
             child: buildEncounterLabTimelineCard(context, item.lab!),
           );
@@ -864,7 +744,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.flaskConical,
-          const Color(0xFF8B5CF6),
+          AppPalette.violet500,
         );
 
       case TimelineEventType.labResult:
@@ -872,7 +752,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.checkCheck,
-            color: const Color(0xFF7C3AED),
+            color: AppPalette.violet600,
             isLast: isLast,
             child: buildEncounterLabTimelineCard(context, item.lab!),
           );
@@ -881,7 +761,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.checkCheck,
-          const Color(0xFF7C3AED),
+          AppPalette.violet600,
         );
 
       case TimelineEventType.imaging:
@@ -890,7 +770,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.fileImage,
-            color: const Color(0xFF0284C7),
+            color: AppPalette.sky600,
             isLast: isLast,
             child: buildEncounterRadiologyTimelineCard(
               context,
@@ -902,7 +782,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.fileImage,
-          const Color(0xFF0284C7),
+          AppPalette.sky600,
         );
 
       case TimelineEventType.consultation:
@@ -910,7 +790,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.userCheck,
-            color: const Color(0xFFF59E0B),
+            color: AppPalette.amber500,
             isLast: isLast,
             child: buildEncounterActionTimelineCard(context, item.action!),
           );
@@ -919,7 +799,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.userCheck,
-          const Color(0xFFF59E0B),
+          AppPalette.amber500,
         );
 
       case TimelineEventType.procedure:
@@ -928,7 +808,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.scissors,
-            color: const Color(0xFF0D9488),
+            color: AppPalette.teal600,
             isLast: isLast,
             child: buildEncounterSurgicalCard(
               context,
@@ -942,7 +822,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           return buildEncounterTimelineWrapperNode(
             context: context,
             icon: LucideIcons.scissors,
-            color: const Color(0xFF0D9488),
+            color: AppPalette.teal600,
             isLast: isLast,
             child: buildEncounterActionTimelineCard(context, item.action!),
           );
@@ -951,7 +831,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.scissors,
-          const Color(0xFF0D9488),
+          AppPalette.teal600,
         );
 
       case TimelineEventType.progressNote:
@@ -970,7 +850,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.fileText,
-          const Color(0xFF64748B),
+          AppPalette.slate500,
         );
 
       case TimelineEventType.plan:
@@ -987,7 +867,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.target,
-          const Color(0xFFF97316),
+          AppPalette.orange500,
         );
 
       case TimelineEventType.discharge:
@@ -995,7 +875,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.doorOpen,
-          const Color(0xFF10B981),
+          AppPalette.emerald500,
         );
 
       case TimelineEventType.action:
@@ -1012,7 +892,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
           context,
           item,
           LucideIcons.checkSquare,
-          const Color(0xFF6366F1),
+          AppPalette.indigo500,
         );
     }
   }

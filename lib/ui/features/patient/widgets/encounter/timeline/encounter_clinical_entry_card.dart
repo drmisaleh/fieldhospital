@@ -14,7 +14,7 @@ import '../../../../../widgets/attachment_section.dart';
 import '../../smart_tools/clinical_markdown_view.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../encounter_detail_shared.dart';
-import '../../../../../../app/theme/app_theme.dart';
+import '../../../../../design_system/design_system.dart';
 
 /// One clinical note on the timeline - an initial assessment, a consultation,
 /// a ward round - as a card that opens.
@@ -27,27 +27,15 @@ import '../../../../../../app/theme/app_theme.dart';
 ///
 /// Text, not a colour alone (§50): "Draft" has to be readable in a sunlit
 /// tent and to somebody who cannot distinguish the palette.
-Widget _clinicalEntryStatusChip(ClinicalEntry entry, bool isDark) {
+Widget _clinicalEntryStatusChip(BuildContext context, ClinicalEntry entry) {
+  final colors = context.colors;
   final retracted = entry.status.isRetracted;
-  final colour = retracted
-      ? const Color(0xFFDC2626)
-      : (isDark ? Colors.grey[400]! : const Color(0xFF64748B));
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      color: colour.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: colour.withValues(alpha: 0.4)),
-    ),
-    child: Text(
-      retracted ? 'ENTERED IN ERROR' : entry.status.displayName.toUpperCase(),
-      style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.4,
-        color: colour,
-      ),
-    ),
+  return AppBadge(
+    label: retracted
+        ? 'ENTERED IN ERROR'
+        : entry.status.displayName.toUpperCase(),
+    color: retracted ? colors.dangerStrong : colors.textMuted,
+    outlined: true,
   );
 }
 
@@ -59,265 +47,147 @@ Widget buildEncounterClinicalEntryNode(
   bool isLast,
   bool canEdit,
 ) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
 
   return buildEncounterTimelineWrapperNode(
     context: context,
     icon: entry.type.icon,
     color: entry.type.color,
     isLast: isLast,
-    child: Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+    child: EncounterTimelineCard(
+      icon: entry.type.icon,
+      color: entry.type.color,
+      onTap: () => showEncounterClinicalEntryDetailSheet(
+        context,
+        patient,
+        encounter,
+        entry,
+        canEdit,
+      ),
+      // One line, because the status chip beside it is short and fixed
+      // while a note title is neither: an entry called "Test note -
+      // composer wiring check" plus an ENTERED IN ERROR chip overflowed
+      // this row. The title is the element that can afford to give way,
+      // and the whole note is a tap away.
+      title: noteTitleOf(entry).toUpperCase(),
+      titleMaxLines: 1,
+      date: entry.createdAt,
+      badges: [
+        // Whether a note has been signed is the first thing worth knowing
+        // about it on a chart: an unsigned note is somebody's unfinished
+        // work, not a record. Drafts are the common case, so only the
+        // states that change how a note should be read are called out.
+        if (entry.status != ClinicalNoteStatus.signed)
+          _clinicalEntryStatusChip(context, entry),
+        if (entry.isAddendum)
+          Icon(
+            LucideIcons.cornerDownRight,
+            size: AppDimensions.iconXs,
+            color: colors.textMuted,
+          ),
+        if (entry.version > 1)
+          AppBadge(
+            label: 'v${entry.version}',
+            color: colors.warning,
+            outlined: true,
+          ),
+      ],
+      actions: [
+        if (entry.version > 1)
+          IconButton(
+            icon: const Icon(LucideIcons.history, size: AppDimensions.iconSm),
+            tooltip: 'View Audit History (v${entry.version})',
+            visualDensity: VisualDensity.compact,
+            onPressed: () {
+              ClinicalEntryHistoryDialog.show(context: context, entry: entry);
+            },
+          ),
+        // Signing, appending and withdrawing all live in the composer, for
+        // every note type. Offered whatever the note's status: a signed note
+        // is where an addendum starts, and a retracted one still wants
+        // reading.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.tint(
+                colors.accent,
+                alpha: AppOpacity.tintStrong,
+              ),
+              borderRadius: AppRadius.badgeAll,
+            ),
+            child: IconButton(
+              key: const Key('entry-open-composer'),
+              icon: Icon(
+                LucideIcons.penLine,
+                size: AppDimensions.iconSm,
+                color: colors.accent,
+              ),
+              tooltip: entry.status.isEditable
+                  ? 'Review & sign (SmartTools)'
+                  : 'Review, add an addendum (SmartTools)',
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  ClinicalNoteComposerSheet.show(context: context, note: entry),
+            ),
+          ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
+      ],
+      bodyPadding: const EdgeInsets.all(AppSpacing.mdPlus),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // AUTHOR & ROLE DETAILS
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                LucideIcons.userCheck,
+                size: AppDimensions.iconXs,
+                color: colors.textMuted,
+              ),
+              const SizedBox(width: AppSpacing.xsPlus),
+              Expanded(
+                child: Text(
+                  '${entry.authorName} (${entry.authorRole})'
+                  '${entry.authorDepartment != null ? " • ${entry.authorDepartment}" : ""}',
+                  style: context.text.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: AppSpacing.sm),
+
+          // MINIMAL SUMMARY PREVIEW
+          _buildEntryCardMinimalSummary(context, entry),
+
+          const SizedBox(height: AppSpacing.smPlus),
+
+          // TAP FOR DETAILS INDICATOR
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Text(
+                  'Tap for full details',
+                  style: context.text.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: entry.type.color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Icon(
+                LucideIcons.chevronRight,
+                size: AppDimensions.iconXs,
+                color: entry.type.color,
+              ),
+            ],
           ),
         ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => showEncounterClinicalEntryDetailSheet(
-              context,
-              patient,
-              encounter,
-              entry,
-              canEdit,
-            ),
-            borderRadius: BorderRadius.circular(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // HEADER STRIP: EVENT TYPE HEADER & TIMESTAMP
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: entry.type.color.withValues(
-                      alpha: isDark ? 0.12 : 0.06,
-                    ),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFF1F5F9),
-                      ),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: entry.type.color.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          entry.type.icon,
-                          size: 14,
-                          color: entry.type.color,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      // Flexible, because the status chip beside it is short
-                      // and fixed while a note title is neither: an entry
-                      // called "Test note - composer wiring check" plus an
-                      // ENTERED IN ERROR chip overflowed this row. The title
-                      // is the element that can afford to give way.
-                      Flexible(
-                        child: Text(
-                          noteTitleOf(entry).toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
-                            color: entry.type.color,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      // Whether a note has been signed is the first thing
-                      // worth knowing about it on a chart: an unsigned note
-                      // is somebody's unfinished work, not a record. Drafts
-                      // are the common case, so only the states that change
-                      // how a note should be read are called out.
-                      if (entry.status != ClinicalNoteStatus.signed) ...[
-                        const SizedBox(width: 8),
-                        _clinicalEntryStatusChip(entry, isDark),
-                      ],
-                      if (entry.isAddendum) ...[
-                        const SizedBox(width: 6),
-                        Icon(
-                          LucideIcons.cornerDownRight,
-                          size: 12,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                      ],
-                      if (entry.version > 1) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.amber, width: 1),
-                          ),
-                          child: Text(
-                            'v${entry.version}',
-                            style: const TextStyle(
-                              color: Colors.amber,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Icon(
-                            LucideIcons.clock,
-                            size: 13,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            DateFormat(
-                              'MMM dd, yyyy • HH:mm',
-                            ).format(entry.createdAt),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? Colors.grey[300]
-                                  : const Color(0xFF475569),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (entry.version > 1)
-                        IconButton(
-                          icon: const Icon(LucideIcons.history, size: 16),
-                          tooltip: 'View Audit History (v${entry.version})',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () {
-                            ClinicalEntryHistoryDialog.show(
-                              context: context,
-                              entry: entry,
-                            );
-                          },
-                        ),
-                      // Signing, appending and withdrawing all live in the
-                      // composer, for every note type. Offered whatever the
-                      // note's status: a signed note is where an addendum
-                      // starts, and a retracted one still wants reading.
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF0D9488,
-                          ).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: IconButton(
-                          key: const Key('entry-open-composer'),
-                          icon: const Icon(
-                            LucideIcons.penLine,
-                            size: 16,
-                            color: Color(0xFF0D9488),
-                          ),
-                          tooltip: entry.status.isEditable
-                              ? 'Review & sign (SmartTools)'
-                              : 'Review, add an addendum (SmartTools)',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => ClinicalNoteComposerSheet.show(
-                            context: context,
-                            note: entry,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // MINIMAL CARD BODY
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // AUTHOR & ROLE DETAILS
-                      Row(
-                        children: [
-                          Icon(
-                            LucideIcons.userCheck,
-                            size: 14,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${entry.authorName} (${entry.authorRole})'
-                              '${entry.authorDepartment != null ? " • ${entry.authorDepartment}" : ""}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      // MINIMAL SUMMARY PREVIEW
-                      _buildEntryCardMinimalSummary(context, entry, isDark),
-
-                      const SizedBox(height: 10),
-
-                      // TAP FOR DETAILS INDICATOR
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            'Tap for full details',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: entry.type.color,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(
-                            LucideIcons.chevronRight,
-                            size: 14,
-                            color: entry.type.color,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -363,7 +233,9 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
             e.key != 'document' &&
             e.value is String &&
             (e.value as String).trim().isNotEmpty) {
-          buf.writeln('## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n');
+          buf.writeln(
+            '## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n',
+          );
         }
       }
       final res = buf.toString().trim();
@@ -379,11 +251,16 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
       if (np.interventions.trim().isNotEmpty) {
         buf.writeln('## Care & Interventions\n${np.interventions.trim()}\n');
       }
-      if (np.vitalSignsSummary != null && np.vitalSignsSummary!.trim().isNotEmpty) {
-        buf.writeln('## Vitals & I/O Summary\n${np.vitalSignsSummary!.trim()}\n');
+      if (np.vitalSignsSummary != null &&
+          np.vitalSignsSummary!.trim().isNotEmpty) {
+        buf.writeln(
+          '## Vitals & I/O Summary\n${np.vitalSignsSummary!.trim()}\n',
+        );
       }
       if (np.nursingPlanHandover.trim().isNotEmpty) {
-        buf.writeln('## Shift Handover & Plan\n${np.nursingPlanHandover.trim()}\n');
+        buf.writeln(
+          '## Shift Handover & Plan\n${np.nursingPlanHandover.trim()}\n',
+        );
       }
       for (final e in entry.payload.entries) {
         if (e.key != 'nursingAssessment' &&
@@ -395,7 +272,9 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
             e.key != 'document' &&
             e.value is String &&
             (e.value as String).trim().isNotEmpty) {
-          buf.writeln('## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n');
+          buf.writeln(
+            '## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n',
+          );
         }
       }
       final res = buf.toString().trim();
@@ -406,7 +285,9 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
       if (c == null) return null;
       final buf = StringBuffer();
       if (c.reasonForConsultation.trim().isNotEmpty) {
-        buf.writeln('## Reason for Consultation\n${c.reasonForConsultation.trim()}\n');
+        buf.writeln(
+          '## Reason for Consultation\n${c.reasonForConsultation.trim()}\n',
+        );
       }
       if (c.assessment != null && c.assessment!.trim().isNotEmpty) {
         buf.writeln('## Specialist Assessment\n${c.assessment!.trim()}\n');
@@ -424,7 +305,9 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
             e.key != 'document' &&
             e.value is String &&
             (e.value as String).trim().isNotEmpty) {
-          buf.writeln('## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n');
+          buf.writeln(
+            '## ${ClinicalEntry.titleFromKey(e.key)}\n${(e.value as String).trim()}\n',
+          );
         }
       }
       final res = buf.toString().trim();
@@ -444,9 +327,12 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
         buf.writeln('## History of Present Illness (HPI)\n${ia.hpi.trim()}\n');
       }
       if (ia.pastMedicalHistory.trim().isNotEmpty) {
-        buf.writeln('## Past Medical/Surgical History\n${ia.pastMedicalHistory.trim()}\n');
+        buf.writeln(
+          '## Past Medical/Surgical History\n${ia.pastMedicalHistory.trim()}\n',
+        );
       }
-      if (ia.initialImpression != null && ia.initialImpression!.trim().isNotEmpty) {
+      if (ia.initialImpression != null &&
+          ia.initialImpression!.trim().isNotEmpty) {
         buf.writeln('## Initial Impression\n${ia.initialImpression!.trim()}\n');
       }
       final res = buf.toString().trim();
@@ -463,15 +349,21 @@ String? getEffectiveClinicalDocument(ClinicalEntry entry) {
         buf.writeln('## History of Present Illness (HPI)\n${hx.hpi.trim()}\n');
       }
       if (hx.pastMedicalHistory.trim().isNotEmpty) {
-        buf.writeln('## Past Medical/Surgical History\n${hx.pastMedicalHistory.trim()}\n');
+        buf.writeln(
+          '## Past Medical/Surgical History\n${hx.pastMedicalHistory.trim()}\n',
+        );
       }
-      if (hx.familySocialHistory != null && hx.familySocialHistory!.trim().isNotEmpty) {
-        buf.writeln('## Family & Social History\n${hx.familySocialHistory!.trim()}\n');
+      if (hx.familySocialHistory != null &&
+          hx.familySocialHistory!.trim().isNotEmpty) {
+        buf.writeln(
+          '## Family & Social History\n${hx.familySocialHistory!.trim()}\n',
+        );
       }
       if (hx.rosNarrative != null && hx.rosNarrative!.trim().isNotEmpty) {
         buf.writeln('## Review of Systems (ROS)\n${hx.rosNarrative!.trim()}\n');
       }
-      if (hx.assessmentAndPlan != null && hx.assessmentAndPlan!.trim().isNotEmpty) {
+      if (hx.assessmentAndPlan != null &&
+          hx.assessmentAndPlan!.trim().isNotEmpty) {
         buf.writeln('## Assessment & Plan\n${hx.assessmentAndPlan!.trim()}\n');
       }
       final res = buf.toString().trim();
@@ -514,8 +406,8 @@ String extractSnippetFromDocument(String doc) {
 Widget _buildEntryCardMinimalSummary(
   BuildContext context,
   ClinicalEntry entry,
-  bool isDark,
 ) {
+  final colors = context.colors;
   String summaryText = '';
   Widget? extraBadge;
 
@@ -528,20 +420,9 @@ Widget _buildEntryCardMinimalSummary(
             : data.hpi;
         if (data.initialImpression != null &&
             data.initialImpression!.isNotEmpty) {
-          extraBadge = Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              'Impression: ${data.initialImpression}',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF6366F1),
-              ),
-            ),
+          extraBadge = AppBadge(
+            label: 'Impression: ${data.initialImpression}',
+            color: AppPalette.indigo500,
           );
         }
       }
@@ -554,20 +435,9 @@ Widget _buildEntryCardMinimalSummary(
             ? data.chiefComplaint
             : data.hpi;
         if (data.physicalExam.systemExam.isNotEmpty) {
-          extraBadge = Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppTheme.action.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              '${data.physicalExam.systemExam.length} Systems Examined',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.action,
-              ),
-            ),
+          extraBadge = AppBadge(
+            label: '${data.physicalExam.systemExam.length} Systems Examined',
+            color: colors.accent,
           );
         }
       }
@@ -579,20 +449,9 @@ Widget _buildEntryCardMinimalSummary(
         final icd = data.icd10Code;
         summaryText =
             '${data.diagnosisName}${(icd != null && icd.isNotEmpty) ? ' ($icd)' : ''}';
-        extraBadge = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: data.status.color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            '${data.priority.displayName} • ${data.status.displayName}',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: data.status.color,
-            ),
-          ),
+        extraBadge = AppBadge(
+          label: '${data.priority.displayName} • ${data.status.displayName}',
+          color: data.status.color,
         );
       }
       break;
@@ -602,20 +461,9 @@ Widget _buildEntryCardMinimalSummary(
       if (data != null) {
         summaryText =
             'Specialty: ${data.specialty} — ${data.reasonForConsultation}';
-        extraBadge = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: data.status.color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            data.status.displayName,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: data.status.color,
-            ),
-          ),
+        extraBadge = AppBadge(
+          label: data.status.displayName,
+          color: data.status.color,
         );
       }
       break;
@@ -654,20 +502,9 @@ Widget _buildEntryCardMinimalSummary(
             : (data.subjective.isNotEmpty ? data.subjective : data.plan);
         if (data.patientCondition != null &&
             data.patientCondition!.isNotEmpty) {
-          extraBadge = Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              'Condition: ${data.patientCondition}',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF3B82F6),
-              ),
-            ),
+          extraBadge = AppBadge(
+            label: 'Condition: ${data.patientCondition}',
+            color: const Color(0xFF3B82F6),
           );
         }
       }
@@ -680,20 +517,9 @@ Widget _buildEntryCardMinimalSummary(
             ? data.nursingAssessment
             : data.interventions;
         if (data.shift.isNotEmpty) {
-          extraBadge = Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEC4899).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              'Shift: ${data.shift}',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFFEC4899),
-              ),
-            ),
+          extraBadge = AppBadge(
+            label: 'Shift: ${data.shift}',
+            color: AppPalette.pink500,
           );
         }
       }
@@ -718,36 +544,30 @@ Widget _buildEntryCardMinimalSummary(
     summaryText = 'Clinical entry logged';
   }
 
-  return Container(
+  return SizedBox(
     width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: isDark
-          ? const Color(0xFF0F172A).withValues(alpha: 0.6)
-          : const Color(0xFFF8FAFC),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(
-        color: isDark
-            ? const Color(0xFF334155).withValues(alpha: 0.5)
-            : const Color(0xFFE2E8F0),
+    child: AppInset(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.smPlus,
       ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (extraBadge != null) ...[extraBadge, const SizedBox(height: 6)],
-        if (summaryText.isNotEmpty)
-          Text(
-            summaryText,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.35,
-              color: isDark ? Colors.grey[300] : const Color(0xFF334155),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (extraBadge != null) ...[
+            extraBadge,
+            const SizedBox(height: AppSpacing.xsPlus),
+          ],
+          // A preview: two lines, with the whole note a tap away.
+          if (summaryText.isNotEmpty)
+            Text(
+              summaryText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.body.copyWith(height: 1.35),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -767,20 +587,17 @@ void showEncounterClinicalEntryDetailSheet(
     backgroundColor: Colors.transparent,
     useSafeArea: true,
     builder: (ctx) {
+      final colors = ctx.colors;
       return Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(ctx).size.height * 0.88,
         ),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 20,
-              offset: const Offset(0, -4),
-            ),
-          ],
+          color: colors.card,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.dialog),
+          ),
+          boxShadow: AppShadows.card(colors),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -789,45 +606,39 @@ void showEncounterClinicalEntryDetailSheet(
             // Drag handle pill
             Center(
               child: Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                margin: const EdgeInsets.only(
+                  top: AppSpacing.md,
+                  bottom: AppSpacing.sm,
+                ),
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF475569)
-                      : const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
+                  color: colors.borderStrong,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(AppRadius.pill),
+                  ),
                 ),
               ),
             ),
 
             // Header Section
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lgPlus,
+                vertical: AppSpacing.md,
+              ),
               decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: isDark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFE2E8F0),
-                  ),
-                ),
+                border: Border(bottom: BorderSide(color: colors.border)),
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: entry.type.color.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      entry.type.icon,
-                      size: 22,
-                      color: entry.type.color,
-                    ),
+                  AppIconTile(
+                    icon: entry.type.icon,
+                    color: entry.type.color,
+                    size: AppIconTileSize.large,
+                    circle: true,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -837,46 +648,25 @@ void showEncounterClinicalEntryDetailSheet(
                             Flexible(
                               child: Text(
                                 noteTitleOf(entry),
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark
-                                      ? Colors.white
-                                      : const Color(0xFF0F172A),
-                                ),
+                                style: ctx.text.dialogTitle,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (entry.version > 1) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.amber.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.amber),
-                                ),
-                                child: Text(
-                                  'v${entry.version}',
-                                  style: const TextStyle(
-                                    color: Colors.amber,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                              const SizedBox(width: AppSpacing.sm),
+                              AppBadge(
+                                label: 'v${entry.version}',
+                                color: colors.warning,
+                                outlined: true,
                               ),
                             ],
                           ],
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: AppSpacing.xxs),
                         Text(
                           '${entry.authorName} (${entry.authorRole}) • ${DateFormat("MMM dd, yyyy • HH:mm").format(entry.createdAt)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          style: ctx.text.bodySmall.copyWith(
+                            color: colors.textMuted,
                           ),
                         ),
                       ],
@@ -884,7 +674,10 @@ void showEncounterClinicalEntryDetailSheet(
                   ),
                   if (entry.version > 1)
                     IconButton(
-                      icon: const Icon(LucideIcons.history, size: 20),
+                      icon: const Icon(
+                        LucideIcons.history,
+                        size: AppDimensions.iconLg,
+                      ),
                       tooltip: 'View Audit History (v${entry.version})',
                       onPressed: () {
                         ClinicalEntryHistoryDialog.show(
@@ -895,7 +688,10 @@ void showEncounterClinicalEntryDetailSheet(
                     ),
                   IconButton(
                     key: const Key('entry-detail-open-composer'),
-                    icon: const Icon(LucideIcons.penLine, size: 20),
+                    icon: const Icon(
+                      LucideIcons.penLine,
+                      size: AppDimensions.iconLg,
+                    ),
                     tooltip: entry.status.isEditable
                         ? 'Review & sign'
                         : 'Review, add an addendum',
@@ -908,7 +704,7 @@ void showEncounterClinicalEntryDetailSheet(
                     },
                   ),
                   IconButton(
-                    icon: const Icon(LucideIcons.x, size: 20),
+                    icon: const Icon(LucideIcons.x, size: AppDimensions.iconLg),
                     tooltip: 'Close',
                     onPressed: () => Navigator.pop(ctx),
                   ),
@@ -919,7 +715,7 @@ void showEncounterClinicalEntryDetailSheet(
             // Body Content (Scrollable full details)
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(AppSpacing.lgPlus),
                 child: buildClinicalEntryCardBodyContent(
                   context,
                   patient,
@@ -941,32 +737,46 @@ void showEncounterClinicalEntryDetailSheet(
 /// editor and with print: a table typed as pipes must read as a grid here too,
 /// or the note means one thing while it is being written and another when
 /// somebody acts on it.
-Widget _narrative(
-  String text, {
-  double fontSize = 13,
-  FontWeight? fontWeight,
-  double? height,
-  Color? color,
-}) {
+Widget _narrative(String text, {double? height}) {
   if (text.trim().isEmpty) return const SizedBox.shrink();
   return ClinicalMarkdownView(
     source: text,
-    baseStyle: TextStyle(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      height: height,
-      color: color,
+    baseStyle: AppTypography.tableCell.copyWith(height: height),
+  );
+}
+
+/// The patient's allergies, at the top of a note that examined them.
+Widget _allergyBanner(BuildContext context, Patient patient) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: AppBadge(
+      label: 'Allergies: ${patient.allergiesDisplay}',
+      color: context.colors.danger,
+      icon: LucideIcons.shieldAlert,
+      outlined: true,
     ),
   );
 }
+
+/// A pill in a note's body: its status, its shift, its category.
+Widget _bodyPill(String label, Color hue) =>
+    AppBadge(label: label, color: hue, outlined: true);
 
 Widget buildClinicalEntryCardBodyContent(
   BuildContext context,
   Patient patient,
   ClinicalEntry entry,
+  // Kept for the callers; the body reads its colours from the theme.
   bool isDark,
 ) {
+  final colors = context.colors;
   final doc = getEffectiveClinicalDocument(entry);
+  // A group's name inside a note: "Medication Orders:", "Procedures:".
+  final groupLabel = context.text.label.copyWith(
+    fontWeight: FontWeight.bold,
+    color: colors.textSecondary,
+  );
+  final line = context.text.body;
 
   switch (entry.type) {
     case ClinicalEntryType.initialAssessment:
@@ -975,40 +785,14 @@ Widget buildClinicalEntryCardBodyContent(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (patient.hasKnownAllergies) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(LucideIcons.shieldAlert, size: 14, color: Colors.redAccent),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Allergies: ${patient.allergiesDisplay}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.redAccent,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (doc != null && doc.trim().isNotEmpty)
-            _narrative(doc, fontSize: 13),
+          if (patient.hasKnownAllergies) _allergyBanner(context, patient),
+          if (doc != null && doc.trim().isNotEmpty) _narrative(doc),
           if (data != null &&
               (data.physicalExam.generalAppearance.isNotEmpty ||
                   data.physicalExam.systemExam.isNotEmpty ||
                   data.physicalExam.vitalsReference != null)) ...[
-            const SizedBox(height: 12),
-            _buildPhysicalExamSection(data.physicalExam, isDark),
+            const SizedBox(height: AppSpacing.md),
+            _buildPhysicalExamSection(context, data.physicalExam),
           ],
         ],
       );
@@ -1019,44 +803,18 @@ Widget buildClinicalEntryCardBodyContent(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (patient.hasKnownAllergies) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(LucideIcons.shieldAlert, size: 14, color: Colors.redAccent),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Allergies: ${patient.allergiesDisplay}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.redAccent,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (doc != null && doc.trim().isNotEmpty)
-            _narrative(doc, fontSize: 13),
+          if (patient.hasKnownAllergies) _allergyBanner(context, patient),
+          if (doc != null && doc.trim().isNotEmpty) _narrative(doc),
           if (data != null &&
               (data.physicalExam.generalAppearance.isNotEmpty ||
                   data.physicalExam.systemExam.isNotEmpty ||
                   data.physicalExam.vitalsReference != null)) ...[
-            const SizedBox(height: 12),
-            _buildPhysicalExamSection(data.physicalExam, isDark),
+            const SizedBox(height: AppSpacing.md),
+            _buildPhysicalExamSection(context, data.physicalExam),
           ],
           if (data != null && data.linkedDiagnosisIds.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _buildLinkedDiagnosesSection(context, data.linkedDiagnosisIds, isDark),
+            const SizedBox(height: AppSpacing.md),
+            _buildLinkedDiagnosesSection(context, data.linkedDiagnosisIds),
           ],
         ],
       );
@@ -1072,44 +830,21 @@ Widget buildClinicalEntryCardBodyContent(
               Expanded(
                 child: Text(
                   '${data.diagnosisName} ${data.icd10Code != null ? "(${data.icd10Code})" : ""}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: context.text.sectionTitle,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: data.status.color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: data.status.color),
-                ),
-                child: Text(
-                  data.status.displayName,
-                  style: TextStyle(
-                    color: data.status.color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
+              const SizedBox(width: AppSpacing.sm),
+              _bodyPill(data.status.displayName, data.status.color),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             'Priority: ${data.priority.displayName}',
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-            ),
+            style: context.text.bodySmall.copyWith(color: colors.textMuted),
           ),
           if (data.notes != null && data.notes!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('Notes: ${data.notes}', style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: AppSpacing.xsPlus),
+            Text('Notes: ${data.notes}', style: line),
           ],
         ],
       );
@@ -1122,46 +857,28 @@ Widget buildClinicalEntryCardBodyContent(
         children: [
           Row(
             children: [
-              Text(
-                '${data?.specialty ?? "Clinical"} Consultation',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  '${data?.specialty ?? "Clinical"} Consultation',
+                  style: context.text.sectionTitle,
                 ),
               ),
-              const Spacer(),
-              if (data != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: data.status.color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: data.status.color),
-                  ),
-                  child: Text(
-                    data.status.displayName,
-                    style: TextStyle(
-                      color: data.status.color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
+              if (data != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                _bodyPill(data.status.displayName, data.status.color),
+              ],
             ],
           ),
-          if (data?.consultantName != null && data!.consultantName.isNotEmpty) ...[
-            const SizedBox(height: 4),
+          if (data?.consultantName != null &&
+              data!.consultantName.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
             Text(
               'Consultant: ${data.consultantName}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: line.copyWith(fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 8),
-          if (doc != null && doc.trim().isNotEmpty)
-            _narrative(doc, fontSize: 13),
+          const SizedBox(height: AppSpacing.sm),
+          if (doc != null && doc.trim().isNotEmpty) _narrative(doc),
         ],
       );
 
@@ -1172,86 +889,61 @@ Widget buildClinicalEntryCardBodyContent(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (data.medications.isNotEmpty) ...[
-            Text(
-              'Medication Orders:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.grey[400] : Colors.grey[700],
-              ),
-            ),
-            const SizedBox(height: 4),
+            Text('Medication Orders:', style: groupLabel),
+            const SizedBox(height: AppSpacing.xs),
             ...data.medications.map(
               (m) => Text(
                 '• ${m.drug} ${m.dose} ${m.route} ${m.frequency} x ${m.duration}',
-                style: const TextStyle(fontSize: 13),
+                style: line,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
           ],
           if (data.investigations.labOrders.isNotEmpty ||
               data.investigations.imagingOrders.isNotEmpty) ...[
-            Text(
-              'Investigations:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.grey[400] : Colors.grey[700],
-              ),
-            ),
+            Text('Investigations:', style: groupLabel),
             if (data.investigations.labOrders.isNotEmpty)
               Text(
                 '• Labs: ${data.investigations.labOrders.join(", ")}',
-                style: const TextStyle(fontSize: 13),
+                style: line,
               ),
             if (data.investigations.imagingOrders.isNotEmpty)
               Text(
                 '• Imaging: ${data.investigations.imagingOrders.join(", ")}',
-                style: const TextStyle(fontSize: 13),
+                style: line,
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
           ],
           if (data.procedures.surgicalProcedures.isNotEmpty ||
               data.procedures.bedsideProcedures.isNotEmpty) ...[
-            Text(
-              'Procedures:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.grey[400] : Colors.grey[700],
-              ),
-            ),
+            Text('Procedures:', style: groupLabel),
             if (data.procedures.surgicalProcedures.isNotEmpty)
               Text(
                 '• Surgical: ${data.procedures.surgicalProcedures.join(", ")}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: line.copyWith(fontWeight: FontWeight.bold),
               ),
             if (data.procedures.bedsideProcedures.isNotEmpty)
               Text(
                 '• Bedside: ${data.procedures.bedsideProcedures.join(", ")}',
-                style: const TextStyle(fontSize: 13),
+                style: line,
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
           ],
           if (data.nursingInstructions != null &&
               data.nursingInstructions!.isNotEmpty) ...[
             Text(
               'Nursing Instructions: ${data.nursingInstructions}',
-              style: const TextStyle(fontSize: 13),
+              style: line,
             ),
           ],
           if (data.admissionDispositionPlan != null &&
               data.admissionDispositionPlan!.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               'Disposition Plan: ${data.admissionDispositionPlan}',
-              style: const TextStyle(
-                fontSize: 13,
+              style: line.copyWith(
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF0D9488),
+                color: colors.accent,
               ),
             ),
           ],
@@ -1266,41 +958,18 @@ Widget buildClinicalEntryCardBodyContent(
         children: [
           if (data?.patientCondition != null &&
               data!.patientCondition!.isNotEmpty) ...[
-            Row(
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(
-                  'Overall Status: ',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[400] : Colors.grey[700],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF3B82F6)),
-                  ),
-                  child: Text(
-                    data.patientCondition!,
-                    style: const TextStyle(
-                      color: Color(0xFF3B82F6),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
+                Text('Overall Status: ', style: groupLabel),
+                _bodyPill(data.patientCondition!, const Color(0xFF3B82F6)),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
           ],
-          if (doc != null && doc.trim().isNotEmpty)
-            _narrative(doc, fontSize: 13),
+          if (doc != null && doc.trim().isNotEmpty) _narrative(doc),
         ],
       );
 
@@ -1310,46 +979,23 @@ Widget buildClinicalEntryCardBodyContent(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (data?.shift != null && data!.shift.isNotEmpty) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEC4899).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFEC4899)),
-                  ),
-                  child: Text(
-                    data.shift,
-                    style: const TextStyle(
-                      color: Color(0xFFEC4899),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
+              if (data?.shift != null && data!.shift.isNotEmpty)
+                _bodyPill(data.shift, AppPalette.pink500),
               if (data?.patientCondition != null &&
-                  data!.patientCondition!.isNotEmpty) ...[
-                const SizedBox(width: 8),
+                  data!.patientCondition!.isNotEmpty)
                 Text(
                   'Condition: ${data.patientCondition}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.grey[300] : Colors.grey[800],
-                  ),
+                  style: groupLabel.copyWith(color: colors.textBody),
                 ),
-              ],
             ],
           ),
-          const SizedBox(height: 8),
-          if (doc != null && doc.trim().isNotEmpty)
-            _narrative(doc, fontSize: 13),
+          const SizedBox(height: AppSpacing.sm),
+          if (doc != null && doc.trim().isNotEmpty) _narrative(doc),
         ],
       );
 
@@ -1360,88 +1006,63 @@ Widget buildClinicalEntryCardBodyContent(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (data?.category != null && data!.category!.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF59E0B)),
-              ),
-              child: Text(
-                data.category!,
-                style: const TextStyle(
-                  color: Color(0xFFF59E0B),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
+            _bodyPill(data.category!, colors.warning),
+            const SizedBox(height: AppSpacing.sm),
           ],
           if (doc != null && doc.trim().isNotEmpty)
             _narrative(doc, height: 1.4),
           if (data != null && data.attachments.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _buildAttachmentsSection(context, data.attachments, isDark),
+            const SizedBox(height: AppSpacing.md),
+            _buildAttachmentsSection(context, data.attachments),
           ],
         ],
       );
   }
 }
 
-Widget _buildPhysicalExamSection(PhysicalExamData exam, bool isDark) {
-  return Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-      ),
-    ),
+Widget _buildPhysicalExamSection(BuildContext context, PhysicalExamData exam) {
+  final colors = context.colors;
+  final line = context.text.body;
+  return AppInset(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Icon(LucideIcons.stethoscope, size: 14, color: Color(0xFFD97706)),
-            const SizedBox(width: 6),
-            Text(
-              'Physical Examination Findings',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.grey[300] : Colors.grey[800],
+            const Icon(
+              LucideIcons.stethoscope,
+              size: AppDimensions.iconXs,
+              color: AppPalette.amber600,
+            ),
+            const SizedBox(width: AppSpacing.xsPlus),
+            Flexible(
+              child: Text(
+                'Physical Examination Findings',
+                style: context.text.label.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colors.textBody,
+                ),
               ),
             ),
           ],
         ),
         if (exam.generalAppearance.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            '• General: ${exam.generalAppearance}',
-            style: const TextStyle(fontSize: 13),
-          ),
+          const SizedBox(height: AppSpacing.xsPlus),
+          Text('• General: ${exam.generalAppearance}', style: line),
         ],
         if (exam.vitalsReference != null) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             '• Vitals Ref: ${exam.vitalsReference}',
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-            ),
+            style: context.text.bodySmall.copyWith(color: colors.textMuted),
           ),
         ],
         if (exam.systemExam.isNotEmpty) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xsPlus),
           ...exam.systemExam.entries.map(
             (e) => Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(
-                '• ${e.key}: ${e.value}',
-                style: const TextStyle(fontSize: 12.5),
-              ),
+              padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
+              child: Text('• ${e.key}: ${e.value}', style: line),
             ),
           ),
         ],
@@ -1453,20 +1074,18 @@ Widget _buildPhysicalExamSection(PhysicalExamData exam, bool isDark) {
 Widget _buildLinkedDiagnosesSection(
   BuildContext context,
   List<String> linkedDiagnosisIds,
-  bool isDark,
 ) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
         'Linked Diagnoses:',
-        style: TextStyle(
-          fontSize: 12,
+        style: context.text.label.copyWith(
           fontWeight: FontWeight.bold,
-          color: isDark ? Colors.grey[400] : Colors.grey[700],
+          color: context.colors.textSecondary,
         ),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: AppSpacing.xsPlus),
       ...linkedDiagnosisIds.map((diagId) {
         final dxEntry = PatientScope.sessionOrFocused(context)
             .selectedEncounterClinicalEntries
@@ -1474,39 +1093,26 @@ Widget _buildLinkedDiagnosesSection(
         final dx = dxEntry?.diagnosis;
         if (dx == null) return const SizedBox.shrink();
         return Container(
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: AppSpacing.xsPlus),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.smPlus,
+            vertical: AppSpacing.sm,
+          ),
           decoration: BoxDecoration(
-            color: dx.status.color.withValues(alpha: isDark ? 0.12 : 0.08),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: dx.status.color.withValues(alpha: 0.4)),
+            color: AppColors.tint(dx.status.color),
+            borderRadius: AppRadius.buttonAll,
+            border: Border.all(color: AppColors.tintBorder(dx.status.color)),
           ),
           child: Row(
             children: [
               Expanded(
                 child: Text(
                   '${dx.diagnosisName}${dx.icd10Code != null ? " (${dx.icd10Code})" : ""}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
+                  style: context.text.cardTitle,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: dx.status.color.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  dx.status.displayName,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: dx.status.color,
-                  ),
-                ),
-              ),
+              const SizedBox(width: AppSpacing.sm),
+              AppBadge(label: dx.status.displayName, color: dx.status.color),
             ],
           ),
         );
@@ -1518,72 +1124,78 @@ Widget _buildLinkedDiagnosesSection(
 Widget _buildAttachmentsSection(
   BuildContext context,
   List<String> attachments,
-  bool isDark,
 ) {
+  final colors = context.colors;
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const Divider(height: 1),
-      const SizedBox(height: 10),
+      const SizedBox(height: AppSpacing.smPlus),
       Row(
         children: [
           Icon(
             LucideIcons.paperclip,
-            size: 14,
-            color: isDark ? Colors.grey[400] : Colors.grey[600],
+            size: AppDimensions.iconXs,
+            color: colors.textMuted,
           ),
-          const SizedBox(width: 6),
-          Text(
-            'Attachments (${attachments.length}):',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.grey[400] : Colors.grey[700],
+          const SizedBox(width: AppSpacing.xsPlus),
+          Flexible(
+            child: Text(
+              'Attachments (${attachments.length}):',
+              style: context.text.label.copyWith(
+                fontWeight: FontWeight.bold,
+                color: colors.textSecondary,
+              ),
             ),
           ),
         ],
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: AppSpacing.sm),
       Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
         children: attachments.map((attUrl) {
           final fileName = AttachmentSection.getFileNameFromUrl(attUrl);
           final isPdf = AttachmentSection.isPdfUrl(attUrl);
           return InkWell(
             onTap: () => AttachmentSection.showPreview(context, attUrl),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: AppRadius.buttonAll,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.smPlus,
+                vertical: AppSpacing.xsPlus,
+              ),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                ),
+                color: colors.fill,
+                borderRadius: AppRadius.buttonAll,
+                border: Border.all(color: colors.borderStrong),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     isPdf ? LucideIcons.fileText : LucideIcons.image,
-                    size: 14,
-                    color: isPdf ? Colors.redAccent : Colors.blueAccent,
+                    size: AppDimensions.iconXs,
+                    color: isPdf ? colors.danger : colors.info,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppSpacing.xsPlus),
+                  // A file name may give way: the file opens on a tap.
                   Flexible(
                     child: Text(
                       fileName,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.grey[300] : const Color(0xFF334155),
+                      style: context.text.bodySmall.copyWith(
+                        color: colors.textBody,
                         fontWeight: FontWeight.w500,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  const Icon(LucideIcons.eye, size: 12, color: Colors.grey),
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(
+                    LucideIcons.eye,
+                    size: AppDimensions.iconXs,
+                    color: colors.textMuted,
+                  ),
                 ],
               ),
             ),
@@ -1593,5 +1205,3 @@ Widget _buildAttachmentsSection(
     ],
   );
 }
-
-// --- DETAILED LAB TIMELINE CARD ---

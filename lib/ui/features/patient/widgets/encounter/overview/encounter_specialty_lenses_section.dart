@@ -6,6 +6,7 @@ import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/clinical_module.dart';
 import '../../../controllers/patient_controller.dart';
+import '../../../../../design_system/design_system.dart';
 
 /// A card per clinical module attached to this chart - burns, maternity,
 /// trauma - each one a door to the tab that module brought with it.
@@ -23,113 +24,90 @@ Widget buildEncounterSpecialtyLensesSection(
   final modules = patientCtrl.modulesFor(encounter, patient);
   if (modules.isEmpty) return const SizedBox.shrink();
 
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
 
-  return Container(
+  return SizedBox(
     width: double.infinity,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+    child: AppCard(
+      padding: const EdgeInsets.all(AppSpacing.mdPlus),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppSectionHeader(
+            icon: LucideIcons.sparkles,
+            title: 'Active Specialty Care Modules',
+            color: colors.accent,
+            tintTitle: false,
+            trailing: AppBadge(
+              label: '${modules.length} Active',
+              color: colors.accent,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.smPlus,
+            children: modules.map((mod) {
+              return _buildModuleLensCard(context, mod, onGoToTab);
+            }).toList(),
+          ),
+        ],
       ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(LucideIcons.sparkles, size: 16, color: Color(0xFF0D9488)),
-            const SizedBox(width: 8),
-            const Text(
-              'Active Specialty Care Modules',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D9488).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${modules.length} Active',
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0D9488),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          children: modules.map((mod) {
-            return _buildModuleLensCard(mod, isDark, onGoToTab);
-          }).toList(),
-        ),
-      ],
     ),
   );
 }
 
-Widget _buildModuleLensCard(ClinicalModule mod, bool isDark,
-    void Function(EncounterTab) onGoToTab) {
+Widget _buildModuleLensCard(
+  BuildContext context,
+  ClinicalModule mod,
+  void Function(EncounterTab) onGoToTab,
+) {
   final def = mod.definition;
+  // The module's own hue says which module it is. A fixed width: the lens
+  // cards sit in a Wrap, and the overview's column minimums assume 280.
   return Container(
     width: 280,
-    padding: const EdgeInsets.all(12),
+    padding: AppInsets.cardDense,
     decoration: BoxDecoration(
-      color: def.accent.withValues(alpha: isDark ? 0.12 : 0.05),
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: def.accent.withValues(alpha: 0.25)),
+      color: AppColors.tint(def.accent),
+      borderRadius: AppRadius.buttonAll,
+      border: Border.all(color: AppColors.tintBorder(def.accent)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(def.icon, size: 16, color: def.accent),
-            const SizedBox(width: 6),
+            Icon(def.icon, size: AppDimensions.iconSm, color: def.accent),
+            const SizedBox(width: AppSpacing.xsPlus),
             Expanded(
               child: Text(
                 def.displayName,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: def.accent,
-                ),
-                overflow: TextOverflow.ellipsis,
+                style: AppTypography.cardTitle.copyWith(color: def.accent),
               ),
             ),
             if (def.tab != null)
               TextButton(
                 key: ValueKey('open-${mod.wire}-tab-btn'),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: def.accent,
+                style: AppButtonStyles.dense().merge(
+                  TextButton.styleFrom(foregroundColor: def.accent),
                 ),
                 onPressed: () => onGoToTab(def.tab!),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Open Tab', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    SizedBox(width: 2),
-                    Icon(LucideIcons.arrowRight, size: 12),
+                    Text('Open Tab'),
+                    SizedBox(width: AppSpacing.xxs),
+                    Icon(LucideIcons.arrowRight, size: AppDimensions.iconXs),
                   ],
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           def.description,
-          style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[300] : Colors.grey[700]),
+          style: context.text.caption.copyWith(color: context.colors.textBody),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),

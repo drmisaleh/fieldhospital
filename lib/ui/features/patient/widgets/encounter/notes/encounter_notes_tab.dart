@@ -11,7 +11,6 @@ import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/clinical_entry.dart';
 import '../../../../../../data/models/clinical_authorship.dart';
 import '../../../../auth/controllers/auth_controller.dart';
-import '../../../../common/widgets/app_toast.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
@@ -28,7 +27,7 @@ import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
 import '../timeline/encounter_clinical_entry_card.dart';
-import '../../../../../../app/theme/app_theme.dart';
+import '../../../../../design_system/design_system.dart';
 
 /// Chronological relationship between an encounter and the currently viewed encounter.
 enum EncounterChronology { current, future, previous }
@@ -597,162 +596,69 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     }
   }
 
-  Widget _buildStatusChip(
-    ClinicalEntry entry,
-    bool isDark, {
-    bool isEditing = false,
-  }) {
+  Widget _buildStatusChip(ClinicalEntry entry, {bool isEditing = false}) {
+    final colors = context.colors;
     if (isEditing) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0D9488).withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF0D9488)),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              LucideIcons.penLine,
-              size: 11,
-              color: Color(0xFF0D9488),
-            ),
-            SizedBox(width: 4),
-            Text(
-              'EDITING',
-              style: TextStyle(
-                color: Color(0xFF0D9488),
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ],
-        ),
+      return AppBadge(
+        label: 'EDITING',
+        color: colors.accent,
+        icon: LucideIcons.penLine,
+        outlined: true,
       );
     }
 
-    Color bg;
-    Color fg;
-    String label;
-
-    switch (entry.status) {
-      case ClinicalNoteStatus.draft:
-        bg = const Color(0xFFF59E0B).withValues(alpha: 0.15);
-        fg = const Color(0xFFD97706);
-        label = 'DRAFT';
-        break;
-      case ClinicalNoteStatus.signed:
-        bg = const Color(0xFF10B981).withValues(alpha: 0.15);
-        fg = const Color(0xFF059669);
-        label = 'SIGNED';
-        break;
-      case ClinicalNoteStatus.enteredInError:
-        bg = const Color(0xFFEF4444).withValues(alpha: 0.15);
-        fg = const Color(0xFFDC2626);
-        label = 'RETRACTED';
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: fg.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: fg,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
+    final (Color hue, String label) = switch (entry.status) {
+      ClinicalNoteStatus.draft => (colors.warningStrong, 'DRAFT'),
+      ClinicalNoteStatus.signed => (colors.successStrong, 'SIGNED'),
+      ClinicalNoteStatus.enteredInError => (colors.dangerStrong, 'RETRACTED'),
+    };
+    return AppBadge(label: label, color: hue, outlined: true);
   }
 
-  Widget _buildChronologyBadge(EncounterChronology chronology, bool isDark) {
-    Color bg;
-    Color fg;
-    String label;
+  /// The hue an encounter group is drawn in: the accent for this one, info
+  /// for a later one, muted for an earlier one.
+  Color _chronologyHue(EncounterChronology chronology) {
+    final colors = context.colors;
+    return switch (chronology) {
+      EncounterChronology.current => colors.accent,
+      EncounterChronology.future => colors.info,
+      EncounterChronology.previous => colors.textMuted,
+    };
+  }
 
-    switch (chronology) {
-      case EncounterChronology.current:
-        bg = const Color(0xFF0D9488);
-        fg = Colors.white;
-        label = 'CURRENT';
-        break;
-      case EncounterChronology.future:
-        bg = const Color(0xFF6366F1);
-        fg = Colors.white;
-        label = 'FUTURE';
-        break;
-      case EncounterChronology.previous:
-        bg = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-        fg = isDark ? Colors.grey[300]! : const Color(0xFF475569);
-        label = 'PREVIOUS';
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.5,
-          color: fg,
-        ),
-      ),
-    );
+  Widget _buildChronologyBadge(EncounterChronology chronology) {
+    final label = switch (chronology) {
+      EncounterChronology.current => 'CURRENT',
+      EncounterChronology.future => 'FUTURE',
+      EncounterChronology.previous => 'PREVIOUS',
+    };
+    return AppBadge(label: label, color: _chronologyHue(chronology));
   }
 
   Widget _buildFilterChip(
     String key,
     String label,
-    String activeKey,
-    bool isDark, {
+    String activeKey, {
     Color? activeColor,
   }) {
+    final colors = context.colors;
     final isSelected = activeKey == key;
-    final color = activeColor ?? const Color(0xFF0D9488);
+    final color = activeColor ?? colors.accent;
 
-    return InkWell(
-      onTap: () => _setFilter(key),
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? color
-              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? color
-                : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected
-                ? Colors.white
-                : (isDark ? Colors.grey[300] : const Color(0xFF334155)),
-          ),
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: AppTypography.bodySmall.copyWith(
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+          color: isSelected ? colors.onAccent : colors.textBody,
         ),
       ),
+      selected: isSelected,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      color: AppChip.fill(context, selected: color, unselected: colors.fill),
+      side: BorderSide(color: isSelected ? color : colors.border),
+      onSelected: (_) => _setFilter(key),
     );
   }
 
@@ -919,519 +825,456 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           ? allEntries.where((e) => e.parentNoteId == selectedEntry.id).toList()
           : <ClinicalEntry>[];
 
-      return Container(
+      final colors = context.colors;
+      return SizedBox(
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Column(
-          children: [
-            // UNIFIED CLINICAL TOOLBAR (Filters, Search & Actions in a Single Compact Bar)
-            if (!_isViewingDraft &&
-                MediaQuery.viewInsetsOf(context).bottom == 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: LayoutBuilder(
-                  builder: (context, toolbarConstraints) {
-                    final isNarrowToolbar = toolbarConstraints.maxWidth < 750;
-                    final searchWidget = SizedBox(
-                      width: isNarrowToolbar ? 140 : 180,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: _setSearch,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          // 32px at 100%; taller, not clipped, as the text grows.
-                          isDense: true,
-                          constraints: const BoxConstraints(minHeight: 32),
-                          prefixIconConstraints: _fieldIconBox(context, 32),
-                          suffixIconConstraints: _fieldIconBox(context, 32),
+        child: AppCard(
+          // Inside the border, as the panel always laid its content.
+          padding: const EdgeInsets.all(1),
+          color: colors.inset,
+          child: Column(
+            children: [
+              // UNIFIED CLINICAL TOOLBAR (Filters, Search & Actions in a Single Compact Bar)
+              if (!_isViewingDraft &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.mdPlus,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, toolbarConstraints) {
+                      // Large text needs the room a narrower bar would.
+                      final roomy =
+                          toolbarConstraints.maxWidth /
+                          AppDimensions.textFactor(context);
+                      final isNarrowToolbar = roomy < 750;
+                      final stackSearch = roomy < 420;
+                      final searchWidget = SizedBox(
+                        width: isNarrowToolbar
+                            ? 140
+                            : AppDimensions.scaled(context, 180),
+                        child: AppSearchField(
+                          controller: _searchController,
+                          onChanged: _setSearch,
                           hintText: 'Search notes...',
-                          prefixIcon: const Icon(LucideIcons.search, size: 14),
-                          suffixIcon: query.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(LucideIcons.x, size: 12),
-                                  padding: EdgeInsets.zero,
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _setSearch('');
-                                  },
-                                )
-                              : null,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 0,
-                          ),
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : const Color(0xFFF1F5F9),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(6),
-                            borderSide: BorderSide(
-                              color: isDark
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFCBD5E1),
-                            ),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(6),
-                            borderSide: BorderSide(
-                              color: isDark
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFCBD5E1),
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(6),
-                            borderSide: const BorderSide(
-                              color: Color(0xFF0D9488),
-                            ),
-                          ),
                         ),
-                      ),
-                    );
+                      );
 
-                    final filterChipsWidget = SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                      final filterChipsWidget = Wrap(
+                        spacing: AppSpacing.xsPlus,
+                        runSpacing: AppSpacing.xsPlus,
                         children: [
                           _buildFilterChip(
                             'all',
                             'All (${notes.length})',
                             activeFilter,
-                            isDark,
                           ),
-                          const SizedBox(width: 6),
                           _buildFilterChip(
                             'progress',
                             'Medical ($progressCount)',
                             activeFilter,
-                            isDark,
                             activeColor: AppTheme.actionBright,
                           ),
-                          const SizedBox(width: 6),
                           _buildFilterChip(
                             'nurse',
                             'Nursing ($nurseCount)',
                             activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFFEC4899),
+                            activeColor: ClinicalEntryType.nurseProgress.color,
                           ),
-                          const SizedBox(width: 6),
                           _buildFilterChip(
                             'consult',
                             'Consults ($consultCount)',
                             activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFF0284C7),
+                            activeColor: ClinicalEntryType.consultation.color,
                           ),
-                          const SizedBox(width: 6),
                           _buildFilterChip(
                             'assessment',
                             'Assessments ($assessCount)',
                             activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFF6366F1),
+                            activeColor:
+                                ClinicalEntryType.initialAssessment.color,
                           ),
-                          if (draftsCount > 0) ...[
-                            const SizedBox(width: 6),
+                          if (draftsCount > 0)
                             _buildFilterChip(
                               'drafts',
                               'Drafts ($draftsCount)',
                               activeFilter,
-                              isDark,
-                              activeColor: const Color(0xFFD97706),
+                              activeColor: colors.warningStrong,
                             ),
-                          ],
-                        ],
-                      ),
-                    );
-
-                    final actionsWidget = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Compose Smart Note
-                        FilledButton.icon(
-                          key: const Key('btn-compose-note-workspace'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF0D9488),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          icon: const Icon(LucideIcons.penLine, size: 13),
-                          label: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Compose Note',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              SizedBox(width: 4),
-                              Icon(LucideIcons.sparkles, size: 11),
-                            ],
-                          ),
-                          onPressed: () {
-                            if (!canEdit) {
-                              showEncounterPermissionDenied();
-                              return;
-                            }
-                            _openNewSmartNote(
-                              context,
-                              ClinicalEntryType.clinicalProgress,
-                            );
-                          },
-                        ),
-                        const SizedBox(width: 6),
-
-                        // Generate Document
-                        IconButton(
-                          tooltip: 'Export Document',
-                          icon: const Icon(LucideIcons.fileDown, size: 15),
-                          color: const Color(0xFF6366F1),
-                          style: IconButton.styleFrom(
-                            padding: const EdgeInsets.all(6),
-                            visualDensity: VisualDensity.compact,
-                            side: BorderSide(
-                              color: const Color(
-                                0xFF6366F1,
-                              ).withValues(alpha: 0.4),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                          onPressed: () {
-                            GenerateDocumentDialog.show(
-                              context: context,
-                              encounter: encounter,
-                              patient: patient,
-                              entries: notes,
-                            );
-                          },
-                        ),
-                      ],
-                    );
-
-                    if (isNarrowToolbar) {
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(child: searchWidget),
-                              const SizedBox(width: 8),
-                              actionsWidget,
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          filterChipsWidget,
                         ],
                       );
-                    }
 
-                    return Row(
-                      children: [
-                        Expanded(child: filterChipsWidget),
-                        const SizedBox(width: 10),
-                        searchWidget,
-                        const SizedBox(width: 10),
-                        actionsWidget,
-                      ],
-                    );
-                  },
-                ),
-              ),
-
-            if (!_isViewingDraft &&
-                MediaQuery.viewInsetsOf(context).bottom == 0)
-              const Divider(height: 1),
-
-            // MASTER-DETAIL CONTENT AREA
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 768;
-
-                  // A first note on an encounter with none: the composer must
-                  // show even though there is nothing to list yet.
-                  if (notes.isEmpty && !_isViewingDraft) {
-                    return _buildEmptyState(context, isDark);
-                  }
-
-                  if (isWide) {
-                    final total = constraints.maxWidth;
-                    final split = NotesSplit.fit(total, _draftPaneWidth);
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // LEFT PANE: NOTES LIST
-                        SizedBox(
-                          width: split.list,
-                          child: _buildNotesListPane(
-                            context: context,
-                            groups: encounterGroups,
-                            selectedId: effectiveSelectedId,
-                            isDark: isDark,
-                            searchQuery: query,
-                          ),
-                        ),
-
-                        // DIVIDER: drag to resize the right pane. It is on
-                        // the right, so dragging left widens it.
-                        MouseRegion(
-                          cursor: SystemMouseCursors.resizeLeftRight,
-                          child: GestureDetector(
-                            key: const Key('notes-split-divider'),
-                            behavior: HitTestBehavior.opaque,
-                            dragStartBehavior: DragStartBehavior.down,
-                            onHorizontalDragUpdate: (d) => setState(() {
-                              _draftPaneWidth = split.draft - d.delta.dx;
-                            }),
-                            onHorizontalDragEnd: (_) =>
-                                _commitDraftPaneWidth(total),
-                            child: Container(
-                              width: NotesSplit.dividerWidth,
-                              color: isDark
-                                  ? const Color(0xFF1E293B)
-                                  : const Color(0xFFF1F5F9),
-                              alignment: Alignment.center,
-                              child: Container(
-                                width: 1,
-                                color: isDark
-                                    ? const Color(0xFF334155)
-                                    : const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        // RIGHT PANE: NOTE READER OR DRAFT WORKSPACE
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (workspace.hasDraft)
-                                _buildWorkspaceTabBar(
-                                  context: context,
-                                  selectedEntry: selectedEntry,
-                                  orderedNotes: orderedNotes,
-                                  isDark: isDark,
-                                ),
-                              Expanded(
-                                child: _isViewingDraft
-                                    ? buildDraftComposer(workspace)
-                                    : (selectedEntry != null
-                                          ? _buildNoteReaderPane(
-                                              context: context,
-                                              entry: selectedEntry,
-                                              addenda: addenda,
-                                              isDark: isDark,
-                                            )
-                                          : _buildNoSelectionPlaceholder(
-                                              isDark,
-                                            )),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                  } else {
-                    // MOBILE / NARROW: Stacked view
-                    if (_isViewingDraft) {
-                      return Column(
+                      final actionsWidget = Wrap(
+                        spacing: AppSpacing.xsPlus,
+                        runSpacing: AppSpacing.xsPlus,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
+                          // Compose Smart Note
+                          FilledButton.icon(
+                            key: const Key('btn-compose-note-workspace'),
+                            style: AppButtonStyles.dense(),
+                            icon: const Icon(
+                              LucideIcons.penLine,
+                              size: AppDimensions.iconXs,
                             ),
-                            color: isDark
-                                ? const Color(0xFF1E293B)
-                                : const Color(0xFFF1F5F9),
-                            child: Row(
+                            label: const Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                TextButton.icon(
-                                  icon: const Icon(
-                                    LucideIcons.arrowLeft,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Back to Notes'),
-                                  // The draft stays open; the chip in the tab
-                                  // strip brings it back.
-                                  onPressed: workspace.hide,
-                                ),
-                                const Spacer(),
-                                Text(
-                                  'Draft:',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark
-                                        ? const Color(0xFFCBD5E1)
-                                        : const Color(0xFF334155),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                DraftNoteTypePicker(
-                                  note: workspace.note!,
-                                  workspace: workspace,
-                                  isDark: isDark,
-                                  canEdit: canEdit,
-                                  author: ClinicalAuthor.of(authCtrl.user.value),
+                                Text('Compose Note'),
+                                SizedBox(width: AppSpacing.xs),
+                                Icon(
+                                  LucideIcons.sparkles,
+                                  size: AppDimensions.iconXs,
                                 ),
                               ],
                             ),
+                            onPressed: () {
+                              if (!canEdit) {
+                                showEncounterPermissionDenied();
+                                return;
+                              }
+                              _openNewSmartNote(
+                                context,
+                                ClinicalEntryType.clinicalProgress,
+                              );
+                            },
                           ),
-                          Expanded(child: buildDraftComposer(workspace)),
+
+                          // Generate Document
+                          IconButton(
+                            tooltip: 'Export Document',
+                            icon: const Icon(
+                              LucideIcons.fileDown,
+                              size: AppDimensions.iconSm,
+                            ),
+                            color: colors.accent,
+                            style: IconButton.styleFrom(
+                              visualDensity: VisualDensity.standard,
+                              minimumSize: const Size.square(
+                                AppDimensions.minControlHeight,
+                              ),
+                              side: BorderSide(color: colors.borderStrong),
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: AppRadius.buttonAll,
+                              ),
+                            ),
+                            onPressed: () {
+                              GenerateDocumentDialog.show(
+                                context: context,
+                                encounter: encounter,
+                                patient: patient,
+                                entries: notes,
+                              );
+                            },
+                          ),
                         ],
                       );
-                    } else if (chosenId != null && selectedEntry != null) {
-                      return Column(
+
+                      if (isNarrowToolbar) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (stackSearch) ...[
+                              searchWidget,
+                              const SizedBox(height: AppSpacing.sm),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: actionsWidget,
+                              ),
+                            ] else
+                              Row(
+                                children: [
+                                  Expanded(child: searchWidget),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  actionsWidget,
+                                ],
+                              ),
+                            const SizedBox(height: AppSpacing.xsPlus),
+                            filterChipsWidget,
+                          ],
+                        );
+                      }
+
+                      return Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            color: isDark
-                                ? const Color(0xFF1E293B)
-                                : const Color(0xFFF1F5F9),
-                            child: LayoutBuilder(
-                              builder: (context, barConstraints) {
-                                return SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const ClampingScrollPhysics(),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minWidth: barConstraints.maxWidth,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        TextButton.icon(
-                                          icon: const Icon(
-                                            LucideIcons.arrowLeft,
-                                            size: 16,
-                                          ),
-                                          label: const Text('Back to Notes'),
-                                          onPressed: () {
-                                            _selectEntry(null);
-                                          },
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _buildNoteNavigationControl(
-                                          context: context,
-                                          notes: orderedNotes,
-                                          currentNote: selectedEntry,
-                                          isDark: isDark,
-                                        ),
-                                        if (workspace.hasDraft &&
-                                            workspace.dock.value ==
-                                                DraftDock.hidden) ...[
-                                          const Spacer(),
-                                          const SizedBox(width: 8),
-                                          OutlinedButton.icon(
-                                            icon: const Icon(
-                                              LucideIcons.filePenLine,
-                                              size: 13,
-                                            ),
-                                            label: const Text('Resume Draft'),
-                                            onPressed: workspace.dockBack,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
+                          Expanded(child: filterChipsWidget),
+                          const SizedBox(width: AppSpacing.smPlus),
+                          searchWidget,
+                          const SizedBox(width: AppSpacing.smPlus),
+                          actionsWidget,
+                        ],
+                      );
+                    },
+                  ),
+                ),
+
+              if (!_isViewingDraft &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0)
+                const Divider(height: 1),
+
+              // MASTER-DETAIL CONTENT AREA
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 768;
+
+                    // A first note on an encounter with none: the composer must
+                    // show even though there is nothing to list yet.
+                    if (notes.isEmpty && !_isViewingDraft) {
+                      return _buildEmptyState(context);
+                    }
+
+                    if (isWide) {
+                      final total = constraints.maxWidth;
+                      final split = NotesSplit.fit(total, _draftPaneWidth);
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // LEFT PANE: NOTES LIST
+                          SizedBox(
+                            width: split.list,
+                            child: _buildNotesListPane(
+                              context: context,
+                              groups: encounterGroups,
+                              selectedId: effectiveSelectedId,
+                              searchQuery: query,
                             ),
                           ),
+
+                          // DIVIDER: drag to resize the right pane. It is on
+                          // the right, so dragging left widens it.
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              key: const Key('notes-split-divider'),
+                              behavior: HitTestBehavior.opaque,
+                              dragStartBehavior: DragStartBehavior.down,
+                              onHorizontalDragUpdate: (d) => setState(() {
+                                _draftPaneWidth = split.draft - d.delta.dx;
+                              }),
+                              onHorizontalDragEnd: (_) =>
+                                  _commitDraftPaneWidth(total),
+                              child: Container(
+                                width: NotesSplit.dividerWidth,
+                                color: colors.fill,
+                                alignment: Alignment.center,
+                                child: Container(
+                                  width: 1,
+                                  color: colors.border,
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          // RIGHT PANE: NOTE READER OR DRAFT WORKSPACE
                           Expanded(
-                            child: _buildNoteReaderPane(
-                              context: context,
-                              entry: selectedEntry,
-                              addenda: addenda,
-                              isDark: isDark,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (workspace.hasDraft)
+                                  _buildWorkspaceTabBar(
+                                    context: context,
+                                    selectedEntry: selectedEntry,
+                                    orderedNotes: orderedNotes,
+                                    isDark: isDark,
+                                  ),
+                                Expanded(
+                                  child: _isViewingDraft
+                                      ? buildDraftComposer(workspace)
+                                      : (selectedEntry != null
+                                            ? _buildNoteReaderPane(
+                                                context: context,
+                                                entry: selectedEntry,
+                                                addenda: addenda,
+                                                isDark: isDark,
+                                              )
+                                            : _buildNoSelectionPlaceholder()),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       );
                     } else {
-                      return Column(
-                        children: [
-                          if (workspace.hasDraft &&
-                              workspace.dock.value == DraftDock.hidden)
+                      // MOBILE / NARROW: Stacked view
+                      if (_isViewingDraft) {
+                        return Column(
+                          children: [
                             Container(
+                              width: double.infinity,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
+                                horizontal: AppSpacing.lg,
+                                vertical: AppSpacing.sm,
                               ),
-                              color: isDark
-                                  ? const Color(
-                                      0xFF134E4A,
-                                    ).withValues(alpha: 0.3)
-                                  : const Color(0xFFF0FDFA),
-                              child: Row(
+                              color: colors.fill,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: AppSpacing.sm,
+                                runSpacing: AppSpacing.xs,
                                 children: [
-                                  const Icon(
-                                    LucideIcons.filePenLine,
-                                    size: 14,
-                                    color: Color(0xFF0D9488),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Draft in progress: ${draftNoteTitle(workspace.note!)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF0D9488),
-                                      ),
+                                  TextButton.icon(
+                                    icon: const Icon(
+                                      LucideIcons.arrowLeft,
+                                      size: AppDimensions.iconSm,
                                     ),
+                                    label: const Text('Back to Notes'),
+                                    // The draft stays open; the chip in the tab
+                                    // strip brings it back.
+                                    onPressed: workspace.hide,
                                   ),
-                                  TextButton(
-                                    onPressed: workspace.dockBack,
-                                    child: const Text('Resume'),
+                                  Wrap(
+                                    spacing: AppSpacing.xs,
+                                    runSpacing: AppSpacing.xxs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Draft:',
+                                        style: AppTypography.label.copyWith(
+                                          color: colors.textBody,
+                                        ),
+                                      ),
+                                      DraftNoteTypePicker(
+                                        note: workspace.note!,
+                                        workspace: workspace,
+                                        isDark: isDark,
+                                        canEdit: canEdit,
+                                        author: ClinicalAuthor.of(
+                                          authCtrl.user.value,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
                             ),
-                          Expanded(
-                            child: _buildNotesListPane(
-                              context: context,
-                              groups: encounterGroups,
-                              selectedId: null,
-                              isDark: isDark,
-                              searchQuery: query,
+                            Expanded(child: buildDraftComposer(workspace)),
+                          ],
+                        );
+                      } else if (chosenId != null && selectedEntry != null) {
+                        return Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.lg,
+                                vertical: AppSpacing.sm,
+                              ),
+                              color: colors.fill,
+                              child: LayoutBuilder(
+                                builder: (context, barConstraints) {
+                                  return SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    physics: const ClampingScrollPhysics(),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: barConstraints.maxWidth,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          TextButton.icon(
+                                            icon: const Icon(
+                                              LucideIcons.arrowLeft,
+                                              size: AppDimensions.iconSm,
+                                            ),
+                                            label: const Text('Back to Notes'),
+                                            onPressed: () {
+                                              _selectEntry(null);
+                                            },
+                                          ),
+                                          const SizedBox(width: AppSpacing.sm),
+                                          _buildNoteNavigationControl(
+                                            context: context,
+                                            notes: orderedNotes,
+                                            currentNote: selectedEntry,
+                                            isDark: isDark,
+                                          ),
+                                          if (workspace.hasDraft &&
+                                              workspace.dock.value ==
+                                                  DraftDock.hidden) ...[
+                                            const Spacer(),
+                                            const SizedBox(
+                                              width: AppSpacing.sm,
+                                            ),
+                                            OutlinedButton.icon(
+                                              icon: const Icon(
+                                                LucideIcons.filePenLine,
+                                                size: AppDimensions.iconXs,
+                                              ),
+                                              label: const Text('Resume Draft'),
+                                              onPressed: workspace.dockBack,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        ],
-                      );
+                            Expanded(
+                              child: _buildNoteReaderPane(
+                                context: context,
+                                entry: selectedEntry,
+                                addenda: addenda,
+                                isDark: isDark,
+                              ),
+                            ),
+                          ],
+                        );
+                      } else {
+                        return Column(
+                          children: [
+                            if (workspace.hasDraft &&
+                                workspace.dock.value == DraftDock.hidden)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.lg,
+                                  vertical: AppSpacing.sm,
+                                ),
+                                color: colors.selected,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.filePenLine,
+                                      size: AppDimensions.iconXs,
+                                      color: colors.accent,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        'Draft in progress: ${draftNoteTitle(workspace.note!)}',
+                                        style: AppTypography.label.copyWith(
+                                          color: colors.accent,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: workspace.dockBack,
+                                      child: const Text('Resume'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            Expanded(
+                              child: _buildNotesListPane(
+                                context: context,
+                                groups: encounterGroups,
+                                selectedId: null,
+                                searchQuery: query,
+                              ),
+                            ),
+                          ],
+                        );
+                      }
                     }
-                  }
-                },
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     });
@@ -1443,21 +1286,23 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required List<ClinicalEntry> orderedNotes,
     required bool isDark,
   }) {
+    final colors = context.colors;
     final readerTitle = selectedEntry != null
         ? _getNoteTitle(selectedEntry)
         : 'Note Reader';
 
     return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-        border: Border(
-          bottom: BorderSide(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-        ),
+      constraints: const BoxConstraints(
+        minHeight: AppDimensions.minControlHeight,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.fill,
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xxs,
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         physics: const ClampingScrollPhysics(),
@@ -1472,10 +1317,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               onTap: () {
                 if (_isViewingDraft) workspace.hide();
               },
-              isDark: isDark,
             ),
             if (!_isViewingDraft && selectedEntry != null) ...[
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               _buildNoteNavigationControl(
                 context: context,
                 notes: orderedNotes,
@@ -1483,7 +1327,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 isDark: isDark,
               ),
             ],
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.sm),
 
             // TAB 2: ACTIVE DRAFT TAB
             if (workspace.composer.value != null)
@@ -1544,65 +1388,49 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required String label,
     required bool isActive,
     required VoidCallback onTap,
-    required bool isDark,
   }) {
+    final colors = context.colors;
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: AppRadius.badgeAll,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.smPlus,
+            vertical: AppSpacing.xs,
+          ),
           decoration: BoxDecoration(
-            color: isActive
-                ? (isDark ? const Color(0xFF1E293B) : Colors.white)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
+            color: isActive ? colors.card : null,
+            borderRadius: AppRadius.badgeAll,
+            // Transparent, not absent, when inactive: the tab keeps its size.
             border: Border.all(
-              color: isActive
-                  ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
-                  : Colors.transparent,
+              color: isActive ? colors.borderStrong : Colors.transparent,
             ),
-            boxShadow: isActive
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.2 : 0.05,
-                      ),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
+            boxShadow: isActive ? AppShadows.raised(colors) : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 13,
-                color: isActive
-                    ? const Color(0xFF0D9488)
-                    : (isDark
-                          ? const Color(0xFF94A3B8)
-                          : const Color(0xFF64748B)),
+                size: AppDimensions.iconXs,
+                color: isActive ? colors.accent : colors.textMuted,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
+              // A tab title: capped, with the whole note a tap away.
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 180),
+                constraints: BoxConstraints(
+                  maxWidth: AppDimensions.scaled(context, 180),
+                ),
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: AppTypography.label.copyWith(
                     fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                    color: isActive
-                        ? (isDark ? Colors.white : const Color(0xFF0F172A))
-                        : (isDark
-                              ? const Color(0xFF94A3B8)
-                              : const Color(0xFF64748B)),
+                    color: isActive ? colors.textPrimary : colors.textMuted,
                   ),
                 ),
               ),
@@ -1610,6 +1438,29 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           ),
         ),
       ),
+    );
+  }
+
+  /// A small icon action on the draft tab, at a full touch target.
+  Widget _draftTabAction({
+    Key? key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.standard,
+      constraints: const BoxConstraints(
+        minWidth: AppDimensions.minControlHeight,
+        minHeight: AppDimensions.minControlHeight,
+      ),
+      padding: EdgeInsets.zero,
+      iconSize: AppDimensions.iconXs,
+      color: context.colors.textMuted,
+      onPressed: onPressed,
+      icon: Icon(icon),
     );
   }
 
@@ -1624,54 +1475,40 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required VoidCallback onClose,
     required bool isDark,
   }) {
+    final colors = context.colors;
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: AppRadius.badgeAll,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+          padding: const EdgeInsets.only(left: AppSpacing.smPlus),
           decoration: BoxDecoration(
-            color: isActive
-                ? (isDark
-                      ? const Color(0xFF134E4A).withValues(alpha: 0.4)
-                      : const Color(0xFFF0FDFA))
-                : (isDark
-                      ? const Color(0xFF1E293B).withValues(alpha: 0.5)
-                      : const Color(0xFFE2E8F0).withValues(alpha: 0.6)),
-            borderRadius: BorderRadius.circular(6),
+            color: isActive ? colors.selected : colors.inset,
+            borderRadius: AppRadius.badgeAll,
             border: Border.all(
-              color: isActive
-                  ? const Color(0xFF0D9488)
-                  : (isDark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFCBD5E1)),
+              color: isActive ? colors.accent : colors.borderStrong,
               width: isActive ? 1.5 : 1,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.filePenLine,
-                size: 13,
-                color: Color(0xFF0D9488),
+                size: AppDimensions.iconXs,
+                color: colors.accent,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: AppSpacing.xs),
               Text(
                 'Draft:',
-                style: TextStyle(
-                  fontSize: 12,
+                style: AppTypography.label.copyWith(
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                  color: isActive
-                      ? const Color(0xFF0D9488)
-                      : (isDark
-                            ? const Color(0xFFCBD5E1)
-                            : const Color(0xFF334155)),
+                  color: isActive ? colors.accent : colors.textBody,
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.xs),
               DraftNoteTypePicker(
                 note: note,
                 workspace: workspace,
@@ -1679,7 +1516,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 canEdit: canEdit,
                 author: ClinicalAuthor.of(authCtrl.user.value),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               // Reactive live status indicator
               Obx(() {
                 final status = controller.status.value;
@@ -1694,7 +1531,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   children: [
                     if (isSaving)
                       const Padding(
-                        padding: EdgeInsets.only(right: 4),
+                        padding: EdgeInsets.only(right: AppSpacing.xs),
                         child: SizedBox(
                           width: 8,
                           height: 8,
@@ -1702,95 +1539,58 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                         ),
                       )
                     else if (isSaved)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 2),
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.xxs),
                         child: Icon(
                           LucideIcons.check,
                           size: 10,
-                          color: Color(0xFF10B981),
+                          color: colors.success,
                         ),
                       )
                     else if (isError)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 2),
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.xxs),
                         child: Icon(
                           LucideIcons.circleAlert,
                           size: 10,
-                          color: Color(0xFFEF4444),
+                          color: colors.danger,
                         ),
                       )
                     else
                       Padding(
-                        padding: const EdgeInsets.only(right: 2),
+                        padding: const EdgeInsets.only(right: AppSpacing.xxs),
                         child: Container(
                           width: 5,
                           height: 5,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: Color(0xFFF59E0B),
+                            color: colors.warning,
                           ),
                         ),
                       ),
                   ],
                 );
               }),
-              const SizedBox(width: 4),
               // Dock to the right: a column beside the chart.
-              if (onPinSide != null) ...[
-                Tooltip(
-                  message: 'Dock to the right — beside the chart',
-                  child: InkWell(
-                    key: const Key('btn-pin-side-draft'),
-                    onTap: onPinSide,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        LucideIcons.panelRight,
-                        size: 12,
-                        color: isDark
-                            ? const Color(0xFF94A3B8)
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
+              if (onPinSide != null)
+                _draftTabAction(
+                  key: const Key('btn-pin-side-draft'),
+                  tooltip: 'Dock to the right — beside the chart',
+                  icon: LucideIcons.panelRight,
+                  onPressed: onPinSide,
                 ),
-                const SizedBox(width: 2),
-              ],
               // Undock: float the composer over the whole chart.
-              Tooltip(
-                message: 'Undock — write while reading the chart',
-                child: InkWell(
-                  key: const Key('btn-undock-draft'),
-                  onTap: onUndock,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: Icon(
-                      LucideIcons.pictureInPicture2,
-                      size: 12,
-                      color: isDark
-                          ? const Color(0xFF94A3B8)
-                          : const Color(0xFF64748B),
-                    ),
-                  ),
-                ),
+              _draftTabAction(
+                key: const Key('btn-undock-draft'),
+                tooltip: 'Undock — write while reading the chart',
+                icon: LucideIcons.pictureInPicture2,
+                onPressed: onUndock,
               ),
-              const SizedBox(width: 2),
               // Close button
-              InkWell(
-                onTap: onClose,
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(
-                    LucideIcons.x,
-                    size: 12,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B),
-                  ),
-                ),
+              _draftTabAction(
+                tooltip: 'Close draft',
+                icon: LucideIcons.x,
+                onPressed: onClose,
               ),
             ],
           ),
@@ -1799,97 +1599,48 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, bool isDark) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D9488).withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                LucideIcons.fileText,
-                size: 48,
-                color: Color(0xFF0D9488),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No Clinical Notes Recorded',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Document clinical progress, nursing observations, or consultation reports for this encounter.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0D9488),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-              ),
-              icon: const Icon(LucideIcons.penLine, size: 16),
-              label: const Text('Compose First Note'),
-              onPressed: () {
-                if (!canEdit) {
-                  showEncounterPermissionDenied();
-                  return;
-                }
-                _openNewSmartNote(context, ClinicalEntryType.clinicalProgress);
-              },
-            ),
-          ],
+  /// [child] centred in the pane, and scrollable once large text makes it
+  /// taller than the pane.
+  Widget _centredInPane(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Center(child: child),
         ),
       ),
     );
   }
 
-  Widget _buildNoSelectionPlaceholder(bool isDark) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.fileSearch, size: 40, color: Colors.grey[400]),
-            const SizedBox(height: 12),
-            Text(
-              'Select a Note to Read',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Pick an entry from the list on the left to inspect its full narrative and version trail.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-              ),
-            ),
-          ],
+  Widget _buildEmptyState(BuildContext context) {
+    return _centredInPane(
+      AppEmptyState(
+        icon: LucideIcons.fileText,
+        title: 'No Clinical Notes Recorded',
+        message:
+            'Document clinical progress, nursing observations, or consultation reports for this encounter.',
+        action: FilledButton.icon(
+          icon: const Icon(LucideIcons.penLine, size: AppDimensions.iconSm),
+          label: const Text('Compose First Note'),
+          onPressed: () {
+            if (!canEdit) {
+              showEncounterPermissionDenied();
+              return;
+            }
+            _openNewSmartNote(context, ClinicalEntryType.clinicalProgress);
+          },
         ),
+      ),
+    );
+  }
+
+  Widget _buildNoSelectionPlaceholder() {
+    return _centredInPane(
+      const AppEmptyState(
+        icon: LucideIcons.fileSearch,
+        title: 'Select a Note to Read',
+        message:
+            'Pick an entry from the list on the left to inspect its full narrative and version trail.',
       ),
     );
   }
@@ -1905,22 +1656,36 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     return base;
   }
 
+  /// A note's title and its status pill: on one line when they fit, the pill
+  /// at the end; otherwise the title wraps and the pill goes beneath it.
+  Widget _titleWithBadge(Widget title, Widget badge) {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [title, badge],
+    );
+  }
+
   Widget _buildNoteCard({
     required BuildContext context,
     required ClinicalEntry entry,
     required bool isSelected,
-    required bool isDark,
   }) {
+    final colors = context.colors;
     final title = _getNoteTitle(entry);
     final snippet = _getNoteSnippet(entry);
     final timeStr = DateFormat('MMM dd, yyyy • HH:mm').format(entry.createdAt);
-    final isCurrentlyEditing = workspace.hasDraft &&
+    final isCurrentlyEditing =
+        workspace.hasDraft &&
         workspace.note != null &&
         workspace.note!.id.isNotEmpty &&
         workspace.note!.id == entry.id;
+    final highlighted = isCurrentlyEditing || isSelected;
 
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
           if (isCurrentlyEditing) {
@@ -1935,105 +1700,55 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           if (_isViewingDraft) workspace.hide();
           _selectEntry(entry.id);
         },
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadius.insetAll,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(AppSpacing.smPlus),
           decoration: BoxDecoration(
-            color: isCurrentlyEditing
-                ? (isSelected
-                    ? (isDark
-                        ? const Color(0xFF0D9488).withValues(alpha: 0.2)
-                        : const Color(0xFFCCFBF1))
-                    : (isDark
-                        ? const Color(0xFF0D9488).withValues(alpha: 0.12)
-                        : const Color(0xFFF0FDFA)))
-                : (isSelected
-                    ? (isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFEFF6FF))
-                    : (isDark ? const Color(0xFF131C2E) : Colors.white)),
-            borderRadius: BorderRadius.circular(10),
+            color: highlighted ? colors.selected : colors.card,
+            borderRadius: AppRadius.insetAll,
             border: Border.all(
-              color: isCurrentlyEditing
-                  ? const Color(0xFF0D9488)
-                  : (isSelected
-                      ? AppTheme.actionBright
-                      : (isDark
-                            ? const Color(0xFF1E293B)
-                            : const Color(0xFFE2E8F0))),
-              width: (isCurrentlyEditing || isSelected) ? 1.5 : 1,
+              color: highlighted ? colors.accent : colors.border,
+              width: highlighted ? 1.5 : 1,
             ),
-            boxShadow: isCurrentlyEditing
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF0D9488).withValues(alpha: 0.2),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : (isSelected
-                    ? [
-                        BoxShadow(
-                          color: AppTheme.actionBright.withValues(alpha: 0.1),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: entry.type.color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(
-                      entry.type.icon,
-                      size: 14,
-                      color: entry.type.color,
-                    ),
+                  AppIconTile(
+                    icon: entry.type.icon,
+                    color: entry.type.color,
+                    size: AppIconTileSize.small,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isCurrentlyEditing
-                            ? const Color(0xFF0D9488)
-                            : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                    child: _titleWithBadge(
+                      Text(
+                        title,
+                        style: context.text.cardTitle.copyWith(
+                          color: isCurrentlyEditing ? colors.accent : null,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      _buildStatusChip(entry, isEditing: isCurrentlyEditing),
                     ),
                   ),
-                  _buildStatusChip(entry, isDark, isEditing: isCurrentlyEditing),
                 ],
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: AppSpacing.xsPlus),
               Text(
                 '${entry.authorName} (${entry.authorRole}) • $timeStr',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                style: context.text.caption,
               ),
               if (snippet.isNotEmpty) ...[
-                const SizedBox(height: 5),
+                const SizedBox(height: AppSpacing.xsPlus),
+                // A preview: the whole note is a tap away.
                 Text(
                   snippet,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? Colors.grey[300] : const Color(0xFF475569),
+                  style: context.text.caption.copyWith(
+                    color: colors.textSecondary,
                     height: 1.25,
                   ),
                   maxLines: 2,
@@ -2051,32 +1766,18 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required BuildContext context,
     required List<_EncounterNoteGroup> groups,
     required String? selectedId,
-    required bool isDark,
     required String searchQuery,
   }) {
+    final colors = context.colors;
     final totalNotesCount = groups.fold<int>(
       0,
       (sum, g) => sum + g.notes.length,
     );
     if (totalNotesCount == 0) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(LucideIcons.filterX, size: 32, color: Colors.grey[400]),
-              const SizedBox(height: 10),
-              Text(
-                'No notes matching filter',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey[300] : const Color(0xFF475569),
-                ),
-              ),
-            ],
-          ),
+      return _centredInPane(
+        const AppEmptyState(
+          icon: LucideIcons.filterX,
+          title: 'No notes matching filter',
         ),
       );
     }
@@ -2090,52 +1791,40 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       children: [
         if (groups.length > 1)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.xs,
+              AppSpacing.sm,
+              0,
+            ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${groups.length} Encounters • $totalNotesCount Notes',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                Expanded(
+                  child: Text(
+                    '${groups.length} Encounters • $totalNotesCount Notes',
+                    style: context.text.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                InkWell(
-                  onTap: () {
+                TextButton.icon(
+                  onPressed: () {
                     if (allExpanded) {
                       _collapseAllEncounters();
                     } else {
                       _expandAllEncounters(groups.map((g) => g.encounter.id));
                     }
                   },
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          allExpanded
-                              ? LucideIcons.chevronsUp
-                              : LucideIcons.chevronsDown,
-                          size: 13,
-                          color: const Color(0xFF0D9488),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          allExpanded ? 'Collapse All' : 'Expand All',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF0D9488),
-                          ),
-                        ),
-                      ],
+                  icon: Icon(
+                    allExpanded
+                        ? LucideIcons.chevronsUp
+                        : LucideIcons.chevronsDown,
+                    size: AppDimensions.iconXs,
+                  ),
+                  label: Text(
+                    allExpanded ? 'Collapse All' : 'Expand All',
+                    style: AppTypography.caption.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -2145,7 +1834,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         Expanded(
           child: ListView.builder(
             controller: _listScrollController,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(AppSpacing.md),
             itemCount: groups.length,
             itemBuilder: (context, groupIndex) {
               final group = groups[groupIndex];
@@ -2158,35 +1847,23 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               final encDate = DateFormat(
                 'MMM dd, yyyy • HH:mm',
               ).format(group.encounter.timestamp);
+              final hue = _chronologyHue(group.chronology);
 
-              Color cardBg;
-              Color cardBorderColor;
-              if (group.isCurrent) {
-                cardBg = isDark
-                    ? const Color(0xFF0F2328)
-                    : const Color(0xFFF0FDFA);
-                cardBorderColor = const Color(
-                  0xFF0D9488,
-                ).withValues(alpha: 0.6);
-              } else if (group.isFuture) {
-                cardBg = isDark
-                    ? const Color(0xFF1E1B4B).withValues(alpha: 0.35)
-                    : const Color(0xFFEEF2FF);
-                cardBorderColor = const Color(
-                  0xFF6366F1,
-                ).withValues(alpha: 0.45);
+              final Color cardBg;
+              final Color cardBorderColor;
+              if (group.isPrevious) {
+                cardBg = colors.card;
+                cardBorderColor = colors.border;
               } else {
-                cardBg = isDark ? const Color(0xFF131C2E) : Colors.white;
-                cardBorderColor = isDark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFE2E8F0);
+                cardBg = AppColors.tint(hue);
+                cardBorderColor = AppColors.tintBorder(hue);
               }
 
               return Container(
-                margin: const EdgeInsets.only(bottom: 12),
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
                 decoration: BoxDecoration(
                   color: cardBg,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadius.insetAll,
                   border: Border.all(
                     color: cardBorderColor,
                     width: group.isCurrent ? 1.5 : 1.0,
@@ -2197,18 +1874,20 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   children: [
                     // COLLAPSIBLE ENCOUNTER HEADER
                     Material(
-                      color: Colors.transparent,
+                      type: MaterialType.transparency,
                       child: InkWell(
                         onTap: () =>
                             _toggleEncounterExpansion(group.encounter.id),
                         borderRadius: BorderRadius.vertical(
-                          top: const Radius.circular(11),
-                          bottom: Radius.circular(isExpanded ? 0 : 11),
+                          top: const Radius.circular(AppRadius.inset),
+                          bottom: isExpanded
+                              ? Radius.zero
+                              : const Radius.circular(AppRadius.inset),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.smPlus,
                           ),
                           child: Row(
                             children: [
@@ -2217,94 +1896,39 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                                 duration: const Duration(milliseconds: 200),
                                 child: Icon(
                                   LucideIcons.chevronDown,
-                                  size: 16,
-                                  color: group.isCurrent
-                                      ? const Color(0xFF0D9488)
-                                      : (group.isFuture
-                                            ? const Color(0xFF6366F1)
-                                            : (isDark
-                                                  ? Colors.grey[400]
-                                                  : const Color(0xFF64748B))),
+                                  size: AppDimensions.iconSm,
+                                  color: hue,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              // ENCOUNTER CHRONOLOGY BADGE (CURRENT, FUTURE, PREVIOUS)
-                              _buildChronologyBadge(group.chronology, isDark),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      encTitle,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark
-                                            ? Colors.white
-                                            : const Color(0xFF0F172A),
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                    Wrap(
+                                      spacing: AppSpacing.sm,
+                                      runSpacing: AppSpacing.xxs,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        // ENCOUNTER CHRONOLOGY BADGE (CURRENT, FUTURE, PREVIOUS)
+                                        _buildChronologyBadge(group.chronology),
+                                        Text(
+                                          encTitle,
+                                          style: context.text.cardTitle,
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      encDate,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: isDark
-                                            ? Colors.grey[400]
-                                            : const Color(0xFF64748B),
-                                      ),
-                                    ),
+                                    const SizedBox(height: AppSpacing.xxs),
+                                    Text(encDate, style: context.text.caption),
                                   ],
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: group.isCurrent
-                                      ? const Color(
-                                          0xFF0D9488,
-                                        ).withValues(alpha: 0.15)
-                                      : (group.isFuture
-                                            ? const Color(
-                                                0xFF6366F1,
-                                              ).withValues(alpha: 0.15)
-                                            : (isDark
-                                                  ? const Color(0xFF1E293B)
-                                                  : const Color(0xFFF1F5F9))),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: group.isCurrent
-                                        ? const Color(
-                                            0xFF0D9488,
-                                          ).withValues(alpha: 0.3)
-                                        : (group.isFuture
-                                              ? const Color(
-                                                  0xFF6366F1,
-                                                ).withValues(alpha: 0.3)
-                                              : (isDark
-                                                    ? const Color(0xFF334155)
-                                                    : const Color(0xFFCBD5E1))),
-                                  ),
-                                ),
-                                child: Text(
-                                  '${group.notes.length}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: group.isCurrent
-                                        ? const Color(0xFF0D9488)
-                                        : (group.isFuture
-                                              ? const Color(0xFF6366F1)
-                                              : (isDark
-                                                    ? Colors.grey[300]
-                                                    : const Color(0xFF475569))),
-                                  ),
-                                ),
+                              const SizedBox(width: AppSpacing.sm),
+                              AppBadge(
+                                label: '${group.notes.length}',
+                                color: hue,
+                                outlined: true,
                               ),
                             ],
                           ),
@@ -2314,53 +1938,45 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
 
                     // EXPANDED NOTES LIST
                     if (isExpanded) ...[
-                      Divider(
-                        height: 1,
-                        color: isDark
-                            ? const Color(0xFF1E293B)
-                            : const Color(0xFFE2E8F0),
-                      ),
+                      const Divider(height: 1),
                       if (group.notes.isEmpty &&
                           !(group.isCurrent && workspace.hasDraft))
                         Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(AppSpacing.md),
                           child: Text(
                             'No notes recorded in this encounter',
-                            style: TextStyle(
-                              fontSize: 11,
+                            style: context.text.caption.copyWith(
                               fontStyle: FontStyle.italic,
-                              color: isDark
-                                  ? Colors.grey[500]
-                                  : Colors.grey[400],
+                              color: colors.textFaint,
                             ),
                             textAlign: TextAlign.center,
                           ),
                         )
                       else
                         Padding(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(AppSpacing.sm),
                           child: Column(
                             children: [
                               if (group.isCurrent &&
                                   workspace.hasDraft &&
                                   workspace.note != null &&
                                   (workspace.note!.id.isEmpty ||
-                                      !group.notes.any((n) => n.id == workspace.note!.id))) ...[
+                                      !group.notes.any(
+                                        (n) => n.id == workspace.note!.id,
+                                      ))) ...[
                                 _buildActiveUnsavedDraftCard(
                                   context: context,
                                   note: workspace.note!,
-                                  isDark: isDark,
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: AppSpacing.xsPlus),
                               ],
                               for (final entry in group.notes) ...[
                                 _buildNoteCard(
                                   context: context,
                                   entry: entry,
                                   isSelected: entry.id == selectedId,
-                                  isDark: isDark,
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: AppSpacing.xsPlus),
                               ],
                             ],
                           ),
@@ -2379,11 +1995,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   Widget _buildActiveUnsavedDraftCard({
     required BuildContext context,
     required ClinicalEntry note,
-    required bool isDark,
   }) {
+    final colors = context.colors;
     final title = draftNoteTitle(note);
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
           if (workspace.dock.value == DraftDock.hidden) {
@@ -2391,68 +2007,45 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           }
           workspace.focusComposer();
         },
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: AppRadius.insetAll,
         child: Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(AppSpacing.smPlus),
           decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF0D9488).withValues(alpha: 0.12)
-                : const Color(0xFFF0FDFA),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: const Color(0xFF0D9488),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF0D9488).withValues(alpha: 0.18),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            color: colors.selected,
+            borderRadius: AppRadius.insetAll,
+            border: Border.all(color: colors.accent, width: 1.5),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: note.type.color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(
-                      note.type.icon,
-                      size: 14,
-                      color: note.type.color,
-                    ),
+                  AppIconTile(
+                    icon: note.type.icon,
+                    color: note.type.color,
+                    size: AppIconTileSize.small,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D9488),
+                    child: _titleWithBadge(
+                      Text(
+                        title,
+                        style: context.text.cardTitle.copyWith(
+                          color: colors.accent,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      _buildStatusChip(note, isEditing: true),
                     ),
                   ),
-                  _buildStatusChip(note, isDark, isEditing: true),
                 ],
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: AppSpacing.xsPlus),
               Text(
                 'Draft in progress • Unsaved',
-                style: TextStyle(
-                  fontSize: 10,
+                style: context.text.caption.copyWith(
                   fontStyle: FontStyle.italic,
-                  color: isDark
-                      ? const Color(0xFF2DD4BF)
-                      : const Color(0xFF0D9488),
+                  color: colors.accent,
                 ),
               ),
             ],
@@ -2468,6 +2061,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required List<ClinicalEntry> addenda,
     required bool isDark,
   }) {
+    final colors = context.colors;
     final isCurrentEncounter = entry.encounterId == encounter.id;
     final title = _getNoteTitle(entry);
     final isDraft = entry.status == ClinicalNoteStatus.draft;
@@ -2476,9 +2070,23 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       'EEEE, MMMM d, yyyy • HH:mm',
     ).format(entry.createdAt);
 
+    // One fact beside its icon; the text wraps rather than overflow.
+    Widget metaItem(IconData icon, Color iconColor, String text, Color fg) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: AppDimensions.iconXs, color: iconColor),
+          const SizedBox(width: AppSpacing.xsPlus),
+          Flexible(
+            child: Text(text, style: context.text.label.copyWith(color: fg)),
+          ),
+        ],
+      );
+    }
+
     return SingleChildScrollView(
       controller: _detailScrollController,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2490,8 +2098,8 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   encounter.timestamp,
                 );
                 final bannerColor = isFutureNote
-                    ? const Color(0xFF6366F1)
-                    : const Color(0xFFD97706);
+                    ? colors.info
+                    : colors.warningStrong;
                 final bannerTitle = isFutureNote
                     ? 'Future / Subsequent Encounter Note (Read-Only)'
                     : 'Previous Encounter Note (Read-Only)';
@@ -2503,75 +2111,51 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                     : LucideIcons.history;
 
                 return Container(
-                  margin: const EdgeInsets.only(bottom: 16),
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+                    horizontal: AppSpacing.mdPlus,
+                    vertical: AppSpacing.md,
                   ),
                   decoration: BoxDecoration(
-                    color: bannerColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    color: AppColors.tint(bannerColor),
+                    borderRadius: AppRadius.insetAll,
                     border: Border.all(
-                      color: bannerColor.withValues(alpha: 0.35),
+                      color: AppColors.tintBorder(bannerColor),
                     ),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(bannerIcon, size: 18, color: bannerColor),
-                      const SizedBox(width: 12),
+                      Icon(
+                        bannerIcon,
+                        size: AppDimensions.iconMd,
+                        color: bannerColor,
+                      ),
+                      const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              bannerTitle,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: isDark
-                                    ? (isFutureNote
-                                          ? const Color(0xFFA5B4FC)
-                                          : const Color(0xFFFCD34D))
-                                    : (isFutureNote
-                                          ? const Color(0xFF4338CA)
-                                          : const Color(0xFF92400E)),
+                            Text(bannerTitle, style: context.text.cardTitle),
+                            const SizedBox(height: AppSpacing.xxs),
+                            Text(bannerDesc, style: context.text.bodySmall),
+                            const SizedBox(height: AppSpacing.sm),
+                            FilledButton.icon(
+                              style: AppButtonStyles.filledIn(
+                                bannerColor,
+                                foreground: colors.onAccent,
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              bannerDesc,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark
-                                    ? (isFutureNote
-                                          ? const Color(0xFFC7D2FE)
-                                          : const Color(0xFFFDE68A))
-                                    : (isFutureNote
-                                          ? const Color(0xFF4F46E5)
-                                          : const Color(0xFFB45309)),
+                              icon: const Icon(
+                                LucideIcons.copy,
+                                size: AppDimensions.iconXs,
                               ),
+                              label: const Text('Copy to Draft'),
+                              onPressed: () =>
+                                  _copyNoteToCurrentDraft(context, entry),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: bannerColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        icon: const Icon(LucideIcons.copy, size: 14),
-                        label: const Text('Copy to Draft'),
-                        onPressed: () =>
-                            _copyNoteToCurrentDraft(context, entry),
                       ),
                     ],
                   ),
@@ -2581,72 +2165,39 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           ],
 
           // READER HEADER CARD
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
+          AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: entry.type.color.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        entry.type.icon,
-                        size: 24,
-                        color: entry.type.color,
-                      ),
+                    AppIconTile(
+                      icon: entry.type.icon,
+                      color: entry.type.color,
+                      size: AppIconTileSize.large,
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: AppSpacing.mdPlus),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark
-                                        ? Colors.white
-                                        : const Color(0xFF0F172A),
-                                  ),
-                                ),
-                              ),
-                              _buildStatusChip(
-                                entry,
-                                isDark,
-                                isEditing: workspace.hasDraft &&
-                                    workspace.note != null &&
-                                    workspace.note!.id.isNotEmpty &&
-                                    workspace.note!.id == entry.id,
-                              ),
-                            ],
+                          _titleWithBadge(
+                            Text(title, style: context.text.dialogTitle),
+                            _buildStatusChip(
+                              entry,
+                              isEditing:
+                                  workspace.hasDraft &&
+                                  workspace.note != null &&
+                                  workspace.note!.id.isNotEmpty &&
+                                  workspace.note!.id == entry.id,
+                            ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             timeStr,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : const Color(0xFF64748B),
+                            style: context.text.bodySmall.copyWith(
+                              color: colors.textMuted,
                             ),
                           ),
                         ],
@@ -2655,85 +2206,48 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   ],
                 ),
 
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 const Divider(height: 1),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
 
                 // METADATA & SIGNATURE DETAILS
                 Wrap(
-                  spacing: 20,
-                  runSpacing: 8,
+                  spacing: AppSpacing.lgPlus,
+                  runSpacing: AppSpacing.sm,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          LucideIcons.user,
-                          size: 14,
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Author: ${entry.authorName} (${entry.authorRole})',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                    metaItem(
+                      LucideIcons.user,
+                      colors.textMuted,
+                      'Author: ${entry.authorName} (${entry.authorRole})',
+                      colors.textBody,
                     ),
                     if (entry.signedBy != null) ...[
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            LucideIcons.shieldCheck,
-                            size: 14,
-                            color: Color(0xFF10B981),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            entry.signedAt == null
-                                ? 'Signed by ${entry.signedBy} (time not recorded)'
-                                : 'Signed by ${entry.signedBy} · ${DateFormat('MMM dd, HH:mm').format(entry.signedAt!)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF10B981),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                      metaItem(
+                        LucideIcons.shieldCheck,
+                        colors.success,
+                        entry.signedAt == null
+                            ? 'Signed by ${entry.signedBy} (time not recorded)'
+                            : 'Signed by ${entry.signedBy} · ${DateFormat('MMM dd, HH:mm').format(entry.signedAt!)}',
+                        colors.successStrong,
                       ),
                     ],
                     if (entry.version > 1) ...[
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.history,
-                            size: 14,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Revision: v${entry.version}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                      metaItem(
+                        LucideIcons.history,
+                        colors.textMuted,
+                        'Revision: v${entry.version}',
+                        colors.textBody,
                       ),
                     ],
                   ],
                 ),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.mdPlus),
 
                 // LIFECYCLE ACTION BUTTONS
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
                   children: [
                     if (isCurrentEncounter) ...[
                       // Only the author signs their own draft; another
@@ -2743,25 +2257,18 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           entry.authorId == authCtrl.user.value?.uid) ...[
                         Builder(
                           builder: (context) {
-                            final isCurrentlyEditing = workspace.hasDraft &&
+                            final isCurrentlyEditing =
+                                workspace.hasDraft &&
                                 workspace.note != null &&
                                 workspace.note!.id.isNotEmpty &&
                                 workspace.note!.id == entry.id;
                             return FilledButton.icon(
                               key: const Key('btn-sign-review-draft'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF0D9488),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                              ),
                               icon: Icon(
                                 isCurrentlyEditing
                                     ? LucideIcons.penLine
                                     : LucideIcons.checkSquare,
-                                size: 14,
+                                size: AppDimensions.iconXs,
                               ),
                               label: Text(
                                 isCurrentlyEditing
@@ -2781,15 +2288,14 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       ],
                       if (isSigned) ...[
                         OutlinedButton.icon(
-                          icon: const Icon(LucideIcons.plusCircle, size: 14),
+                          icon: const Icon(
+                            LucideIcons.plusCircle,
+                            size: AppDimensions.iconXs,
+                          ),
                           label: const Text('Add Addendum'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF0D9488),
-                            side: const BorderSide(color: Color(0xFF0D9488)),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
+                            foregroundColor: colors.accent,
+                            side: BorderSide(color: colors.accent),
                           ),
                           onPressed: () {
                             ClinicalNoteComposerSheet.show(
@@ -2801,23 +2307,21 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       ],
                     ] else ...[
                       FilledButton.icon(
-                        icon: const Icon(LucideIcons.copy, size: 14),
-                        label: const Text('Copy into Current Encounter Draft'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF0D9488),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
+                        icon: const Icon(
+                          LucideIcons.copy,
+                          size: AppDimensions.iconXs,
                         ),
+                        label: const Text('Copy into Current Encounter Draft'),
                         onPressed: () =>
                             _copyNoteToCurrentDraft(context, entry),
                       ),
                     ],
                     if (entry.version > 1) ...[
                       TextButton.icon(
-                        icon: const Icon(LucideIcons.history, size: 14),
+                        icon: const Icon(
+                          LucideIcons.history,
+                          size: AppDimensions.iconXs,
+                        ),
                         label: Text('Audit History (v${entry.version})'),
                         onPressed: () {
                           ClinicalEntryHistoryDialog.show(
@@ -2833,99 +2337,73 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
             ),
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: AppSpacing.lg),
 
           // FULL RENDERED BODY
-          Container(
+          SizedBox(
             width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
+            child: AppCard(
+              padding: const EdgeInsets.all(AppSpacing.lgPlus),
+              child: buildClinicalEntryCardBodyContent(
+                context,
+                patient,
+                entry,
+                isDark,
               ),
-            ),
-            child: buildClinicalEntryCardBodyContent(
-              context,
-              patient,
-              entry,
-              isDark,
             ),
           ),
 
           // ADDENDA SECTION
           if (addenda.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Icon(
-                  LucideIcons.filePlus,
-                  size: 18,
-                  color: Color(0xFF0D9488),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Addenda (${addenda.length})',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
-                  ),
-                ),
-              ],
+            const SizedBox(height: AppSpacing.xl),
+            AppSectionHeader(
+              icon: LucideIcons.filePlus,
+              title: 'Addenda (${addenda.length})',
+              tintTitle: false,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             ...addenda.map((addendum) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF1E293B).withValues(alpha: 0.7)
-                      : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFF0D9488).withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              return Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: AppInset(
+                    padding: AppInsets.card,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          addendum.status == ClinicalNoteStatus.signed
-                              ? 'Addendum by ${addendum.authorName} (${addendum.authorRole})'
-                              : 'Draft addendum by ${addendum.authorName} (${addendum.authorRole}) - not signed',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0D9488),
-                          ),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.xxs,
+                          children: [
+                            Text(
+                              addendum.status == ClinicalNoteStatus.signed
+                                  ? 'Addendum by ${addendum.authorName} (${addendum.authorRole})'
+                                  : 'Draft addendum by ${addendum.authorName} (${addendum.authorRole}) - not signed',
+                              style: AppTypography.clinicalValue.copyWith(
+                                color: colors.accent,
+                              ),
+                            ),
+                            Text(
+                              DateFormat(
+                                'MMM dd, yyyy • HH:mm',
+                              ).format(addendum.createdAt),
+                              style: context.text.caption,
+                            ),
+                          ],
                         ),
-                        const Spacer(),
-                        Text(
-                          DateFormat(
-                            'MMM dd, yyyy • HH:mm',
-                          ).format(addendum.createdAt),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
+                        const SizedBox(height: AppSpacing.sm),
+                        buildClinicalEntryCardBodyContent(
+                          context,
+                          patient,
+                          addendum,
+                          isDark,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    buildClinicalEntryCardBodyContent(
-                      context,
-                      patient,
-                      addendum,
-                      isDark,
-                    ),
-                  ],
+                  ),
                 ),
               );
             }),
@@ -2991,23 +2469,24 @@ class NoteNavigationControl extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final colors = context.colors;
     final canGoPrev = currentIndex > 0;
     final canGoNext = currentIndex < notes.length - 1;
 
     final prevNote = canGoPrev ? notes[currentIndex - 1] : null;
     final nextNote = canGoNext ? notes[currentIndex + 1] : null;
 
-    final borderColor = isDark
-        ? const Color(0xFF334155)
-        : const Color(0xFFCBD5E1);
-    final bgColor = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final borderColor = colors.borderStrong;
+    const target = AppDimensions.minControlHeight;
+
+    Widget separator() =>
+        Container(width: 1, height: AppDimensions.iconSm, color: borderColor);
 
     return Container(
       key: const Key('note-navigation-control'),
-      height: 28,
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(6),
+        color: colors.card,
+        borderRadius: AppRadius.badgeAll,
         border: Border.all(color: borderColor),
       ),
       child: Row(
@@ -3022,52 +2501,41 @@ class NoteNavigationControl extends StatelessWidget {
               key: const Key('btn-prev-note'),
               onTap: canGoPrev ? () => onSelectNote(prevNote!.id) : null,
               borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(5),
+                left: Radius.circular(AppRadius.badge),
               ),
               child: SizedBox(
-                width: 26,
-                height: 26,
+                width: target,
+                height: target,
                 child: Icon(
                   LucideIcons.chevronLeft,
-                  size: 14,
-                  color: canGoPrev
-                      ? (isDark ? Colors.white : const Color(0xFF0F172A))
-                      : (isDark
-                            ? const Color(0xFF475569)
-                            : const Color(0xFF94A3B8)),
+                  size: AppDimensions.iconXs,
+                  color: canGoPrev ? colors.textPrimary : colors.textDisabled,
                 ),
               ),
             ),
           ),
 
           // VERTICAL DIVIDER
-          Container(
-            width: 1,
-            height: 16,
-            color: borderColor,
-          ),
+          separator(),
 
           // QUICK-JUMP DROPDOWN MENU ("Note 3 of 8 ▾")
           PopupMenuButton<String>(
             key: const Key('btn-jump-note-dropdown'),
             tooltip: 'Jump to note',
             offset: const Offset(0, 32),
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: borderColor),
-            ),
             onSelected: onSelectNote,
             itemBuilder: (context) {
               return notes.asMap().entries.map((entry) {
                 final idx = entry.key;
                 final note = entry.value;
                 final isCurrent = note.id == currentNote.id;
-                final isEditing = activeDraftNoteId != null &&
+                final isEditing =
+                    activeDraftNoteId != null &&
                     activeDraftNoteId!.isNotEmpty &&
                     note.id == activeDraftNoteId;
-                final dateStr =
-                    DateFormat('MMM d, HH:mm').format(note.createdAt);
+                final dateStr = DateFormat(
+                  'MMM d, HH:mm',
+                ).format(note.createdAt);
                 final noteTitle = _titleOf(note);
 
                 return PopupMenuItem<String>(
@@ -3077,10 +2545,10 @@ class NoteNavigationControl extends StatelessWidget {
                     children: [
                       Icon(
                         note.type.icon,
-                        size: 14,
+                        size: AppDimensions.iconXs,
                         color: note.type.color,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3088,75 +2556,34 @@ class NoteNavigationControl extends StatelessWidget {
                           children: [
                             Text(
                               '${idx + 1}. $noteTitle',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
+                              style: AppTypography.label.copyWith(
                                 fontWeight: isCurrent || isEditing
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                                color: isEditing
-                                    ? const Color(0xFF0D9488)
-                                    : (isCurrent
-                                        ? AppTheme.actionBright
-                                        : (isDark
-                                            ? Colors.white
-                                            : const Color(0xFF0F172A))),
+                                color: isCurrent || isEditing
+                                    ? colors.accent
+                                    : colors.textPrimary,
                               ),
                             ),
-                            Text(
-                              dateStr,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: isDark
-                                    ? const Color(0xFF94A3B8)
-                                    : const Color(0xFF64748B),
-                              ),
-                            ),
+                            Text(dateStr, style: context.text.caption),
                           ],
                         ),
                       ),
                       if (isEditing) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0D9488).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: const Color(0xFF0D9488).withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                LucideIcons.penLine,
-                                size: 10,
-                                color: Color(0xFF0D9488),
-                              ),
-                              SizedBox(width: 3),
-                              Text(
-                                'EDITING',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0D9488),
-                                ),
-                              ),
-                            ],
-                          ),
+                        const SizedBox(width: AppSpacing.xsPlus),
+                        AppBadge(
+                          label: 'EDITING',
+                          color: colors.accent,
+                          icon: LucideIcons.penLine,
+                          outlined: true,
                         ),
                       ],
                       if (isCurrent) ...[
-                        const SizedBox(width: 6),
-                        const Icon(
+                        const SizedBox(width: AppSpacing.xsPlus),
+                        Icon(
                           LucideIcons.check,
-                          size: 14,
-                          color: Color(0xFF0D9488),
+                          size: AppDimensions.iconXs,
+                          color: colors.accent,
                         ),
                       ],
                     ],
@@ -3164,27 +2591,25 @@ class NoteNavigationControl extends StatelessWidget {
                 );
               }).toList();
             },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 7),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: target),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     '${currentIndex + 1} of ${notes.length}',
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: AppTypography.caption.copyWith(
                       fontWeight: FontWeight.w600,
-                      color:
-                          isDark ? Colors.grey[300] : const Color(0xFF334155),
+                      color: colors.textBody,
                     ),
                   ),
-                  const SizedBox(width: 3),
+                  const SizedBox(width: AppSpacing.xxs),
                   Icon(
                     LucideIcons.chevronDown,
-                    size: 11,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B),
+                    size: AppDimensions.iconXs,
+                    color: colors.textMuted,
                   ),
                 ],
               ),
@@ -3192,11 +2617,7 @@ class NoteNavigationControl extends StatelessWidget {
           ),
 
           // VERTICAL DIVIDER
-          Container(
-            width: 1,
-            height: 16,
-            color: borderColor,
-          ),
+          separator(),
 
           // NEXT NOTE BUTTON (>)
           Tooltip(
@@ -3207,19 +2628,15 @@ class NoteNavigationControl extends StatelessWidget {
               key: const Key('btn-next-note'),
               onTap: canGoNext ? () => onSelectNote(nextNote!.id) : null,
               borderRadius: const BorderRadius.horizontal(
-                right: Radius.circular(5),
+                right: Radius.circular(AppRadius.badge),
               ),
               child: SizedBox(
-                width: 26,
-                height: 26,
+                width: target,
+                height: target,
                 child: Icon(
                   LucideIcons.chevronRight,
-                  size: 14,
-                  color: canGoNext
-                      ? (isDark ? Colors.white : const Color(0xFF0F172A))
-                      : (isDark
-                            ? const Color(0xFF475569)
-                            : const Color(0xFF94A3B8)),
+                  size: AppDimensions.iconXs,
+                  color: canGoNext ? colors.textPrimary : colors.textDisabled,
                 ),
               ),
             ),
@@ -3229,15 +2646,3 @@ class NoteNavigationControl extends StatelessWidget {
     );
   }
 }
-
-/// The box a compact field's prefix or suffix icon sits in: the usual
-/// density-adjusted width, and exactly [height] tall, so the icon does not
-/// force a 40/48px row. The field then keeps its designed height at 100% text
-/// and only grows when the text does.
-BoxConstraints _fieldIconBox(BuildContext context, double height) =>
-    BoxConstraints(
-      minWidth: kMinInteractiveDimension +
-          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
-      minHeight: height,
-      maxHeight: height,
-    );

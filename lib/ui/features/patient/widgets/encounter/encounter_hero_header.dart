@@ -66,9 +66,9 @@ class EncounterAppBarTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
     final isDischarged = encounter.dischargeDateTime != null;
+    final meta = context.text.caption.copyWith(fontWeight: FontWeight.w600);
 
     final initials = patient.name.trim().isNotEmpty
         ? patient.name
@@ -92,122 +92,71 @@ class EncounterAppBarTitle extends StatelessWidget {
               backgroundColor: accentColor,
               child: Text(
                 initials,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: AppTypography.badge.copyWith(color: colors.onAccent),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.sm),
         // Patient Primary Details (2 compact rows)
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Row 1: Name, Age • Sex, Status, Bed
+              // Row 1: Name, then Age • Sex, Status, Bed. Both halves give
+              // way: the name ellipsises (the profile, a tap away, has it
+              // whole), and the rest wraps onto a second line.
               Row(
                 children: [
                   Flexible(
+                    flex: 3,
                     child: GestureDetector(
                       onTap: onOpenPatientProfile,
                       child: Text(
                         patient.name,
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: context.text.cardTitle,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${patient.gender.name.capitalizeFirst} • ${patient.ageString}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isDischarged
-                          ? const Color(0xFF64748B).withValues(alpha: 0.12)
-                          : const Color(0xFF10B981).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isDischarged
-                            ? const Color(0xFF64748B).withValues(alpha: 0.3)
-                            : const Color(0xFF10B981).withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      isDischarged ? 'DISCHARGED' : 'ACTIVE',
-                      style: TextStyle(
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w800,
-                        color: isDischarged
-                            ? const Color(0xFF64748B)
-                            : const Color(0xFF10B981),
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ),
-                  if (encounter.bedNumber != null &&
-                      encounter.bedNumber!.trim().isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF475569)
-                              : const Color(0xFFCBD5E1),
+                  const SizedBox(width: AppSpacing.xsPlus),
+                  Flexible(
+                    flex: 2,
+                    child: Wrap(
+                      spacing: AppSpacing.xsPlus,
+                      runSpacing: AppSpacing.xxs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${patient.gender.name.capitalizeFirst} • ${patient.ageString}',
+                          style: context.text.caption.copyWith(
+                            color: colors.textSecondary,
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.bed,
-                            size: 9,
-                            color: isDark
-                                ? Colors.grey[300]
-                                : const Color(0xFF475569),
+                        AppBadge(
+                          label: isDischarged ? 'DISCHARGED' : 'ACTIVE',
+                          color: isDischarged
+                              ? colors.textMuted
+                              : colors.success,
+                          outlined: true,
+                          uppercase: true,
+                        ),
+                        if (encounter.bedNumber != null &&
+                            encounter.bedNumber!.trim().isNotEmpty)
+                          AppBadge(
+                            label: encounter.bedNumber!,
+                            icon: LucideIcons.bed,
+                            color: colors.textSecondary,
+                            outlined: true,
                           ),
-                          const SizedBox(width: 3),
-                          Text(
-                            encounter.bedNumber!,
-                            style: TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w700,
-                              color: isDark
-                                  ? Colors.grey[300]
-                                  : const Color(0xFF475569),
-                            ),
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.xxs),
               // Row 2: allergies and what is in force on the patient's care
               // (code status, isolation, diet) first, where the row starts,
               // so a narrow screen never scrolls them out of sight; then MRN,
@@ -222,77 +171,39 @@ class EncounterAppBarTitle extends StatelessWidget {
                       patient: patient,
                       onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.xsPlus),
                     CareStatusStrip(
                       actions: actions,
                       onOpen: (order) => OrderHistorySheet.show(context, order),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.xsPlus),
                     Text(
                       'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8).toUpperCase() : patient.id}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
+                      style: meta.copyWith(color: colors.textSecondary),
                     ),
                     if (encounter.icrcId != null &&
                         encounter.icrcId!.isNotEmpty) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: AppSpacing.xsPlus),
                       Text(
                         '• ICRC: ${encounter.icrcId}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: accentColor,
-                        ),
+                        style: meta.copyWith(color: accentColor),
                       ),
                     ],
                     if (encounter.triageLevel != null) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: AppSpacing.xsPlus),
                       GestureDetector(
                         onTap: () => showEditTriageDialog(context, encounter),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: encounter.triageLevel!.color.withValues(
-                              alpha: 0.15,
-                            ),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: encounter.triageLevel!.color.withValues(
-                                alpha: 0.3,
-                              ),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                encounter.triageLevel!.icon,
-                                size: 9,
-                                color: encounter.triageLevel!.color,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                encounter.triageLevel!.shortName,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: encounter.triageLevel!.color,
-                                ),
-                              ),
-                            ],
-                          ),
+                        child: AppBadge(
+                          label: encounter.triageLevel!.shortName,
+                          icon: encounter.triageLevel!.icon,
+                          color: encounter.triageLevel!.color,
+                          outlined: true,
                         ),
                       ),
                       Tooltip(
                         message: 'View Triage Audit Trail',
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: AppRadius.badgeAll,
                           onTap: () => showTriageAuditHistorySheet(
                             context,
                             encounterId: encounter.id,
@@ -301,19 +212,19 @@ class EncounterAppBarTitle extends StatelessWidget {
                             patientName: patient.name,
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xxs,
+                            ),
                             child: Icon(
                               LucideIcons.history,
-                              size: 11,
-                              color: isDark
-                                  ? Colors.grey.shade400
-                                  : Colors.grey.shade600,
+                              size: AppDimensions.iconXs,
+                              color: colors.textMuted,
                             ),
                           ),
                         ),
                       ),
                     ],
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.xsPlus),
                     _buildModuleBar(
                       patient,
                       encounter,
@@ -330,4 +241,3 @@ class EncounterAppBarTitle extends StatelessWidget {
     );
   }
 }
-

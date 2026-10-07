@@ -9,7 +9,7 @@ import '../../../../../../data/models/app_permissions.dart';
 import '../../../../../../app/routes/app_links.dart';
 import '../../../../../../data/models/clinical_plan_model.dart';
 import '../../../../../../data/models/clinical_action_models.dart';
-import '../../../../common/widgets/app_toast.dart';
+import '../../../../../design_system/design_system.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../../../dashboard/controllers/dashboard_controller.dart';
 import '../../../controllers/diagnosis_controller.dart';
@@ -36,15 +36,15 @@ Future<void> confirmEncounterDischargeRevert(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
           Icon(
             LucideIcons.undo2,
-            size: 18,
-            color: Color(0xFFEF4444),
+            size: AppDimensions.iconMd,
+            color: ctx.colors.danger,
           ),
-          SizedBox(width: 10),
-          Text('Cancel Visit End'),
+          const SizedBox(width: AppSpacing.smPlus),
+          const Flexible(child: Text('Cancel Visit End')),
         ],
       ),
       // The reason is kept on the reopened order (20261212200000): undoing a
@@ -56,7 +56,7 @@ Future<void> confirmEncounterDischargeRevert(
           const Text(
             'This will revert the visit to "In Progress" and delete any follow-up encounters created during the End Visit.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           TextField(
             controller: reasonCtrl,
             autofocus: true,
@@ -69,12 +69,9 @@ Future<void> confirmEncounterDischargeRevert(
           onPressed: () => Navigator.pop(ctx, false),
           child: const Text('No'),
         ),
-        ElevatedButton.icon(
-          icon: const Icon(LucideIcons.undo2, size: 14),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFEF4444),
-            foregroundColor: Colors.white,
-          ),
+        FilledButton.icon(
+          icon: const Icon(LucideIcons.undo2, size: AppDimensions.iconXs),
+          style: AppButtonStyles.destructive(ctx),
           onPressed: () {
             if (reasonCtrl.text.trim().isEmpty) return;
             Navigator.pop(ctx, true);
@@ -93,13 +90,157 @@ Future<void> confirmEncounterDischargeRevert(
       encounter.id,
       reason: reason,
     );
-    AppToast.snackbar(
-      'Visit End Cancelled',
-      'The visit is in progress again.',
-    );
+    AppToast.snackbar('Visit End Cancelled', 'The visit is in progress again.');
   } catch (e) {
     AppToast.snackbar('Revert Error', '$e');
   }
+}
+
+/// How a finished disposition reads on a discharge card: what it says, its
+/// hue and its icon.
+typedef EncounterDispositionLook = ({String label, Color color, IconData icon});
+
+/// The one place a discharge card decides how its disposition reads, for
+/// the overview's card (from the encounter alone) and the disposition tab's
+/// (with the order carried out, [order]).
+///
+/// The label says more than [EncounterDisposition.displayName] where the
+/// chart knows more: the receiving facility, a daycare admission, the ward
+/// of a transfer. With no recorded [disposition], it is read from what the
+/// discharge left behind: a referral, or the [followUp] it booked.
+EncounterDispositionLook encounterDispositionLook(
+  BuildContext context, {
+  required EncounterDisposition? disposition,
+  required ClinicalService encounter,
+  ClinicalService? followUp,
+  DispositionActionOrder? order,
+}) {
+  // A daycare list is its own kind of admission; admitted is the blue the
+  // admission lists use (test/action_colour_test.dart).
+  const daycare = AppPalette.violet500;
+  const admitted = Color(0xFF3B82F6);
+  final colors = context.colors;
+
+  final dt = disposition;
+  if (dt == null) {
+    final referred = encounter.referredHospitalName;
+    if (referred != null && referred.isNotEmpty) {
+      return (
+        label: 'Referred to $referred',
+        color: EncounterDisposition.referToHospital.color,
+        icon: LucideIcons.landmark,
+      );
+    }
+    if (followUp?.type == ServiceType.opd) {
+      return (
+        label: 'OPD Follow-up Booked',
+        color: EncounterDisposition.scheduleOpd.color,
+        icon: LucideIcons.clipboardList,
+      );
+    }
+    if (followUp?.type == ServiceType.admission) {
+      return followUp?.isDaycare == true
+          ? (
+              label: 'Daycare Admission',
+              color: daycare,
+              icon: LucideIcons.scissors,
+            )
+          : (
+              label: 'Admitted to Hospital',
+              color: admitted,
+              icon: LucideIcons.hotel,
+            );
+    }
+    return (
+      label: 'Discharged Home',
+      color: EncounterDisposition.dischargeHome.color,
+      icon: LucideIcons.home,
+    );
+  }
+
+  switch (dt) {
+    case EncounterDisposition.referToHospital:
+      final facility =
+          order?.receivingFacility ??
+          encounter.referredHospitalName ??
+          order?.targetDepartment;
+      return (
+        label: (facility != null && facility.isNotEmpty)
+            ? 'Referred to $facility'
+            : dt.displayName,
+        color: dt.color,
+        icon: dt.icon,
+      );
+    case EncounterDisposition.scheduleOpd:
+      return (label: dt.displayName, color: dt.color, icon: dt.icon);
+    case EncounterDisposition.inpatientAdmission:
+      if (order?.isDaycare == true || followUp?.isDaycare == true) {
+        return (
+          label:
+              (order?.scheduledDate != null ||
+                  followUp?.isAdmissionScheduled == true)
+              ? 'Daycare Admission Scheduled'
+              : 'Daycare Admission',
+          color: daycare,
+          icon: LucideIcons.scissors,
+        );
+      }
+      return (label: dt.displayName, color: admitted, icon: dt.icon);
+    case EncounterDisposition.internalTransfer:
+      return (
+        label:
+            'Internal Transfer (${order?.targetWardName ?? encounter.wardNumber ?? "Inpatient"})',
+        color: AppPalette.indigo500,
+        icon: dt.icon,
+      );
+    case EncounterDisposition.dischargeHome:
+      return (label: dt.displayName, color: dt.color, icon: dt.icon);
+    case EncounterDisposition.leftAgainstMedicalAdvice:
+      return (
+        label: dt.displayName,
+        color: AppPalette.orange600,
+        icon: LucideIcons.alertOctagon,
+      );
+    case EncounterDisposition.deceased:
+      return (
+        label: dt.displayName,
+        color: colors.textMuted,
+        icon: LucideIcons.heartCrack,
+      );
+  }
+}
+
+/// The follow-up encounter a discharge booked, as a link to it.
+Widget buildEncounterLinkedFollowUpRow(
+  BuildContext context,
+  ClinicalService followUp,
+) {
+  final accent = context.colors.accent;
+  return AppDetailRow.custom(
+    icon: LucideIcons.link,
+    label: 'Linked Follow-up',
+    valueWidget: ActionChip(
+      avatar: Icon(
+        followUp.type == ServiceType.opd
+            ? LucideIcons.clipboardList
+            : (followUp.isDaycare == true
+                  ? LucideIcons.scissors
+                  : LucideIcons.hotel),
+        size: AppDimensions.iconXs,
+        color: accent,
+      ),
+      label: Text(
+        '${followUp.type.displayName} #${followUp.id.substring(0, followUp.id.length.clamp(0, 6))}',
+        style: context.text.label.copyWith(
+          fontWeight: FontWeight.bold,
+          color: accent,
+        ),
+      ),
+      color: AppChip.fill(context, unselected: AppColors.tint(accent)),
+      side: BorderSide(color: AppColors.tintBorder(accent)),
+      onPressed: () => context.push(AppLinks.encounter(followUp.id)),
+    ),
+  );
 }
 
 // --- DISCHARGE CARD ---
@@ -111,334 +252,156 @@ Widget buildEncounterDischargeCard(
   ClinicalService encounter, {
   bool showActions = true,
 }) {
-  final theme = Theme.of(context);
-  final isDark = theme.brightness == Brightness.dark;
+  final colors = context.colors;
 
   final authCtrl = Get.find<AuthController>();
   final canEdit = authCtrl.can(AppPermissions.closeEncounter);
-
-  // Calculate exact Disposition status & icon
-  String disposition;
-  Color dispColor;
-  IconData dispIcon;
 
   final dashCtrl = Get.find<DashboardController>();
   final followUp = dashCtrl.allEncounters.firstWhereOrNull(
     (e) => e.parentEncounterId == encounter.id,
   );
-  final dt = encounter.disposition;
+  final look = encounterDispositionLook(
+    context,
+    disposition: encounter.disposition,
+    encounter: encounter,
+    followUp: followUp,
+  );
+  final dispColor = look.color;
 
-  if (dt != null) {
-    switch (dt) {
-      case EncounterDisposition.referToHospital:
-        disposition =
-            (encounter.referredHospitalName != null &&
-                encounter.referredHospitalName!.isNotEmpty)
-            ? 'Referred to ${encounter.referredHospitalName}'
-            : dt.displayName;
-        dispColor = const Color(0xFFD97706);
-        dispIcon = LucideIcons.landmark;
-      case EncounterDisposition.scheduleOpd:
-        disposition = dt.displayName;
-        dispColor = const Color(0xFF0D9488);
-        dispIcon = LucideIcons.clipboardList;
-      case EncounterDisposition.inpatientAdmission:
-        if (followUp?.isDaycare == true) {
-          disposition = followUp?.isAdmissionScheduled == true
-              ? 'Daycare Admission Scheduled'
-              : 'Daycare Admission';
-          dispColor = const Color(0xFF8B5CF6);
-          dispIcon = LucideIcons.scissors;
-        } else {
-          disposition = dt.displayName;
-          dispColor = const Color(0xFF3B82F6);
-          dispIcon = LucideIcons.hotel;
-        }
-      case EncounterDisposition.internalTransfer:
-        disposition = 'Internal Transfer (${encounter.wardNumber ?? "Inpatient"})';
-        dispColor = const Color(0xFF6366F1);
-        dispIcon = LucideIcons.arrowRightLeft;
-      case EncounterDisposition.dischargeHome:
-        disposition = dt.displayName;
-        dispColor = const Color(0xFF10B981);
-        dispIcon = LucideIcons.home;
-      case EncounterDisposition.leftAgainstMedicalAdvice:
-        disposition = dt.displayName;
-        dispColor = const Color(0xFFEA580C);
-        dispIcon = LucideIcons.alertOctagon;
-      case EncounterDisposition.deceased:
-        disposition = dt.displayName;
-        dispColor = const Color(0xFF64748B);
-        dispIcon = LucideIcons.heartCrack;
-    }
-  } else {
-    if (encounter.referredHospitalName != null &&
-        encounter.referredHospitalName!.isNotEmpty) {
-      disposition = 'Referred to ${encounter.referredHospitalName}';
-      dispColor = const Color(0xFFD97706);
-      dispIcon = LucideIcons.landmark;
-    } else if (followUp?.type == ServiceType.opd) {
-      disposition = 'OPD Follow-up Booked';
-      dispColor = const Color(0xFF0D9488);
-      dispIcon = LucideIcons.clipboardList;
-    } else if (followUp?.type == ServiceType.admission) {
-      if (followUp?.isDaycare == true) {
-        disposition = 'Daycare Admission';
-        dispColor = const Color(0xFF8B5CF6);
-        dispIcon = LucideIcons.scissors;
-      } else {
-        disposition = 'Admitted to Hospital';
-        dispColor = const Color(0xFF3B82F6);
-        dispIcon = LucideIcons.hotel;
-      }
-    } else {
-      disposition = 'Discharged Home';
-      dispColor = const Color(0xFF10B981);
-      dispIcon = LucideIcons.home;
-    }
-  }
-
-  return Container(
+  return SizedBox(
     width: double.infinity,
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: dispColor.withValues(alpha: 0.3)),
-      boxShadow: [
-        BoxShadow(
-          color: dispColor.withValues(alpha: isDark ? 0.15 : 0.04),
-          blurRadius: 10,
-          offset: const Offset(0, 4),
-        ),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ── Disposition Header Badge ──
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 6,
-              ),
-              decoration: BoxDecoration(
-                color: dispColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: dispColor.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(dispIcon, size: 16, color: dispColor),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      disposition,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: dispColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white10
-                    : Colors.black.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                'Discharged Case',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        const Divider(height: 1),
-        const SizedBox(height: 16),
-
-        buildEncounterDetailRow(
-          context,
-          LucideIcons.clock,
-          'Discharge Date & Time',
-          DateFormat(
-            'MMMM dd, yyyy • HH:mm',
-          ).format(encounter.dischargeDateTime!),
-        ),
-        if (encounter.referredHospitalName != null &&
-            encounter.referredHospitalName!.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          buildEncounterDetailRow(
-            context,
-            LucideIcons.landmark,
-            'Referred Facility',
-            encounter.referredHospitalName!,
-          ),
-        ],
-        if (followUp != null) ...[
-          const SizedBox(height: 12),
+    child: AppCard(
+      borderColor: AppColors.tintBorder(dispColor),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Disposition Header Badge ──
           Wrap(
-            spacing: 12,
-            runSpacing: 8,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    LucideIcons.link,
-                    size: 16,
-                    color: isDark
-                        ? Colors.grey[400]
-                        : const Color(0xFF64748B),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Linked Follow-up',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w500,
-                      fontSize: 13,
-                      color: isDark
-                          ? Colors.grey[400]
-                          : const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
+              AppBadge(
+                label: look.label,
+                color: dispColor,
+                icon: look.icon,
+                outlined: true,
               ),
-              ActionChip(
-                avatar: Icon(
-                  followUp.type == ServiceType.opd
-                      ? LucideIcons.clipboardList
-                      : (followUp.isDaycare == true
-                            ? LucideIcons.scissors
-                            : LucideIcons.hotel),
-                  size: 14,
-                  color: theme.primaryColor,
-                ),
-                label: Text(
-                  '${followUp.type.displayName} #${followUp.id.substring(0, followUp.id.length.clamp(0, 6))}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: theme.primaryColor,
-                  ),
-                ),
-                backgroundColor: theme.primaryColor.withValues(alpha: 0.1),
-                side: BorderSide(
-                  color: theme.primaryColor.withValues(alpha: 0.3),
-                ),
-                onPressed: () => context.push(AppLinks.encounter(followUp.id)),
-              ),
+              AppBadge.neutral(context, 'Discharged Case'),
             ],
           ),
-        ],
+          const SizedBox(height: AppSpacing.lg),
+          Divider(height: 1, color: colors.divider),
+          const SizedBox(height: AppSpacing.lg),
 
-        if (showActions &&
-            (canEdit || authCtrl.can(AppPermissions.closeEncounter))) ...[
-          const SizedBox(height: 16),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Whoever the server lets revert it: close_encounter.
-              if (authCtrl.can(AppPermissions.closeEncounter))
-                TextButton.icon(
-                  icon: const Icon(
-                    LucideIcons.undo2,
-                    size: 14,
-                    color: Color(0xFFEF4444),
-                  ),
-                  label: const Text(
-                    'Revert Visit to Active',
-                    style: TextStyle(fontSize: 12, color: Color(0xFFEF4444)),
-                  ),
-                  onPressed: () {
-                    final patientCtrl = Get.find<PatientController>();
-                    confirmEncounterDischargeRevert(context, encounter, patientCtrl);
-                  },
-                ),
-              if (canEdit) ...[
-                OutlinedButton.icon(
-                  icon: const Icon(LucideIcons.printer, size: 14),
-                  label: const Text('Print Official Summary'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: dispColor,
-                    side: BorderSide(color: dispColor.withValues(alpha: 0.5)),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: () async {
-                    final activePatient = PatientScope.sessionOrFocused(context).selectedPatient.value;
-                    if (activePatient != null) {
-                      final dxList =
-                    await DiagnosisController.activeDiagnosisNamesFor(encounter.id);
-                if (!context.mounted) return;
-                      PrintableDischargeSummaryDialog.show(
-                        context,
-                        patient: activePatient,
-                        encounter: encounter,
-                        activeDiagnoses: dxList,
-                      );
-                    }
-                  },
-                ),
-                if (authCtrl.can(AppPermissions.createClinicalPlan))
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.pencil, size: 14),
-                  label: const Text('Edit Disposition Details'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: dispColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: () {
-                    ClinicalPlanFormView.open(
-                      context,
-                      encounterId: encounter.id,
-                      encounter: encounter,
-                      section: ActionCategory.disposition,
-                      type: PlanType.dispositionPlan,
-                    );
-                  },
-                ),
-              ],
-            ],
+          buildEncounterDetailRow(
+            context,
+            LucideIcons.clock,
+            'Discharge Date & Time',
+            DateFormat(
+              'MMMM dd, yyyy • HH:mm',
+            ).format(encounter.dischargeDateTime!),
           ),
+          if (encounter.referredHospitalName != null &&
+              encounter.referredHospitalName!.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            buildEncounterDetailRow(
+              context,
+              LucideIcons.landmark,
+              'Referred Facility',
+              encounter.referredHospitalName!,
+            ),
+          ],
+          if (followUp != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            buildEncounterLinkedFollowUpRow(context, followUp),
+          ],
+
+          if (showActions &&
+              (canEdit || authCtrl.can(AppPermissions.closeEncounter))) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Divider(height: 1, color: colors.divider),
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // Whoever the server lets revert it: close_encounter.
+                if (authCtrl.can(AppPermissions.closeEncounter))
+                  TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: colors.danger),
+                    icon: const Icon(
+                      LucideIcons.undo2,
+                      size: AppDimensions.iconXs,
+                    ),
+                    label: const Text('Revert Visit to Active'),
+                    onPressed: () {
+                      final patientCtrl = Get.find<PatientController>();
+                      confirmEncounterDischargeRevert(
+                        context,
+                        encounter,
+                        patientCtrl,
+                      );
+                    },
+                  ),
+                if (canEdit) ...[
+                  OutlinedButton.icon(
+                    icon: const Icon(
+                      LucideIcons.printer,
+                      size: AppDimensions.iconXs,
+                    ),
+                    label: const Text('Print Official Summary'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: dispColor,
+                      side: BorderSide(color: AppColors.tintBorder(dispColor)),
+                    ),
+                    onPressed: () async {
+                      final activePatient = PatientScope.sessionOrFocused(
+                        context,
+                      ).selectedPatient.value;
+                      if (activePatient != null) {
+                        final dxList =
+                            await DiagnosisController.activeDiagnosisNamesFor(
+                              encounter.id,
+                            );
+                        if (!context.mounted) return;
+                        PrintableDischargeSummaryDialog.show(
+                          context,
+                          patient: activePatient,
+                          encounter: encounter,
+                          activeDiagnoses: dxList,
+                        );
+                      }
+                    },
+                  ),
+                  if (authCtrl.can(AppPermissions.createClinicalPlan))
+                    FilledButton.icon(
+                      icon: const Icon(
+                        LucideIcons.pencil,
+                        size: AppDimensions.iconXs,
+                      ),
+                      label: const Text('Edit Disposition Details'),
+                      style: AppButtonStyles.filledIn(dispColor),
+                      onPressed: () {
+                        ClinicalPlanFormView.open(
+                          context,
+                          encounterId: encounter.id,
+                          encounter: encounter,
+                          section: ActionCategory.disposition,
+                          type: PlanType.dispositionPlan,
+                        );
+                      },
+                    ),
+                ],
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     ),
   );
 }

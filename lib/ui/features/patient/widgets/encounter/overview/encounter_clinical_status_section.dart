@@ -16,6 +16,7 @@ import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
 import '../../../../../../data/models/patient_allergy.dart';
 import '../../allergies/patient_allergy_panel.dart';
+import '../../../../../design_system/design_system.dart';
 
 /// How sick the patient is right now, in one band across the top of the
 /// overview.
@@ -34,7 +35,7 @@ Widget buildEncounterClinicalStatusSection(
   List<ClinicalAction> actions = const [],
   List<ClinicalPlan> plans = const [],
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
   final accentColor = encounterAccentColor(encounter);
   final surgeryCtrl = Get.find<SurgeryController>();
 
@@ -303,161 +304,75 @@ Widget buildEncounterClinicalStatusSection(
     }
   }
 
-  return Container(
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-          blurRadius: 10,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    ),
+  final problems = _StatusColumn(
+    title: 'Active Problems',
+    icon: LucideIcons.stethoscope,
+    color: colors.dangerStrong,
+    items: activeProblems,
+    emptyText: diagnosesLoaded ? 'No active diagnoses recorded' : 'Loading…',
+    onTap: () => onGoToTab(EncounterTab.diagnoses),
+  );
+  final treatment = _StatusColumn(
+    title: 'Active Treatment',
+    icon: LucideIcons.pill,
+    color: AppPalette.sky600,
+    items: activeTreatments,
+    emptyText: 'No active medications',
+    onTap: () => onGoToTab(EncounterTab.medications),
+  );
+  final pending = _StatusColumn(
+    title: 'Pending Action',
+    icon: LucideIcons.clock,
+    color: colors.warning,
+    items: pendingActions,
+    emptyText: 'No pending actions',
+    onTap: () => onGoToTab(EncounterTab.orders),
+  );
+
+  return AppCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header Bar
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: accentColor.withValues(alpha: 0.08),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-            border: Border(
-              bottom: BorderSide(color: accentColor.withValues(alpha: 0.2)),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(LucideIcons.activity, size: 18, color: accentColor),
-              const SizedBox(width: 8),
-              const Text(
-                'CURRENT CLINICAL STATUS',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
+        AppSectionHeader(
+          icon: LucideIcons.activity,
+          title: 'CURRENT CLINICAL STATUS',
+          color: accentColor,
+          tintTitle: false,
+          trailing: encounter.triageLevel == null
+              ? null
+              : AppBadge(
+                  label: 'TRIAGE: ${encounter.triageLevel!.shortName}',
+                  color: encounter.triageLevel!.color,
+                  outlined: true,
                 ),
-              ),
-              const Spacer(),
-              if (encounter.triageLevel != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: encounter.triageLevel!.color.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: encounter.triageLevel!.color.withValues(
-                        alpha: 0.4,
-                      ),
-                    ),
-                  ),
-                  child: Text(
-                    'TRIAGE: ${encounter.triageLevel!.shortName}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      color: encounter.triageLevel!.color,
-                    ),
-                  ),
-                ),
-            ],
-          ),
         ),
         _allergyPrompt(context, patient, encounter),
+        const SizedBox(height: AppSpacing.lg),
         // Content 3-Column Grid
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 768;
-              return isWide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _buildStatusColumn(
-                            context,
-                            title: 'Active Problems',
-                            icon: LucideIcons.stethoscope,
-                            color: const Color(0xFFE11D48),
-                            items: activeProblems,
-                            emptyText: diagnosesLoaded
-                                ? 'No active diagnoses recorded'
-                                : 'Loading…',
-                            onTap: () => onGoToTab(EncounterTab.diagnoses),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: _buildStatusColumn(
-                            context,
-                            title: 'Active Treatment',
-                            icon: LucideIcons.pill,
-                            color: const Color(0xFF0284C7),
-                            items: activeTreatments,
-                            emptyText: 'No active medications',
-                            onTap: () => onGoToTab(EncounterTab.medications),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: _buildStatusColumn(
-                            context,
-                            title: 'Pending Action',
-                            icon: LucideIcons.clock,
-                            color: const Color(0xFFF59E0B),
-                            items: pendingActions,
-                            emptyText: 'No pending actions',
-                            onTap: () => onGoToTab(EncounterTab.orders),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      children: [
-                        _buildStatusColumn(
-                          context,
-                          title: 'Active Problems',
-                          icon: LucideIcons.stethoscope,
-                          color: const Color(0xFFE11D48),
-                          items: activeProblems,
-                          emptyText: diagnosesLoaded
-                              ? 'No active diagnoses recorded'
-                              : 'Loading…',
-                          onTap: () => onGoToTab(EncounterTab.diagnoses),
-                        ),
-                        const SizedBox(height: 12),
-                        _buildStatusColumn(
-                          context,
-                          title: 'Active Treatment',
-                          icon: LucideIcons.pill,
-                          color: const Color(0xFF0284C7),
-                          items: activeTreatments,
-                          emptyText: 'No active medications',
-                          onTap: () => onGoToTab(EncounterTab.medications),
-                        ),
-                        const SizedBox(height: 12),
-                        _buildStatusColumn(
-                          context,
-                          title: 'Pending Action',
-                          icon: LucideIcons.clock,
-                          color: const Color(0xFFF59E0B),
-                          items: pendingActions,
-                          emptyText: 'No pending actions',
-                          onTap: () => onGoToTab(EncounterTab.orders),
-                        ),
-                      ],
-                    );
-            },
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 768;
+            return isWide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: problems),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(child: treatment),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(child: pending),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      problems,
+                      const SizedBox(height: AppSpacing.md),
+                      treatment,
+                      const SizedBox(height: AppSpacing.md),
+                      pending,
+                    ],
+                  );
+          },
         ),
       ],
     ),
@@ -491,24 +406,42 @@ Widget _allergyPrompt(
   } else {
     return const SizedBox.shrink();
   }
+  final colors = context.colors;
   return Container(
     key: const Key('allergy-overview-prompt'),
-    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFEF3C7),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: const Color(0xFFF59E0B)),
+    margin: const EdgeInsets.only(top: AppSpacing.md),
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.md,
+      vertical: AppSpacing.sm,
     ),
-    child: Row(
+    decoration: BoxDecoration(
+      color: AppColors.tint(colors.warning),
+      borderRadius: AppRadius.insetAll,
+      border: Border.all(color: AppColors.tintBorder(colors.warning)),
+    ),
+    // The button drops under the message when they do not fit side by side.
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
       children: [
-        const Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFB45309)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            message,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF78350F)),
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              LucideIcons.shieldAlert,
+              size: AppDimensions.iconSm,
+              color: colors.warningStrong,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
+              child: Text(
+                message,
+                style: context.text.bodySmall.copyWith(color: colors.textBody),
+              ),
+            ),
+          ],
         ),
         TextButton(
           onPressed: () =>
@@ -520,136 +453,115 @@ Widget _allergyPrompt(
   );
 }
 
-Widget _buildStatusColumn(
-  BuildContext context, {
-  required String title,
-  required IconData icon,
-  required Color color,
-  required List<String> items,
-  required String emptyText,
-  VoidCallback? onTap,
-}) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+/// One of the three counts: what is open of a kind, the first four of them,
+/// and a way into the tab that holds them all.
+class _StatusColumn extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final List<String> items;
+  final String emptyText;
+  final VoidCallback? onTap;
 
-  return Material(
-    color: Colors.transparent,
-    child: InkWell(
+  const _StatusColumn({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.items,
+    required this.emptyText,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return AppCard(
+      color: colors.inset,
+      radius: AppRadius.inset,
+      padding: AppInsets.cardDense,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 14, color: color),
-                const SizedBox(width: 6),
-                Text(
-                  title.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                    letterSpacing: 0.4,
-                  ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: AppDimensions.iconXs, color: color),
+              const SizedBox(width: AppSpacing.xsPlus),
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.xsPlus,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title.toUpperCase(),
+                      style: AppTypography.tableHeader.copyWith(color: color),
+                    ),
+                    if (items.isNotEmpty)
+                      AppBadge(label: '${items.length}', color: color),
+                  ],
                 ),
-                if (items.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
+              ),
+              if (onTap != null)
+                Icon(
+                  LucideIcons.chevronRight,
+                  size: AppDimensions.iconXs,
+                  color: colors.textFaint,
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (items.isEmpty)
+            Text(
+              emptyText,
+              style: context.text.bodySmall.copyWith(
+                fontStyle: FontStyle.italic,
+                color: colors.textMuted,
+              ),
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...items.take(4).map((item) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '• ',
+                          style: context.text.bodySmall.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        // A diagnosis or a drug and its dose: wrapped, never
+                        // cut.
+                        Expanded(
+                          child: Text(
+                            item,
+                            style: AppTypography.label.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                  );
+                }),
+                if (items.length > 4)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xxs),
                     child: Text(
-                      '${items.length}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: color,
-                      ),
+                      '+ ${items.length - 4} more...',
+                      style: AppTypography.badge.copyWith(color: color),
                     ),
-                  ),
-                ],
-                const Spacer(),
-                if (onTap != null)
-                  Icon(
-                    LucideIcons.chevronRight,
-                    size: 13,
-                    color: isDark ? Colors.grey[600] : Colors.grey[400],
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (items.isEmpty)
-              Text(
-                emptyText,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontStyle: FontStyle.italic,
-                  color: isDark ? Colors.grey[500] : Colors.grey[600],
-                ),
-              )
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ...items.take(4).map((item) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '• ',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              item,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                  if (items.length > 4)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        '+ ${items.length - 4} more...',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: color,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-          ],
-        ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }

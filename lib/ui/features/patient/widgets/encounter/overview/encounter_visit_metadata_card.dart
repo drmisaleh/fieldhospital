@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
+import '../../../../../design_system/design_system.dart';
 import '../encounter_detail_shared.dart';
 import '../encounter_arrival_info_dialog.dart';
 import '../encounter_attending_line.dart';
@@ -20,7 +21,7 @@ Widget buildEncounterVisitMetadataCard(
   ClinicalService encounter,
   bool canEdit,
 ) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = context.colors;
   final accentColor = encounterAccentColor(encounter);
 
   final arrivalSummary = [
@@ -37,54 +38,39 @@ Widget buildEncounterVisitMetadataCard(
       encounter.accompaniedBy,
   ].join(' • ');
 
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-      ),
+  final separator = Text('•', style: TextStyle(color: colors.textFaint));
+
+  return AppCard(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.lg,
+      vertical: AppSpacing.smPlus,
     ),
     child: Row(
       children: [
-        Icon(LucideIcons.info, size: 16, color: accentColor),
-        const SizedBox(width: 8),
+        Icon(LucideIcons.info, size: AppDimensions.iconSm, color: accentColor),
+        const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Wrap(
-            spacing: 12,
-            runSpacing: 4,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'Visit: ${DateFormat('MMM dd, yyyy • HH:mm').format(encounter.admissionDateTime ?? encounter.timestamp)}',
-                style: const TextStyle(
-                  fontSize: 12,
+                style: AppTypography.label.copyWith(
                   fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
                 ),
               ),
-              Text(
-                '•',
-                style: TextStyle(
-                  color: isDark ? Colors.grey[600] : Colors.grey[400],
-                ),
-              ),
+              separator,
               // No allergy chip here: the header carries it on every tab,
               // and the clinical status card above asks for a missing record.
               EncounterAttendingLine(encounter: encounter),
               if (arrivalSummary.isNotEmpty) ...[
-                Text(
-                  '•',
-                  style: TextStyle(
-                    color: isDark ? Colors.grey[600] : Colors.grey[400],
-                  ),
-                ),
+                separator,
                 Text(
                   'Arrival: $arrivalSummary',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[300] : Colors.grey[700],
-                  ),
+                  style: context.text.bodySmall,
                 ),
               ],
             ],
@@ -92,7 +78,7 @@ Widget buildEncounterVisitMetadataCard(
         ),
         if (canEdit && encounter.type == ServiceType.er)
           IconButton(
-            icon: const Icon(LucideIcons.pencil, size: 14),
+            icon: const Icon(LucideIcons.pencil, size: AppDimensions.iconXs),
             tooltip: 'Edit Arrival Information',
             onPressed: () => showEncounterEditArrivalInfoDialog(context, encounter),
           ),

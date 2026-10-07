@@ -504,32 +504,17 @@
     "radii": 6
   },
   "lib/ui/features/patient/widgets/diagnosis_management_widget.dart": {
-    "colours": 14,
-    "fontSizes": 16,
-    "radii": 14
-  },
-  "lib/ui/features/patient/widgets/discharge_encounter_dialog.dart": {
-    "fontSizes": 16,
-    "radii": 16
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/embedded_clinical_note_composer.dart": {
     "colours": 2,
     "fontSizes": 2
   },
-  "lib/ui/features/patient/widgets/encounter/care_status_strip.dart": {
-    "colours": 4,
-    "fontSizes": 1,
-    "radii": 2
-  },
   "lib/ui/features/patient/widgets/encounter/disposition/encounter_discharge_card.dart": {
-    "colours": 24,
-    "fontSizes": 5,
-    "radii": 5
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/encounter/disposition/encounter_disposition_tab.dart": {
-    "colours": 89,
-    "fontSizes": 26,
-    "radii": 19
+    "colours": 2
   },
   "lib/ui/features/patient/widgets/encounter/encounter_add_diagnosis_dialog.dart": {
     "colours": 8,
@@ -542,81 +527,25 @@
     "radii": 2
   },
   "lib/ui/features/patient/widgets/encounter/encounter_detail_shared.dart": {
-    "colours": 8,
-    "fontSizes": 2
-  },
-  "lib/ui/features/patient/widgets/encounter/encounter_hero_header.dart": {
-    "colours": 20,
-    "fontSizes": 8,
-    "radii": 4
+    "colours": 4
   },
   "lib/ui/features/patient/widgets/encounter/encounter_vitals_section.dart": {
-    "colours": 42,
-    "fontSizes": 10,
-    "radii": 9
-  },
-  "lib/ui/features/patient/widgets/encounter/notes/draft_note_type_picker.dart": {
-    "colours": 26,
-    "fontSizes": 7,
-    "radii": 5
-  },
-  "lib/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart": {
-    "colours": 31,
-    "fontSizes": 4,
-    "radii": 3
-  },
-  "lib/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart": {
-    "colours": 213,
-    "fontSizes": 41,
-    "radii": 38
-  },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_clinical_status_section.dart": {
-    "colours": 21,
-    "fontSizes": 8,
-    "radii": 7
+    "colours": 2
   },
   "lib/ui/features/patient/widgets/encounter/overview/encounter_discharge_summary_card.dart": {
     "colours": 1
   },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_pending_actions_card.dart": {
-    "colours": 11,
-    "fontSizes": 7,
-    "radii": 4
-  },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_recent_activity_card.dart": {
-    "colours": 8,
-    "fontSizes": 6,
-    "radii": 1
-  },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_specialty_lenses_section.dart": {
-    "colours": 8,
-    "fontSizes": 5,
-    "radii": 3
-  },
-  "lib/ui/features/patient/widgets/encounter/overview/encounter_visit_metadata_card.dart": {
-    "colours": 9,
-    "fontSizes": 2,
-    "radii": 1
-  },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart": {
-    "colours": 81,
-    "fontSizes": 54,
-    "radii": 28
+    "colours": 2
   },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart": {
-    "colours": 63,
-    "fontSizes": 31,
-    "radii": 18
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_surgical_card.dart": {
-    "colours": 42,
-    "fontSizes": 12,
-    "radii": 8
+    "colours": 4
   },
   "lib/ui/features/patient/widgets/encounter/timeline/encounter_timeline_tab.dart": {
-    "colours": 58,
-    "fontSizes": 10,
-    "radii": 9
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/er/er_burns_section.dart": {
     "colours": 26,

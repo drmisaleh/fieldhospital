@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../common/widgets/app_toast.dart';
 import '../../../controllers/clinical_note_composer_controller.dart';
 import '../../../controllers/encounter_draft_workspace.dart';
 import '../../clinical_note_composer.dart';
 import '../../structured_note_body.dart';
+import '../../../../../design_system/design_system.dart';
 import 'draft_note_type_picker.dart';
 
 /// The composer for [ws]'s open draft, the same wherever it is mounted.
@@ -68,7 +68,7 @@ Future<void> confirmCloseDraft(
           child: const Text('Cancel'),
         ),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: Colors.red),
+          style: TextButton.styleFrom(foregroundColor: ctx.colors.dangerStrong),
           onPressed: () => Navigator.of(ctx).pop('discard'),
           child: const Text('Discard Draft'),
         ),
@@ -198,7 +198,7 @@ class _SideDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.colors;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
@@ -211,12 +211,12 @@ class _SideDivider extends StatelessWidget {
         onHorizontalDragEnd: (_) => workspace.commitSideWidth(),
         child: Container(
           width: width,
-          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+          color: colors.border,
           alignment: Alignment.center,
           child: Icon(
             LucideIcons.gripVertical,
             size: 12,
-            color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+            color: colors.textFaint,
           ),
         ),
       ),
@@ -238,7 +238,6 @@ class _SidePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final composer = workspace.composer.value;
     if (composer == null) return const SizedBox.shrink();
     // Outside the chart's Scaffold, so the keyboard is this widget's to
@@ -246,7 +245,7 @@ class _SidePanel extends StatelessWidget {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     return Material(
       key: const Key('draft-side-panel'),
-      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+      color: context.colors.card,
       child: Padding(
         padding: EdgeInsets.only(bottom: inset),
         child: Column(
@@ -263,7 +262,6 @@ class _SidePanel extends StatelessWidget {
               onFloat: workspace.undock,
               canDock: canDock,
               onDock: onDock,
-              isDark: isDark,
             ),
             Expanded(child: Obx(() => buildDraftComposer(workspace))),
           ],
@@ -366,9 +364,18 @@ class _EncounterDraftPanelState extends State<EncounterDraftPanel> {
               return Stack(
                 children: [
                   Positioned(
-                    right: 16,
-                    bottom: 16,
-                    child: _DraftPill(workspace: ws, composer: composer),
+                    right: AppSpacing.lg,
+                    bottom: AppSpacing.lg,
+                    // Never wider than the body: the title gives way first.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: (bounds.width - 2 * AppSpacing.lg).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
+                      ),
+                      child: _DraftPill(workspace: ws, composer: composer),
+                    ),
                   ),
                 ],
               );
@@ -456,10 +463,8 @@ class _DraftPanelBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF0F172A) : Colors.white;
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
-    final radius = BorderRadius.circular(maximized ? 0 : 12);
+    final colors = context.colors;
+    final radius = maximized ? BorderRadius.zero : AppRadius.insetAll;
 
     final panel = FocusScope(
       node: focusNode,
@@ -477,13 +482,12 @@ class _DraftPanelBody extends StatelessWidget {
             elevation: focused ? 12 : 4,
             borderRadius: radius,
             clipBehavior: Clip.antiAlias,
-            color: surface,
-            shadowColor: Colors.black.withValues(alpha: 0.35),
+            color: colors.card,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: radius,
                 border: Border.all(
-                  color: focused ? const Color(0xFF0D9488) : border,
+                  color: focused ? colors.accent : colors.borderStrong,
                   width: focused ? 1.5 : 1,
                 ),
               ),
@@ -501,7 +505,6 @@ class _DraftPanelBody extends StatelessWidget {
                     onFloat: null,
                     canDock: canDock,
                     onDock: onDock,
-                    isDark: isDark,
                   ),
                   Expanded(child: Obx(() => buildDraftComposer(workspace))),
                 ],
@@ -644,7 +647,6 @@ class _DraftPanelHeader extends StatelessWidget {
   final VoidCallback? onFloat;
   final bool canDock;
   final VoidCallback? onDock;
-  final bool isDark;
 
   const _DraftPanelHeader({
     required this.workspace,
@@ -657,12 +659,17 @@ class _DraftPanelHeader extends StatelessWidget {
     required this.onFloat,
     required this.canDock,
     required this.onDock,
-    required this.isDark,
   });
+
+  /// Below this much room for the title (at 100% text), the buttons go on a
+  /// line of their own rather than squeeze it.
+  static const double _minTitleWidth = 240;
 
   @override
   Widget build(BuildContext context) {
-    final fg = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+    final colors = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = colors.textBody;
 
     Widget button(
       String id,
@@ -674,18 +681,119 @@ class _DraftPanelHeader extends StatelessWidget {
       return IconButton(
         key: Key('draft-panel-$id'),
         tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+        // A full touch target, whatever the platform's density.
+        visualDensity: VisualDensity.standard,
+        constraints: const BoxConstraints(
+          minWidth: AppDimensions.minControlHeight,
+          minHeight: AppDimensions.minControlHeight,
+        ),
         padding: EdgeInsets.zero,
-        iconSize: 14,
-        color: isDanger ? const Color(0xFFEF4444) : fg,
-        hoverColor: isDanger
-            ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-            : null,
+        iconSize: AppDimensions.iconXs,
+        color: isDanger ? colors.danger : fg,
+        hoverColor: isDanger ? AppColors.tint(colors.danger) : null,
         onPressed: onPressed,
         icon: Icon(icon),
       );
     }
+
+    final buttons = <Widget>[
+      if (showSizeControls) ...[
+        button('minimize', LucideIcons.minus, 'Minimize', workspace.minimize),
+        button(
+          'maximize',
+          maximized ? LucideIcons.minimize2 : LucideIcons.maximize2,
+          maximized ? 'Restore size' : 'Maximize',
+          workspace.toggleMaximized,
+        ),
+      ],
+      if (onPinSide != null)
+        button(
+          'pin-side',
+          LucideIcons.panelRight,
+          'Pin beside the chart',
+          onPinSide!,
+        ),
+      if (onFloat != null)
+        button(
+          'float',
+          LucideIcons.pictureInPicture2,
+          'Float over the chart',
+          onFloat!,
+        ),
+      if (canDock)
+        button('dock', LucideIcons.panelRightClose, 'Dock into Notes tab', () {
+          workspace.dockBack();
+          onDock?.call();
+        }),
+      button(
+        'hide',
+        LucideIcons.eyeOff,
+        'Hide (keeps the draft open)',
+        workspace.hide,
+      ),
+      button(
+        'close',
+        LucideIcons.x,
+        'Close draft',
+        () => confirmCloseDraft(context, workspace),
+        isDanger: true,
+      ),
+    ];
+
+    final separator = Container(
+      width: 1,
+      height: AppDimensions.iconSm,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      color: colors.border,
+    );
+
+    // Double-tapping the title toggles maximize. Kept off the buttons: a
+    // double-tap recogniser over them would hold the gesture arena and delay
+    // every single tap.
+    final titleArea = GestureDetector(
+      key: const Key('draft-panel-title-area'),
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: showSizeControls ? workspace.toggleMaximized : null,
+      child: Row(
+        children: [
+          AppBadge(
+            label: 'NOTE',
+            color: colors.accent,
+            icon: LucideIcons.filePenLine,
+            outlined: true,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Obx(
+              // The picker goes under the label rather than squeeze.
+              () => Wrap(
+                key: const Key('draft-panel-title'),
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xxs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Draft:',
+                    style: AppTypography.label.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                  DraftNoteTypePicker(
+                    note: composer.noteRx.value,
+                    workspace: workspace,
+                    isDark: isDark,
+                    canEdit: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          _DraftStatusDot(composer: composer),
+        ],
+      ),
+    );
 
     return GestureDetector(
       key: const Key('draft-panel-header'),
@@ -698,166 +806,58 @@ class _DraftPanelHeader extends StatelessWidget {
       child: MouseRegion(
         cursor: movable ? SystemMouseCursors.move : MouseCursor.defer,
         child: Container(
-          height: 40,
-          padding: const EdgeInsets.only(left: 12, right: 6),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-            border: Border(
-              bottom: BorderSide(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
+          constraints: const BoxConstraints(
+            minHeight: AppDimensions.minControlHeight,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                // Double-tapping the title toggles maximize. Kept off the
-                // buttons: a double-tap recogniser over them would hold the
-                // gesture arena and delay every single tap.
-                child: GestureDetector(
-                  key: const Key('draft-panel-title-area'),
-                  behavior: HitTestBehavior.opaque,
-                  onDoubleTap: showSizeControls
-                      ? workspace.toggleMaximized
-                      : null,
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF0D9488,
-                          ).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: const Color(
-                              0xFF0D9488,
-                            ).withValues(alpha: 0.3),
-                            width: 0.5,
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              LucideIcons.filePenLine,
-                              size: 11,
-                              color: Color(0xFF0D9488),
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              'NOTE',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                                color: Color(0xFF0D9488),
-                              ),
-                            ),
-                          ],
-                        ),
+          padding: const EdgeInsets.only(
+            left: AppSpacing.md,
+            right: AppSpacing.xsPlus,
+          ),
+          decoration: BoxDecoration(
+            color: colors.inset,
+            border: Border(bottom: BorderSide(color: colors.border)),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // A touch platform pads each button out to 48.
+              final perButton =
+                  Theme.of(context).materialTapTargetSize ==
+                      MaterialTapTargetSize.padded
+                  ? kMinInteractiveDimension
+                  : AppDimensions.minControlHeight;
+              final buttonsWidth =
+                  buttons.length * perButton + 1 + 2 * AppSpacing.xs;
+              final stacked =
+                  constraints.maxWidth - buttonsWidth <
+                  AppDimensions.scaled(context, _minTitleWidth);
+              if (stacked) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.sm),
+                      child: titleArea,
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: buttons,
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Obx(
-                          () => FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              key: const Key('draft-panel-title'),
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Draft:',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: fg,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                DraftNoteTypePicker(
-                                  note: composer.noteRx.value,
-                                  workspace: workspace,
-                                  isDark: isDark,
-                                  canEdit: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _DraftStatusDot(composer: composer),
-                    ],
-                  ),
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 16,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
-              ),
-              if (showSizeControls) ...[
-                button(
-                  'minimize',
-                  LucideIcons.minus,
-                  'Minimize',
-                  workspace.minimize,
-                ),
-                button(
-                  'maximize',
-                  maximized ? LucideIcons.minimize2 : LucideIcons.maximize2,
-                  maximized ? 'Restore size' : 'Maximize',
-                  workspace.toggleMaximized,
-                ),
-              ],
-              if (onPinSide != null)
-                button(
-                  'pin-side',
-                  LucideIcons.panelRight,
-                  'Pin beside the chart',
-                  onPinSide!,
-                ),
-              if (onFloat != null)
-                button(
-                  'float',
-                  LucideIcons.pictureInPicture2,
-                  'Float over the chart',
-                  onFloat!,
-                ),
-              if (canDock)
-                button(
-                  'dock',
-                  LucideIcons.panelRightClose,
-                  'Dock into Notes tab',
-                  () {
-                    workspace.dockBack();
-                    onDock?.call();
-                  },
-                ),
-              button(
-                'hide',
-                LucideIcons.eyeOff,
-                'Hide (keeps the draft open)',
-                workspace.hide,
-              ),
-              button(
-                'close',
-                LucideIcons.x,
-                'Close draft',
-                () => confirmCloseDraft(context, workspace),
-                isDanger: true,
-              ),
-            ],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: titleArea),
+                  separator,
+                  ...buttons,
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -881,38 +881,45 @@ class DraftRestoreChip extends StatelessWidget {
       if (composer == null || workspace.dock.value != DraftDock.hidden) {
         return const SizedBox.shrink();
       }
+      final colors = context.colors;
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
         child: ActionChip(
           key: const Key('draft-restore-chip'),
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          labelPadding: const EdgeInsets.only(left: 4, right: 2),
-          avatar: const Icon(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xsPlus),
+          labelPadding: const EdgeInsets.only(
+            left: AppSpacing.xs,
+            right: AppSpacing.xxs,
+          ),
+          avatar: Icon(
             LucideIcons.filePenLine,
-            size: 13,
-            color: Color(0xFF0D9488),
+            size: AppDimensions.iconXs,
+            color: colors.accent,
           ),
           label: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
-                child: Text(
-                  'Draft: ${draftNoteTitle(composer.noteRx.value)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: AppDimensions.scaled(context, 160),
+                  ),
+                  child: Text(
+                    'Draft: ${draftNoteTitle(composer.noteRx.value)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               _DraftStatusDot(composer: composer),
             ],
           ),
-          side: const BorderSide(color: Color(0xFF0D9488)),
+          side: BorderSide(color: colors.accent),
           tooltip: 'Show the draft',
           onPressed: workspace.show,
         ),
@@ -930,62 +937,70 @@ class _DraftPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF0F172A);
+    final colors = context.colors;
+    final fg = colors.textPrimary;
+    const shape = BorderRadius.all(Radius.circular(AppRadius.pill));
 
     return Material(
       key: const Key('draft-panel-pill'),
       elevation: 6,
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-      shadowColor: Colors.black.withValues(alpha: 0.35),
-      borderRadius: BorderRadius.circular(24),
+      color: colors.card,
+      borderRadius: shape,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: workspace.restore,
         child: Container(
-          height: 40,
-          padding: const EdgeInsets.only(left: 14, right: 6),
+          constraints: const BoxConstraints(
+            minHeight: AppDimensions.minControlHeight,
+          ),
+          padding: const EdgeInsets.only(
+            left: AppSpacing.mdPlus,
+            right: AppSpacing.xsPlus,
+          ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFF0D9488), width: 1.5),
+            borderRadius: shape,
+            border: Border.all(color: colors.accent, width: 1.5),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.filePenLine,
-                size: 14,
-                color: Color(0xFF0D9488),
+                size: AppDimensions.iconXs,
+                color: colors.accent,
               ),
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 200),
-                child: Obx(
-                  () => Text(
-                    'Draft: ${draftNoteTitle(composer.noteRx.value)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: AppDimensions.scaled(context, 200),
+                  ),
+                  child: Obx(
+                    () => Text(
+                      'Draft: ${draftNoteTitle(composer.noteRx.value)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.label.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               _DraftStatusDot(composer: composer),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.xs),
               IconButton(
                 key: const Key('draft-panel-pill-close'),
                 tooltip: 'Close draft',
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints.tightFor(
-                  width: 28,
-                  height: 28,
+                visualDensity: VisualDensity.standard,
+                constraints: const BoxConstraints(
+                  minWidth: AppDimensions.minControlHeight,
+                  minHeight: AppDimensions.minControlHeight,
                 ),
                 padding: EdgeInsets.zero,
-                iconSize: 14,
+                iconSize: AppDimensions.iconXs,
                 color: fg,
                 onPressed: () => confirmCloseDraft(context, workspace),
                 icon: const Icon(LucideIcons.x),
@@ -1007,6 +1022,7 @@ class _DraftStatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Obx(() {
       final status = composer.status.value;
       final label = composer.statusLabel;
@@ -1024,11 +1040,11 @@ class _DraftStatusDot extends StatelessWidget {
         case ComposerStatus.idle:
         case ComposerStatus.saved:
         case ComposerStatus.signed:
-          return _dot(const Color(0xFF10B981), label.isEmpty ? 'Saved' : label);
+          return _dot(colors.success, label.isEmpty ? 'Saved' : label);
         case ComposerStatus.unsaved:
-          return _dot(const Color(0xFFF59E0B), label);
+          return _dot(colors.warning, label);
         case ComposerStatus.error:
-          return _dot(const Color(0xFFEF4444), label);
+          return _dot(colors.danger, label);
       }
     });
   }

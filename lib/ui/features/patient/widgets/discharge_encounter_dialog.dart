@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:board_datetime_picker/board_datetime_picker.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'encounter/encounter_vitals_section.dart' show vitalsAge;
 import '../controllers/patient_session_registry.dart';
-import '../../../../app/theme/app_theme.dart' show AppThemeContext;
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -24,10 +22,9 @@ import '../../../../data/models/prescription.dart';
 import 'prescription_list_widget.dart';
 import 'follow_up_decisions.dart';
 import '../../../../data/models/care_unit_routing.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/checkpoint_form.dart';
-import '../../../design_system/design_system.dart' show AppSpacing;
+import '../../../design_system/design_system.dart';
 import 'checkpoint_forms/checkpoint_forms_hold_banner.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
@@ -56,7 +53,7 @@ class DischargeEncounterDialog extends StatefulWidget {
     required DispositionActionOrder pendingDispositionOrder,
     VoidCallback? onDischargeComplete,
   }) {
-    return showDialog(
+    return showAppDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => DischargeEncounterDialog(
@@ -297,185 +294,130 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final authCtrl = Get.find<AuthController>();
     final patCtrl = Get.find<PatientController>();
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
+    return AppDialog(
+      title: 'Patient Discharge & Transfer Management',
+      subtitle:
+          'Encounter #${widget.encounter.id.substring(0, widget.encounter.id.length.clamp(0, 8))} • ${widget.encounter.type.name.toUpperCase()}',
+      icon: _selectedDisposition.icon,
+      color: _selectedDisposition.color,
+      maxWidth: AppDimensions.dialogXLarge,
+      actions: _buildActions(authCtrl),
+      child: Form(
+        key: _formKey,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            _buildHeader(theme, authCtrl),
+            // The order being carried out
+            _buildDoctorOrderBanner(authCtrl),
 
-            // Body
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // The order being carried out
-                      _buildDoctorOrderBanner(theme, authCtrl),
+            if (_formsHold) ...[
+              CheckpointFormsHoldBanner(due: _formsDue),
+              const SizedBox(height: AppSpacing.lg),
+            ],
 
-                      if (_formsHold) ...[
-                        CheckpointFormsHoldBanner(due: _formsDue),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
+            // Disposition, as ordered
+            _buildSectionTitle('Disposition', LucideIcons.checkCircle),
+            const SizedBox(height: AppSpacing.sm),
+            _buildOrderedDisposition(),
+            const SizedBox(height: AppSpacing.lgPlus),
 
-                      // Disposition, as ordered
-                      _buildSectionTitle(theme, 'Disposition', LucideIcons.checkCircle),
-                      const SizedBox(height: 8),
-                      _buildOrderedDisposition(theme),
-                      const SizedBox(height: 20),
+            // Dynamic Disposition Fields
+            _buildDynamicFields(patCtrl),
+            const SizedBox(height: AppSpacing.lgPlus),
 
-                      // Dynamic Disposition Fields
-                      _buildDynamicFields(theme, patCtrl),
-                      const SizedBox(height: 20),
+            // Nurse Verification Checklist
+            _buildChecklistSection(),
+            const SizedBox(height: AppSpacing.lgPlus),
 
-                      // Nurse Verification Checklist
-                      _buildChecklistSection(theme),
-                      const SizedBox(height: 20),
-
-                      // What becomes of the follow-ups this visit ordered
-                      if (_decidesFollowUps && _openFollowUps.isNotEmpty) ...[
-                        FollowUpDecisionsSection(
-                          followUps: _openFollowUps,
-                          controller: _followUpDecisions,
-                          mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // Discharge Summary & Take-home Meds
-                      _buildSummarySection(theme),
-                    ],
-                  ),
-                ),
+            // What becomes of the follow-ups this visit ordered
+            if (_decidesFollowUps && _openFollowUps.isNotEmpty) ...[
+              FollowUpDecisionsSection(
+                followUps: _openFollowUps,
+                controller: _followUpDecisions,
+                mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
               ),
-            ),
+              const SizedBox(height: AppSpacing.lgPlus),
+            ],
 
-            // Footer / Actions
-            _buildFooter(theme, authCtrl),
+            // Discharge Summary & Take-home Meds
+            _buildSummarySection(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildHeader(ThemeData theme, AuthController authCtrl) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(bottom: BorderSide(color: theme.dividerColor)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: _selectedDisposition.color.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(_selectedDisposition.icon, color: _selectedDisposition.color, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Patient Discharge & Transfer Management',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Encounter #${widget.encounter.id.substring(0, widget.encounter.id.length.clamp(0, 8))} • ${widget.encounter.type.name.toUpperCase()}',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.x, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-    );
-  }
+  /// A group of fields set into the form.
+  Widget _fieldGroup({required Widget child}) => SizedBox(
+        width: double.infinity,
+        child: AppInset(padding: AppInsets.card, child: child),
+      );
 
-  Widget _buildDoctorOrderBanner(ThemeData theme, AuthController authCtrl) {
+  Widget _buildDoctorOrderBanner(AuthController authCtrl) {
     final order = widget.pendingDispositionOrder;
     final doctorName = order.requestedById != null
         ? authCtrl.getUserName(order.requestedById!)
         : 'Attending Clinician';
+    final info = context.colors.info;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.blue.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(LucideIcons.stethoscope, color: Colors.blue, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: SizedBox(
+        width: double.infinity,
+        child: AppCard(
+          padding: AppInsets.cardDense,
+          radius: AppRadius.inset,
+          color: AppColors.tint(info),
+          borderColor: AppColors.tintBorder(info),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(LucideIcons.stethoscope, color: info, size: AppDimensions.iconLg),
+              const SizedBox(width: AppSpacing.smPlus),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Doctor Order: ${order.disposition.displayName}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 13),
+                    Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: AppSpacing.xxs,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Doctor Order: ${order.disposition.displayName}',
+                          style: context.text.cardTitle.copyWith(color: info),
+                        ),
+                        Text(
+                          'Ordered by $doctorName',
+                          style: context.text.caption.copyWith(fontStyle: FontStyle.italic),
+                        ),
+                      ],
                     ),
-                    const Spacer(),
-                    Text(
-                      'Ordered by $doctorName',
-                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11, fontStyle: FontStyle.italic),
-                    ),
+                    if (order.instructions != null && order.instructions!.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Instructions: ${order.instructions}',
+                        style: context.text.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
-                if (order.instructions != null && order.instructions!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Instructions: ${order.instructions}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildSectionTitle(ThemeData theme, String title, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: theme.colorScheme.primary),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-        ),
-      ],
-    );
-  }
+  Widget _buildSectionTitle(String title, IconData icon) =>
+      AppSectionHeader(title: title, icon: icon, tintTitle: false);
 
-  Widget _buildOrderedDisposition(ThemeData theme) {
+  Widget _buildOrderedDisposition() {
     // An order is carried out as written. Sending the patient somewhere else
     // is a change to the order - cancel it and place another - not something
     // decided while carrying it out.
@@ -483,66 +425,58 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: d.color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: d.color, width: 1.8),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(d.icon, size: 16, color: d.color),
-              const SizedBox(width: 8),
-              Text(
-                d.displayName,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: d.color,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
+        AppBadge(label: d.displayName, color: d.color, icon: d.icon, outlined: true),
+        const SizedBox(height: AppSpacing.sm),
         Text(
           'To send the patient somewhere else, cancel this order and place a '
           'new one.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: context.text.bodySmall.copyWith(color: context.colors.textMuted),
         ),
       ],
     );
   }
 
-  Widget _buildDynamicFields(ThemeData theme, PatientController patCtrl) {
+  Widget _buildDynamicFields(PatientController patCtrl) {
     switch (_selectedDisposition) {
       case EncounterDisposition.inpatientAdmission:
-        return _buildInpatientAdmissionFields(theme, patCtrl);
+        return _buildInpatientAdmissionFields(patCtrl);
       case EncounterDisposition.internalTransfer:
-        return _buildInternalTransferFields(theme, patCtrl);
+        return _buildInternalTransferFields(patCtrl);
       case EncounterDisposition.referToHospital:
-        return _buildReferralFields(theme);
+        return _buildReferralFields();
       case EncounterDisposition.scheduleOpd:
-        return _buildOpdFields(theme, patCtrl);
+        return _buildOpdFields(patCtrl);
       case EncounterDisposition.dischargeHome:
       case EncounterDisposition.leftAgainstMedicalAdvice:
       case EncounterDisposition.deceased:
-        return _buildHomeOrDischargeFields(theme);
+        return _buildHomeOrDischargeFields();
     }
   }
 
-  Widget _buildInpatientAdmissionFields(ThemeData theme, PatientController patCtrl) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: theme.dividerColor),
+  /// A date to pick, as a bordered tile: its name, the date, a chevron.
+  Widget _datePickerTile({
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+    EdgeInsetsGeometry? contentPadding,
+  }) {
+    return ListTile(
+      dense: true,
+      contentPadding: contentPadding,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.buttonAll,
+        side: BorderSide(color: context.colors.border),
       ),
+      leading: const Icon(LucideIcons.calendar, size: AppDimensions.iconMd),
+      title: Text(label, style: context.text.label),
+      subtitle: Text(value, style: context.text.clinicalValue),
+      trailing: const Icon(LucideIcons.chevronRight, size: AppDimensions.iconSm),
+      onTap: onTap,
+    );
+  }
+
+  Widget _buildInpatientAdmissionFields(PatientController patCtrl) {
+    return _fieldGroup(
       // ListTile paints its ink on the nearest Material; without this
       // it would be hidden under the decorated container.
       child: Material(
@@ -572,9 +506,9 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             CheckboxListTile(
-              title: const Text('Daycare / Elective Ambulatory Admission', style: TextStyle(fontSize: 13)),
+              title: Text('Daycare / Elective Ambulatory Admission', style: context.text.tableCell),
               value: _isDaycare,
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -582,21 +516,11 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               onChanged: (val) => setState(() => _isDaycare = val ?? false),
             ),
             if (!_isImmediate) ...[
-              const SizedBox(height: 8),
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(color: theme.dividerColor),
-                ),
-                leading: const Icon(LucideIcons.calendar, size: 18),
-                title: const Text('Scheduled Admission Date & Time', style: TextStyle(fontSize: 12)),
-                subtitle: Text(
-                  DateFormat('EEE, MMM d, yyyy - HH:mm').format(_scheduledAdmissionDate),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                trailing: const Icon(LucideIcons.chevronRight, size: 16),
+              const SizedBox(height: AppSpacing.sm),
+              _datePickerTile(
+                label: 'Scheduled Admission Date & Time',
+                value: DateFormat('EEE, MMM d, yyyy - HH:mm').format(_scheduledAdmissionDate),
+                contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus),
                 onTap: () async {
                   final picked = await showBoardDateTimePicker(
                     context: context,
@@ -607,7 +531,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                 },
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Row(
               children: [
                 Expanded(
@@ -619,7 +543,6 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Target Ward *',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     items: _wardItems(_wardOptions(patCtrl)),
@@ -627,13 +550,12 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                     validator: (v) => v == null ? 'Please select a ward' : null,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: TextFormField(
                     controller: _bedCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Bed Number',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -677,37 +599,31 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     }).toList();
   }
 
-  Widget _buildInternalTransferFields(ThemeData theme, PatientController patCtrl) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.indigo.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.indigo.withValues(alpha: 0.2)),
-      ),
+  Widget _buildInternalTransferFields(PatientController patCtrl) {
+    final hue = _selectedDisposition.color;
+    return _fieldGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.indigo.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Row(
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            radius: AppRadius.button,
+            color: AppColors.tint(hue),
+            borderColor: AppColors.tint(hue),
+            child: Row(
               children: [
-                Icon(LucideIcons.info, size: 16, color: Colors.indigo),
-                SizedBox(width: 8),
+                Icon(LucideIcons.info, size: AppDimensions.iconSm, color: hue),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Internal transfer keeps the active encounter open and moves bed/ward with clinical handover notes.',
-                    style: TextStyle(fontSize: 11, color: Colors.indigo),
+                    style: context.text.caption.copyWith(color: hue),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Row(
             children: [
               Expanded(
@@ -719,7 +635,6 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Destination Ward / Unit *',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: _wardItems(_wardOptions(patCtrl)),
@@ -727,25 +642,23 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   validator: (v) => v == null ? 'Please select a target ward' : null,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: TextFormField(
                   controller: _bedCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Target Bed',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           TextFormField(
             controller: _transferReasonCtrl,
             decoration: const InputDecoration(
               labelText: 'Clinical Transfer Indication / Handover Summary *',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
             maxLines: 2,
@@ -756,14 +669,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
-  Widget _buildReferralFields(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.amber.withValues(alpha: 0.2)),
-      ),
+  Widget _buildReferralFields() {
+    return _fieldGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -774,35 +681,33 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   controller: _hospitalCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Receiving Hospital / Facility *',
-                    border: OutlineInputBorder(),
                     isDense: true,
-                    prefixIcon: Icon(LucideIcons.landmark, size: 16),
+                    prefixIcon: Icon(LucideIcons.landmark, size: AppDimensions.iconSm),
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter hospital name' : null,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: TextFormField(
                   controller: _targetDeptCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Target Department / Specialty',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Row(
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _transportMode,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Transport Mode',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: [
@@ -814,13 +719,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _escortPersonnel,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Medical Escort',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: [
@@ -833,7 +738,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Row(
             children: [
               Expanded(
@@ -841,30 +746,27 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   controller: _receivingDocCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Receiving Physician',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: TextFormField(
                   controller: _receivingContactCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Contact Number',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           TextFormField(
             controller: _enRouteCtrl,
             decoration: const InputDecoration(
               labelText: 'En-route Support (O2, monitor, infusions)',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
@@ -873,106 +775,92 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
-  Widget _buildOpdFields(ThemeData theme, PatientController patCtrl) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.teal.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.teal.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<OutpatientClinic>(
-                  initialValue: _selectedClinic,
-                  decoration: const InputDecoration(
-                    labelText: 'Outpatient Clinic *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+  Widget _buildOpdFields(PatientController patCtrl) {
+    return _fieldGroup(
+      // The date tile's ink, as for the admission fields.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<OutpatientClinic>(
+                    initialValue: _selectedClinic,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Outpatient Clinic *',
+                      isDense: true,
+                    ),
+                    items: patCtrl.outpatientClinics.map((c) {
+                      return DropdownMenuItem<OutpatientClinic>(
+                        value: c,
+                        child: Text(c.name),
+                      );
+                    }).toList(),
+                    onChanged: (val) => setState(() => _selectedClinic = val),
+                    validator: (v) => v == null ? 'Please select a clinic' : null,
                   ),
-                  items: patCtrl.outpatientClinics.map((c) {
-                    return DropdownMenuItem<OutpatientClinic>(
-                      value: c,
-                      child: Text(c.name),
-                    );
-                  }).toList(),
-                  onChanged: (val) => setState(() => _selectedClinic = val),
-                  validator: (v) => v == null ? 'Please select a clinic' : null,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ListTile(
-                  dense: true,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: theme.dividerColor),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: _datePickerTile(
+                    label: 'Follow-up Date',
+                    value: DateFormat('EEE, MMM d, yyyy').format(_opdFollowUpDate),
+                    onTap: () async {
+                      final picked = await showBoardDateTimePicker(
+                        context: context,
+                        pickerType: DateTimePickerType.date,
+                        initialDate: _opdFollowUpDate,
+                      );
+                      if (picked != null) setState(() => _opdFollowUpDate = picked);
+                    },
                   ),
-                  leading: const Icon(LucideIcons.calendar, size: 18),
-                  title: const Text('Follow-up Date', style: TextStyle(fontSize: 11)),
-                  subtitle: Text(
-                    DateFormat('EEE, MMM d, yyyy').format(_opdFollowUpDate),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  trailing: const Icon(LucideIcons.chevronRight, size: 16),
-                  onTap: () async {
-                    final picked = await showBoardDateTimePicker(
-                      context: context,
-                      pickerType: DateTimePickerType.date,
-                      initialDate: _opdFollowUpDate,
-                    );
-                    if (picked != null) setState(() => _opdFollowUpDate = picked);
-                  },
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _opdReasonCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Clinic Visit Purpose / Chief Complaint',
-              border: OutlineInputBorder(),
-              isDense: true,
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.md),
+            TextFormField(
+              controller: _opdReasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Clinic Visit Purpose / Chief Complaint',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildHomeOrDischargeFields(ThemeData theme) {
+  Widget _buildHomeOrDischargeFields() {
     if (!_asksCondition) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: theme.dividerColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    // The label and the chips share a line while they fit, and wrap under
+    // each other at large text.
+    return _fieldGroup(
+      child: Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Row(
-            children: [
-              const Text('Condition at Discharge (required):', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              const SizedBox(width: 12),
-              Wrap(
-                spacing: 8,
-                children: ['Stable', 'Improved', 'Unchanged', 'Guarded'].map((cond) {
-                  final isSel = _conditionAtDischarge == cond;
-                  return ChoiceChip(
-                    label: Text(cond, style: const TextStyle(fontSize: 12)),
-                    selected: isSel,
-                    onSelected: (val) => setState(() => _conditionAtDischarge = cond),
-                  );
-                }).toList(),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.xs),
+            child: Text(
+              'Condition at Discharge (required):',
+              style: context.text.tableCell.copyWith(
+                fontWeight: FontWeight.w600,
+                color: context.colors.textPrimary,
               ),
-            ],
+            ),
           ),
+          ...['Stable', 'Improved', 'Unchanged', 'Guarded'].map((cond) {
+            final isSel = _conditionAtDischarge == cond;
+            return ChoiceChip(
+              label: Text(cond),
+              selected: isSel,
+              onSelected: (val) => setState(() => _conditionAtDischarge = cond),
+            );
+          }),
         ],
       ),
     );
@@ -1006,54 +894,50 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     return 'Last: ${parts.join(' · ')} — ${vitalsAge(v.timestamp)}';
   }
 
-  Widget _buildChecklistSection(ThemeData theme) {
+  Widget _buildChecklistSection() {
+    final colors = context.colors;
     final completedCount = _checklist.values.where((v) => v).length;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: theme.dividerColor),
-      ),
+    final complete = completedCount == _checklist.length;
+    return _fieldGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(LucideIcons.clipboardCheck, size: 16, color: Colors.teal),
-              const SizedBox(width: 8),
-              const Text(
-                'Bedside Verification Checklist',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: completedCount == _checklist.length
-                      ? Colors.green.withValues(alpha: 0.15)
-                      : Colors.orange.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '$completedCount/${_checklist.length} verified',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: completedCount == _checklist.length ? Colors.green : Colors.orange,
-                  ),
+              Icon(LucideIcons.clipboardCheck, size: AppDimensions.iconSm, color: colors.accent),
+              const SizedBox(width: AppSpacing.sm),
+              // The count moves under the title when both do not fit.
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Bedside Verification Checklist',
+                      style: context.text.cardTitle,
+                    ),
+                    AppBadge(
+                      label: '$completedCount/${_checklist.length} verified',
+                      color: complete ? colors.success : colors.warning,
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.smPlus),
           ..._checklist.keys.map((item) {
             // Its own Material: the box around the checklist is painted, and
             // would hide the tile's ink.
             return Material(
               type: MaterialType.transparency,
               child: CheckboxListTile(
-                title: Text(item, style: const TextStyle(fontSize: 12)),
+                title: Text(
+                  item,
+                  style: context.text.bodySmall.copyWith(color: colors.textBody),
+                ),
                 // The vitals item is ticked against the last set, shown with
                 // its age: a tick over vitals from yesterday verifies nothing.
                 subtitle: item.startsWith('Vital signs')
@@ -1068,12 +952,11 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
             );
           }),
           if (completedCount < _checklist.length) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             TextFormField(
               controller: _checklistReasonCtrl,
               decoration: const InputDecoration(
                 labelText: 'Reason for the unchecked items *',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
               maxLines: 2,
@@ -1101,45 +984,42 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       .where((o) => o.encounterId == widget.encounter.id && o.isPrescription && o.isLive)
       .map(Prescriptions.takeHomeLine);
 
-  Widget _buildSummarySection(ThemeData theme) {
+  Widget _buildSummarySection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionTitle(theme, 'Clinical Summary & Patient Instructions', LucideIcons.fileText),
-        const SizedBox(height: 8),
+        _buildSectionTitle('Clinical Summary & Patient Instructions', LucideIcons.fileText),
+        const SizedBox(height: AppSpacing.sm),
         TextFormField(
           controller: _summaryCtrl,
           decoration: const InputDecoration(
             labelText: 'Discharge Summary / Handover Note',
-            border: OutlineInputBorder(),
             alignLabelWithHint: true,
           ),
           maxLines: 3,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         TextFormField(
           controller: _instructionsCtrl,
           decoration: const InputDecoration(
             labelText: 'Discharge Instructions & Precautions for Patient',
-            border: OutlineInputBorder(),
             alignLabelWithHint: true,
           ),
           maxLines: 2,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         if (_goesHome) ...[
           TakeHomePrescriptionsPanel(
             patientId: widget.patientId,
             encounterId: widget.encounter.id,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
         ],
         TextFormField(
           controller: _medicationsCtrl,
           decoration: const InputDecoration(
             labelText: 'Other take-home items (one per line)',
             helperText: 'Medicines go in as prescriptions, so the pharmacy can supply them.',
-            border: OutlineInputBorder(),
             alignLabelWithHint: true,
           ),
           maxLines: 2,
@@ -1148,45 +1028,31 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
-  Widget _buildFooter(ThemeData theme, AuthController authCtrl) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-        border: Border(top: BorderSide(color: theme.dividerColor)),
+  List<Widget> _buildActions(AuthController authCtrl) {
+    return [
+      TextButton(
+        onPressed: _isExecuting ? null : () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          OutlinedButton(
-            onPressed: _isExecuting ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          const SizedBox(width: 12),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _selectedDisposition.color,
-            ),
-            icon: _isExecuting
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : Icon(_selectedDisposition.icon, size: 18),
-            label: Text(_isExecuting
-                ? 'Finalizing...'
-                : (_selectedDisposition == EncounterDisposition.internalTransfer
-                    ? 'Execute Transfer'
-                    : 'Finalize & Discharge')),
-            onPressed: _isExecuting || _formsHold
-                ? null
-                : () => _executeDischarge(authCtrl),
-          ),
-        ],
+      FilledButton.icon(
+        style: AppButtonStyles.filledIn(_selectedDisposition.color),
+        icon: _isExecuting
+            ? SizedBox(
+                width: AppDimensions.iconSm,
+                height: AppDimensions.iconSm,
+                child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.onAccent),
+              )
+            : Icon(_selectedDisposition.icon, size: AppDimensions.iconMd),
+        label: Text(_isExecuting
+            ? 'Finalizing...'
+            : (_selectedDisposition == EncounterDisposition.internalTransfer
+                ? 'Execute Transfer'
+                : 'Finalize & Discharge')),
+        onPressed: _isExecuting || _formsHold
+            ? null
+            : () => _executeDischarge(authCtrl),
       ),
-    );
+    ];
   }
 
   Future<void> _executeDischarge(AuthController authCtrl) async {
@@ -1208,6 +1074,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
     final patCtrl = Get.find<PatientController>();
     final currentUserId = authCtrl.user.value?.uid ?? 'staff';
+    final colors = context.colors;
 
     // Take-home medicines: the visit's current prescriptions, then anything
     // else typed (a dressing kit, say). Kept on the order as lines, for the
@@ -1280,8 +1147,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         AppToast.snackbar(
           'Success',
           'Patient disposition finalized: ${_selectedDisposition.displayName}',
-          backgroundColor: Colors.green.withValues(alpha: 0.15),
-          colorText: Colors.green,
+          backgroundColor: AppColors.tint(colors.success, alpha: AppOpacity.tintStrong),
+          colorText: colors.success,
           snackPosition: SnackPosition.BOTTOM,
         );
         widget.onDischargeComplete?.call();
@@ -1292,8 +1159,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         AppToast.snackbar(
           'Discharge Error',
           'Failed to execute discharge: $e',
-          backgroundColor: Colors.red.withValues(alpha: 0.15),
-          colorText: Colors.red,
+          backgroundColor: AppColors.tint(colors.danger, alpha: AppOpacity.tintStrong),
+          colorText: colors.danger,
           snackPosition: SnackPosition.BOTTOM,
         );
       }
