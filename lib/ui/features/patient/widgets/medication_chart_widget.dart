@@ -8,9 +8,11 @@ import 'package:get/get.dart';
 import '../../auth/controllers/auth_controller.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
+import '../../../../data/models/drug_daily_total.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../controllers/medication_controller.dart';
+import '../controllers/patient_controller.dart';
 import 'allergy_override_dialog.dart';
 import 'administer_medication_dialog.dart';
 import 'unified_medication_form_dialog.dart';
@@ -1885,6 +1887,30 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     ],
   );
 
+  /// What was given of [order]'s drug in the last 24 hours, by every order
+  /// in every encounter, against its daily maximum; nothing when none was.
+  Widget _givenIn24h(MedicationOrder order) => Obx(() {
+    final patients = Get.isRegistered<PatientController>() ? Get.find<PatientController>() : null;
+    final given = DrugGivenIn24h.of(
+      order,
+      records: _medController.patientAdministrations,
+      orders: _medController.patientOrders,
+      drugs: patients?.drugs ?? const [],
+      products: patients?.drugProducts ?? const [],
+      now: _medController.clock.value,
+    );
+    if (given == null) return const SizedBox.shrink();
+    final colors = context.colors;
+    return Text(
+      given.label,
+      key: ValueKey('mar-given-24h-${order.id}'),
+      style: context.text.caption.copyWith(
+        color: given.isOver ? colors.dangerStrong : colors.textSecondary,
+        fontWeight: given.isOver ? FontWeight.w600 : null,
+      ),
+    );
+  });
+
   Widget _buildScheduledMatrixTable(
     List<MedicationOrder> orders,
     MedicationChartProjection proj,
@@ -1990,6 +2016,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                     '${order.dose} ${order.unit} ${order.route} • ${order.frequency}',
                                     style: context.text.bodySmall,
                                   ),
+                                  _givenIn24h(order),
                                   if (order.indication != null &&
                                       order.indication!.isNotEmpty)
                                     Text(
@@ -2802,6 +2829,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                           color: colors.warningStrong,
                                         ),
                                       ),
+                                      _givenIn24h(order),
                                     ],
                                   ),
                                 ),

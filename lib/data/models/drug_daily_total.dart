@@ -132,3 +132,120 @@ class DrugDailyTotal {
             if (of(d, orders, products: products) case final t? when t.isOver) t,
       ];
 }
+
+// What was given, not what is planned: the doses of a drug charted in the
+// last 24 hours across every order and encounter of the patient - the ER's
+// paracetamol counts on the ward's MAR. Advice, as the ceiling is.
+
+class DrugGivenIn24h {
+  /// The unit the amounts read in: the drug's ceiling unit, else the order's.
+  final String unit;
+
+  /// The amount given, of doses whose amount reads in [unit].
+  final double amount;
+
+  /// The part of [amount] given by other orders, here or in another
+  /// encounter.
+  final double byOtherOrders;
+
+  /// Doses counted in [amount].
+  final int doses;
+
+  /// Doses given whose amount does not read in [unit].
+  final int uncounted;
+
+  /// The drug's 24-hour ceiling in [unit]; null when it has none.
+  final double? ceiling;
+
+  const DrugGivenIn24h({
+    required this.unit,
+    required this.amount,
+    required this.byOtherOrders,
+    required this.doses,
+    required this.uncounted,
+    this.ceiling,
+  });
+
+  bool get isOver => ceiling != null && amount > ceiling! * (1 + 1e-9);
+
+  /// "Given in 24 h: 3 g of 4 g max, 1 g by other orders".
+  String get label => [
+        'Given in 24 h: ${DrugDailyTotal.format(amount, unit)}'
+            '${ceiling == null ? '' : ' of ${DrugDailyTotal.format(ceiling!, unit)} max'}',
+        if (byOtherOrders > 0) '${DrugDailyTotal.format(byOtherOrders, unit)} by other orders',
+        if (uncounted > 0) '$uncounted ${uncounted == 1 ? 'dose' : 'doses'} not counted',
+      ].join(', ');
+
+  /// [order]'s drug given in the 24 hours to [now], over the patient's
+  /// [records] and [orders] (every encounter). The drug is the formulary
+  /// one of [drugs] when it is known, else the order's name. A continuous
+  /// infusion is left out: its rate, not its doses, is what it gives. Null
+  /// when nothing was given.
+  static DrugGivenIn24h? of(
+    MedicationOrder order, {
+    required Iterable<MedicationAdministrationRecord> records,
+    required Iterable<MedicationOrder> orders,
+    Iterable<Drug> drugs = const [],
+    Iterable<DrugProduct> products = const [],
+    required DateTime now,
+  }) {
+    if (order.schedule.kind == ScheduleKind.continuous) return null;
+    final productById = {for (final p in products) p.id: p};
+    final product = order.drugProductId == null ? null : productById[order.drugProductId];
+    final names = {
+      for (final n in [order.genericName, order.medicationName])
+        if (n != null && n.trim().isNotEmpty) n.trim().toLowerCase(),
+    };
+    final drug = product != null
+        ? DrugFormulary.drugOf(product, drugs)
+        : drugs.where((d) => names.contains(d.key)).firstOrNull;
+    final ceilingUnit = drug?.maxDailyDose == null ? null : drug?.maxDailyDoseUnit;
+    final unit = ceilingUnit ?? order.unit;
+    final ceiling = ceilingUnit != null
+        ? drug!.maxDailyDose
+        : (product == null ? null : DrugFormulary.maxDailyFor(product, drug));
+
+    bool sameDrug(MedicationOrder o) {
+      if (o.id == order.id) return true;
+      if (drug != null) return DrugDailyTotal.isOf(o, drug, productById);
+      return [o.genericName, o.medicationName].any((n) => n != null && names.contains(n.trim().toLowerCase()));
+    }
+
+    final orderById = {for (final o in orders) o.id: o, order.id: order};
+    final since = now.subtract(const Duration(hours: 24));
+    var amount = 0.0, others = 0.0;
+    var doses = 0, uncounted = 0;
+    for (final r in records) {
+      if (!r.status.countsAsAdministered) continue;
+      final at = r.administeredTime ?? r.createdAt;
+      if (!at.isAfter(since) || at.isAfter(now)) continue;
+      final source = orderById[r.medicationOrderId];
+      if (source != null) {
+        if (source.schedule.kind == ScheduleKind.continuous || !sameDrug(source)) continue;
+      } else {
+        // An order not loaded: its record's name says the drug.
+        final name = r.medicationName?.trim().toLowerCase();
+        if (r.eventType != null || name == null || !(names.contains(name) || name == drug?.key)) continue;
+      }
+      final given = double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(r.doseGiven ?? '')?.group(0) ?? '');
+      final doseUnit = r.administeredDoseUnit ?? source?.unit;
+      final inUnit = given == null || doseUnit == null ? null : DrugDailyTotal.convert(given, doseUnit, unit);
+      if (inUnit == null) {
+        uncounted++;
+        continue;
+      }
+      amount += inUnit;
+      doses++;
+      if (r.medicationOrderId != order.id) others += inUnit;
+    }
+    if (doses == 0 && uncounted == 0) return null;
+    return DrugGivenIn24h(
+      unit: unit,
+      amount: amount,
+      byOtherOrders: others,
+      doses: doses,
+      uncounted: uncounted,
+      ceiling: ceiling,
+    );
+  }
+}

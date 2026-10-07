@@ -149,6 +149,13 @@ class MedicationController extends GetxController {
   final RxList<MedicationAdministrationRecord> administrations =
       <MedicationAdministrationRecord>[].obs;
   final RxList<DoseOccurrence> occurrences = <DoseOccurrence>[].obs;
+
+  /// The patient's orders and doses in every encounter: what was given of a
+  /// drug in 24 hours counts the ER's doses on the ward's MAR
+  /// (DrugGivenIn24h).
+  final RxList<MedicationOrder> patientOrders = <MedicationOrder>[].obs;
+  final RxList<MedicationAdministrationRecord> patientAdministrations =
+      <MedicationAdministrationRecord>[].obs;
   // The encounter's fluid balance, for replacement doses worked out from
   // the losses charted.
   final RxList<FluidRecord> fluidRecords = <FluidRecord>[].obs;
@@ -185,6 +192,8 @@ class MedicationController extends GetxController {
   StreamSubscription<List<MedicationOrder>>? _ordersSub;
   StreamSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
   StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
+  StreamSubscription<List<MedicationOrder>>? _patientOrdersSub;
+  StreamSubscription<List<MedicationAdministrationRecord>>? _patientAdminsSub;
   StreamSubscription<List<FluidRecord>>? _fluidSub;
   StreamSubscription<List<TransfusionObservation>>? _transfusionSub;
 
@@ -333,6 +342,8 @@ class MedicationController extends GetxController {
     occurrences.clear();
     fluidRecords.clear();
     transfusionObservations.clear();
+    patientOrders.clear();
+    patientAdministrations.clear();
     chartProjection.value = null;
 
     // Subscribed manually (not via RxList.bindStream) so we get a real
@@ -351,6 +362,10 @@ class MedicationController extends GetxController {
     _transfusionSub = _db
         .getTransfusionObservationsForPatientStream(patientId)
         .listen(transfusionObservations.assignAll);
+    _patientOrdersSub = _db.getMedicationOrdersForPatientStream(patientId).listen(patientOrders.assignAll);
+    _patientAdminsSub = _db
+        .getMedicationAdministrationsForPatientStream(patientId)
+        .listen(patientAdministrations.assignAll);
 
     // Batch update chart projection when any stream changes
     _ordersWorker = ever(orders, (_) {
@@ -375,6 +390,8 @@ class MedicationController extends GetxController {
     _occurrencesSub?.cancel();
     _fluidSub?.cancel();
     _transfusionSub?.cancel();
+    _patientOrdersSub?.cancel();
+    _patientAdminsSub?.cancel();
     _ordersWorker?.dispose();
     _adminsWorker?.dispose();
     _occurrencesWorker?.dispose();
@@ -383,6 +400,8 @@ class MedicationController extends GetxController {
     _occurrencesSub = null;
     _fluidSub = null;
     _transfusionSub = null;
+    _patientOrdersSub = null;
+    _patientAdminsSub = null;
     _ordersWorker = null;
     _adminsWorker = null;
     _occurrencesWorker = null;
