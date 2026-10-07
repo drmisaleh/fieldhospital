@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum InfusionActionMode {
@@ -305,9 +306,23 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
             WitnessBadgeCheck(
               key: const Key('infusion-witness'),
               orderId: widget.order.id,
-              label: 'Dual-nurse witness (optional)',
-              onChanged: (w) => setState(() => _witness = w),
+              required: _needsWitness,
+              label: _needsWitness ? 'Dual-nurse witness (high-alert infusion)' : 'Dual-nurse witness (optional)',
+              onChanged: (w) => setState(() {
+                _witness = w;
+                if (w != null) _witnessMissing = false;
+              }),
             ),
+            if (_witnessMissing && _needsWitness)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  'A high-alert infusion is started, re-rated and resumed with a second person: '
+                  'ask them to check it, scan their badge and enter their PIN.',
+                  key: const Key('infusion-witness-missing'),
+                  style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                ),
+              ),
             const SizedBox(height: AppSpacing.md),
 
             // Clinical Notes
@@ -659,7 +674,25 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   /// While the event is being recorded: the dialog closes only once it is.
   bool _saving = false;
 
+  /// A high-alert infusion's start, rate change and resumption need an
+  /// independent double check (record_infusion_event refuses them without).
+  bool get _needsWitness {
+    final id = widget.order.drugProductId;
+    if (id == null || !Get.isRegistered<PatientController>()) return false;
+    final p = Get.find<PatientController>().drugProducts.firstWhereOrNull((d) => d.id == id);
+    return (p?.isHighAlert ?? false) &&
+        (_currentMode == InfusionActionMode.start ||
+            _currentMode == InfusionActionMode.titrate ||
+            _currentMode == InfusionActionMode.resume);
+  }
+
+  bool _witnessMissing = false;
+
   Future<void> _submitAction() async {
+    if (_needsWitness && _witness == null) {
+      setState(() => _witnessMissing = true);
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     final dosingUnit = widget.order.dosingUnit ?? widget.order.schedule.dosingUnit ?? 'mL/hr';

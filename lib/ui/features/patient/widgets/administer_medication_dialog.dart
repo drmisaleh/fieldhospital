@@ -156,8 +156,18 @@ class _AdministerMedicationDialogState
 
   /// Whether this dose needs a witness. A controlled drug does, and without
   /// one the ward's stock is left holding a dose it no longer has.
-  bool get _needsWitness =>
-      _adminMode == AdminMode.given && (_product?.isControlled ?? false);
+  bool get _needsWitness => _adminMode == AdminMode.given && _witnessKind != null;
+
+  /// Why this dose needs a second person, or null: a controlled drug, for
+  /// the register; a high-alert drug, for an independent double check of
+  /// drug, dose, route and patient. The database asks the same.
+  String? get _witnessKind {
+    final p = _product;
+    if (p == null) return null;
+    if (p.isControlled) return 'controlled drug';
+    if (p.isHighAlert) return 'high-alert drug';
+    return null;
+  }
 
   @override
   void dispose() {
@@ -1130,7 +1140,7 @@ class _AdministerMedicationDialogState
                   orderId: widget.order.id,
                   required: _needsWitness,
                   label: _needsWitness
-                      ? 'Witness (controlled drug)'
+                      ? 'Witness ($_witnessKind)'
                       : 'Witness (optional)',
                   onChanged: (w) => setState(() {
                     _witness = w;
@@ -1141,7 +1151,7 @@ class _AdministerMedicationDialogState
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.xs),
                     child: Text(
-                      'A controlled drug needs a witness: ask them to scan their badge and enter their PIN.',
+                      'A $_witnessKind needs a witness: ask them to check it, scan their badge and enter their PIN.',
                       key: const Key('administer-witness-missing'),
                       style: context.text.bodySmall.copyWith(
                         color: context.colors.danger,

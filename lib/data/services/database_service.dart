@@ -11008,9 +11008,10 @@ class MockDatabaseService implements DatabaseService {
     final attested = _consumeWitness(record.witnessAttestationId, order.id, 'medication');
     if (counts && attested == null && record.witnessId == null && order.drugProductId != null) {
       final product = _drugProducts.firstWhereOrNull((p) => p.id == order.drugProductId);
-      if (product?.isControlled == true) {
-        throw const DoseChartingRefused(
-          'A controlled drug needs a witness: the second person scans their badge and enters their PIN.',
+      if (product?.isControlled == true || product?.isHighAlert == true) {
+        throw DoseChartingRefused(
+          '${product!.isControlled ? 'A controlled drug' : 'A high-alert drug'} needs a witness: '
+          'the second person checks it, scans their badge and enters their PIN.',
           kind: 'witness_required',
         );
       }

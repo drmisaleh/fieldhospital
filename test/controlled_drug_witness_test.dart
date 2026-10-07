@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -127,5 +128,60 @@ void main() {
     await finalise(tester);
     expect(documented, hasLength(1));
     expect(documented.single, isNull);
+  });
+
+  testWidgets('a high-alert drug needs the double check too', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    late String insulinId;
+    await tester.runAsync(() async {
+      insulinId = await db.addDrugProduct(DrugProduct(
+        id: '',
+        genericName: 'Insulin (regular)',
+        form: DrugForm.injection,
+        strength: '100 units/mL',
+        doseUnit: 'units',
+        routes: const ['SC', 'IV'],
+        dispensingUnit: 'vial',
+        isHighAlert: true,
+        storage: DrugStorage.fridge,
+        sortOrder: 600,
+        createdAt: DateTime(2026, 1, 1),
+      ));
+    });
+    final patients = Get.put(PatientController(PatientRepository(db)));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(patients.drugProducts.any((p) => p.id == insulinId), isTrue);
+    final documented = <String?>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AdministerMedicationDialog(
+          order: order(drugProductId: insulinId, name: 'Insulin'),
+          onDocumented: ({
+            required AdministrationStatus status,
+            required String doseGiven,
+            required String routeUsed,
+            String? administeredBy,
+            String? administeredById,
+            String? witnessId,
+            String? witnessAttestationId,
+            DateTime? actualTime,
+            String? reasonNotGiven,
+            String? notes,
+            bool overrideHold = false,
+            String? overrideReason,
+          }) =>
+              documented.add(witnessAttestationId),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Witness (high-alert drug) *'), findsOneWidget);
+    await finalise(tester);
+    expect(documented, isEmpty);
+    expect(find.byKey(const Key('administer-witness-missing')), findsOneWidget);
   });
 }
