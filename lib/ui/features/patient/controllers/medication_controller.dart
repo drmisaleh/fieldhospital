@@ -538,7 +538,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Action Plan Synchronized',
         'ADD: ${order.medicationName} activated and linked to Action Center',
-        backgroundColor: const Color(0xFF059669),
+        backgroundColor: AppPalette.emerald600,
         colorText: Colors.white,
         duration: const Duration(seconds: 3),
       );
@@ -548,96 +548,13 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Prescription Failed',
         '${order.medicationName} was NOT started: $e',
-        backgroundColor: const Color(0xFFDC2626),
+        backgroundColor: AppPalette.red600,
         colorText: Colors.white,
         duration: const Duration(seconds: 6),
       );
       rethrow;
     } finally {
       isLoading.value = false;
-    }
-  }
-
-  /// Physician Action: Hold medication order (HOLD). One step on the server
-  /// (set_medication_order_status): the hold, its reason and the trail entry
-  /// stand or fall together.
-  Future<void> holdMedicationOrder({
-    required String orderId,
-    required String clinicianName,
-    String? clinicianId,
-    String? reason,
-    String? instructions,
-  }) async {
-    final order = orders.firstWhereOrNull((o) => o.id == orderId);
-    final medName = order?.medicationName ?? 'Medication';
-    final why = [
-      if ((reason ?? '').trim().isNotEmpty) reason!.trim(),
-      if ((instructions ?? '').trim().isNotEmpty) instructions!.trim(),
-    ].join(' — ');
-
-    try {
-      final planId = await ensureSessionPlanId();
-      await _db.setMedicationOrderStatus(
-        orderId,
-        MedicationOrderStatus.onHold,
-        reason: why,
-        planId: planId.isNotEmpty ? planId : null,
-      );
-      _showSnackbar(
-        'Action Plan Synchronized',
-        'HOLD: $medName placed ON HOLD in Action Center',
-        backgroundColor: const Color(0xFFD97706),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 3),
-      );
-    } catch (e) {
-      _showSnackbar(
-        'Hold Failed',
-        '$medName was NOT placed on hold: $e',
-        backgroundColor: const Color(0xFFDC2626),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 6),
-      );
-      rethrow;
-    }
-  }
-
-  /// Physician Action: Resume medication order (RESUME). The server marks
-  /// the doses that fell due while it was held as held - from the hold on,
-  /// not before - in the same step.
-  Future<void> resumeMedicationOrder({
-    required String orderId,
-    required String clinicianName,
-    String? clinicianId,
-    String? notes,
-  }) async {
-    final order = orders.firstWhereOrNull((o) => o.id == orderId);
-    final medName = order?.medicationName ?? 'Medication';
-
-    try {
-      final planId = await ensureSessionPlanId();
-      await _db.setMedicationOrderStatus(
-        orderId,
-        MedicationOrderStatus.active,
-        reason: notes,
-        planId: planId.isNotEmpty ? planId : null,
-      );
-      _showSnackbar(
-        'Action Plan Synchronized',
-        'RESUME: $medName RESUMED in Action Center',
-        backgroundColor: const Color(0xFF059669),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 3),
-      );
-    } catch (e) {
-      _showSnackbar(
-        'Resume Failed',
-        '$medName was NOT resumed: $e',
-        backgroundColor: const Color(0xFFDC2626),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 6),
-      );
-      rethrow;
     }
   }
 
@@ -665,7 +582,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Action Plan Synchronized',
         'STOP: $medName STOPPED in Action Center',
-        backgroundColor: const Color(0xFFDC2626),
+        backgroundColor: AppPalette.red600,
         colorText: Colors.white,
         duration: const Duration(seconds: 3),
       );
@@ -673,7 +590,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Stop Failed',
         '$medName was NOT stopped: $e',
-        backgroundColor: const Color(0xFFDC2626),
+        backgroundColor: AppPalette.red600,
         colorText: Colors.white,
         duration: const Duration(seconds: 6),
       );
@@ -731,7 +648,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Regimen Adjustment Failed',
         'The change was NOT saved: $e',
-        backgroundColor: const Color(0xFFDC2626),
+        backgroundColor: AppPalette.red600,
         colorText: Colors.white,
         duration: const Duration(seconds: 6),
       );
@@ -757,9 +674,7 @@ class MedicationController extends GetxController {
     required String encounterId,
     DateTime? scheduledTime,
     DateTime? administeredTime,
-    String? administeredBy,
     String? administeredById,
-    String? witness,
     String? witnessId,
     String? witnessAttestationId,
     required String doseGiven,
@@ -1049,7 +964,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Ward Stock Not Updated',
         '${order.medicationName}: ${e.message}',
-        backgroundColor: const Color(0xFFD97706),
+        backgroundColor: AppPalette.amber600,
         duration: const Duration(seconds: 6),
       );
     }
@@ -1305,7 +1220,7 @@ class MedicationController extends GetxController {
     _showSnackbar(
       'Infusion Event Documented',
       '${actionType.toUpperCase()}: ${targetOrder.medicationName} @ $rate recorded',
-      backgroundColor: const Color(0xFF059669),
+      backgroundColor: AppPalette.emerald600,
       colorText: Colors.white,
       duration: const Duration(seconds: 3),
     );
@@ -1471,7 +1386,7 @@ class MedicationController extends GetxController {
     _showSnackbar(
       'Pump Reading Recorded',
       '${order.medicationName}: $reading from this bag',
-      backgroundColor: const Color(0xFF059669),
+      backgroundColor: AppPalette.emerald600,
       colorText: Colors.white,
       duration: const Duration(seconds: 3),
     );
@@ -1657,7 +1572,7 @@ class MedicationController extends GetxController {
     _showSnackbar(
       'Transfusion Stopped',
       '${order.medicationName} is on hold for a doctor to review the reaction.',
-      backgroundColor: const Color(0xFFDC2626),
+      backgroundColor: AppPalette.red600,
       colorText: Colors.white,
       duration: const Duration(seconds: 5),
     );
@@ -1760,7 +1675,7 @@ class MedicationController extends GetxController {
         _showSnackbar(
           'Staged Order Updated',
           'Updated staged ADD for ${change.medicationName}',
-          backgroundColor: const Color(0xFF059669),
+          backgroundColor: AppPalette.emerald600,
         );
         return;
       }
@@ -1769,7 +1684,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Action Staged',
         'ADD: ${change.medicationName} added to staged changes tray',
-        backgroundColor: const Color(0xFF059669),
+        backgroundColor: AppPalette.emerald600,
       );
       return;
     }
@@ -1799,7 +1714,7 @@ class MedicationController extends GetxController {
           _showSnackbar(
             'Action Staged (Superseded)',
             'STOP: ${change.medicationName} staged (replaced previous ${prevChange.changeType.displayName})',
-            backgroundColor: const Color(0xFFDC2626),
+            backgroundColor: AppPalette.red600,
           );
           return;
         }
@@ -1834,7 +1749,7 @@ class MedicationController extends GetxController {
             _showSnackbar(
               'Staged Action Cancelled',
               'Cancelled staged ${prevChange.changeType.displayName} for ${change.medicationName} (remains ${dbOrder?.status.displayName})',
-              backgroundColor: const Color(0xFF64748B),
+              backgroundColor: AppPalette.slate500,
             );
             return;
           } else {
@@ -2079,7 +1994,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Medication Plan Activated',
         'Successfully confirmed and applied $count staged medication change(s)',
-        backgroundColor: const Color(0xFF10B981),
+        backgroundColor: AppPalette.emerald500,
         duration: const Duration(seconds: 4),
       );
 
@@ -2088,7 +2003,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Failed to Confirm Plan',
         'Could not commit staged medication plan: $e',
-        backgroundColor: const Color(0xFFDC2626),
+        backgroundColor: AppPalette.red600,
         duration: const Duration(seconds: 6),
       );
       rethrow;

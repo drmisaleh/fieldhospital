@@ -348,9 +348,6 @@
     "colours": 1,
     "radii": 1
   },
-  "lib/ui/features/patient/controllers/medication_controller.dart": {
-    "colours": 19
-  },
   "lib/ui/features/patient/views/anthropometrics_form_view.dart": {
     "colours": 70,
     "fontSizes": 29,
@@ -381,11 +378,6 @@
     "fontSizes": 52,
     "radii": 18
   },
-  "lib/ui/features/patient/widgets/administer_medication_dialog.dart": {
-    "colours": 84,
-    "fontSizes": 39,
-    "radii": 22
-  },
   "lib/ui/features/patient/widgets/allergies/allergy_entry_dialog.dart": {
     "colours": 3,
     "fontSizes": 4,
@@ -395,11 +387,6 @@
     "colours": 35,
     "fontSizes": 14,
     "radii": 8
-  },
-  "lib/ui/features/patient/widgets/allergy_override_dialog.dart": {
-    "colours": 9,
-    "fontSizes": 9,
-    "radii": 3
   },
   "lib/ui/features/patient/widgets/burns_tab.dart": {
     "colours": 2,
@@ -566,9 +553,7 @@
     "radii": 14
   },
   "lib/ui/features/patient/widgets/fluid_mar_section.dart": {
-    "colours": 53,
-    "fontSizes": 34,
-    "radii": 7
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/fluid_order_panel.dart": {
     "colours": 5,
@@ -581,9 +566,7 @@
     "radii": 4
   },
   "lib/ui/features/patient/widgets/infusion_action_dialog.dart": {
-    "colours": 28,
-    "fontSizes": 9,
-    "radii": 6
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/lab_trend_sheet.dart": {
     "fontSizes": 7
@@ -614,40 +597,8 @@
   "lib/ui/features/patient/widgets/maternity/partograph_chart.dart": {
     "colours": 11
   },
-  "lib/ui/features/patient/widgets/medication_action_dialogs.dart": {
-    "colours": 24,
-    "fontSizes": 21,
-    "radii": 10
-  },
   "lib/ui/features/patient/widgets/medication_action_trail_widget.dart": {
-    "colours": 39,
-    "fontSizes": 8,
-    "radii": 6
-  },
-  "lib/ui/features/patient/widgets/medication_chart_widget.dart": {
-    "colours": 36,
-    "fontSizes": 65,
-    "radii": 32
-  },
-  "lib/ui/features/patient/widgets/medication_plan_history_badge.dart": {
-    "colours": 46,
-    "fontSizes": 7,
-    "radii": 6
-  },
-  "lib/ui/features/patient/widgets/medication_supply_badge.dart": {
-    "colours": 3,
-    "fontSizes": 1,
-    "radii": 1
-  },
-  "lib/ui/features/patient/widgets/medication_verification_badge.dart": {
-    "colours": 3,
-    "fontSizes": 1,
-    "radii": 1
-  },
-  "lib/ui/features/patient/widgets/medication_version_badge.dart": {
-    "colours": 62,
-    "fontSizes": 16,
-    "radii": 15
+    "colours": 1
   },
   "lib/ui/features/patient/widgets/pathways/mhpss_pathway_tab.dart": {
     "colours": 21,
@@ -677,24 +628,10 @@
     "fontSizes": 16,
     "radii": 9
   },
-  "lib/ui/features/patient/widgets/prescription_list_widget.dart": {
-    "colours": 1,
-    "fontSizes": 2
-  },
   "lib/ui/features/patient/widgets/printable_disposition_dialog.dart": {
     "colours": 61,
     "fontSizes": 31,
     "radii": 15
-  },
-  "lib/ui/features/patient/widgets/quick_adjust_medication_dialog.dart": {
-    "colours": 12,
-    "fontSizes": 7,
-    "radii": 5
-  },
-  "lib/ui/features/patient/widgets/quick_titrate_medication_dialog.dart": {
-    "colours": 16,
-    "fontSizes": 8,
-    "radii": 5
   },
   "lib/ui/features/patient/widgets/ros_normal_by_default_widget.dart": {
     "colours": 76,
@@ -748,11 +685,6 @@
     "colours": 7,
     "fontSizes": 6,
     "radii": 6
-  },
-  "lib/ui/features/patient/widgets/staged_medication_plan_dialog.dart": {
-    "colours": 33,
-    "fontSizes": 13,
-    "radii": 12
   },
   "lib/ui/features/patient/widgets/standing_frequency_hint.dart": {
     "fontSizes": 1

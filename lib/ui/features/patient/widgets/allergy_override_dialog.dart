@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/patient_allergy.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
+import '../../../design_system/design_system.dart';
 
 /// One drug and the allergies it runs into.
 class DrugConflicts {
@@ -102,61 +103,61 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
   }
 
   Color _tierColor(AllergyConflictTier t) => switch (t) {
-        AllergyConflictTier.hardStop => const Color(0xFFDC2626),
-        AllergyConflictTier.warning => const Color(0xFFD97706),
-        AllergyConflictTier.info => const Color(0xFF64748B),
+        AllergyConflictTier.hardStop => context.colors.dangerStrong,
+        AllergyConflictTier.warning => context.colors.warningStrong,
+        AllergyConflictTier.info => context.colors.textMuted,
       };
 
   Widget _conflict(AllergyConflict c) {
     final color = _tierColor(c.tier);
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border(left: BorderSide(color: color, width: 4)),
+        color: AppColors.tint(color),
+        borderRadius: AppRadius.buttonAll,
+        border: Border(left: BorderSide(color: color, width: AppSpacing.xs)),
       ),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus, vertical: AppSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
-            spacing: 6,
-            runSpacing: 4,
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 c.substance,
-                style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                style: context.text.cardTitle.copyWith(color: color),
               ),
               if (c.reactions.isNotEmpty)
                 Text(
                   c.reactions.map((r) => r.displayName.toLowerCase()).join(', '),
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: context.text.bodySmall.copyWith(
+                    color: context.colors.textBody,
                     fontWeight: c.reactions.any((r) => r.isSevere) ? FontWeight.bold : null,
                   ),
                 ),
               _tag(c.tier.displayName.toUpperCase(), color, solid: c.tier == AllergyConflictTier.hardStop),
-              if (c.unverified) _tag('UNVERIFIED', const Color(0xFF64748B)),
+              if (c.unverified) _tag('UNVERIFIED', context.colors.textMuted),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(c.explanation, style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: AppSpacing.xs),
+          Text(c.explanation, style: context.text.bodySmall.copyWith(color: context.colors.textBody)),
         ],
       ),
     );
   }
 
   Widget _tag(String text, Color color, {bool solid = false}) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xsPlus, vertical: AppSpacing.xxs),
         decoration: BoxDecoration(
-          color: solid ? color : color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(4),
+          color: solid ? color : AppColors.tint(color),
+          borderRadius: AppRadius.badgeAll,
         ),
         child: Text(
           text,
-          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: solid ? Colors.white : color),
+          style: AppTypography.overline.copyWith(color: solid ? context.colors.onAccent : color),
         ),
       );
 
@@ -171,7 +172,7 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
       title: Row(
         children: [
           Icon(LucideIcons.shieldAlert, color: color),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(child: Text(_hardStop ? 'Documented severe allergy' : 'Allergy warning')),
         ],
       ),
@@ -185,61 +186,61 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
               for (final d in drugs) ...[
                 Text(
                   '${d.medicationName} runs into the allergy record:',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: context.text.body.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: AppSpacing.xsPlus),
                 for (final c in d.conflicts) _conflict(c),
-                const SizedBox(height: 6),
+                const SizedBox(height: AppSpacing.xsPlus),
               ],
               if (anaphylaxis)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: Text(
                     'Anaphylaxis is documented. If the record is wrong, correct it on the patient '
                     'before going on.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFFDC2626)),
+                    style: context.text.error,
                   ),
                 ),
               if (unverifiedOnly)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: Text(
                     'Nobody has confirmed these entries yet. Ask the patient; unverified is not the same as wrong.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: context.text.helper,
                   ),
                 ),
               if (_acknowledged) ...[
                 Container(
                   key: const Key('allergy-prescriber-reason'),
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(AppSpacing.smPlus),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(8),
+                    color: context.colors.fill,
+                    borderRadius: AppRadius.buttonAll,
                   ),
                   child: Text(
                     'Prescribed despite this: "${widget.prescriberReason}". Check the patient and confirm; '
                     'a note of your own is optional.',
-                    style: const TextStyle(fontSize: 12),
+                    style: context.text.bodySmall.copyWith(color: context.colors.textBody),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
               ] else
                 Text(
                   widget.administering
                       ? 'Giving this dose needs a reason. It is recorded on the MAR and the order\'s audit trail.'
                       : 'Going ahead needs a reason. It is recorded on the order\'s audit trail.',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: context.text.helper,
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               if (!_hardStop && !_acknowledged) ...[
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: AppSpacing.xsPlus,
+                  runSpacing: AppSpacing.xsPlus,
                   children: [
                     for (final r in _quickReasons)
                       ChoiceChip(
-                        label: Text(r, style: const TextStyle(fontSize: 12)),
+                        label: Text(r, style: AppTypography.bodySmall),
                         selected: _quick == r,
                         onSelected: (on) => setState(() {
                           _quick = on ? r : null;
@@ -248,7 +249,7 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.smPlus),
               ],
               TextField(
                 key: const Key('allergy-override-reason'),
@@ -267,8 +268,8 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
                 ),
               ),
               if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+                const SizedBox(height: AppSpacing.sm),
+                Text(_error!, style: context.text.error),
               ],
             ],
           ),
@@ -282,7 +283,7 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
         ),
         ElevatedButton(
           key: const Key('allergy-override-confirm'),
-          style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: context.colors.onAccent),
           onPressed: _confirm,
           child: Text(_acknowledged
               ? 'Confirm & Give'

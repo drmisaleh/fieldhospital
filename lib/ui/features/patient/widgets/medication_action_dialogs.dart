@@ -3,13 +3,19 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 /// Modal for STOP action: Select active medication -> Detail preview -> Reason & Clinician input -> Confirm STOP.
 class StopMedicationDialog extends StatefulWidget {
   final List<MedicationOrder> activeOrders;
   final String? initialSelectedOrderId;
-  final Function(MedicationOrder order, String clinicianName, String? clinicianId, String? reason)
+  final Function(
+    MedicationOrder order,
+    String clinicianName,
+    String? clinicianId,
+    String? reason,
+  )
   onStopConfirmed;
 
   const StopMedicationDialog({
@@ -44,213 +50,138 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 600,
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFEE2E2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      LucideIcons.octagonAlert,
-                      color: Color(0xFFDC2626),
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Stop Medication Order',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Discontinue active medication order and cancel future dose occurrences',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+    final colors = context.colors;
+    final hue = colors.dangerStrong;
+    return AppDialog(
+      icon: LucideIcons.octagonAlert,
+      color: hue,
+      title: 'Stop Medication Order',
+      subtitle:
+          'Discontinue active medication order and cancel future dose occurrences',
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        if (widget.activeOrders.isNotEmpty)
+          ElevatedButton.icon(
+            style: _confirmStyle(context, hue),
+            icon: const Icon(LucideIcons.square, size: AppDimensions.iconMd),
+            label: const Text('Confirm STOP Order'),
+            onPressed: () {
+              if (!_formKey.currentState!.validate() || _selectedOrder == null)
+                return;
+              final authCtrl = Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>()
+                  : null;
+              final clinicianId = authCtrl?.user.value?.uid;
+              final clinicianName = authCtrl?.user.value?.name ?? 'Clinician';
+              widget.onStopConfirmed(
+                _selectedOrder!,
+                clinicianName,
+                clinicianId,
+                _reasonController.text.trim(),
+              );
+              Navigator.of(context).pop();
+            },
+          ),
+      ],
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(),
+            const SizedBox(height: AppSpacing.md),
+
+            if (widget.activeOrders.isEmpty) ...[
+              _emptyMessage(
+                context,
+                'No active medication orders available to stop.',
               ),
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 12),
-
-              if (widget.activeOrders.isEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      'No active medication orders available to stop.',
-                      style: TextStyle(fontSize: 14, color: Colors.grey),
+            ] else ...[
+              Text(
+                'Select Active Medication to Stop *',
+                style: context.text.cardTitle,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _orderList(
+                context,
+                maxHeight: 160,
+                itemCount: widget.activeOrders.length,
+                itemBuilder: (ctx, idx) {
+                  final order = widget.activeOrders[idx];
+                  return RadioListTile<MedicationOrder>(
+                    value: order,
+                    groupValue: _selectedOrder,
+                    dense: true,
+                    activeColor: hue,
+                    title: Text(
+                      order.medicationName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                  ),
-                ),
-              ] else ...[
-                const Text(
-                  'Select Active Medication to Stop *',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 160),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: widget.activeOrders.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (ctx, idx) {
-                      final order = widget.activeOrders[idx];
-                      return RadioListTile<MedicationOrder>(
-                        value: order,
-                        groupValue: _selectedOrder,
-                        dense: true,
-                        activeColor: const Color(0xFFDC2626),
-                        title: Text(
-                          order.medicationName,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
-                        ),
-                        onChanged: (val) {
-                          setState(() => _selectedOrder = val);
-                        },
-                      );
+                    subtitle: Text(
+                      '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
+                    ),
+                    onChanged: (val) {
+                      setState(() => _selectedOrder = val);
                     },
-                  ),
-                ),
-                const SizedBox(height: 16),
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
 
-                // Selected Order Detail Card
-                if (_selectedOrder != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
+              // Selected Order Detail Card
+              if (_selectedOrder != null) ...[
+                _detailCard(
+                  context,
+                  hue: hue,
+                  children: [
+                    Text(
+                      'Current Order Details: ${_selectedOrder!.formattedRegimen}',
+                      style: context.text.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: hue,
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Current Order Details: ${_selectedOrder!.formattedRegimen}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: Color(0xFF991B1B),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Started: ${DateFormat('MMM dd, yyyy HH:mm').format(_selectedOrder!.startAt)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Colors.black87,
-                          ),
-                        ),
-                        if (_selectedOrder!.instructions != null)
-                          Text(
-                            'Instructions: ${_selectedOrder!.instructions}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.black54,
-                            ),
-                          ),
-                      ],
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Started: ${DateFormat('MMM dd, yyyy HH:mm').format(_selectedOrder!.startAt)}',
+                      style: context.text.caption.copyWith(
+                        color: colors.textBody,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-
-                TextFormField(
-                  controller: _reasonController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Discontinuation reason is required'
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Stop / Discontinuation Reason *',
-                    hintText:
-                        'e.g. Adverse reaction, Course complete, Treatment goal achieved...',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.fileText, size: 18),
-                  ),
+                    if (_selectedOrder!.instructions != null)
+                      Text(
+                        'Instructions: ${_selectedOrder!.instructions}',
+                        style: context.text.caption,
+                      ),
+                  ],
                 ),
+                const SizedBox(height: AppSpacing.lg),
               ],
 
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+              TextFormField(
+                controller: _reasonController,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Discontinuation reason is required'
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Stop / Discontinuation Reason *',
+                  hintText:
+                      'e.g. Adverse reaction, Course complete, Treatment goal achieved...',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                  prefixIcon: Icon(
+                    LucideIcons.fileText,
+                    size: AppDimensions.iconMd,
                   ),
-                  if (widget.activeOrders.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFDC2626),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.square, size: 18),
-                      label: const Text('Confirm STOP Order'),
-                      onPressed: () {
-                        if (!_formKey.currentState!.validate() ||
-                            _selectedOrder == null)
-                          return;
-                        final authCtrl = Get.isRegistered<AuthController>()
-                            ? Get.find<AuthController>()
-                            : null;
-                        final clinicianId = authCtrl?.user.value?.uid;
-                        final clinicianName =
-                            authCtrl?.user.value?.name ?? 'Clinician';
-                        widget.onStopConfirmed(
-                          _selectedOrder!,
-                          clinicianName,
-                          clinicianId,
-                          _reasonController.text.trim(),
-                        );
-                        Navigator.of(context).pop();
-                      },
-                    ),
-                  ],
-                ],
+                ),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -304,183 +235,122 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 600,
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.shade50,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      LucideIcons.pauseCircle,
-                      color: Colors.amber.shade800,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Hold Medication Order',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Pause active medication administration temporarily',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+    final hue = context.colors.warningStrong;
+    return AppDialog(
+      icon: LucideIcons.pauseCircle,
+      color: hue,
+      title: 'Hold Medication Order',
+      subtitle: 'Pause active medication administration temporarily',
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        if (widget.activeOrders.isNotEmpty)
+          ElevatedButton.icon(
+            style: _confirmStyle(context, hue),
+            icon: const Icon(LucideIcons.pause, size: AppDimensions.iconMd),
+            label: const Text('Confirm HOLD Order'),
+            onPressed: () {
+              if (!_formKey.currentState!.validate() || _selectedOrder == null)
+                return;
+              final authCtrl = Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>()
+                  : null;
+              final clinicianId = authCtrl?.user.value?.uid;
+              final clinicianName = authCtrl?.user.value?.name ?? 'Clinician';
+              widget.onHoldConfirmed(
+                _selectedOrder!,
+                clinicianName,
+                clinicianId,
+                _reasonController.text.trim(),
+                _instructionsController.text.trim(),
+              );
+              Navigator.of(context).pop();
+            },
+          ),
+      ],
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(),
+            const SizedBox(height: AppSpacing.md),
+
+            if (widget.activeOrders.isEmpty) ...[
+              _emptyMessage(
+                context,
+                'No active medication orders available to hold.',
               ),
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 12),
-
-              if (widget.activeOrders.isEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      'No active medication orders available to hold.',
-                      style: TextStyle(fontSize: 14, color: Colors.grey),
+            ] else ...[
+              Text(
+                'Select Active Medication to Hold *',
+                style: context.text.cardTitle,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _orderList(
+                context,
+                maxHeight: 160,
+                itemCount: widget.activeOrders.length,
+                itemBuilder: (ctx, idx) {
+                  final order = widget.activeOrders[idx];
+                  return RadioListTile<MedicationOrder>(
+                    value: order,
+                    groupValue: _selectedOrder,
+                    dense: true,
+                    activeColor: hue,
+                    title: Text(
+                      order.medicationName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                  ),
-                ),
-              ] else ...[
-                const Text(
-                  'Select Active Medication to Hold *',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 160),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: widget.activeOrders.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (ctx, idx) {
-                      final order = widget.activeOrders[idx];
-                      return RadioListTile<MedicationOrder>(
-                        value: order,
-                        groupValue: _selectedOrder,
-                        dense: true,
-                        activeColor: Colors.amber.shade800,
-                        title: Text(
-                          order.medicationName,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
-                        ),
-                        onChanged: (val) {
-                          setState(() => _selectedOrder = val);
-                        },
-                      );
+                    subtitle: Text(
+                      '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
+                    ),
+                    onChanged: (val) {
+                      setState(() => _selectedOrder = val);
                     },
-                  ),
-                ),
-                const SizedBox(height: 16),
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
 
-                TextFormField(
-                  controller: _reasonController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Hold reason is required'
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Hold Reason *',
-                    hintText:
-                        'e.g. NPO for surgery, Elevated creatinine, Pending lab results...',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.helpCircle, size: 18),
+              TextFormField(
+                controller: _reasonController,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Hold reason is required'
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Hold Reason *',
+                  hintText:
+                      'e.g. NPO for surgery, Elevated creatinine, Pending lab results...',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                  prefixIcon: Icon(
+                    LucideIcons.helpCircle,
+                    size: AppDimensions.iconMd,
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _instructionsController,
-                  decoration: const InputDecoration(
-                    labelText: 'Additional Instructions / Hold Until',
-                    hintText:
-                        'e.g. Hold until post-op clearance or doctor review...',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.clock, size: 18),
+              ),
+              const SizedBox(height: AppSpacing.field),
+              TextFormField(
+                controller: _instructionsController,
+                decoration: const InputDecoration(
+                  labelText: 'Additional Instructions / Hold Until',
+                  hintText:
+                      'e.g. Hold until post-op clearance or doctor review...',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                  prefixIcon: Icon(
+                    LucideIcons.clock,
+                    size: AppDimensions.iconMd,
                   ),
                 ),
-              ],
-
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  if (widget.activeOrders.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber.shade800,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                      ),
-                      icon: const Icon(LucideIcons.pause, size: 18),
-                      label: const Text('Confirm HOLD Order'),
-                      onPressed: () {
-                        if (!_formKey.currentState!.validate() ||
-                            _selectedOrder == null)
-                          return;
-                        final authCtrl = Get.isRegistered<AuthController>()
-                            ? Get.find<AuthController>()
-                            : null;
-                        final clinicianId = authCtrl?.user.value?.uid;
-                        final clinicianName =
-                            authCtrl?.user.value?.name ?? 'Clinician';
-                        widget.onHoldConfirmed(
-                          _selectedOrder!,
-                          clinicianName,
-                          clinicianId,
-                          _reasonController.text.trim(),
-                          _instructionsController.text.trim(),
-                        );
-                        Navigator.of(context).pop();
-                      },
-                    ),
-                  ],
-                ],
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -491,7 +361,12 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
 class ResumeMedicationDialog extends StatefulWidget {
   final List<MedicationOrder> heldOrders;
   final String? initialSelectedOrderId;
-  final Function(MedicationOrder order, String clinicianName, String? clinicianId, String? notes)
+  final Function(
+    MedicationOrder order,
+    String clinicianName,
+    String? clinicianId,
+    String? notes,
+  )
   onResumeConfirmed;
 
   const ResumeMedicationDialog({
@@ -526,200 +401,129 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 600,
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFECFDF5),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      LucideIcons.playCircle,
-                      color: Color(0xFF059669),
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Resume Medication Order',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Re-activate held medication schedule and restore administration tracking',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+    final colors = context.colors;
+    final hue = colors.successStrong;
+    return AppDialog(
+      icon: LucideIcons.playCircle,
+      color: hue,
+      title: 'Resume Medication Order',
+      subtitle:
+          'Re-activate held medication schedule and restore administration tracking',
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        if (widget.heldOrders.isNotEmpty)
+          ElevatedButton.icon(
+            style: _confirmStyle(context, hue),
+            icon: const Icon(LucideIcons.play, size: AppDimensions.iconMd),
+            label: const Text('Confirm RESUME Order'),
+            onPressed: () {
+              if (!_formKey.currentState!.validate() || _selectedOrder == null)
+                return;
+              final authCtrl = Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>()
+                  : null;
+              final clinicianId = authCtrl?.user.value?.uid;
+              final clinicianName = authCtrl?.user.value?.name ?? 'Clinician';
+              widget.onResumeConfirmed(
+                _selectedOrder!,
+                clinicianName,
+                clinicianId,
+                _notesController.text.trim(),
+              );
+              Navigator.of(context).pop();
+            },
+          ),
+      ],
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(),
+            const SizedBox(height: AppSpacing.md),
+
+            if (widget.heldOrders.isEmpty) ...[
+              _emptyMessage(
+                context,
+                'No held medication orders available to resume.',
               ),
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 12),
-
-              if (widget.heldOrders.isEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      'No held medication orders available to resume.',
-                      style: TextStyle(fontSize: 14, color: Colors.grey),
+            ] else ...[
+              Text(
+                'Select Held Medication to Resume *',
+                style: context.text.cardTitle,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _orderList(
+                context,
+                maxHeight: 160,
+                itemCount: widget.heldOrders.length,
+                itemBuilder: (ctx, idx) {
+                  final order = widget.heldOrders[idx];
+                  return RadioListTile<MedicationOrder>(
+                    value: order,
+                    groupValue: _selectedOrder,
+                    dense: true,
+                    activeColor: hue,
+                    title: Text(
+                      order.medicationName,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                  ),
-                ),
-              ] else ...[
-                const Text(
-                  'Select Held Medication to Resume *',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 160),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: widget.heldOrders.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (ctx, idx) {
-                      final order = widget.heldOrders[idx];
-                      return RadioListTile<MedicationOrder>(
-                        value: order,
-                        groupValue: _selectedOrder,
-                        dense: true,
-                        activeColor: const Color(0xFF059669),
-                        title: Text(
-                          order.medicationName,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          '${order.dose} ${order.unit} ${order.route} — Held since ${DateFormat('MMM dd, HH:mm').format(order.updatedAt)}',
-                        ),
-                        onChanged: (val) {
-                          setState(() => _selectedOrder = val);
-                        },
-                      );
+                    subtitle: Text(
+                      '${order.dose} ${order.unit} ${order.route} — Held since ${DateFormat('MMM dd, HH:mm').format(order.updatedAt)}',
+                    ),
+                    onChanged: (val) {
+                      setState(() => _selectedOrder = val);
                     },
-                  ),
-                ),
-                const SizedBox(height: 16),
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
 
-                if (_selectedOrder != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFDF5),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFA7F3D0)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Resuming Regimen: ${_selectedOrder!.formattedRegimen}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: Color(0xFF065F46),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Original Start: ${DateFormat('MMM dd, yyyy').format(_selectedOrder!.startAt)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-
-                TextFormField(
-                  controller: _notesController,
-                  decoration: const InputDecoration(
-                    labelText: 'Resume Notes / Remarks',
-                    hintText:
-                        'e.g. Post-op recovery satisfactory, resumption approved...',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.messageSquare, size: 18),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  if (widget.heldOrders.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
+              if (_selectedOrder != null) ...[
+                _detailCard(
+                  context,
+                  hue: hue,
+                  children: [
+                    Text(
+                      'Resuming Regimen: ${_selectedOrder!.formattedRegimen}',
+                      style: context.text.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: hue,
                       ),
-                      icon: const Icon(LucideIcons.play, size: 18),
-                      label: const Text('Confirm RESUME Order'),
-                      onPressed: () {
-                        if (!_formKey.currentState!.validate() ||
-                            _selectedOrder == null)
-                          return;
-                        final authCtrl = Get.isRegistered<AuthController>()
-                            ? Get.find<AuthController>()
-                            : null;
-                        final clinicianId = authCtrl?.user.value?.uid;
-                        final clinicianName =
-                            authCtrl?.user.value?.name ?? 'Clinician';
-                        widget.onResumeConfirmed(
-                          _selectedOrder!,
-                          clinicianName,
-                          clinicianId,
-                          _notesController.text.trim(),
-                        );
-                        Navigator.of(context).pop();
-                      },
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Original Start: ${DateFormat('MMM dd, yyyy').format(_selectedOrder!.startAt)}',
+                      style: context.text.caption.copyWith(
+                        color: colors.textBody,
+                      ),
                     ),
                   ],
-                ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+
+              TextFormField(
+                controller: _notesController,
+                decoration: const InputDecoration(
+                  labelText: 'Resume Notes / Remarks',
+                  hintText:
+                      'e.g. Post-op recovery satisfactory, resumption approved...',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                  prefixIcon: Icon(
+                    LucideIcons.messageSquare,
+                    size: AppDimensions.iconMd,
+                  ),
+                ),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -754,141 +558,142 @@ class _SelectMedicationToAdjustDialogState
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 550,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    LucideIcons.sliders,
-                    color: Colors.amber.shade800,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'Adjust Active Medication Regimen',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Select an active medication to open the adjustment form',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(LucideIcons.x),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+    final hue = context.colors.warningStrong;
+    return AppDialog(
+      icon: LucideIcons.sliders,
+      color: hue,
+      title: 'Adjust Active Medication Regimen',
+      subtitle: 'Select an active medication to open the adjustment form',
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        if (widget.activeOrders.isNotEmpty)
+          ElevatedButton.icon(
+            style: _confirmStyle(context, hue),
+            icon: const Icon(
+              LucideIcons.arrowRight,
+              size: AppDimensions.iconMd,
             ),
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 12),
+            label: const Text('Proceed to Adjustment Form'),
+            onPressed: () {
+              if (_selectedOrder == null) return;
+              final selected = _selectedOrder!;
+              Navigator.of(context).pop();
+              widget.onSelected(selected);
+            },
+          ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(),
+          const SizedBox(height: AppSpacing.md),
 
-            if (widget.activeOrders.isEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: Text(
-                    'No active medication orders available to adjust.',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
+          if (widget.activeOrders.isEmpty) ...[
+            _emptyMessage(
+              context,
+              'No active medication orders available to adjust.',
+            ),
+          ] else ...[
+            Text('Active Medications *', style: context.text.cardTitle),
+            const SizedBox(height: AppSpacing.sm),
+            _orderList(
+              context,
+              maxHeight: 220,
+              itemCount: widget.activeOrders.length,
+              itemBuilder: (ctx, idx) {
+                final order = widget.activeOrders[idx];
+                return RadioListTile<MedicationOrder>(
+                  value: order,
+                  groupValue: _selectedOrder,
+                  dense: true,
+                  activeColor: hue,
+                  title: Text(
+                    '${order.medicationName} (v${order.version})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                ),
-              ),
-            ] else ...[
-              const Text(
-                'Active Medications *',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                constraints: const BoxConstraints(maxHeight: 220),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: widget.activeOrders.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (ctx, idx) {
-                    final order = widget.activeOrders[idx];
-                    return RadioListTile<MedicationOrder>(
-                      value: order,
-                      groupValue: _selectedOrder,
-                      dense: true,
-                      activeColor: Colors.amber.shade800,
-                      title: Text(
-                        '${order.medicationName} (v${order.version})',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(
-                        '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
-                      ),
-                      onChanged: (val) {
-                        setState(() => _selectedOrder = val);
-                      },
-                    );
+                  subtitle: Text(
+                    '${order.dose} ${order.unit} ${order.route} — ${order.frequency}',
+                  ),
+                  onChanged: (val) {
+                    setState(() => _selectedOrder = val);
                   },
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                if (widget.activeOrders.isNotEmpty) ...[
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber.shade800,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    icon: const Icon(LucideIcons.arrowRight, size: 18),
-                    label: const Text('Proceed to Adjustment Form'),
-                    onPressed: () {
-                      if (_selectedOrder == null) return;
-                      final selected = _selectedOrder!;
-                      Navigator.of(context).pop();
-                      widget.onSelected(selected);
-                    },
-                  ),
-                ],
-              ],
+                );
+              },
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
+
+// The pieces the four medication action dialogs share. Each dialog is an
+// [AppDialog]: its body scrolls and its buttons wrap, so a 200% text size on
+// a phone neither overflows nor pushes the confirm button off the screen.
+
+/// The confirm button in the dialog's hue.
+ButtonStyle _confirmStyle(BuildContext context, Color hue) =>
+    ElevatedButton.styleFrom(
+      backgroundColor: hue,
+      foregroundColor: context.colors.onAccent,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lgPlus,
+        vertical: AppSpacing.md,
+      ),
+    );
+
+/// Shown in place of the list when there is nothing to act on.
+Widget _emptyMessage(BuildContext context, String message) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+  child: Center(
+    child: Text(
+      message,
+      textAlign: TextAlign.center,
+      style: context.text.body.copyWith(color: context.colors.textMuted),
+    ),
+  ),
+);
+
+/// The bordered list of orders to pick from. It scrolls inside [maxHeight].
+Widget _orderList(
+  BuildContext context, {
+  required double maxHeight,
+  required int itemCount,
+  required NullableIndexedWidgetBuilder itemBuilder,
+}) => Container(
+  constraints: BoxConstraints(maxHeight: maxHeight),
+  decoration: BoxDecoration(
+    border: Border.all(color: context.colors.borderStrong),
+    borderRadius: AppRadius.buttonAll,
+  ),
+  child: ListView.separated(
+    shrinkWrap: true,
+    itemCount: itemCount,
+    separatorBuilder: (_, _) => const Divider(height: 1),
+    itemBuilder: itemBuilder,
+  ),
+);
+
+/// The chosen order's details, tinted in the dialog's hue.
+Widget _detailCard(
+  BuildContext context, {
+  required Color hue,
+  required List<Widget> children,
+}) => Container(
+  width: double.infinity,
+  padding: AppInsets.cardDense,
+  decoration: BoxDecoration(
+    color: AppColors.tint(hue),
+    borderRadius: AppRadius.buttonAll,
+    border: Border.all(color: AppColors.tintBorder(hue)),
+  ),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: children,
+  ),
+);

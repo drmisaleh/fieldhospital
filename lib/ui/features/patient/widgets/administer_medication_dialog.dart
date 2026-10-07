@@ -43,10 +43,7 @@ class AdministerMedicationDialog extends StatefulWidget {
       _AdministerMedicationDialogState();
 }
 
-enum AdminMode {
-  given,
-  notGiven,
-}
+enum AdminMode { given, notGiven }
 
 enum NotGivenReasonCategory {
   held,
@@ -128,9 +125,9 @@ class _AdministerMedicationDialogState
       _selectedNotGivenCategory = NotGivenReasonCategory.held;
       final initialHoldReason =
           widget.order.discontinueReason != null &&
-                  widget.order.discontinueReason!.trim().isNotEmpty
-              ? widget.order.discontinueReason!.trim()
-              : null;
+              widget.order.discontinueReason!.trim().isNotEmpty
+          ? widget.order.discontinueReason!.trim()
+          : null;
       _reasonNotGivenController.text = initialHoldReason != null
           ? 'On Hold: $initialHoldReason'
           : 'Medication order is on hold';
@@ -152,7 +149,9 @@ class _AdministerMedicationDialogState
     if (id == null || id.isEmpty || !Get.isRegistered<PatientController>()) {
       return null;
     }
-    return Get.find<PatientController>().drugProducts.firstWhereOrNull((p) => p.id == id);
+    return Get.find<PatientController>().drugProducts.firstWhereOrNull(
+      (p) => p.id == id,
+    );
   }
 
   /// Whether this dose needs a witness. A controlled drug does, and without
@@ -201,7 +200,8 @@ class _AdministerMedicationDialogState
   bool get _routeDiffers =>
       _adminMode == AdminMode.given &&
       _routeUsedController.text.trim().isNotEmpty &&
-      _routeUsedController.text.trim().toLowerCase() != widget.order.route.trim().toLowerCase();
+      _routeUsedController.text.trim().toLowerCase() !=
+          widget.order.route.trim().toLowerCase();
 
   Duration? get _delayDuration {
     final scheduled = widget.slot?.scheduledTime;
@@ -268,12 +268,13 @@ class _AdministerMedicationDialogState
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.dialogAll),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 640),
+        constraints: const BoxConstraints(maxWidth: AppDimensions.dialogLarge),
         width: MediaQuery.of(context).size.width * 0.95,
-        padding: const EdgeInsets.all(24),
+        padding: AppInsets.dialog,
         child: SingleChildScrollView(
           child: Form(
             key: _formKey,
@@ -283,52 +284,44 @@ class _AdministerMedicationDialogState
               children: [
                 // Top Dialog Bar
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        LucideIcons.clipboardCheck,
-                        color: AppTheme.action,
-                        size: 22,
-                      ),
+                    const AppIconTile(
+                      icon: LucideIcons.clipboardCheck,
+                      size: AppIconTileSize.large,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Medication Administration Record (MAR)',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: context.text.dialogTitle,
                           ),
                           Text(
                             'Point-of-Care Nursing Documentation • Regimen v${widget.order.version}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
+                            style: context.text.bodySmall.copyWith(
+                              color: colors.textMuted,
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(LucideIcons.x, size: 20),
+                      icon: const Icon(
+                        LucideIcons.x,
+                        size: AppDimensions.iconLg,
+                      ),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.lg),
 
                 // Prominent Medication Showcase Card
                 _buildMedicationCard(),
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.lg),
 
                 // On-Hold Warning Banner
                 if (widget.order.isOnHold)
@@ -391,18 +384,15 @@ class _AdministerMedicationDialogState
                   ),
 
                 // Primary Administration Status Selector
-                const Text(
-                  'Administration Status *',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
+                Text('Administration Status *', style: context.text.cardTitle),
+                const SizedBox(height: AppSpacing.sm),
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    color: colors.fill,
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(color: colors.border),
                   ),
-                  padding: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.all(AppSpacing.xs),
                   child: Row(
                     children: [
                       // Given Option
@@ -417,28 +407,20 @@ class _AdministerMedicationDialogState
                               }
                             });
                           },
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: AppRadius.buttonAll,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 150),
                             padding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                              horizontal: 8,
+                              vertical: AppSpacing.md,
+                              horizontal: AppSpacing.sm,
                             ),
                             decoration: BoxDecoration(
                               color: _adminMode == AdminMode.given
-                                  ? const Color(0xFF059669)
+                                  ? colors.successStrong
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: AppRadius.buttonAll,
                               boxShadow: _adminMode == AdminMode.given
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.08,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
+                                  ? AppShadows.raised(colors)
                                   : null,
                             ),
                             child: Row(
@@ -446,20 +428,23 @@ class _AdministerMedicationDialogState
                               children: [
                                 Icon(
                                   LucideIcons.circleCheck,
-                                  size: 18,
+                                  size: AppDimensions.iconMd,
                                   color: _adminMode == AdminMode.given
-                                      ? Colors.white
-                                      : const Color(0xFF475569),
+                                      ? colors.onAccent
+                                      : colors.textSecondary,
                                 ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Given',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: _adminMode == AdminMode.given
-                                        ? Colors.white
-                                        : const Color(0xFF334155),
+                                const SizedBox(width: AppSpacing.sm),
+                                // Flexible, so the label wraps under a
+                                // large text size instead of overflowing.
+                                Flexible(
+                                  child: Text(
+                                    'Given',
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.cardTitle.copyWith(
+                                      color: _adminMode == AdminMode.given
+                                          ? colors.onAccent
+                                          : colors.textBody,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -467,7 +452,7 @@ class _AdministerMedicationDialogState
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: AppSpacing.xs),
                       // Not Given Option
                       Expanded(
                         child: InkWell(
@@ -478,32 +463,25 @@ class _AdministerMedicationDialogState
                               // Why it was not given is chosen: "Held" was
                               // picked for every dose, on hold or not.
                               if (widget.order.isOnHold) {
-                                _selectedNotGivenCategory ??= NotGivenReasonCategory.held;
+                                _selectedNotGivenCategory ??=
+                                    NotGivenReasonCategory.held;
                               }
                             });
                           },
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: AppRadius.buttonAll,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 150),
                             padding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                              horizontal: 8,
+                              vertical: AppSpacing.md,
+                              horizontal: AppSpacing.sm,
                             ),
                             decoration: BoxDecoration(
                               color: _adminMode == AdminMode.notGiven
-                                  ? const Color(0xFFDC2626)
+                                  ? colors.dangerStrong
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: AppRadius.buttonAll,
                               boxShadow: _adminMode == AdminMode.notGiven
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.08,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
+                                  ? AppShadows.raised(colors)
                                   : null,
                             ),
                             child: Row(
@@ -511,20 +489,23 @@ class _AdministerMedicationDialogState
                               children: [
                                 Icon(
                                   LucideIcons.circleSlash,
-                                  size: 18,
+                                  size: AppDimensions.iconMd,
                                   color: _adminMode == AdminMode.notGiven
-                                      ? Colors.white
-                                      : const Color(0xFF475569),
+                                      ? colors.onAccent
+                                      : colors.textSecondary,
                                 ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Not Given',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: _adminMode == AdminMode.notGiven
-                                        ? Colors.white
-                                        : const Color(0xFF334155),
+                                const SizedBox(width: AppSpacing.sm),
+                                // Flexible, so the label wraps under a
+                                // large text size instead of overflowing.
+                                Flexible(
+                                  child: Text(
+                                    'Not Given',
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.cardTitle.copyWith(
+                                      color: _adminMode == AdminMode.notGiven
+                                          ? colors.onAccent
+                                          : colors.textBody,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -536,46 +517,43 @@ class _AdministerMedicationDialogState
                   ),
                 ),
 
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.lg),
 
                 // ==================== NOT GIVEN FLOW ====================
                 if (_adminMode == AdminMode.notGiven) ...[
-                  const Text(
-                    'Reason Not Given *',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
+                  Text('Reason Not Given *', style: context.text.cardTitle),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
                     'Select the primary clinical or operational reason why this dose was not administered:',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                    style: context.text.caption,
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.smPlus),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
                     children: NotGivenReasonCategory.values.map((cat) {
                       final isSel = _selectedNotGivenCategory == cat;
-                      MaterialColor color;
+                      Color color;
                       IconData icon;
                       switch (cat) {
                         case NotGivenReasonCategory.held:
-                          color = Colors.amber;
+                          color = colors.warningStrong;
                           icon = LucideIcons.pauseCircle;
                           break;
                         case NotGivenReasonCategory.refused:
-                          color = Colors.red;
+                          color = colors.dangerStrong;
                           icon = LucideIcons.userX;
                           break;
                         case NotGivenReasonCategory.notAvailable:
-                          color = Colors.orange;
+                          color = AppPalette.orange600;
                           icon = LucideIcons.packageX;
                           break;
                         case NotGivenReasonCategory.outOfBed:
-                          color = Colors.blue;
+                          color = colors.infoStrong;
                           icon = LucideIcons.bed;
                           break;
                         case NotGivenReasonCategory.others:
-                          color = Colors.purple;
+                          color = AppPalette.violet600;
                           icon = LucideIcons.helpCircle;
                           break;
                       }
@@ -584,21 +562,25 @@ class _AdministerMedicationDialogState
                         selected: isSel,
                         avatar: Icon(
                           icon,
-                          size: 16,
-                          color: isSel ? Colors.white : color.shade700,
+                          size: AppDimensions.iconSm,
+                          color: isSel ? colors.onAccent : color,
                         ),
                         label: Text(
                           cat.label,
                           style: TextStyle(
-                            color: isSel ? Colors.white : color.shade900,
+                            color: isSel ? colors.onAccent : color,
                             fontWeight: isSel
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
                         ),
-                        color: AppChip.fill(context, selected: color.shade700, unselected: color.shade50),
+                        color: AppChip.fill(
+                          context,
+                          selected: color,
+                          unselected: AppColors.tint(color),
+                        ),
                         side: BorderSide(
-                          color: isSel ? color.shade700 : color.shade200,
+                          color: isSel ? color : AppColors.tintBorder(color),
                         ),
                         onSelected: (selected) {
                           if (selected) {
@@ -609,11 +591,11 @@ class _AdministerMedicationDialogState
                                   _reasonNotGivenController.text.isEmpty) {
                                 _reasonNotGivenController.text =
                                     widget.order.discontinueReason != null &&
-                                            widget.order.discontinueReason!
-                                                .trim()
-                                                .isNotEmpty
-                                        ? 'On Hold: ${widget.order.discontinueReason!.trim()}'
-                                        : 'Medication order is on hold';
+                                        widget.order.discontinueReason!
+                                            .trim()
+                                            .isNotEmpty
+                                    ? 'On Hold: ${widget.order.discontinueReason!.trim()}'
+                                    : 'Medication order is on hold';
                               }
                             });
                           }
@@ -623,28 +605,26 @@ class _AdministerMedicationDialogState
                   ),
 
                   if (_selectedNotGivenCategory != null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: _getQuickChipsForNotGiven(
-                        _selectedNotGivenCategory!,
-                      ).map((preset) {
-                        return ActionChip(
-                          backgroundColor: Colors.grey.shade50,
-                          label: Text(
-                            preset,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _reasonNotGivenController.text = preset;
-                            });
-                          },
-                        );
-                      }).toList(),
+                      spacing: AppSpacing.xsPlus,
+                      runSpacing: AppSpacing.xsPlus,
+                      children:
+                          _getQuickChipsForNotGiven(
+                            _selectedNotGivenCategory!,
+                          ).map((preset) {
+                            return ActionChip(
+                              backgroundColor: colors.inset,
+                              label: Text(preset, style: AppTypography.caption),
+                              onPressed: () {
+                                setState(() {
+                                  _reasonNotGivenController.text = preset;
+                                });
+                              },
+                            );
+                          }).toList(),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: AppSpacing.smPlus),
                     TextFormField(
                       controller: _reasonNotGivenController,
                       decoration: InputDecoration(
@@ -654,7 +634,7 @@ class _AdministerMedicationDialogState
                             'e.g. Systolic BP < 90 mmHg, withholding dose',
                         border: const OutlineInputBorder(),
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: colors.card,
                       ),
                       validator: (v) {
                         if (_adminMode == AdminMode.notGiven) {
@@ -676,45 +656,45 @@ class _AdministerMedicationDialogState
                   // Hold Override Justification Card (when Given is selected for an On-Hold order)
                   if (widget.order.isOnHold) ...[
                     Container(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(AppSpacing.mdPlus),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFEF4444)),
+                        color: AppColors.tint(colors.danger),
+                        borderRadius: AppRadius.buttonAll,
+                        border: Border.all(color: colors.danger),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Icon(
                                 LucideIcons.shieldAlert,
-                                size: 18,
-                                color: Color(0xFFDC2626),
+                                size: AppDimensions.iconMd,
+                                color: colors.dangerStrong,
                               ),
-                              SizedBox(width: 8),
-                              Text(
-                                'Clinical Override Required for Held Order',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: Color(0xFF991B1B),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'Clinical Override Required for Held Order',
+                                  style: context.text.cardTitle.copyWith(
+                                    color: colors.dangerStrong,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          const Text(
+                          const SizedBox(height: AppSpacing.xsPlus),
+                          Text(
                             'You are administering a medication that is currently ON HOLD. Provide a mandatory clinical justification for the audit trail:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF7F1D1D),
+                            style: context.text.bodySmall.copyWith(
+                              color: colors.dangerStrong,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.smPlus),
                           Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
+                            spacing: AppSpacing.xsPlus,
+                            runSpacing: AppSpacing.xsPlus,
                             children:
                                 [
                                   'Attending Verbal Order',
@@ -723,15 +703,16 @@ class _AdministerMedicationDialogState
                                   'Patient Condition Stabilized',
                                 ].map((chipReason) {
                                   return ActionChip(
-                                    backgroundColor: Colors.white,
-                                    side: const BorderSide(
-                                      color: Color(0xFFFCA5A5),
+                                    backgroundColor: colors.card,
+                                    side: BorderSide(
+                                      color: AppColors.tintBorder(
+                                        colors.danger,
+                                      ),
                                     ),
                                     label: Text(
                                       chipReason,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF991B1B),
+                                      style: AppTypography.caption.copyWith(
+                                        color: colors.dangerStrong,
                                       ),
                                     ),
                                     onPressed: () {
@@ -743,17 +724,17 @@ class _AdministerMedicationDialogState
                                   );
                                 }).toList(),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: AppSpacing.smPlus),
                           TextFormField(
                             controller: _holdOverrideReasonController,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText:
                                   'Override Reason & Authorizing Clinician *',
                               hintText:
                                   'e.g. Verbal order by Dr. Smith for breakthrough pain',
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                               filled: true,
-                              fillColor: Colors.white,
+                              fillColor: colors.card,
                             ),
                             validator: (v) {
                               if (widget.order.isOnHold &&
@@ -767,36 +748,38 @@ class _AdministerMedicationDialogState
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.mdPlus),
                   ],
 
                   // Delayed Dose Notice & Reason (if delayed > 1 hour or manual)
                   if (_isDelayedDose) ...[
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: AppInsets.cardDense,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFAF5FF),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFC084FC)),
+                        color: AppColors.tint(_delayedHue),
+                        borderRadius: AppRadius.buttonAll,
+                        border: Border.all(
+                          color: AppColors.tintBorder(_delayedHue),
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Icon(
                                 LucideIcons.clockAlert,
-                                size: 16,
-                                color: Color(0xFF7E22CE),
+                                size: AppDimensions.iconSm,
+                                color: _delayedHue,
                               ),
-                              const SizedBox(width: 8),
-                              const Expanded(
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
                                 child: Text(
                                   'Delayed Administration (> 1 Hour After Scheduled Time)',
-                                  style: TextStyle(
+                                  style: context.text.bodySmall.copyWith(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                    color: Color(0xFF6B21A8),
+                                    color: _delayedHue,
                                   ),
                                 ),
                               ),
@@ -805,19 +788,18 @@ class _AdministerMedicationDialogState
                           if (widget.slot?.scheduledTime != null &&
                               _delayDuration != null &&
                               _delayDuration!.inMinutes > 0) ...[
-                            const SizedBox(height: 4),
+                            const SizedBox(height: AppSpacing.xs),
                             Text(
                               'Scheduled: ${_formatTime(widget.slot!.scheduledTime)} • Actual: ${_formatTime(_actualTime)} (${_delayDuration!.inHours > 0 ? '${_delayDuration!.inHours}h ' : ''}${_delayDuration!.inMinutes % 60}m late)',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF7E22CE),
+                              style: context.text.caption.copyWith(
+                                color: _delayedHue,
                               ),
                             ),
                           ],
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                           Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
+                            spacing: AppSpacing.xsPlus,
+                            runSpacing: AppSpacing.xsPlus,
                             children:
                                 [
                                   'Patient in procedure / imaging',
@@ -829,10 +811,10 @@ class _AdministerMedicationDialogState
                                   'Other',
                                 ].map((chip) {
                                   return ActionChip(
-                                    backgroundColor: Colors.white,
+                                    backgroundColor: colors.card,
                                     label: Text(
                                       chip,
-                                      style: const TextStyle(fontSize: 10),
+                                      style: AppTypography.caption,
                                     ),
                                     onPressed: () {
                                       setState(() {
@@ -842,17 +824,16 @@ class _AdministerMedicationDialogState
                                   );
                                 }).toList(),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                           TextFormField(
                             controller: _delayReasonController,
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'Reason for Delayed Administration *',
+                            decoration: InputDecoration(
+                              labelText: 'Reason for Delayed Administration *',
                               hintText:
                                   'e.g. Patient was in CT scan until 15:30',
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                               filled: true,
-                              fillColor: Colors.white,
+                              fillColor: colors.card,
                               isDense: true,
                             ),
                             validator: (v) {
@@ -867,119 +848,118 @@ class _AdministerMedicationDialogState
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.mdPlus),
                   ],
 
                   // Dose Given & Route Used
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _doseGivenController,
-                          decoration: InputDecoration(
-                            labelText:
-                                'Dose Given (${widget.order.unit}) *',
-                            border: const OutlineInputBorder(),
-                            suffixText: widget.order.unit,
-                          ),
-                          keyboardType:
-                              const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
-                          onChanged: (_) => setState(() {}),
-                          validator: (v) {
-                            if (_adminMode == AdminMode.given &&
-                                (v == null || v.trim().isEmpty)) {
-                              return 'Required';
-                            }
-                            return null;
-                          },
-                        ),
+                  _fieldPair(
+                    TextFormField(
+                      controller: _doseGivenController,
+                      decoration: InputDecoration(
+                        labelText: 'Dose Given (${widget.order.unit}) *',
+                        border: const OutlineInputBorder(),
+                        suffixText: widget.order.unit,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          key: const Key('administer-route'),
-                          controller: _routeUsedController,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Route Used *',
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (v) {
-                            if (_adminMode == AdminMode.given &&
-                                (v == null || v.trim().isEmpty)) {
-                              return 'Required';
-                            }
-                            return null;
-                          },
-                        ),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ],
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) {
+                        if (_adminMode == AdminMode.given &&
+                            (v == null || v.trim().isEmpty)) {
+                          return 'Required';
+                        }
+                        return null;
+                      },
+                    ),
+                    TextFormField(
+                      key: const Key('administer-route'),
+                      controller: _routeUsedController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Route Used *',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (v) {
+                        if (_adminMode == AdminMode.given &&
+                            (v == null || v.trim().isEmpty)) {
+                          return 'Required';
+                        }
+                        return null;
+                      },
+                    ),
                   ),
 
                   // A route other than the one ordered says why.
                   if (_routeDiffers) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
                     TextFormField(
                       key: const Key('administer-route-reason'),
                       controller: _routeReasonController,
                       decoration: InputDecoration(
-                        labelText: 'Why ${_routeUsedController.text.trim()}, not ${widget.order.route}? *',
+                        labelText:
+                            'Why ${_routeUsedController.text.trim()}, not ${widget.order.route}? *',
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
-                      validator: (v) => _routeDiffers && (v == null || v.trim().isEmpty)
+                      validator: (v) =>
+                          _routeDiffers && (v == null || v.trim().isEmpty)
                           ? 'Say why the route differs from the order'
                           : null,
                     ),
                   ],
 
                   // Manual Toggles for Partial / Delayed
-                  const SizedBox(height: 8),
-                  Row(
+                  const SizedBox(height: AppSpacing.sm),
+                  // A Wrap, so the two flags stack under a large text size.
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
                     children: [
                       FilterChip(
                         label: Text(
                           _isPartialDose
                               ? 'Partial Dose (Flagged)'
                               : 'Flag Partial Dose',
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: AppTypography.caption.copyWith(
                             color: _isPartialDose
-                                ? const Color(0xFF92400E)
-                                : Colors.black87,
+                                ? colors.warningStrong
+                                : colors.textBody,
                             fontWeight: _isPartialDose
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
                         ),
                         selected: _isPartialDose,
-                        color: AppChip.fill(context, selected: const Color(0xFFFEF3C7)),
+                        color: AppChip.fill(
+                          context,
+                          selected: AppColors.tint(colors.warning),
+                        ),
                         onSelected: (val) {
                           setState(() {
                             _manualPartial = val;
                           });
                         },
                       ),
-                      const SizedBox(width: 8),
                       FilterChip(
                         label: Text(
                           _isDelayedDose
                               ? 'Delayed Dose (Flagged)'
                               : 'Flag Delayed Dose',
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: AppTypography.caption.copyWith(
                             color: _isDelayedDose
-                                ? const Color(0xFF6B21A8)
-                                : Colors.black87,
+                                ? _delayedHue
+                                : colors.textBody,
                             fontWeight: _isDelayedDose
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
                         ),
                         selected: _isDelayedDose,
-                        color: AppChip.fill(context, selected: const Color(0xFFF3E8FF)),
+                        color: AppChip.fill(
+                          context,
+                          selected: AppColors.tint(_delayedHue),
+                        ),
                         onSelected: (val) {
                           setState(() {
                             _manualDelayed = val;
@@ -991,49 +971,48 @@ class _AdministerMedicationDialogState
 
                   // Partial Dose Notice & Reason (if dose given < prescribed or manual)
                   if (_isPartialDose) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: AppSpacing.smPlus),
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: AppInsets.cardDense,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFFBBF24)),
+                        color: AppColors.tint(colors.warning),
+                        borderRadius: AppRadius.buttonAll,
+                        border: Border.all(color: colors.warning),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Icon(
                                 LucideIcons.alertTriangle,
-                                size: 16,
-                                color: Color(0xFFD97706),
+                                size: AppDimensions.iconSm,
+                                color: colors.warningStrong,
                               ),
-                              SizedBox(width: 8),
+                              const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
                                   'Partial Dose Detected',
-                                  style: TextStyle(
+                                  style: context.text.bodySmall.copyWith(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                    color: Color(0xFF92400E),
+                                    color: colors.warningStrong,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             'Administering ${_doseGivenController.text.trim().isEmpty ? "?" : _doseGivenController.text.trim()} ${widget.order.unit} out of prescribed ${widget.order.dose} ${widget.order.unit}.',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF92400E),
+                            style: context.text.caption.copyWith(
+                              color: colors.warningStrong,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                           Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
+                            spacing: AppSpacing.xsPlus,
+                            runSpacing: AppSpacing.xsPlus,
                             children:
                                 [
                                   'Patient nausea / emesis',
@@ -1045,10 +1024,10 @@ class _AdministerMedicationDialogState
                                   'Other',
                                 ].map((chip) {
                                   return ActionChip(
-                                    backgroundColor: Colors.white,
+                                    backgroundColor: colors.card,
                                     label: Text(
                                       chip,
-                                      style: const TextStyle(fontSize: 10),
+                                      style: AppTypography.caption,
                                     ),
                                     onPressed: () {
                                       setState(() {
@@ -1059,16 +1038,16 @@ class _AdministerMedicationDialogState
                                   );
                                 }).toList(),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                           TextFormField(
                             controller: _partialDoseReasonController,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Reason for Partial Dose *',
                               hintText:
                                   'e.g. Infusion stopped early due to discomfort',
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                               filled: true,
-                              fillColor: Colors.white,
+                              fillColor: colors.card,
                               isDense: true,
                             ),
                             validator: (v) {
@@ -1086,52 +1065,63 @@ class _AdministerMedicationDialogState
                   ],
                 ],
 
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.mdPlus),
 
                 // Actual Administration / Event Time
                 InkWell(
-                        onTap: () async {
-                          // The day as well as the time: at 00:10 a dose
-                          // given at 23:50 was charted 23 hours ahead.
-                          final now = DateTime.now();
-                          final day = await showDatePicker(
-                            context: context,
-                            initialDate: _actualTime.isAfter(now) ? now : _actualTime,
-                            firstDate: now.subtract(const Duration(days: 7)),
-                            lastDate: now,
-                          );
-                          if (day == null || !context.mounted) return;
-                          final time = await showTimePicker(
-                            context: context,
-                            initialTime: TimeOfDay.fromDateTime(_actualTime),
-                          );
-                          if (time == null) return;
-                          final picked = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-                          setState(() {
-                            if (picked.isAfter(DateTime.now())) {
-                              _formError = 'A dose is charted at the time it was given, which cannot be later than now.';
-                            } else {
-                              _actualTime = picked;
-                              _formError = null;
-                            }
-                          });
-                        },
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: _adminMode == AdminMode.given
-                                ? 'Actual Administration Time'
-                                : 'Documentation / Event Time',
-                            border: const OutlineInputBorder(),
-                            prefixIcon:
-                                const Icon(LucideIcons.clock, size: 18),
-                          ),
-                          child: Text(DateUtils.isSameDay(_actualTime, DateTime.now())
-                              ? _formatTime(_actualTime)
-                              : '${_actualTime.day}/${_actualTime.month} ${_formatTime(_actualTime)}'),
-                        ),
+                  onTap: () async {
+                    // The day as well as the time: at 00:10 a dose
+                    // given at 23:50 was charted 23 hours ahead.
+                    final now = DateTime.now();
+                    final day = await showDatePicker(
+                      context: context,
+                      initialDate: _actualTime.isAfter(now) ? now : _actualTime,
+                      firstDate: now.subtract(const Duration(days: 7)),
+                      lastDate: now,
+                    );
+                    if (day == null || !context.mounted) return;
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay.fromDateTime(_actualTime),
+                    );
+                    if (time == null) return;
+                    final picked = DateTime(
+                      day.year,
+                      day.month,
+                      day.day,
+                      time.hour,
+                      time.minute,
+                    );
+                    setState(() {
+                      if (picked.isAfter(DateTime.now())) {
+                        _formError =
+                            'A dose is charted at the time it was given, which cannot be later than now.';
+                      } else {
+                        _actualTime = picked;
+                        _formError = null;
+                      }
+                    });
+                  },
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: _adminMode == AdminMode.given
+                          ? 'Actual Administration Time'
+                          : 'Documentation / Event Time',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(
+                        LucideIcons.clock,
+                        size: AppDimensions.iconMd,
                       ),
+                    ),
+                    child: Text(
+                      DateUtils.isSameDay(_actualTime, DateTime.now())
+                          ? _formatTime(_actualTime)
+                          : '${_actualTime.day}/${_actualTime.month} ${_formatTime(_actualTime)}',
+                    ),
+                  ),
+                ),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.mdPlus),
 
                 // The witness: their badge and PIN, here, with nobody
                 // signed out. A controlled drug cannot be charted without.
@@ -1139,7 +1129,9 @@ class _AdministerMedicationDialogState
                   key: const Key('administer-witness'),
                   orderId: widget.order.id,
                   required: _needsWitness,
-                  label: _needsWitness ? 'Witness (controlled drug)' : 'Witness (optional)',
+                  label: _needsWitness
+                      ? 'Witness (controlled drug)'
+                      : 'Witness (optional)',
                   onChanged: (w) => setState(() {
                     _witness = w;
                     if (w != null) _witnessMissing = false;
@@ -1151,11 +1143,13 @@ class _AdministerMedicationDialogState
                     child: Text(
                       'A controlled drug needs a witness: ask them to scan their badge and enter their PIN.',
                       key: const Key('administer-witness-missing'),
-                      style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                      style: context.text.bodySmall.copyWith(
+                        color: context.colors.danger,
+                      ),
                     ),
                   ),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: AppSpacing.mdPlus),
 
                 // Clinical Notes
                 TextFormField(
@@ -1169,30 +1163,37 @@ class _AdministerMedicationDialogState
                   ),
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: AppSpacing.lgPlus),
 
                 // Notice: Immutable record
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(AppSpacing.smPlus),
                   decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
-                    borderRadius: BorderRadius.circular(8),
+                    color: AppColors.tint(colors.info),
+                    borderRadius: AppRadius.buttonAll,
                   ),
-                  child: const Row(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(LucideIcons.lock, size: 16, color: Colors.blue),
-                      SizedBox(width: 8),
+                      Icon(
+                        LucideIcons.lock,
+                        size: AppDimensions.iconSm,
+                        color: colors.infoStrong,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
                           'Audit Notice: Administration events create immutable MAR records.',
-                          style: TextStyle(fontSize: 12, color: Colors.blue),
+                          style: context.text.bodySmall.copyWith(
+                            color: colors.infoStrong,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: AppSpacing.lgPlus),
 
                 if (_formError != null)
                   Padding(
@@ -1200,173 +1201,237 @@ class _AdministerMedicationDialogState
                     child: Text(
                       _formError!,
                       key: const Key('administer-form-error'),
-                      style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                      style: context.text.bodySmall.copyWith(
+                        color: context.colors.danger,
+                      ),
                     ),
                   ),
 
-                // Action buttons
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _adminMode == AdminMode.given
-                            ? const Color(0xFF059669)
-                            : const Color(0xFFDC2626),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
+                // Action buttons. A Wrap, so a large text size puts the
+                // finalise button under Cancel instead of overflowing.
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _adminMode == AdminMode.given
+                              ? colors.successStrong
+                              : colors.dangerStrong,
+                          foregroundColor: colors.onAccent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.lgPlus,
+                            vertical: AppSpacing.md,
+                          ),
                         ),
+                        icon: const Icon(
+                          LucideIcons.save,
+                          size: AppDimensions.iconMd,
+                        ),
+                        label: Text(
+                          _adminMode == AdminMode.given
+                              ? 'Finalize Administration'
+                              : 'Finalize Not Given',
+                        ),
+                        onPressed: _saving
+                            ? null
+                            : () async {
+                                if (_needsWitness && _witness == null) {
+                                  setState(() => _witnessMissing = true);
+                                  return;
+                                }
+                                if (_formKey.currentState!.validate()) {
+                                  final authCtrl =
+                                      Get.isRegistered<AuthController>()
+                                      ? Get.find<AuthController>()
+                                      : null;
+                                  final effectiveAdministeredById =
+                                      _administeredById ??
+                                      authCtrl?.user.value?.uid;
+                                  final isHoldOverride =
+                                      widget.order.isOnHold &&
+                                      _adminMode == AdminMode.given;
+
+                                  AdministrationStatus finalStatus;
+                                  String finalDose;
+                                  String? finalReasonNotGiven;
+                                  final notesList = <String>[];
+
+                                  if (_notesController.text.trim().isNotEmpty) {
+                                    notesList.add(_notesController.text.trim());
+                                  }
+
+                                  if (_adminMode == AdminMode.given) {
+                                    if (_isDelayedDose) {
+                                      finalStatus =
+                                          AdministrationStatus.delayed;
+                                      final delayReason = _delayReasonController
+                                          .text
+                                          .trim();
+                                      if (delayReason.isNotEmpty) {
+                                        notesList.add(
+                                          'Delayed Dose Reason: $delayReason',
+                                        );
+                                      }
+                                    } else {
+                                      finalStatus = AdministrationStatus.given;
+                                    }
+                                    finalDose = _doseGivenController.text
+                                        .trim();
+                                    if (_routeDiffers) {
+                                      notesList.add(
+                                        'Route ${_routeUsedController.text.trim()} instead of ${widget.order.route}: '
+                                        '${_routeReasonController.text.trim()}',
+                                      );
+                                    }
+                                    if (_isPartialDose) {
+                                      final partialReason =
+                                          _partialDoseReasonController.text
+                                              .trim();
+                                      if (partialReason.isNotEmpty) {
+                                        notesList.add(
+                                          'Partial Dose ($finalDose of ${widget.order.dose} ${widget.order.unit}): $partialReason',
+                                        );
+                                      }
+                                    }
+                                    finalReasonNotGiven = null;
+                                  } else {
+                                    // Not Given
+                                    final cat =
+                                        _selectedNotGivenCategory ??
+                                        NotGivenReasonCategory.others;
+                                    finalStatus = cat.mappedStatus;
+                                    finalDose = '0';
+                                    final reasonDetail =
+                                        _reasonNotGivenController.text.trim();
+                                    finalReasonNotGiven =
+                                        '${cat.label}: $reasonDetail';
+                                  }
+
+                                  if (_actualTime.isAfter(
+                                    DateTime.now().add(
+                                      const Duration(minutes: 1),
+                                    ),
+                                  )) {
+                                    setState(
+                                      () => _formError =
+                                          'A dose is charted at the time it was given, which cannot be later than now.',
+                                    );
+                                    return;
+                                  }
+                                  // More than was ordered is asked about, never
+                                  // charted on its own: only less was checked.
+                                  if (_isOverDose) {
+                                    final more = await showDialog<bool>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: const Text('More than ordered?'),
+                                        content: Text(
+                                          '$finalDose ${widget.order.unit} is more than the '
+                                          '${widget.order.dose} ${widget.order.unit} ordered.',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            key: const Key('overdose-correct'),
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(false),
+                                            child: const Text(
+                                              'Correct the dose',
+                                            ),
+                                          ),
+                                          FilledButton(
+                                            key: const Key('overdose-confirm'),
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(true),
+                                            child: const Text('It was given'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (more != true || !context.mounted) {
+                                      return;
+                                    }
+                                    notesList.add(
+                                      'Dose above the order confirmed ($finalDose of ${widget.order.dose} ${widget.order.unit})',
+                                    );
+                                  }
+                                  setState(() => _saving = true);
+                                  final result = await widget.onDocumented(
+                                    status: finalStatus,
+                                    doseGiven: finalDose,
+                                    routeUsed: _adminMode == AdminMode.given
+                                        ? _routeUsedController.text.trim()
+                                        : widget.order.route,
+                                    administeredById: effectiveAdministeredById,
+                                    witnessId: _witness?.witnessId,
+                                    witnessAttestationId: _witness?.id,
+                                    actualTime: _actualTime,
+                                    reasonNotGiven: finalReasonNotGiven,
+                                    notes: notesList.isNotEmpty
+                                        ? notesList.join(' • ')
+                                        : null,
+                                    overrideHold: isHoldOverride,
+                                    overrideReason: isHoldOverride
+                                        ? _holdOverrideReasonController.text
+                                              .trim()
+                                        : null,
+                                  );
+                                  if (!context.mounted) return;
+                                  setState(() => _saving = false);
+                                  // Kept open, with what was typed, when it was not
+                                  // charted; the chart has said why.
+                                  if (result == false) return;
+                                  Navigator.of(context).pop();
+                                }
+                              },
                       ),
-                      icon: const Icon(LucideIcons.save, size: 18),
-                      label: Text(
-                        _adminMode == AdminMode.given
-                            ? 'Finalize Administration'
-                            : 'Finalize Not Given',
-                      ),
-                      onPressed: _saving ? null : () async {
-                        if (_needsWitness && _witness == null) {
-                          setState(() => _witnessMissing = true);
-                          return;
-                        }
-                        if (_formKey.currentState!.validate()) {
-                          final authCtrl = Get.isRegistered<AuthController>()
-                              ? Get.find<AuthController>()
-                              : null;
-                          final effectiveAdministeredById =
-                              _administeredById ?? authCtrl?.user.value?.uid;
-                          final isHoldOverride =
-                              widget.order.isOnHold &&
-                              _adminMode == AdminMode.given;
-
-                          AdministrationStatus finalStatus;
-                          String finalDose;
-                          String? finalReasonNotGiven;
-                          final notesList = <String>[];
-
-                          if (_notesController.text.trim().isNotEmpty) {
-                            notesList.add(_notesController.text.trim());
-                          }
-
-                          if (_adminMode == AdminMode.given) {
-                            if (_isDelayedDose) {
-                              finalStatus = AdministrationStatus.delayed;
-                              final delayReason =
-                                  _delayReasonController.text.trim();
-                              if (delayReason.isNotEmpty) {
-                                notesList.add(
-                                  'Delayed Dose Reason: $delayReason',
-                                );
-                              }
-                            } else {
-                              finalStatus = AdministrationStatus.given;
-                            }
-                            finalDose = _doseGivenController.text.trim();
-                            if (_routeDiffers) {
-                              notesList.add(
-                                'Route ${_routeUsedController.text.trim()} instead of ${widget.order.route}: '
-                                '${_routeReasonController.text.trim()}',
-                              );
-                            }
-                            if (_isPartialDose) {
-                              final partialReason =
-                                  _partialDoseReasonController.text.trim();
-                              if (partialReason.isNotEmpty) {
-                                notesList.add(
-                                  'Partial Dose ($finalDose of ${widget.order.dose} ${widget.order.unit}): $partialReason',
-                                );
-                              }
-                            }
-                            finalReasonNotGiven = null;
-                          } else {
-                            // Not Given
-                            final cat =
-                                _selectedNotGivenCategory ??
-                                NotGivenReasonCategory.others;
-                            finalStatus = cat.mappedStatus;
-                            finalDose = '0';
-                            final reasonDetail =
-                                _reasonNotGivenController.text.trim();
-                            finalReasonNotGiven = '${cat.label}: $reasonDetail';
-                          }
-
-                          if (_actualTime.isAfter(DateTime.now().add(const Duration(minutes: 1)))) {
-                            setState(() => _formError =
-                                'A dose is charted at the time it was given, which cannot be later than now.');
-                            return;
-                          }
-                          // More than was ordered is asked about, never
-                          // charted on its own: only less was checked.
-                          if (_isOverDose) {
-                            final more = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('More than ordered?'),
-                                content: Text(
-                                  '$finalDose ${widget.order.unit} is more than the '
-                                  '${widget.order.dose} ${widget.order.unit} ordered.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    key: const Key('overdose-correct'),
-                                    onPressed: () => Navigator.of(ctx).pop(false),
-                                    child: const Text('Correct the dose'),
-                                  ),
-                                  FilledButton(
-                                    key: const Key('overdose-confirm'),
-                                    onPressed: () => Navigator.of(ctx).pop(true),
-                                    child: const Text('It was given'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (more != true || !context.mounted) return;
-                            notesList.add(
-                              'Dose above the order confirmed ($finalDose of ${widget.order.dose} ${widget.order.unit})',
-                            );
-                          }
-                          setState(() => _saving = true);
-                          final result = await widget.onDocumented(
-                            status: finalStatus,
-                            doseGiven: finalDose,
-                            routeUsed: _adminMode == AdminMode.given
-                                ? _routeUsedController.text.trim()
-                                : widget.order.route,
-                            administeredById: effectiveAdministeredById,
-                            witnessId: _witness?.witnessId,
-                            witnessAttestationId: _witness?.id,
-                            actualTime: _actualTime,
-                            reasonNotGiven: finalReasonNotGiven,
-                            notes: notesList.isNotEmpty
-                                ? notesList.join(' • ')
-                                : null,
-                            overrideHold: isHoldOverride,
-                            overrideReason: isHoldOverride
-                                ? _holdOverrideReasonController.text.trim()
-                                : null,
-                          );
-                          if (!context.mounted) return;
-                          setState(() => _saving = false);
-                          // Kept open, with what was typed, when it was not
-                          // charted; the chart has said why.
-                          if (result == false) return;
-                          Navigator.of(context).pop();
-                        }
-                      },
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// The MAR's purple for a delayed dose: a meaning hue, not a role.
+  static const _delayedHue = AppPalette.violet600;
+
+  /// Two fields side by side, or one above the other when the width left
+  /// for each (at the user's text size) is too small to read them.
+  Widget _fieldPair(Widget first, Widget second) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final perField = (constraints.maxWidth - AppSpacing.md) / 2;
+        if (perField / AppDimensions.textFactor(context) < 120) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              first,
+              const SizedBox(height: AppSpacing.field),
+              second,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: first),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: second),
+          ],
+        );
+      },
     );
   }
 
@@ -1378,136 +1443,109 @@ class _AdministerMedicationDialogState
 
   Widget _buildMedicationCard() {
     final order = widget.order;
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      padding: const EdgeInsets.all(16),
+    final colors = context.colors;
+    return AppInset(
+      padding: AppInsets.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Row 1: Drug Name, Generic Name, & Status/Schedule Badges
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      order.medicationName,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    if (order.formulation != null) ...[
-                      const SizedBox(height: 2),
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        order.formulation!,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF64748B),
-                          fontWeight: FontWeight.w500,
+                        order.medicationName,
+                        style: context.text.pageTitleCompact.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
                         ),
                       ),
-                    ],
-                    if (order.genericName != null &&
-                        order.genericName!.trim().isNotEmpty &&
-                        order.genericName!.toLowerCase() !=
-                            order.medicationName.toLowerCase()) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        '(${order.genericName})',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontStyle: FontStyle.italic,
-                          color: Color(0xFF64748B),
-                          fontWeight: FontWeight.w500,
+                      if (order.formulation != null) ...[
+                        const SizedBox(height: AppSpacing.xxs),
+                        Text(
+                          order.formulation!,
+                          style: context.text.pageSubtitle.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
+                      ],
+                      if (order.genericName != null &&
+                          order.genericName!.trim().isNotEmpty &&
+                          order.genericName!.toLowerCase() !=
+                              order.medicationName.toLowerCase()) ...[
+                        const SizedBox(height: AppSpacing.xxs),
+                        Text(
+                          '(${order.genericName})',
+                          style: context.text.pageSubtitle.copyWith(
+                            fontStyle: FontStyle.italic,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                alignment: WrapAlignment.end,
-                children: [
-                  _buildScheduleBadge(order.scheduleType),
-                  if (order.priority != ActionPriority.routine)
-                    _buildPriorityBadge(order.priority),
-                  if (order.isOnHold)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFF59E0B)),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.circlePause,
-                            size: 12,
-                            color: Color(0xFFD97706),
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'ON HOLD',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFFB45309),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ],
+                const SizedBox(width: AppSpacing.sm),
+                // The badges take at most half the row, and wrap inside it,
+                // so the drug name keeps room at a large text size.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth / 2,
+                  ),
+                  child: Wrap(
+                    spacing: AppSpacing.xsPlus,
+                    runSpacing: AppSpacing.xs,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      _buildScheduleBadge(order.scheduleType),
+                      if (order.priority != ActionPriority.routine)
+                        _buildPriorityBadge(order.priority),
+                      if (order.isOnHold)
+                        AppBadge(
+                          label: 'ON HOLD',
+                          color: colors.warningStrong,
+                          icon: LucideIcons.circlePause,
+                          outlined: true,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
 
           if (order.indication != null &&
               order.indication!.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
+                Icon(
                   LucideIcons.stethoscope,
-                  size: 14,
-                  color: Color(0xFF64748B),
+                  size: AppDimensions.iconXs,
+                  color: colors.textMuted,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: AppSpacing.xsPlus),
                 Expanded(
                   child: Text(
                     'Indication: ${order.indication}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF475569),
+                    style: context.text.bodySmall.copyWith(
                       fontWeight: FontWeight.w500,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
           ],
 
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: Color(0xFFE2E8F0)),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.mdPlus),
+          Divider(height: 1, color: colors.border),
+          const SizedBox(height: AppSpacing.mdPlus),
 
           // Row 2: Four Core Metric Tiles (Ordered Dose, Route, Frequency, Course)
           LayoutBuilder(
@@ -1515,50 +1553,53 @@ class _AdministerMedicationDialogState
               final tiles = [
                 _buildMetricTile(
                   icon: LucideIcons.scale,
-                  iconColor: const Color(0xFF2563EB),
+                  iconColor: colors.infoStrong,
                   label: 'Prescribed Dose',
                   value: '${order.dose} ${order.unit}',
                 ),
                 _buildMetricTile(
                   icon: LucideIcons.route,
-                  iconColor: const Color(0xFF059669),
+                  iconColor: colors.successStrong,
                   label: 'Route',
                   value: order.route,
                 ),
                 _buildMetricTile(
                   icon: LucideIcons.repeat,
-                  iconColor: const Color(0xFF7C3AED),
+                  iconColor: AppPalette.violet600,
                   label: 'Frequency',
                   value: order.frequency,
                 ),
                 _buildMetricTile(
                   icon: LucideIcons.calendar,
-                  iconColor: const Color(0xFFD97706),
+                  iconColor: colors.warningStrong,
                   label: 'Course',
                   value: order.duration ?? 'Ongoing',
                 ),
               ];
 
+              // How wide a tile is at the user's text size decides how many
+              // share a row: four, two, or one under a large text size.
+              final factor = AppDimensions.textFactor(context);
               final itemWidth = (constraints.maxWidth - 24) / 4;
-              if (itemWidth < 115) {
+              if (itemWidth / factor < 115) {
+                final halfWidth = (constraints.maxWidth - AppSpacing.sm) / 2;
+                final tileWidth = halfWidth / factor < 115
+                    ? constraints.maxWidth
+                    : halfWidth;
                 return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
                   children: tiles
-                      .map(
-                        (t) => SizedBox(
-                          width: (constraints.maxWidth - 8) / 2,
-                          child: t,
-                        ),
-                      )
+                      .map((t) => SizedBox(width: tileWidth, child: t))
                       .toList(),
                 );
               }
 
               return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (int i = 0; i < tiles.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
+                    if (i > 0) const SizedBox(width: AppSpacing.sm),
                     Expanded(child: tiles[i]),
                   ],
                 ],
@@ -1569,30 +1610,31 @@ class _AdministerMedicationDialogState
           // Row 3: Special Prescriber Instructions (if present)
           if (order.instructions != null &&
               order.instructions!.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.smPlus,
+              ),
               decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFBFDBFE)),
+                color: AppColors.tint(colors.info),
+                borderRadius: AppRadius.buttonAll,
+                border: Border.all(color: AppColors.tintBorder(colors.info)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.info,
-                    size: 16,
-                    color: AppTheme.action,
+                    size: AppDimensions.iconSm,
+                    color: colors.accent,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF1E3A8A),
-                        ),
+                    // Text.rich rather than RichText, so the user's text
+                    // size applies.
+                    child: Text.rich(
+                      TextSpan(
                         children: [
                           const TextSpan(
                             text: 'Instructions: ',
@@ -1600,6 +1642,9 @@ class _AdministerMedicationDialogState
                           ),
                           TextSpan(text: order.instructions),
                         ],
+                      ),
+                      style: context.text.bodySmall.copyWith(
+                        color: colors.infoStrong,
                       ),
                     ),
                   ),
@@ -1610,31 +1655,33 @@ class _AdministerMedicationDialogState
 
           // Row 4: Scheduled Target Slot Info (if present)
           if (widget.slot != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFCBD5E1)),
+                color: colors.card,
+                borderRadius: AppRadius.buttonAll,
+                border: Border.all(color: colors.borderStrong),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.clock,
-                    size: 16,
-                    color: AppTheme.action,
+                    size: AppDimensions.iconSm,
+                    color: colors.accent,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
                       'Scheduled Target: ${_formatTime(widget.slot!.scheduledTime)}  •  ${widget.slot!.shiftName} Shift',
-                      style: const TextStyle(
-                        fontSize: 12,
+                      style: context.text.bodySmall.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1E293B),
+                        color: colors.textPrimary,
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -1652,12 +1699,16 @@ class _AdministerMedicationDialogState
     required String label,
     required String value,
   }) {
+    final colors = context.colors;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.smPlus,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: colors.card,
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: colors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1665,113 +1716,61 @@ class _AdministerMedicationDialogState
         children: [
           Row(
             children: [
-              Icon(icon, size: 13, color: iconColor),
-              const SizedBox(width: 5),
+              Icon(icon, size: AppDimensions.iconXs, color: iconColor),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
                   label.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF64748B),
-                    letterSpacing: 0.5,
-                  ),
+                  style: context.text.overline,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          const SizedBox(height: AppSpacing.xs),
+          // A clinical value: it wraps, never truncates.
+          Text(value, style: context.text.clinicalValue),
         ],
       ),
     );
   }
 
   Widget _buildScheduleBadge(MedicationScheduleType type) {
-    Color bg;
+    final colors = context.colors;
     Color fg;
     IconData icon;
     switch (type) {
       case MedicationScheduleType.stat:
-        bg = const Color(0xFFFEE2E2);
-        fg = const Color(0xFFDC2626);
+        fg = colors.dangerStrong;
         icon = LucideIcons.zap;
         break;
       case MedicationScheduleType.prn:
-        bg = const Color(0xFFF3E8FF);
-        fg = const Color(0xFF7E22CE);
+        fg = AppPalette.violet600;
         icon = LucideIcons.sparkles;
         break;
       case MedicationScheduleType.continuous:
-        bg = const Color(0xFFFEF3C7);
-        fg = const Color(0xFFD97706);
+        fg = colors.warningStrong;
         icon = LucideIcons.activity;
         break;
       case MedicationScheduleType.scheduled:
-        bg = const Color(0xFFDBEAFE);
-        fg = const Color(0xFF1D4ED8);
+        fg = colors.infoStrong;
         icon = LucideIcons.calendarClock;
         break;
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: fg.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: fg),
-          const SizedBox(width: 4),
-          Text(
-            type.displayName,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: fg,
-            ),
-          ),
-        ],
-      ),
+    return AppBadge(
+      label: type.displayName,
+      color: fg,
+      icon: icon,
+      outlined: true,
     );
   }
 
   Widget _buildPriorityBadge(ActionPriority priority) {
-    final color = priority.color;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(LucideIcons.alertTriangle, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            priority.displayName.toUpperCase(),
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
+    return AppBadge(
+      label: priority.displayName.toUpperCase(),
+      color: priority.color,
+      icon: LucideIcons.alertTriangle,
+      outlined: true,
     );
   }
 
@@ -1781,13 +1780,15 @@ class _AdministerMedicationDialogState
     DateTime? heldAt,
     String? clinicianName,
   }) {
+    final colors = context.colors;
+    final hue = colors.warningStrong;
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+      padding: const EdgeInsets.all(AppSpacing.mdPlus),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFF59E0B), width: 1.5),
+        color: AppColors.tint(colors.warning),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: colors.warning, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1795,53 +1796,50 @@ class _AdministerMedicationDialogState
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(
-                  LucideIcons.circlePause,
-                  color: Color(0xFFD97706),
-                  size: 20,
-                ),
+              AppIconTile(
+                icon: LucideIcons.circlePause,
+                color: hue,
+                size: AppIconTileSize.medium,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.smPlus),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        const Text(
-                          'MEDICATION ORDER IS ON HOLD',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: Color(0xFF92400E),
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (heldAt != null)
+                    // The title and the time it was held share a line
+                    // while they fit, and stack when they do not.
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xxs,
+                        children: [
                           Text(
-                            DateFormat('MMM dd, HH:mm').format(heldAt),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFB45309),
-                              fontWeight: FontWeight.w500,
+                            'MEDICATION ORDER IS ON HOLD',
+                            style: context.text.cardTitle.copyWith(
+                              color: hue,
+                              letterSpacing: 0.3,
                             ),
                           ),
-                      ],
+                          if (heldAt != null)
+                            Text(
+                              DateFormat('MMM dd, HH:mm').format(heldAt),
+                              style: context.text.caption.copyWith(
+                                color: hue,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     if (clinicianName != null && clinicianName.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppSpacing.xxs),
                       Text(
                         'Authorized by: $clinicianName',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFFB45309),
+                        style: context.text.caption.copyWith(
+                          color: hue,
                           fontStyle: FontStyle.italic,
                         ),
                       ),
@@ -1851,81 +1849,82 @@ class _AdministerMedicationDialogState
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: Color(0xFFFDE68A)),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.smPlus),
+          Divider(height: 1, color: AppColors.tintBorder(colors.warning)),
+          const SizedBox(height: AppSpacing.smPlus),
 
           // Hold Reason Box
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFFCD34D)),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.smPlus,
+              vertical: AppSpacing.sm,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Hold Reason: ',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: Color(0xFF92400E),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: AppRadius.badgeAll,
+              border: Border.all(color: AppColors.tintBorder(colors.warning)),
+            ),
+            // The label and the reason wrap as one paragraph, so a large
+            // text size cannot squeeze the reason into a sliver.
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(
+                    text: 'Hold Reason: ',
+                    style: TextStyle(fontWeight: FontWeight.bold),
                   ),
-                ),
-                Expanded(
-                  child: Text(
-                    (holdReason != null && holdReason.isNotEmpty)
+                  TextSpan(
+                    text: (holdReason != null && holdReason.isNotEmpty)
                         ? holdReason
                         : 'Order placed on hold by clinician (no specific reason specified)',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF78350F),
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+              style: context.text.bodySmall.copyWith(
+                fontWeight: FontWeight.w600,
+                color: hue,
+              ),
             ),
           ),
 
           // Hold Instructions / Hold Until Box (if provided)
           if (holdInstructions != null && holdInstructions.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.smPlus,
+                vertical: AppSpacing.sm,
+              ),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFFECACA)),
+                color: AppColors.tint(colors.danger),
+                borderRadius: AppRadius.badgeAll,
+                border: Border.all(color: AppColors.tintBorder(colors.danger)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.fileText,
-                    size: 14,
-                    color: Color(0xFFDC2626),
+                    size: AppDimensions.iconXs,
+                    color: colors.dangerStrong,
                   ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Hold Instructions: ',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: Color(0xFF991B1B),
-                    ),
-                  ),
+                  const SizedBox(width: AppSpacing.xsPlus),
                   Expanded(
-                    child: Text(
-                      holdInstructions,
-                      style: const TextStyle(
-                        fontSize: 12,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(
+                            text: 'Hold Instructions: ',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          TextSpan(text: holdInstructions),
+                        ],
+                      ),
+                      style: context.text.bodySmall.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF7F1D1D),
+                        color: colors.dangerStrong,
                       ),
                     ),
                   ),
@@ -1934,10 +1933,10 @@ class _AdministerMedicationDialogState
             ),
           ],
 
-          const SizedBox(height: 8),
-          const Text(
+          const SizedBox(height: AppSpacing.sm),
+          Text(
             'Routine administrations are suspended per clinician order. Marking as Given requires a mandatory clinical override justification.',
-            style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
+            style: context.text.caption.copyWith(color: hue),
           ),
         ],
       ),

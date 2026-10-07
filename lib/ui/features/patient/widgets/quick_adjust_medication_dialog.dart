@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
-import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
 
 /// Compact adjustment dialog for dose, route, frequency, and duration
 /// changes on an already-active order.
@@ -156,33 +156,16 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
 
   Widget _buildReasonChip(String label, String fullReason) {
     final isSelected = _reasonController.text.trim() == fullReason;
-    return InkWell(
-      onTap: () => setState(() => _reasonController.text = fullReason),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.action : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? Colors.white : const Color(0xFF334155),
-          ),
-        ),
-      ),
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => setState(() => _reasonController.text = fullReason),
     );
   }
 
   Widget _sectionLabel(String text) => Text(
         text,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+        style: context.text.label.copyWith(fontWeight: FontWeight.bold, color: context.colors.textSecondary),
       );
 
   Widget _buildDurationEditor() {
@@ -198,22 +181,21 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
           ),
         );
       case CourseKind.doseCount:
-        return Row(
+        return Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xsPlus,
           children: [
             for (final n in [1, 3, 5, 7, 10])
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text('$n doses'),
-                  selected: _maxDoseCount == n,
-                  onSelected: (_) => setState(() => _maxDoseCount = n),
-                ),
+              ChoiceChip(
+                label: Text('$n doses'),
+                selected: _maxDoseCount == n,
+                onSelected: (_) => setState(() => _maxDoseCount = n),
               ),
           ],
         );
       case CourseKind.endDate:
         return OutlinedButton.icon(
-          icon: const Icon(LucideIcons.calendar, size: 14),
+          icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconXs),
           label: Text(
             _endDate != null
                 ? _endDate!.toLocal().toString().substring(0, 10)
@@ -230,9 +212,9 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
           },
         );
       case CourseKind.untilDiscontinued:
-        return const Text(
+        return Text(
           'Continues until discontinued — nothing to change here.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          style: context.text.helper,
         );
       case CourseKind.singleDose:
         return const SizedBox.shrink();
@@ -242,221 +224,170 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
+    final colors = context.colors;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 560,
-        constraints: const BoxConstraints(maxHeight: 640),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(LucideIcons.pencilLine, color: AppTheme.action, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Medication name is shown, never editable — an
-                      // adjustment cannot become a different prescription.
-                      Text(
-                        'Adjust: ${order.medicationName}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        'Active (v${order.version}): ${order.formattedRegimen}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(LucideIcons.x, size: 18),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Dose & Route
-                    _sectionLabel('Dose & Route'),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            controller: _doseController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              border: const OutlineInputBorder(),
-                              suffixText: order.unit,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _selectedRoute,
-                            isExpanded: true,
-                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
-                            items: _routes
-                                .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) setState(() => _selectedRoute = val);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Frequency (only for schedule kinds this dialog supports)
-                    if (_supportsFrequencyEdit) ...[
-                      _sectionLabel('Frequency'),
-                      const SizedBox(height: 6),
-                      if (order.schedule.kind == ScheduleKind.fixedInterval)
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final hrs in _intervalOptions)
-                              ChoiceChip(
-                                label: Text('Q${hrs}H'),
-                                selected: _intervalHours == hrs,
-                                onSelected: (_) => setState(() => _intervalHours = hrs),
-                              ),
-                          ],
-                        )
-                      else
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final n in [1, 2, 3, 4])
-                              ChoiceChip(
-                                label: Text('${n}x / day'),
-                                selected: _timesPerDay == n,
-                                onSelected: (_) => setState(() => _timesPerDay = n),
-                              ),
-                          ],
-                        ),
-                      const SizedBox(height: 16),
-                    ] else ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(LucideIcons.info, size: 14, color: Color(0xFF64748B)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'This order\'s schedule (${order.schedule.kind.displayName}) isn\'t editable here — use the full prescribing form to change its frequency.',
-                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // Duration / Course
-                    _sectionLabel('Duration'),
-                    const SizedBox(height: 6),
-                    _buildDurationEditor(),
-                    const SizedBox(height: 16),
-
-                    // Reason
-                    _sectionLabel('Adjustment Reason *'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
-                        _buildReasonChip('🫘 Renal Adj.', 'Dose adjusted for renal clearance (eGFR/CrCl)'),
-                        _buildReasonChip('💊 IV-to-PO', 'Step-down transition from IV to Oral formulation'),
-                        _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance'),
-                        _buildReasonChip('🧫 Sensitivity', 'Adjusted per culture sensitivity results'),
-                        _buildReasonChip('📉 Weaning', 'Tapering step-down protocol'),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _reasonController,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                        hintText: 'Enter clinical justification...',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(LucideIcons.externalLink, size: 14),
-                label: const Text(
-                  'Need to switch schedule type entirely? Use the full prescribing form',
-                  style: TextStyle(fontSize: 11),
-                ),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  widget.onUseFullForm();
-                },
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 10),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.action,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                  icon: const Icon(LucideIcons.checkCheck, size: 16),
-                  label: const Text('Stage Adjustment'),
-                  onPressed: _stage,
-                ),
-              ],
-            ),
-          ],
+    // Medication name is shown, never editable — an adjustment cannot
+    // become a different prescription.
+    return AppDialog(
+      title: 'Adjust: ${order.medicationName}',
+      subtitle: 'Active (v${order.version}): ${order.formattedRegimen}',
+      icon: LucideIcons.pencilLine,
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
         ),
+        FilledButton.icon(
+          icon: const Icon(LucideIcons.checkCheck, size: AppDimensions.iconSm),
+          label: const Text('Stage Adjustment'),
+          onPressed: _stage,
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Dose & Route
+          _sectionLabel('Dose & Route'),
+          const SizedBox(height: AppSpacing.xsPlus),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final dose = TextFormField(
+                controller: _doseController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixText: order.unit,
+                ),
+              );
+              final route = DropdownButtonFormField<String>(
+                initialValue: _selectedRoute,
+                isExpanded: true,
+                decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                items: _routes
+                    .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => _selectedRoute = val);
+                },
+              );
+              // Narrow at the user's text size: the route goes under the
+              // dose, so neither the dose nor the route name is squeezed.
+              if (constraints.maxWidth / AppDimensions.textFactor(context) < 400) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [dose, const SizedBox(height: AppSpacing.sm), route],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(flex: 2, child: dose),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(child: route),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Frequency (only for schedule kinds this dialog supports)
+          if (_supportsFrequencyEdit) ...[
+            _sectionLabel('Frequency'),
+            const SizedBox(height: AppSpacing.xsPlus),
+            if (order.schedule.kind == ScheduleKind.fixedInterval)
+              Wrap(
+                spacing: AppSpacing.xsPlus,
+                runSpacing: AppSpacing.xsPlus,
+                children: [
+                  for (final hrs in _intervalOptions)
+                    ChoiceChip(
+                      label: Text('Q${hrs}H'),
+                      selected: _intervalHours == hrs,
+                      onSelected: (_) => setState(() => _intervalHours = hrs),
+                    ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: AppSpacing.xsPlus,
+                runSpacing: AppSpacing.xsPlus,
+                children: [
+                  for (final n in [1, 2, 3, 4])
+                    ChoiceChip(
+                      label: Text('${n}x / day'),
+                      selected: _timesPerDay == n,
+                      onSelected: (_) => setState(() => _timesPerDay = n),
+                    ),
+                ],
+              ),
+            const SizedBox(height: AppSpacing.lg),
+          ] else ...[
+            AppInset(
+              padding: const EdgeInsets.all(AppSpacing.smPlus),
+              child: Row(
+                children: [
+                  Icon(LucideIcons.info, size: AppDimensions.iconXs, color: colors.textMuted),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'This order\'s schedule (${order.schedule.kind.displayName}) isn\'t editable here — use the full prescribing form to change its frequency.',
+                      style: context.text.caption,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+
+          // Duration / Course
+          _sectionLabel('Duration'),
+          const SizedBox(height: AppSpacing.xsPlus),
+          _buildDurationEditor(),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Reason
+          _sectionLabel('Adjustment Reason *'),
+          const SizedBox(height: AppSpacing.xsPlus),
+          Wrap(
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xsPlus,
+            children: [
+              _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
+              _buildReasonChip('🫘 Renal Adj.', 'Dose adjusted for renal clearance (eGFR/CrCl)'),
+              _buildReasonChip('💊 IV-to-PO', 'Step-down transition from IV to Oral formulation'),
+              _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance'),
+              _buildReasonChip('🧫 Sensitivity', 'Adjusted per culture sensitivity results'),
+              _buildReasonChip('📉 Weaning', 'Tapering step-down protocol'),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            controller: _reasonController,
+            decoration: const InputDecoration(
+              isDense: true,
+              border: OutlineInputBorder(),
+              hintText: 'Enter clinical justification...',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(LucideIcons.externalLink, size: AppDimensions.iconXs),
+              label: const Text(
+                'Need to switch schedule type entirely? Use the full prescribing form',
+                style: AppTypography.caption,
+              ),
+              onPressed: () {
+                Navigator.of(context).pop();
+                widget.onUseFullForm();
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

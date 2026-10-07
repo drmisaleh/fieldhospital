@@ -427,15 +427,15 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
               .toList();
           if (continuable.isEmpty) return const SizedBox.shrink();
           return Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: AppSpacing.xsPlus,
+              runSpacing: AppSpacing.xsPlus,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   'Continue at home:',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: context.text.bodySmall,
                 ),
                 for (final o in continuable)
                   ActionChip(
@@ -443,7 +443,7 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
                     avatar: const Icon(LucideIcons.plus, size: 12),
                     label: Text(
                       '${o.medicationName} ${o.dose} ${o.unit} ${o.route} ${o.frequency}',
-                      style: const TextStyle(fontSize: 11),
+                      style: AppTypography.caption,
                     ),
                     onPressed: () => _continue(context, medCtrl, o),
                   ),

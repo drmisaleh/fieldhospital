@@ -5,7 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
 
 /// Renders the provenance and lifecycle history trail for a [MedicationActionOrder]
 /// in clinical plans (e.g. when an order is paused/held, resumed, adjusted, or stopped).
@@ -24,6 +24,10 @@ class MedicationActionTrailWidget extends StatefulWidget {
 }
 
 class _MedicationActionTrailWidgetState extends State<MedicationActionTrailWidget> {
+  /// The hue that marks the log entry this plan action wrote: the lighter
+  /// blue, kept as a meaning hue (test/action_colour_test.dart lists it).
+  static const _currentActionHue = Color(0xFF3B82F6);
+
   bool _showFullHistory = false;
   Stream<List<MedicationOrderActionLog>>? _actionsStream;
   final Map<String, String> _planTitles = {};
@@ -62,8 +66,12 @@ class _MedicationActionTrailWidgetState extends State<MedicationActionTrailWidge
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
+    final text = context.text;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // The current entry's text: the stronger blue reads on the light tint,
+    // the lighter one on the dark.
+    final currentActionText = isDark ? colors.info : colors.infoStrong;
     final action = widget.action;
 
     final isStandardNew = action.orderType.toLowerCase() == 'start' && action.originPlanId == null;
@@ -82,290 +90,245 @@ class _MedicationActionTrailWidgetState extends State<MedicationActionTrailWidge
 
     final originDetailStr = 'Started ${originDateFormatted != null ? '$originDateFormatted ' : ''}via "$originPlan"${originClinician != null && originClinician.isNotEmpty ? ' by $originClinician' : ''}';
 
-    return Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Origin Info Row
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Icon(
-                LucideIcons.history,
-                size: 13,
-                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
-                    ),
-                    children: [
-                      const TextSpan(
-                        text: 'Origin: ',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      TextSpan(
-                        text: originDetailStr,
-                      ),
-                    ],
-                  ),
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xsPlus),
+      child: AppInset(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus, vertical: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Origin Info Row
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  LucideIcons.history,
+                  size: AppDimensions.iconXs,
+                  color: colors.textMuted,
                 ),
-              ),
-              if (_actionsStream != null && !widget.compact)
-                InkWell(
-                  onTap: () => setState(() => _showFullHistory = !_showFullHistory),
-                  borderRadius: BorderRadius.circular(4),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: AppSpacing.xsPlus),
+                Expanded(
+                  // Text.rich, not RichText, so the line grows with the
+                  // user's text size.
+                  child: Text.rich(
+                    TextSpan(
+                      style: AppTypography.caption.copyWith(color: colors.textSecondary),
                       children: [
-                        Text(
-                          _showFullHistory ? 'Hide Trail' : 'Full Trail',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF6366F1),
-                          ),
+                        const TextSpan(
+                          text: 'Origin: ',
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        Icon(
-                          _showFullHistory ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                          size: 12,
-                          color: const Color(0xFF6366F1),
+                        TextSpan(
+                          text: originDetailStr,
                         ),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
+                if (_actionsStream != null && !widget.compact)
+                  InkWell(
+                    onTap: () => setState(() => _showFullHistory = !_showFullHistory),
+                    borderRadius: AppRadius.badgeAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: AppSpacing.xxs),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _showFullHistory ? 'Hide Trail' : 'Full Trail',
+                            style: AppTypography.overline.copyWith(
+                              color: colors.accent,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                          Icon(
+                            _showFullHistory ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                            size: 12,
+                            color: colors.accent,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
 
-          // Reason note if present
-          if (action.actionReason != null && action.actionReason!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, left: 19),
-              child: Text(
-                'Action Note: ${action.actionReason}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontStyle: FontStyle.italic,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            // Reason note if present
+            if (action.actionReason != null && action.actionReason!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs, left: AppDimensions.iconXs + AppSpacing.xsPlus),
+                child: Text(
+                  'Action Note: ${action.actionReason}',
+                  style: text.caption.copyWith(fontStyle: FontStyle.italic),
                 ),
               ),
-            ),
 
-          // Expanded Full History Stream
-          if (_showFullHistory && _actionsStream != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, left: 6),
-              child: StreamBuilder<List<MedicationOrderActionLog>>(
-                stream: _actionsStream,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                    return const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Center(
-                        child: SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+            // Expanded Full History Stream
+            if (_showFullHistory && _actionsStream != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm, left: AppSpacing.xsPlus),
+                child: StreamBuilder<List<MedicationOrderActionLog>>(
+                  stream: _actionsStream,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(AppSpacing.xsPlus),
+                        child: Center(
+                          child: SizedBox(
+                            width: AppDimensions.iconXs,
+                            height: AppDimensions.iconXs,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
                         ),
+                      );
+                    }
+
+                    final logs = snapshot.data ?? const <MedicationOrderActionLog>[];
+                    if (logs.isEmpty) {
+                      return Text(
+                        'No prior lifecycle actions logged.',
+                        style: text.caption,
+                      );
+                    }
+
+                    final sortedLogs = List<MedicationOrderActionLog>.from(logs)
+                      ..sort((a, b) => a.performedAt.compareTo(b.performedAt));
+
+                    final planIds = sortedLogs.map((l) => l.planId).whereType<String>().toSet().toList();
+                    if (planIds.isNotEmpty) {
+                      _fetchPlanTitles(planIds);
+                    }
+
+                    return Container(
+                      margin: const EdgeInsets.only(top: AppSpacing.xs),
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: colors.card,
+                        borderRadius: AppRadius.badgeAll,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: sortedLogs.map((log) {
+                          final isCurrentAction = (widget.action.actionLogId != null && widget.action.actionLogId == log.id) ||
+                              (widget.action.planId.isNotEmpty &&
+                               log.planId == widget.action.planId &&
+                               log.actionType.name.toLowerCase() == widget.action.orderType.toLowerCase());
+
+                          final performer = authCtrl?.getUserName(log.performedById, fallback: 'Clinician') ?? 'Clinician';
+                          final planTitle = log.planId != null ? _planTitles[log.planId] : null;
+                          final logDetail = '${DateFormat('dd MMM HH:mm').format(log.performedAt)} • by $performer${planTitle != null ? ' via "$planTitle"' : ''}';
+
+                          return Container(
+                            margin: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isCurrentAction ? AppSpacing.xsPlus : AppSpacing.xs,
+                              vertical: isCurrentAction ? AppSpacing.xs : AppSpacing.xxs,
+                            ),
+                            decoration: isCurrentAction
+                                ? BoxDecoration(
+                                    color: AppColors.tint(_currentActionHue),
+                                    borderRadius: AppRadius.badgeAll,
+                                    border: Border.all(
+                                      color: _currentActionHue.withValues(alpha: 0.7),
+                                      width: 1.2,
+                                    ),
+                                  )
+                                : null,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildActionBadge(colors, log.actionType),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      // The detail wraps; the THIS ACTION
+                                      // marker goes under it when they no
+                                      // longer fit side by side.
+                                      Wrap(
+                                        spacing: AppSpacing.xsPlus,
+                                        runSpacing: AppSpacing.xxs,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            logDetail,
+                                            style: AppTypography.caption.copyWith(
+                                              fontWeight: isCurrentAction ? FontWeight.bold : FontWeight.w600,
+                                              color: isCurrentAction ? currentActionText : colors.textBody,
+                                            ),
+                                          ),
+                                          if (isCurrentAction)
+                                            Container(
+                                              padding: AppInsets.badge,
+                                              decoration: BoxDecoration(
+                                                color: colors.accent,
+                                                borderRadius: AppRadius.badgeAll,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(LucideIcons.check, size: 10, color: colors.onAccent),
+                                                  const SizedBox(width: AppSpacing.xxs),
+                                                  Text(
+                                                    'THIS ACTION',
+                                                    style: AppTypography.overline.copyWith(
+                                                      color: colors.onAccent,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (log.reason != null && log.reason!.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                                          child: Text(
+                                            log.reason!,
+                                            style: text.caption,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
                       ),
                     );
-                  }
-
-                  final logs = snapshot.data ?? const <MedicationOrderActionLog>[];
-                  if (logs.isEmpty) {
-                    return const Text(
-                      'No prior lifecycle actions logged.',
-                      style: TextStyle(fontSize: 10, color: Colors.grey),
-                    );
-                  }
-
-                  final sortedLogs = List<MedicationOrderActionLog>.from(logs)
-                    ..sort((a, b) => a.performedAt.compareTo(b.performedAt));
-
-                  final planIds = sortedLogs.map((l) => l.planId).whereType<String>().toSet().toList();
-                  if (planIds.isNotEmpty) {
-                    _fetchPlanTitles(planIds);
-                  }
-
-                  return Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: sortedLogs.map((log) {
-                        final isCurrentAction = (widget.action.actionLogId != null && widget.action.actionLogId == log.id) ||
-                            (widget.action.planId.isNotEmpty &&
-                             log.planId == widget.action.planId &&
-                             log.actionType.name.toLowerCase() == widget.action.orderType.toLowerCase());
-
-                        final performer = authCtrl?.getUserName(log.performedById, fallback: 'Clinician') ?? 'Clinician';
-                        final planTitle = log.planId != null ? _planTitles[log.planId] : null;
-                        final logDetail = '${DateFormat('dd MMM HH:mm').format(log.performedAt)} • by $performer${planTitle != null ? ' via "$planTitle"' : ''}';
-
-                        return Container(
-                          margin: const EdgeInsets.symmetric(vertical: 2.5),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isCurrentAction ? 6 : 4,
-                            vertical: isCurrentAction ? 4 : 2,
-                          ),
-                          decoration: isCurrentAction
-                              ? BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF1E3A8A).withValues(alpha: 0.4)
-                                      : const Color(0xFFEFF6FF),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? const Color(0xFF3B82F6).withValues(alpha: 0.7)
-                                        : const Color(0xFF60A5FA),
-                                    width: 1.2,
-                                  ),
-                                )
-                              : null,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _buildActionBadge(log.actionType),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            logDetail,
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: isCurrentAction ? FontWeight.bold : FontWeight.w600,
-                                              color: isCurrentAction
-                                                  ? (isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8))
-                                                  : (isDark ? Colors.grey[300] : Colors.grey[800]),
-                                            ),
-                                          ),
-                                        ),
-                                        if (isCurrentAction) ...[
-                                          const SizedBox(width: 6),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.action,
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(LucideIcons.check, size: 9, color: Colors.white),
-                                                SizedBox(width: 2),
-                                                Text(
-                                                  'THIS ACTION',
-                                                  style: TextStyle(
-                                                    fontSize: 8,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.white,
-                                                    letterSpacing: 0.3,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                    if (log.reason != null && log.reason!.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 1),
-                                        child: Text(
-                                          log.reason!,
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  );
-                },
+                  },
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildActionBadge(MedicationOrderActionType type) {
-    Color bg;
-    Color fg;
+  /// The hue of each kind of action; the kinds this trail tells apart.
+  static Color _actionHue(AppColors colors, MedicationOrderActionType type) {
     switch (type) {
       case MedicationOrderActionType.add:
-        bg = const Color(0xFFD1FAE5);
-        fg = const Color(0xFF065F46);
-        break;
+        return AppPalette.emerald700;
       case MedicationOrderActionType.start:
-        bg = const Color(0xFFE0F2FE);
-        fg = const Color(0xFF0369A1);
-        break;
+        return AppPalette.sky600;
       case MedicationOrderActionType.hold:
-        bg = const Color(0xFFFEF3C7);
-        fg = const Color(0xFF92400E);
-        break;
+        return AppPalette.amber700;
       case MedicationOrderActionType.resume:
-        bg = const Color(0xFFDBEAFE);
-        fg = const Color(0xFF1E40AF);
-        break;
+        return colors.infoStrong;
       case MedicationOrderActionType.adjust:
-        bg = const Color(0xFFFDE68A);
-        fg = const Color(0xFFB45309);
-        break;
+        return colors.warningStrong;
       case MedicationOrderActionType.stop:
-        bg = const Color(0xFFFEE2E2);
-        fg = const Color(0xFF991B1B);
-        break;
+        return colors.dangerStrong;
       default:
-        bg = const Color(0xFFE2E8F0);
-        fg = const Color(0xFF334155);
-        break;
+        return colors.textBody;
     }
+  }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        type.displayName,
-        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: fg),
-      ),
-    );
+  Widget _buildActionBadge(AppColors colors, MedicationOrderActionType type) {
+    return AppBadge(label: type.displayName, color: _actionHue(colors, type));
   }
 }

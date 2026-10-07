@@ -16,6 +16,7 @@ import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../../../data/models/vital_entry.dart';
+import '../../../design_system/design_system.dart';
 
 String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
@@ -30,24 +31,27 @@ class FluidPurposeBadge extends StatelessWidget {
     if (order.therapyCategory == TherapyCategory.medication || profile == null) return null;
     if (order.therapyCategory == TherapyCategory.bloodProduct) {
       final pack = profile.blood?.mtpPack;
-      return (pack != null ? 'MTP pack $pack' : 'Transfusion', LucideIcons.droplet, const Color(0xFFDC2626));
+      return (pack != null ? 'MTP pack $pack' : 'Transfusion', LucideIcons.droplet, AppPalette.red600);
     }
     if (profile.fluidClass == FluidClass.albumin) {
       final percent = AlbuminDose.concentrationPercentOf(order);
       return (percent != null ? 'Albumin ${_fmt(percent)}%' : 'Albumin', LucideIcons.flaskConical,
-          const Color(0xFFD97706));
+          AppPalette.amber600);
     }
+    // Purpose hues: they tell kinds of fluid apart, so they live here with
+    // what they mean rather than in the theme (docs/design_system.md).
     return switch (profile.purpose) {
-      FluidPurpose.bolus => ('Fluid Bolus', LucideIcons.zap, const Color(0xFFEA580C)),
-      FluidPurpose.replacement => ('Replacement', LucideIcons.repeat, const Color(0xFF7C3AED)),
-      FluidPurpose.deficit => ('Deficit Correction', LucideIcons.droplets, const Color(0xFF0891B2)),
-      FluidPurpose.linePatency => ('Line Patency', LucideIcons.droplets, const Color(0xFF64748B)),
-      FluidPurpose.volumeExpansion => ('Colloid', LucideIcons.flaskConical, const Color(0xFFD97706)),
+      FluidPurpose.bolus => ('Fluid Bolus', LucideIcons.zap, AppPalette.orange600),
+      FluidPurpose.replacement => ('Replacement', LucideIcons.repeat, AppPalette.violet600),
+      FluidPurpose.deficit => ('Deficit Correction', LucideIcons.droplets, AppPalette.cyan600),
+      FluidPurpose.linePatency => ('Line Patency', LucideIcons.droplets, AppPalette.slate500),
+      FluidPurpose.volumeExpansion => ('Colloid', LucideIcons.flaskConical, AppPalette.amber600),
+      // Green 600: the palette has emerald, which is the success hue.
       FluidPurpose.nutrition => ('Parenteral Nutrition', LucideIcons.droplets, const Color(0xFF16A34A)),
-      FluidPurpose.transfusion => ('Transfusion', LucideIcons.droplet, const Color(0xFFDC2626)),
-      FluidPurpose.maintenance => ('Maintenance Fluid', LucideIcons.droplets, const Color(0xFF0891B2)),
+      FluidPurpose.transfusion => ('Transfusion', LucideIcons.droplet, AppPalette.red600),
+      FluidPurpose.maintenance => ('Maintenance Fluid', LucideIcons.droplets, AppPalette.cyan600),
       FluidPurpose.burnResuscitation =>
-        ('Burn Resuscitation', LucideIcons.flame, const Color(0xFFEA580C)),
+        ('Burn Resuscitation', LucideIcons.flame, AppPalette.orange600),
     };
   }
 
@@ -56,22 +60,7 @@ class FluidPurposeBadge extends StatelessWidget {
     final d = describe(order);
     if (d == null) return const SizedBox.shrink();
     final (label, icon, colour) = d;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: colour.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colour.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: colour),
-          const SizedBox(width: 4),
-          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colour)),
-        ],
-      ),
-    );
+    return AppBadge(label: label, color: colour, icon: icon, outlined: true);
   }
 }
 
@@ -160,66 +149,70 @@ class FluidMarSection extends StatelessWidget {
     final given = TransfusionProgress.unitsGiven(bloodOrders ?? orders, administrations);
     final packs = {for (final o in bloodOrders ?? orders) ?o.fluidProfile?.blood?.mtpPack};
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFBAE6FD)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: Row(
-              children: [
-                Icon(LucideIcons.droplets, size: 18, color: Color(0xFF0891B2)),
-                SizedBox(width: 8),
-                Text('Fluids', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          for (final (order, bag) in bags) _bagRow(order, bag, at),
-          for (final (order, bolus) in boluses) _bolusRow(order, bolus, at),
-          for (final (order, dose) in replacements) _replacementRow(order, dose, at),
-          if (pastReaction != null) _pastReactionBanner(pastReaction),
-          for (final (order, progress) in transfusions) _transfusionRow(order, progress, at),
-          if (transfusions.isNotEmpty && packs.isNotEmpty)
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        radius: AppRadius.inset,
+        borderColor: AppColors.tintBorder(AppPalette.cyan600),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                'Massive transfusion: ${packs.length} pack${packs.length == 1 ? '' : 's'} released',
-                style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C), fontWeight: FontWeight.w600),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.mdPlus, AppSpacing.lg, AppSpacing.sm),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.droplets, size: AppDimensions.iconMd, color: AppPalette.cyan600),
+                  const SizedBox(width: AppSpacing.sm),
+                  Flexible(child: Text('Fluids', style: context.text.sectionTitle)),
+                ],
               ),
             ),
-          if (transfusions.isNotEmpty && given.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                'Blood given: ${[for (final e in given.entries) '${_componentShort(e.key)} ${e.value}'].join(' · ')}',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+            const Divider(height: 1),
+            for (final (order, bag) in bags) _bagRow(context, order, bag, at),
+            for (final (order, bolus) in boluses) _bolusRow(context, order, bolus, at),
+            for (final (order, dose) in replacements) _replacementRow(context, order, dose, at),
+            if (pastReaction != null) _pastReactionBanner(context, pastReaction),
+            for (final (order, progress) in transfusions) _transfusionRow(context, order, progress, at),
+            if (transfusions.isNotEmpty && packs.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xs),
+                child: Text(
+                  'Massive transfusion: ${packs.length} pack${packs.length == 1 ? '' : 's'} released',
+                  style: context.text.bodySmall.copyWith(color: colors.dangerStrong, fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
-        ],
+            if (transfusions.isNotEmpty && given.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                child: Text(
+                  'Blood given: ${[for (final e in given.entries) '${_componentShort(e.key)} ${e.value}'].join(' · ')}',
+                  style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _title(MedicationOrder order, String detail) {
-    return Row(
+  /// The order's name, its purpose pill and a detail (the rate, the plan).
+  /// They wrap onto further lines rather than squeeze, so the name and the
+  /// detail are never cut at a large text size.
+  Widget _title(BuildContext context, MedicationOrder order, String detail) {
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Flexible(
-          child: Text(order.medicationName,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        Text(
+          order.medicationName,
+          style: context.text.body.copyWith(fontWeight: FontWeight.w600, color: context.colors.textPrimary),
         ),
-        const SizedBox(width: 8),
         FluidPurposeBadge(order: order),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(detail, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-        ),
+        if (detail.isNotEmpty)
+          Text(detail, style: context.text.bodySmall.copyWith(color: context.colors.textMuted)),
       ],
     );
   }
@@ -230,29 +223,27 @@ class FluidMarSection extends StatelessWidget {
   /// against urine output, so a rate that moved on its own would both
   /// overwrite a deliberate clinical decision and land on the administration
   /// record with nobody's name against it.
-  List<Widget> _burnPhaseBanner(MedicationOrder order, DateTime at) {
+  List<Widget> _burnPhaseBanner(BuildContext context, MedicationOrder order, DateTime at) {
     final change = BurnSchedule.forOrder(order, at);
     if (change == null) return const [];
-    final colour = change.windowClosed
-        ? const Color(0xFFDC2626)
-        : const Color(0xFFEA580C);
+    final colour = change.windowClosed ? context.colors.dangerStrong : AppPalette.orange600;
     final running = change.runningRateMlPerHr;
     final indicated = change.indicatedRateMlPerHr;
     return [
-      const SizedBox(height: 8),
+      const SizedBox(height: AppSpacing.sm),
       Container(
         key: ValueKey('burn-phase-${order.id}'),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus, vertical: AppSpacing.sm),
         decoration: BoxDecoration(
-          color: colour.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: colour.withValues(alpha: 0.5)),
+          color: AppColors.tint(colour),
+          borderRadius: AppRadius.buttonAll,
+          border: Border.all(color: AppColors.tintBorder(colour)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(LucideIcons.flame, size: 16, color: colour),
-            const SizedBox(width: 8),
+            Icon(LucideIcons.flame, size: AppDimensions.iconSm, color: colour),
+            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Text(
                 change.windowClosed
@@ -266,11 +257,7 @@ class FluidMarSection extends StatelessWidget {
                         '${indicated == null ? '-' : '${_fmt(indicated.roundToDouble())} mL/hr'}'
                         '${running == null ? '' : ', pump is at ${_fmt(running.roundToDouble())} mL/hr'}'
                         '. Titrate to urine output.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colour,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: context.text.bodySmall.copyWith(color: colour, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -279,14 +266,15 @@ class FluidMarSection extends StatelessWidget {
     ];
   }
 
-  Widget _bagRow(MedicationOrder order, BagProgress bag, DateTime at) {
+  Widget _bagRow(BuildContext context, MedicationOrder order, BagProgress bag, DateTime at) {
+    final colors = context.colors;
     final running = order.infusionState?.status == 'running';
     final dueSoon = running && bag.isDueSoon(at);
     final colour = bag.isEmpty
-        ? const Color(0xFFDC2626)
+        ? colors.dangerStrong
         : dueSoon
-            ? const Color(0xFFD97706)
-            : const Color(0xFF0891B2);
+            ? colors.warningStrong
+            : AppPalette.cyan600;
     final status = !running
         ? 'Paused'
         : bag.isEmpty
@@ -296,41 +284,39 @@ class FluidMarSection extends StatelessWidget {
                 : 'Running';
     return Padding(
       key: ValueKey('fluid-bag-${order.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _title(order, bag.rateMlPerHr != null ? '${_fmt(bag.rateMlPerHr!)} mL/hr' : ''),
-          ..._burnPhaseBanner(order, at),
-          const SizedBox(height: 8),
+          _title(context, order, bag.rateMlPerHr != null ? '${_fmt(bag.rateMlPerHr!)} mL/hr' : ''),
+          ..._burnPhaseBanner(context, order, at),
+          const SizedBox(height: AppSpacing.sm),
           ClipRRect(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xs)),
             child: LinearProgressIndicator(
               value: bag.fraction,
-              minHeight: 8,
+              minHeight: AppSpacing.sm,
               color: colour,
-              backgroundColor: colour.withValues(alpha: 0.12),
+              backgroundColor: AppColors.tint(colour),
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${_fmt(bag.infusedMl.clamp(0, bag.bagVolumeMl).roundToDouble())} of '
-                  '${_fmt(bag.bagVolumeMl)} mL · $status',
-                  style: TextStyle(fontSize: 12, color: colour, fontWeight: FontWeight.w600),
-                ),
-              ),
+          const SizedBox(height: AppSpacing.xsPlus),
+          _ContentWithActions(
+            content: Text(
+              '${_fmt(bag.infusedMl.clamp(0, bag.bagVolumeMl).roundToDouble())} of '
+              '${_fmt(bag.bagVolumeMl)} mL · $status',
+              style: context.text.bodySmall.copyWith(color: colour, fontWeight: FontWeight.w600),
+            ),
+            actions: [
               if (onPumpReading != null)
                 TextButton.icon(
-                  icon: const Icon(LucideIcons.gauge, size: 14),
+                  icon: const Icon(LucideIcons.gauge, size: AppDimensions.iconXs),
                   label: const Text('Pump reading'),
                   onPressed: () => onPumpReading!(order),
                 ),
               if (running && (dueSoon || bag.isEmpty))
                 TextButton.icon(
-                  icon: const Icon(LucideIcons.refreshCw, size: 14),
+                  icon: const Icon(LucideIcons.refreshCw, size: AppDimensions.iconXs),
                   label: const Text('Change bag'),
                   onPressed: () => onChangeBag(order),
                 ),
@@ -341,7 +327,8 @@ class FluidMarSection extends StatelessWidget {
     );
   }
 
-  Widget _bolusRow(MedicationOrder order, BolusProgress bolus, DateTime at) {
+  Widget _bolusRow(BuildContext context, MedicationOrder order, BolusProgress bolus, DateTime at) {
+    final colors = context.colors;
     final minutes = order.fluidProfile?.bolusDurationMinutes;
     final planned = '${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}';
     final start = bolus.runningStart?.administeredTime;
@@ -358,33 +345,30 @@ class FluidMarSection extends StatelessWidget {
     }
     return Padding(
       key: ValueKey('fluid-bolus-${order.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _title(order, planned),
-                const SizedBox(height: 4),
-                Text(status,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: start != null ? const Color(0xFFEA580C) : Colors.grey.shade700,
-                    )),
-              ],
-            ),
-          ),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
+      child: _ContentWithActions(
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _title(context, order, planned),
+            const SizedBox(height: AppSpacing.xs),
+            Text(status,
+                style: context.text.bodySmall.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: start != null ? AppPalette.orange600 : colors.textSecondary,
+                )),
+          ],
+        ),
+        actions: [
           if (bolus.isRunning)
             FilledButton.icon(
-              icon: const Icon(LucideIcons.check, size: 14),
+              icon: const Icon(LucideIcons.check, size: AppDimensions.iconXs),
               label: const Text('Record completed'),
               onPressed: () => onCompleteBolus(order),
             )
           else if (bolus.canStart)
             OutlinedButton.icon(
-              icon: const Icon(LucideIcons.play, size: 14),
+              icon: const Icon(LucideIcons.play, size: AppDimensions.iconXs),
               label: Text(bolus.completed > 0 ? 'Start repeat' : 'Start bolus'),
               onPressed: () => onStartBolus(order),
             ),
@@ -401,25 +385,26 @@ class FluidMarSection extends StatelessWidget {
         BloodComponent.cryoprecipitate => 'Cryo',
       };
 
-  Widget _pastReactionBanner(TransfusionObservation o) {
+  Widget _pastReactionBanner(BuildContext context, TransfusionObservation o) {
+    final colors = context.colors;
     return Container(
       key: const ValueKey('fluid-past-reaction'),
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
+      padding: const EdgeInsets.all(AppSpacing.smPlus),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFFCA5A5)),
+        color: AppColors.tint(colors.danger),
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: AppColors.tintBorder(colors.danger)),
       ),
       child: Row(
         children: [
-          const Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFDC2626)),
-          const SizedBox(width: 8),
+          Icon(LucideIcons.triangleAlert, size: AppDimensions.iconSm, color: colors.dangerStrong),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               'Previous transfusion reaction: ${o.reaction!.type.displayName} '
               '(${DateFormat('d MMM HH:mm').format(o.observedAt)})',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C)),
+              style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w600, color: colors.dangerStrong),
             ),
           ),
         ],
@@ -427,7 +412,8 @@ class FluidMarSection extends StatelessWidget {
     );
   }
 
-  Widget _transfusionRow(MedicationOrder order, TransfusionProgress p, DateTime at) {
+  Widget _transfusionRow(BuildContext context, MedicationOrder order, TransfusionProgress p, DateTime at) {
+    final colors = context.colors;
     final running = p.running;
     final held = order.status == MedicationOrderStatus.onHold;
     final detail = '${p.done} of ${p.ordered} unit${p.ordered == 1 ? '' : 's'} given · '
@@ -456,48 +442,47 @@ class FluidMarSection extends StatelessWidget {
     }
     return Padding(
       key: ValueKey('fluid-transfusion-${order.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _title(order, detail),
-          const SizedBox(height: 4),
+          _title(context, order, detail),
+          const SizedBox(height: AppSpacing.xs),
           Text(status,
-              style: TextStyle(
-                fontSize: 12,
+              style: context.text.bodySmall.copyWith(
                 fontWeight: FontWeight.w600,
                 color: alert
-                    ? const Color(0xFFDC2626)
-                    : (running != null ? const Color(0xFFB45309) : Colors.grey.shade700),
+                    ? colors.dangerStrong
+                    : (running != null ? colors.warningStrong : colors.textSecondary),
               )),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xsPlus),
           Wrap(
-            spacing: 8,
-            runSpacing: 4,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
             children: [
               if (running != null && !held) ...[
                 if (running.fifteenMinuteCheck == null && onUnitCheck != null)
                   OutlinedButton.icon(
-                    icon: const Icon(LucideIcons.activity, size: 14),
+                    icon: const Icon(LucideIcons.activity, size: AppDimensions.iconXs),
                     label: const Text('15-min check'),
                     onPressed: () => onUnitCheck!(order, running),
                   ),
                 if (onCompleteUnit != null)
                   FilledButton.icon(
-                    icon: const Icon(LucideIcons.check, size: 14),
+                    icon: const Icon(LucideIcons.check, size: AppDimensions.iconXs),
                     label: const Text('Complete unit'),
                     onPressed: () => onCompleteUnit!(order, running),
                   ),
                 if (onReaction != null)
                   OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
-                    icon: const Icon(LucideIcons.octagonAlert, size: 14),
+                    style: OutlinedButton.styleFrom(foregroundColor: colors.dangerStrong),
+                    icon: const Icon(LucideIcons.octagonAlert, size: AppDimensions.iconXs),
                     label: const Text('Reaction'),
                     onPressed: () => onReaction!(order, running),
                   ),
               ] else if (p.canStart && !held && onStartUnit != null)
                 FilledButton.icon(
-                  icon: const Icon(LucideIcons.shieldCheck, size: 14),
+                  icon: const Icon(LucideIcons.shieldCheck, size: AppDimensions.iconXs),
                   label: const Text('Check & start unit'),
                   onPressed: () => onStartUnit!(order),
                 ),
@@ -508,7 +493,7 @@ class FluidMarSection extends StatelessWidget {
     );
   }
 
-  Widget _replacementRow(MedicationOrder order, ReplacementDose dose, DateTime at) {
+  Widget _replacementRow(BuildContext context, MedicationOrder order, ReplacementDose dose, DateTime at) {
     final due = dose.isDue(at);
     final time = DateFormat('HH:mm').format(dose.windowTo);
     final window = '${DateFormat('HH:mm').format(dose.windowFrom)}-$time';
@@ -518,32 +503,70 @@ class FluidMarSection extends StatelessWidget {
         : 'Next $time: $losses so far';
     return Padding(
       key: ValueKey('fluid-replacement-${order.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _title(order, 'every ${ReplacementDose.windowHoursOf(order)} h, ${_fmt(dose.ratio)}:1'),
-                const SizedBox(height: 4),
-                Text(status,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: due ? const Color(0xFF7C3AED) : Colors.grey.shade700,
-                    )),
-              ],
-            ),
-          ),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
+      child: _ContentWithActions(
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _title(context, order, 'every ${ReplacementDose.windowHoursOf(order)} h, ${_fmt(dose.ratio)}:1'),
+            const SizedBox(height: AppSpacing.xs),
+            Text(status,
+                style: context.text.bodySmall.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: due ? AppPalette.violet600 : context.colors.textSecondary,
+                )),
+          ],
+        ),
+        actions: [
           if (due && onGiveReplacement != null)
             FilledButton.icon(
-              icon: const Icon(LucideIcons.repeat, size: 14),
+              icon: const Icon(LucideIcons.repeat, size: AppDimensions.iconXs),
               label: const Text('Give replacement'),
               onPressed: () => onGiveReplacement!(order, dose),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// A MAR row's text and its buttons: side by side while there is room, and
+/// the buttons on a line of their own (wrapping) when the width - read at the
+/// user's text size - is short. The text is never squeezed out by them.
+class _ContentWithActions extends StatelessWidget {
+  final Widget content;
+  final List<Widget> actions;
+
+  const _ContentWithActions({required this.content, required this.actions});
+
+  /// Below this width (in pixels at 100% text) the buttons go underneath.
+  static const double _sideBySideWidth = 400;
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty) return content;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth / AppDimensions.textFactor(context) < _sideBySideWidth;
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: actions),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: content),
+            const SizedBox(width: AppSpacing.sm),
+            ...actions,
+          ],
+        );
+      },
     );
   }
 }
@@ -599,10 +622,12 @@ class _PumpReadingDialogState extends State<PumpReadingDialog> {
     final value = _value;
     final difference = bag != null && value != null ? value - bag.infusedMl : null;
     final overBag = bag != null && value != null && value > bag.bagVolumeMl;
+    final colors = context.colors;
     return AlertDialog(
+      scrollable: true,
       title: Text('Pump reading - ${widget.order.medicationName}'),
       content: SizedBox(
-        width: 420,
+        width: AppDimensions.dialogSmall,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -611,9 +636,9 @@ class _PumpReadingDialogState extends State<PumpReadingDialog> {
               Text(
                 'Estimated from the rate: ${_fmt(bag.infusedMl.roundToDouble())} of '
                 '${_fmt(bag.bagVolumeMl)} mL from this bag.',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                style: context.text.body.copyWith(color: colors.textSecondary),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               key: const Key('pump-reading'),
               controller: _reading,
@@ -629,20 +654,20 @@ class _PumpReadingDialogState extends State<PumpReadingDialog> {
               ),
             ),
             if (difference != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Text(
                 'The balance will be corrected by ${difference >= 0 ? '+' : ''}${_fmt(difference.roundToDouble())} mL.',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w600, color: colors.textPrimary),
               ),
             ],
             if (overBag) ...[
-              const SizedBox(height: 4),
-              const Text(
+              const SizedBox(height: AppSpacing.xs),
+              Text(
                 'That is more than the bag holds - check the reading.',
-                style: TextStyle(fontSize: 12, color: Color(0xFFD97706)),
+                style: context.text.bodySmall.copyWith(color: colors.warningStrong),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _notes,
               decoration: const InputDecoration(
@@ -652,8 +677,8 @@ class _PumpReadingDialogState extends State<PumpReadingDialog> {
               ),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              const SizedBox(height: AppSpacing.md),
+              Text(_error!, style: context.text.error),
             ],
           ],
         ),
@@ -723,9 +748,10 @@ class _ReplacementDoseDialogState extends State<ReplacementDoseDialog> {
     final window = '${DateFormat('HH:mm').format(dose.windowFrom)}-${DateFormat('HH:mm').format(dose.windowTo)}';
     final nothing = _value == 0;
     return AlertDialog(
+      scrollable: true,
       title: Text('Replacement - ${widget.order.medicationName}'),
       content: SizedBox(
-        width: 420,
+        width: AppDimensions.dialogSmall,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -733,9 +759,9 @@ class _ReplacementDoseDialogState extends State<ReplacementDoseDialog> {
             Text(
               '${dose.output.displayName} losses charted $window: ${_fmt(dose.lostMl)} mL.\n'
               'Replace ${_fmt(dose.ratio)}:1 → ${_fmt(dose.volumeMl)} mL.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+              style: context.text.body,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               key: const Key('replacement-volume'),
               controller: _volume,
@@ -749,7 +775,7 @@ class _ReplacementDoseDialogState extends State<ReplacementDoseDialog> {
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _notes,
               decoration: const InputDecoration(
@@ -759,8 +785,8 @@ class _ReplacementDoseDialogState extends State<ReplacementDoseDialog> {
               ),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              const SizedBox(height: AppSpacing.md),
+              Text(_error!, style: context.text.error),
             ],
           ],
         ),
@@ -784,6 +810,7 @@ Future<bool?> showBolusStartDialog(BuildContext context, MedicationOrder order) 
   return showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
+      scrollable: true,
       title: Text('Start ${order.medicationName}?'),
       content: Text(
         'Give ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}'
@@ -905,12 +932,13 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
             children: [
               _number(_volume, 'Volume actually given * (ordered ${widget.order.dose} ${widget.order.unit})', 'mL',
                   key: const Key('bolus-volume')),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
               Text('Reassessment${criteria != null ? ' ($criteria)' : ''}',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
+                  style: context.text.label.copyWith(fontWeight: FontWeight.bold, color: context.colors.textPrimary)),
+              const SizedBox(height: AppSpacing.sm),
               Wrap(
-                spacing: 8,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
                   for (final r in _responses)
                     ChoiceChip(
@@ -920,42 +948,31 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                      child: _number(_map, widget.requireVitals ? 'MAP *' : 'MAP', 'mmHg',
-                          key: const Key('bolus-map'))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: _number(_hr, widget.requireVitals ? 'Heart rate *' : 'Heart rate', '/min',
-                          key: const Key('bolus-hr'))),
-                  const SizedBox(width: 8),
-                  Expanded(child: _number(_crt, 'CRT', 's')),
-                ],
-              ),
+              const SizedBox(height: AppSpacing.md),
+              _VitalsRow(children: [
+                _number(_map, widget.requireVitals ? 'MAP *' : 'MAP', 'mmHg', key: const Key('bolus-map')),
+                _number(_hr, widget.requireVitals ? 'Heart rate *' : 'Heart rate', '/min',
+                    key: const Key('bolus-hr')),
+                _number(_crt, 'CRT', 's'),
+              ]),
               if (widget.requireVitals) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: _number(_rr, 'Resp. rate', '/min')),
-                    const SizedBox(width: 8),
-                    Expanded(child: _number(_spo2, 'SpO2', '%')),
-                    const SizedBox(width: 8),
-                    const Expanded(child: SizedBox.shrink()),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text(
+                const SizedBox(height: AppSpacing.sm),
+                _VitalsRow(children: [
+                  _number(_rr, 'Resp. rate', '/min'),
+                  _number(_spo2, 'SpO2', '%'),
+                  const SizedBox.shrink(),
+                ]),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
                   'Concentrated albumin draws fluid into the circulation - watch for overload.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFFD97706)),
+                  style: context.text.bodySmall.copyWith(color: context.colors.warningStrong),
                 ),
               ],
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                title: const Text('New lung crackles', style: TextStyle(fontSize: 13)),
+                title: Text('New lung crackles', style: context.text.body),
                 value: _crackles,
                 onChanged: (v) => setState(() => _crackles = v ?? false),
               ),
@@ -968,8 +985,8 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
                 ),
               ),
               if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+                const SizedBox(height: AppSpacing.md),
+                Text(_error!, style: context.text.error),
               ],
             ],
           ),
@@ -979,6 +996,45 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(onPressed: _save, child: const Text('Record')),
       ],
+    );
+  }
+}
+
+/// Three vitals fields side by side, or one under another when the dialog is
+/// narrow at the user's text size, so a typed value is never squeezed out of
+/// its box.
+class _VitalsRow extends StatelessWidget {
+  final List<Widget> children;
+
+  const _VitalsRow({required this.children});
+
+  /// Below this width (in pixels at 100% text) the fields stack.
+  static const double _sideBySideWidth = 360;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth / AppDimensions.textFactor(context) < _sideBySideWidth) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, child) in children.indexed) ...[
+                if (i > 0 && child is! SizedBox) const SizedBox(height: AppSpacing.sm),
+                child,
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: [
+            for (final (i, child) in children.indexed) ...[
+              if (i > 0) const SizedBox(width: AppSpacing.sm),
+              Expanded(child: child),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -1024,9 +1080,11 @@ class _UnitVitals {
         spo2: int.tryParse(spo2.text.trim()),
       );
 
-  Widget _field(TextEditingController c, String label, String suffix, String key, {String pattern = r'[0-9.]'}) =>
+  Widget _field(BuildContext context, TextEditingController c, String label, String suffix, String key,
+          {String pattern = r'[0-9.]'}) =>
       SizedBox(
-        width: 120,
+        // Grows with the text, so the reading and its unit stay readable.
+        width: AppDimensions.scaled(context, 120),
         child: TextField(
           key: Key(key),
           controller: c,
@@ -1041,31 +1099,32 @@ class _UnitVitals {
         ),
       );
 
-  Widget fields(String title) => Column(
+  Widget fields(BuildContext context, String title) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
+          Text(title,
+              style: context.text.label.copyWith(fontWeight: FontWeight.bold, color: context.colors.textPrimary)),
+          const SizedBox(height: AppSpacing.sm),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
             children: [
-              _field(bp, 'BP *', 'mmHg', 'tx-bp', pattern: r'[0-9/]'),
-              _field(hr, 'HR *', '/min', 'tx-hr'),
-              _field(temp, 'Temp *', '°C', 'tx-temp'),
-              _field(rr, 'RR', '/min', 'tx-rr'),
-              _field(spo2, 'SpO2', '%', 'tx-spo2'),
+              _field(context, bp, 'BP *', 'mmHg', 'tx-bp', pattern: r'[0-9/]'),
+              _field(context, hr, 'HR *', '/min', 'tx-hr'),
+              _field(context, temp, 'Temp *', '°C', 'tx-temp'),
+              _field(context, rr, 'RR', '/min', 'tx-rr'),
+              _field(context, spo2, 'SpO2', '%', 'tx-spo2'),
             ],
           ),
         ],
       );
 }
 
-Widget _errorText(String? error) => error == null
+Widget _errorText(BuildContext context, String? error) => error == null
     ? const SizedBox.shrink()
     : Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text(error, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+        padding: const EdgeInsets.only(top: AppSpacing.md),
+        child: Text(error, style: context.text.error),
       );
 
 /// What [TransfusionStartDialog] records.
@@ -1275,35 +1334,39 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   /// not be checked against anything, which is exactly how the wrong bag gets
   /// hung.
   Widget _unitPicker() {
+    final colors = context.colors;
     if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         child: Row(children: [
-          SizedBox(
-              width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 10),
-          Text('Looking up the units issued for this patient…',
-              style: TextStyle(fontSize: 13)),
+          const SizedBox(
+              width: AppDimensions.iconSm,
+              height: AppDimensions.iconSm,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: AppSpacing.smPlus),
+          Expanded(
+            child: Text('Looking up the units issued for this patient…', style: context.text.body),
+          ),
         ]),
       );
     }
     if (_issued.isEmpty) {
       return Container(
         key: const Key('tx-no-units'),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+          color: AppColors.tint(colors.warning),
+          borderRadius: AppRadius.buttonAll,
+          border: Border.all(color: AppColors.tintBorder(colors.warning)),
         ),
-        child: const Row(children: [
-          Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFB45309)),
-          SizedBox(width: 8),
+        child: Row(children: [
+          Icon(LucideIcons.triangleAlert, size: AppDimensions.iconSm, color: colors.warningStrong),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               'No unit has been issued for this patient. The blood bank must '
               'crossmatch and issue one before it can be started.',
-              style: TextStyle(fontSize: 13),
+              style: context.text.body,
             ),
           ),
         ]),
@@ -1338,7 +1401,7 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
           },
         ),
         if (_selected != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           _verdict(),
         ],
       ],
@@ -1347,38 +1410,39 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
 
   Widget _verdict() {
     if (_checking) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 6),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xsPlus),
         child: Row(children: [
-          SizedBox(
-              width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 8),
-          Text('Verifying the unit…', style: TextStyle(fontSize: 12)),
+          const SizedBox(
+              width: AppDimensions.iconXs,
+              height: AppDimensions.iconXs,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: Text('Verifying the unit…', style: context.text.bodySmall)),
         ]),
       );
     }
     final failed = _refusal != null;
-    final colour = failed ? const Color(0xFFDC2626) : const Color(0xFF059669);
+    final colour = failed ? context.colors.dangerStrong : context.colors.successStrong;
     return Container(
       key: Key(failed ? 'tx-unit-refused' : 'tx-unit-verified'),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AppSpacing.smPlus),
       decoration: BoxDecoration(
-        color: colour.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colour.withValues(alpha: 0.4)),
+        color: AppColors.tint(colour),
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: AppColors.tintBorder(colour)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(failed ? LucideIcons.circleX : LucideIcons.circleCheck,
-              size: 16, color: colour),
-          const SizedBox(width: 8),
+              size: AppDimensions.iconSm, color: colour),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               _refusal ??
                   'Issued for this patient, in date, screened, and compatible.',
-              style: TextStyle(
-                  fontSize: 12, color: colour, fontWeight: FontWeight.w600),
+              style: context.text.bodySmall.copyWith(color: colour, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -1406,9 +1470,9 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                     'no more than ${blood.maxDurationMinutes} min',
                     if (blood.filterRequired) 'blood giving set (170-200 µm filter)',
                   ].join(' · '),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: context.text.bodySmall,
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               ScanField(
                 key: const Key('tx-scan-wristband'),
                 label: 'Patient wristband',
@@ -1418,7 +1482,7 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                     : 'Wristband matches $_wristbandConfirmed',
                 onSubmitted: _scanWristband,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.smPlus),
               if (_issued.isNotEmpty)
                 ScanField(
                   key: const Key('tx-scan-unit'),
@@ -1426,20 +1490,20 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                   helperText: 'Scan the bag, or pick it below',
                   onSubmitted: _scanUnit,
                 ),
-              if (_issued.isNotEmpty) const SizedBox(height: 10),
+              if (_issued.isNotEmpty) const SizedBox(height: AppSpacing.smPlus),
               _unitPicker(),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               for (var i = 0; i < _checks.length; i++)
                 CheckboxListTile(
                   key: Key('tx-check-$i'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(_checks[i], style: const TextStyle(fontSize: 13)),
+                  title: Text(_checks[i], style: context.text.body),
                   value: _checked[i],
                   onChanged: (v) => setState(() => _checked[i] = v ?? false),
                 ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               WitnessBadgeCheck(
                 key: const Key('tx-witness'),
                 orderId: widget.order.id,
@@ -1448,14 +1512,14 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                 label: "Second nurse's check",
                 onChanged: (w) => setState(() => _witness = w),
               ),
-              const SizedBox(height: 16),
-              _vitals.fields('Baseline vitals'),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.lg),
+              _vitals.fields(context, 'Baseline vitals'),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _notes,
                 decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder(), isDense: true),
               ),
-              _errorText(_error),
+              _errorText(context, _error),
             ],
           ),
         ),
@@ -1553,7 +1617,7 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
           ? 'Complete unit ${widget.unit.unitNumber}'
           : '15-minute check - unit ${widget.unit.unitNumber}'),
       content: SizedBox(
-        width: 480,
+        width: AppDimensions.dialogMedium,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1561,28 +1625,27 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
             children: [
               Text(
                 'Running $minutes min${over ? ' - over the ${widget.maxMinutes}-minute limit' : ''}',
-                style: TextStyle(
-                  fontSize: 12,
+                style: context.text.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: over ? const Color(0xFFDC2626) : Colors.grey.shade700,
+                  color: over ? context.colors.dangerStrong : context.colors.textSecondary,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               CheckboxListTile(
                 key: const Key('tx-reaction-signs'),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
+                title: Text(
                   'Signs of a reaction (fever, rigors, rash, breathlessness, pain, falling BP)',
-                  style: TextStyle(fontSize: 13),
+                  style: context.text.body,
                 ),
                 value: _reaction,
                 onChanged: (v) => setState(() => _reaction = v ?? false),
               ),
               if (!_reaction) ...[
                 if (widget.completion) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   TextField(
                     key: const Key('tx-volume'),
                     controller: _volume,
@@ -1599,15 +1662,15 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
-                _vitals.fields(widget.completion ? 'Completion vitals' : 'Vitals at 15 minutes'),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
+                _vitals.fields(context, widget.completion ? 'Completion vitals' : 'Vitals at 15 minutes'),
+                const SizedBox(height: AppSpacing.md),
                 TextField(
                   controller: _notes,
                   decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder(), isDense: true),
                 ),
               ],
-              _errorText(_error),
+              _errorText(context, _error),
             ],
           ),
         ),
@@ -1615,7 +1678,7 @@ class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
-          style: _reaction ? FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)) : null,
+          style: _reaction ? AppButtonStyles.destructive(context) : null,
           onPressed: _save,
           child: Text(_reaction ? 'Stop - record reaction' : 'Record'),
         ),
@@ -1699,11 +1762,11 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Stop the unit now. Keep the line open with 0.9% saline and call the doctor.',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
+                style: context.text.body.copyWith(fontWeight: FontWeight.bold, color: context.colors.dangerStrong),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
@@ -1716,12 +1779,12 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _symptoms,
                 decoration: const InputDecoration(labelText: 'Signs and symptoms', border: OutlineInputBorder(), isDense: true),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 key: const Key('tx-reaction-actions'),
                 controller: _actions,
@@ -1733,7 +1796,7 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 key: const Key('tx-reaction-volume'),
                 controller: _volume,
@@ -1746,9 +1809,9 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 12),
-              _vitals.fields('Vitals now'),
-              _errorText(_error),
+              const SizedBox(height: AppSpacing.md),
+              _vitals.fields(context, 'Vitals now'),
+              _errorText(context, _error),
             ],
           ),
         ),
@@ -1756,7 +1819,7 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+          style: AppButtonStyles.destructive(context),
           onPressed: _save,
           child: const Text('Record reaction'),
         ),
@@ -1812,6 +1875,7 @@ class _AlbuminStartDialogState extends State<AlbuminStartDialog> {
     final order = widget.order;
     final minutes = order.fluidProfile?.bolusDurationMinutes;
     return AlertDialog(
+      scrollable: true,
       title: Text('Start ${order.medicationName}'),
       content: SizedBox(
         width: 440,
@@ -1821,9 +1885,9 @@ class _AlbuminStartDialogState extends State<AlbuminStartDialog> {
           children: [
             Text(
               'Give ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+              style: context.text.body,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               key: const Key('albumin-lot'),
               controller: _lot,
@@ -1834,14 +1898,14 @@ class _AlbuminStartDialogState extends State<AlbuminStartDialog> {
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             WitnessBadgeCheck(
               key: const Key('albumin-witness'),
               orderId: widget.order.id,
               label: 'Second nurse (if ward policy asks)',
               onChanged: (w) => setState(() => _witness = w),
             ),
-            _errorText(_error),
+            _errorText(context, _error),
           ],
         ),
       ),

@@ -197,192 +197,131 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
+    final colors = context.colors;
     final dosingUnit = order.dosingUnit ?? order.schedule.dosingUnit ?? 'mL/hr';
     final targetGoal = order.titrationTarget ?? order.schedule.titrationTarget;
+    final modeColor = _getModeColor(_currentMode);
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 680,
-        constraints: const BoxConstraints(maxHeight: 750),
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: _getModeColor(_currentMode).withAlpha(30),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(_getModeIcon(_currentMode), color: _getModeColor(_currentMode), size: 24),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Continuous Infusion MAR Workflow',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          '${order.medicationName} • ${order.dose} ${order.unit}${order.carrierFluid != null ? ' in ${order.carrierFluid}' : ''}',
-                          style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w500),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
+    // The shell is the design system's dialog: header, a body that scrolls
+    // with it, and actions that wrap at a large text size.
+    return AppDialog(
+      title: 'Continuous Infusion MAR Workflow',
+      subtitle:
+          '${order.medicationName} • ${order.dose} ${order.unit}${order.carrierFluid != null ? ' in ${order.carrierFluid}' : ''}',
+      icon: _getModeIcon(_currentMode),
+      color: modeColor,
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          style: AppButtonStyles.filledIn(modeColor, foreground: colors.onAccent),
+          icon: Icon(_getModeIcon(_currentMode), size: AppDimensions.iconSm),
+          label: Text(
+            _getSubmitButtonText(_currentMode),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          onPressed: _saving ? null : () => _submitAction(),
+        ),
+      ],
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Action Mode Tabs / Selector. They wrap onto a second line
+            // rather than scroll sideways out of sight.
+            Wrap(
+              spacing: AppSpacing.xsPlus,
+              runSpacing: AppSpacing.xsPlus,
+              children: [
+                _buildModeChip(InfusionActionMode.start, 'Start Infusion', LucideIcons.play),
+                _buildModeChip(InfusionActionMode.titrate, 'Titrate Rate', LucideIcons.sliders),
+                _buildModeChip(InfusionActionMode.changeBag, 'Change Bag', LucideIcons.refreshCw),
+                _buildModeChip(InfusionActionMode.pause, 'Pause / Hold', LucideIcons.pause),
+                _buildModeChip(InfusionActionMode.resume, 'Resume', LucideIcons.playCircle),
+                _buildModeChip(InfusionActionMode.stop, 'Stop / Wean', LucideIcons.square),
+              ],
+            ),
 
-              // Action Mode Tabs / Selector
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+            const SizedBox(height: AppSpacing.md),
+            const Divider(),
+            const SizedBox(height: AppSpacing.sm),
+
+            // Target/guardrail banner — shown whenever either a
+            // titration target OR rate guardrails are prescribed,
+            // not only when a target is set (guardrails must
+            // always be visible; they're enforced on submit
+            // regardless of whether this banner is shown).
+            if ((targetGoal != null && targetGoal.isNotEmpty) || order.minInfusionRate != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.tint(colors.info),
+                  borderRadius: AppRadius.buttonAll,
+                  border: Border.all(color: AppColors.tintBorder(colors.info)),
+                ),
                 child: Row(
                   children: [
-                    _buildModeChip(InfusionActionMode.start, 'Start Infusion', LucideIcons.play),
-                    const SizedBox(width: 6),
-                    _buildModeChip(InfusionActionMode.titrate, 'Titrate Rate', LucideIcons.sliders),
-                    const SizedBox(width: 6),
-                    _buildModeChip(InfusionActionMode.changeBag, 'Change Bag', LucideIcons.refreshCw),
-                    const SizedBox(width: 6),
-                    _buildModeChip(InfusionActionMode.pause, 'Pause / Hold', LucideIcons.pause),
-                    const SizedBox(width: 6),
-                    _buildModeChip(InfusionActionMode.resume, 'Resume', LucideIcons.playCircle),
-                    const SizedBox(width: 6),
-                    _buildModeChip(InfusionActionMode.stop, 'Stop / Wean', LucideIcons.square),
+                    Icon(LucideIcons.target, size: AppDimensions.iconSm, color: colors.accent),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        [
+                          if (targetGoal != null && targetGoal.isNotEmpty) 'Prescribed Target Goal: $targetGoal',
+                          if (order.minInfusionRate != null) 'Rate Limits: ${order.minInfusionRate} – ${order.maxInfusionRate}',
+                        ].join(' • '),
+                        style: context.text.bodySmall.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: colors.infoStrong,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 8),
-
-              // Scrollable Action Fields
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Target/guardrail banner — shown whenever either a
-                      // titration target OR rate guardrails are prescribed,
-                      // not only when a target is set (guardrails must
-                      // always be visible; they're enforced on submit
-                      // regardless of whether this banner is shown).
-                      if ((targetGoal != null && targetGoal.isNotEmpty) || order.minInfusionRate != null) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFBFDBFE)),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(LucideIcons.target, size: 16, color: AppTheme.action),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  [
-                                    if (targetGoal != null && targetGoal.isNotEmpty) 'Prescribed Target Goal: $targetGoal',
-                                    if (order.minInfusionRate != null) 'Rate Limits: ${order.minInfusionRate} – ${order.maxInfusionRate}',
-                                  ].join(' • '),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF1E40AF),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-
-                      // Action-Specific Body
-                      if (_currentMode == InfusionActionMode.start) ...[
-                        _buildStartFields(dosingUnit),
-                      ] else if (_currentMode == InfusionActionMode.titrate) ...[
-                        _buildTitrateFields(dosingUnit),
-                      ] else if (_currentMode == InfusionActionMode.changeBag) ...[
-                        _buildChangeBagFields(),
-                      ] else if (_currentMode == InfusionActionMode.pause) ...[
-                        _buildPauseFields(),
-                      ] else if (_currentMode == InfusionActionMode.resume) ...[
-                        _buildResumeFields(dosingUnit),
-                      ] else if (_currentMode == InfusionActionMode.stop) ...[
-                        _buildStopFields(),
-                      ],
-
-                      // A co-signer proves it with their badge and PIN here.
-                      WitnessBadgeCheck(
-                        key: const Key('infusion-witness'),
-                        orderId: widget.order.id,
-                        label: 'Dual-nurse witness (optional)',
-                        onChanged: (w) => setState(() => _witness = w),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Clinical Notes
-                      TextFormField(
-                        controller: _notesController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Bedside Nursing Notes / Observations',
-                          hintText: 'e.g. Infusion running smoothly, site soft and non-tender, patient stable',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
-
-              // Action Buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _getModeColor(_currentMode),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    ),
-                    icon: Icon(_getModeIcon(_currentMode), size: 16),
-                    label: Text(
-                      _getSubmitButtonText(_currentMode),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    onPressed: _saving ? null : () => _submitAction(),
-                  ),
-                ],
-              ),
             ],
-          ),
+
+            // Action-Specific Body
+            if (_currentMode == InfusionActionMode.start) ...[
+              _buildStartFields(dosingUnit),
+            ] else if (_currentMode == InfusionActionMode.titrate) ...[
+              _buildTitrateFields(dosingUnit),
+            ] else if (_currentMode == InfusionActionMode.changeBag) ...[
+              _buildChangeBagFields(),
+            ] else if (_currentMode == InfusionActionMode.pause) ...[
+              _buildPauseFields(),
+            ] else if (_currentMode == InfusionActionMode.resume) ...[
+              _buildResumeFields(dosingUnit),
+            ] else if (_currentMode == InfusionActionMode.stop) ...[
+              _buildStopFields(),
+            ],
+
+            // A co-signer proves it with their badge and PIN here.
+            WitnessBadgeCheck(
+              key: const Key('infusion-witness'),
+              orderId: widget.order.id,
+              label: 'Dual-nurse witness (optional)',
+              onChanged: (w) => setState(() => _witness = w),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // Clinical Notes
+            TextFormField(
+              controller: _notesController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Bedside Nursing Notes / Observations',
+                hintText: 'e.g. Infusion running smoothly, site soft and non-tender, patient stable',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -391,88 +330,127 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   Widget _buildModeChip(InfusionActionMode mode, String label, IconData icon) {
     final isSel = _currentMode == mode;
     final color = _getModeColor(mode);
+    final onColor = context.colors.onAccent;
 
+    // The icon is the chip's avatar and the label its own text, so the chip
+    // lays the label out in the room it has instead of a Row overflowing it
+    // at a large text size. The fill shows the selection; no checkmark over
+    // the icon.
     return ChoiceChip(
       selected: isSel,
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: isSel ? Colors.white : color),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
-        ],
-      ),
-      color: AppChip.fill(context, selected: color, unselected: color.withAlpha(20)),
-      labelStyle: TextStyle(color: isSel ? Colors.white : color),
+      showCheckmark: false,
+      avatar: Icon(icon, size: AppDimensions.iconXs, color: isSel ? onColor : color),
+      label: Text(label, style: AppTypography.bodySmall.copyWith(fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
+      color: AppChip.fill(context, selected: color, unselected: AppColors.tint(color)),
+      labelStyle: TextStyle(color: isSel ? onColor : color),
       onSelected: (sel) {
         if (sel) setState(() => _currentMode = mode);
       },
     );
   }
 
+  /// A tinted notice box: the hue's tint behind, its border round, the icon
+  /// and the text in its strong shade.
+  Widget _notice({Key? key, required IconData icon, required Color hue, required Color strong, required String text,
+      double iconSize = AppDimensions.iconMd, bool bold = true, EdgeInsetsGeometry? margin}) {
+    return Container(
+      key: key,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      margin: margin,
+      decoration: BoxDecoration(
+        color: AppColors.tint(hue),
+        borderRadius: AppRadius.buttonAll,
+        border: Border.all(color: AppColors.tintBorder(hue)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: iconSize, color: strong),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: context.text.bodySmall.copyWith(
+                fontWeight: bold ? FontWeight.w600 : null,
+                color: strong,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Two fields side by side, or one under the other when the dialog is
+  /// narrow at the user's text size, so the labels and the typed values are
+  /// not squeezed.
+  Widget _fieldPair(Widget first, Widget second) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth / AppDimensions.textFactor(context) < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, const SizedBox(height: AppSpacing.md), second],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: first),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: second),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildStartFields(String dosingUnit) {
+    final colors = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (_burnRateNote != null) ...[
-          Container(
+          _notice(
             key: const Key('burn-rate-note'),
-            padding: const EdgeInsets.all(8),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFFCD34D)),
-            ),
-            child: Row(
-              children: [
-                const Icon(LucideIcons.flame, size: 16, color: Color(0xFFB45309)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_burnRateNote!, style: const TextStyle(fontSize: 12, color: Color(0xFF92400E))),
-                ),
-              ],
-            ),
+            icon: LucideIcons.flame,
+            hue: colors.warning,
+            strong: colors.warningStrong,
+            text: _burnRateNote!,
+            iconSize: AppDimensions.iconSm,
+            bold: false,
+            margin: const EdgeInsets.only(bottom: AppSpacing.smPlus),
           ),
         ],
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _rateController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: 'Initial Running Rate ($dosingUnit) *',
-                  prefixIcon: const Icon(LucideIcons.activity, size: 16),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Rate required' : null,
-              ),
+        _fieldPair(
+          TextFormField(
+            controller: _rateController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Initial Running Rate ($dosingUnit) *',
+              prefixIcon: const Icon(LucideIcons.activity, size: AppDimensions.iconSm),
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: _commonPumpChannels.contains(_pumpChannelController.text)
-                    ? _pumpChannelController.text
-                    : _commonPumpChannels.first,
-                decoration: const InputDecoration(
-                  labelText: 'Pump Channel / Device *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: _commonPumpChannels.map((ch) {
-                  return DropdownMenuItem(value: ch, child: Text(ch, overflow: TextOverflow.ellipsis));
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _pumpChannelController.text = val);
-                },
-              ),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Rate required' : null,
+          ),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            value: _commonPumpChannels.contains(_pumpChannelController.text)
+                ? _pumpChannelController.text
+                : _commonPumpChannels.first,
+            decoration: const InputDecoration(
+              labelText: 'Pump Channel / Device *',
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-          ],
+            items: _commonPumpChannels.map((ch) {
+              return DropdownMenuItem(value: ch, child: Text(ch, overflow: TextOverflow.ellipsis));
+            }).toList(),
+            onChanged: (val) {
+              if (val != null) setState(() => _pumpChannelController.text = val);
+            },
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         DropdownButtonFormField<String>(
           isExpanded: true,
           value: _commonLineSites.contains(_lineSiteController.text)
@@ -480,8 +458,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
               : _commonLineSites.first,
           decoration: const InputDecoration(
             labelText: 'IV Catheter / Line Site *',
-            prefixIcon: const Icon(LucideIcons.gitCommit, size: 16),
-            border: const OutlineInputBorder(),
+            prefixIcon: Icon(LucideIcons.gitCommit, size: AppDimensions.iconSm),
+            border: OutlineInputBorder(),
             isDense: true,
           ),
           items: _commonLineSites.map((site) {
@@ -496,60 +474,52 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   }
 
   Widget _buildTitrateFields(String dosingUnit) {
+    final colors = context.colors;
     final currentRate = widget.order.currentInfusionRate ?? widget.order.infusionRate ?? '10 $dosingUnit';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F4F6),
-            borderRadius: BorderRadius.circular(8),
-          ),
+        AppInset(
+          bordered: false,
           child: Row(
             children: [
-              const Icon(LucideIcons.info, size: 16, color: Color(0xFF4B5563)),
-              const SizedBox(width: 8),
-              Text(
-                'Current Running Rate: $currentRate',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1F2937)),
+              Icon(LucideIcons.info, size: AppDimensions.iconSm, color: colors.textSecondary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Current Running Rate: $currentRate',
+                  style: context.text.clinicalValue,
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _rateController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: 'New Titrated Rate ($dosingUnit) *',
-                  prefixIcon: const Icon(LucideIcons.sliders, size: 16, color: AppTheme.action),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'New rate required' : null,
-              ),
+        const SizedBox(height: AppSpacing.md),
+        _fieldPair(
+          TextFormField(
+            controller: _rateController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'New Titrated Rate ($dosingUnit) *',
+              prefixIcon: Icon(LucideIcons.sliders, size: AppDimensions.iconSm, color: colors.accent),
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextFormField(
-                controller: _vitalTriggerController,
-                decoration: const InputDecoration(
-                  labelText: 'Vital / Lab Trigger',
-                  hintText: 'e.g. MAP 58 mmHg, BG 240',
-                  prefixIcon: Icon(LucideIcons.gauge, size: 16),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'New rate required' : null,
+          ),
+          TextFormField(
+            controller: _vitalTriggerController,
+            decoration: const InputDecoration(
+              labelText: 'Vital / Lab Trigger',
+              hintText: 'e.g. MAP 58 mmHg, BG 240',
+              prefixIcon: Icon(LucideIcons.gauge, size: AppDimensions.iconSm),
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-          ],
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         DropdownButtonFormField<String>(
           key: const Key('infusion-titration-reason'),
           isExpanded: true,
@@ -577,65 +547,45 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _bagVolumeController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'New Bag Volume (mL) *',
-                  hintText: 'e.g. 500 or 1000',
-                  prefixIcon: Icon(LucideIcons.droplets, size: 16),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Bag volume required' : null,
-              ),
+        _fieldPair(
+          TextFormField(
+            controller: _bagVolumeController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'New Bag Volume (mL) *',
+              hintText: 'e.g. 500 or 1000',
+              prefixIcon: Icon(LucideIcons.droplets, size: AppDimensions.iconSm),
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextFormField(
-                controller: _fluidLotController,
-                decoration: const InputDecoration(
-                  labelText: 'Fluid Lot # / Barcode',
-                  hintText: 'e.g. LOT-84920',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Bag volume required' : null,
+          ),
+          TextFormField(
+            controller: _fluidLotController,
+            decoration: const InputDecoration(
+              labelText: 'Fluid Lot # / Barcode',
+              hintText: 'e.g. LOT-84920',
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-          ],
+          ),
         ),
       ],
     );
   }
 
   Widget _buildPauseFields() {
+    final colors = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEF3C7),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFFCD34D)),
-          ),
-          child: const Row(
-            children: [
-              Icon(LucideIcons.alertTriangle, size: 18, color: Color(0xFFD97706)),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Infusion will be placed ON HOLD. Remember to resume once procedure/transport is finished.',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
-                ),
-              ),
-            ],
-          ),
+        _notice(
+          icon: LucideIcons.alertTriangle,
+          hue: colors.warning,
+          strong: colors.warningStrong,
+          text: 'Infusion will be placed ON HOLD. Remember to resume once procedure/transport is finished.',
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         TextFormField(
           controller: _rationaleController,
           decoration: const InputDecoration(
@@ -659,7 +609,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             labelText: 'Verified Resumption Rate ($dosingUnit) *',
-            prefixIcon: const Icon(LucideIcons.playCircle, size: 16, color: Color(0xFF059669)),
+            prefixIcon: Icon(LucideIcons.playCircle, size: AppDimensions.iconSm, color: context.colors.successStrong),
             border: const OutlineInputBorder(),
             isDense: true,
           ),
@@ -670,30 +620,17 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   }
 
   Widget _buildStopFields() {
+    final colors = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEE2E2),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFFCA5A5)),
-          ),
-          child: const Row(
-            children: [
-              Icon(LucideIcons.alertOctagon, size: 18, color: Color(0xFFDC2626)),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'This will discontinue the active continuous infusion order and finalize cumulative volume.',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF991B1B)),
-                ),
-              ),
-            ],
-          ),
+        _notice(
+          icon: LucideIcons.alertOctagon,
+          hue: colors.danger,
+          strong: colors.dangerStrong,
+          text: 'This will discontinue the active continuous infusion order and finalize cumulative volume.',
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         TextFormField(
           controller: _rationaleController,
           decoration: const InputDecoration(
@@ -799,11 +736,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        scrollable: true,
+        title: Row(
           children: [
-            Icon(LucideIcons.shieldAlert, color: Color(0xFFDC2626)),
-            SizedBox(width: 8),
-            Expanded(child: Text('Rate Outside Prescribed Limits')),
+            Icon(LucideIcons.shieldAlert, color: ctx.colors.dangerStrong),
+            const SizedBox(width: AppSpacing.sm),
+            const Expanded(child: Text('Rate Outside Prescribed Limits')),
           ],
         ),
         content: Column(
@@ -811,12 +749,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(message),
-            const SizedBox(height: 12),
-            const Text(
+            const SizedBox(height: AppSpacing.md),
+            Text(
               'Overriding requires a clinical justification. This will be recorded to the audit trail.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+              style: ctx.text.bodySmall.copyWith(color: ctx.colors.textMuted),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: reasonController,
               autofocus: true,
@@ -834,11 +772,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
             onPressed: () => Navigator.of(ctx).pop(null),
             child: const Text('Cancel — Do Not Apply'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              foregroundColor: Colors.white,
-            ),
+          FilledButton(
+            style: AppButtonStyles.destructive(ctx),
             onPressed: () {
               if (reasonController.text.trim().isEmpty) return;
               Navigator.of(ctx).pop(reasonController.text.trim());
@@ -850,19 +785,22 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     );
   }
 
+  /// Each mode's hue. Titrate keeps its blue: it is a mode's meaning, not the
+  /// accent (test/action_colour_test.dart counts it).
   Color _getModeColor(InfusionActionMode mode) {
+    final colors = context.colors;
     switch (mode) {
       case InfusionActionMode.start:
       case InfusionActionMode.resume:
-        return const Color(0xFF059669);
+        return colors.successStrong;
       case InfusionActionMode.titrate:
         return const Color(0xFF2563EB);
       case InfusionActionMode.changeBag:
-        return const Color(0xFF7C3AED);
+        return AppPalette.violet600;
       case InfusionActionMode.pause:
-        return const Color(0xFFD97706);
+        return colors.warningStrong;
       case InfusionActionMode.stop:
-        return const Color(0xFFDC2626);
+        return colors.dangerStrong;
     }
   }
 

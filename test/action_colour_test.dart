@@ -14,7 +14,6 @@ void main() {
     'admin/views/user_management_view.dart': 1, // audit "update"
     'mci/widgets/mci_encounter_orders_disposition_tab.dart': 1, // fluid preset
     'patient/views/er_encounter_view.dart': 1, // triage: expectant
-    'patient/widgets/administer_medication_dialog.dart': 1, // dose tile
     'patient/widgets/er/er_fast_disposition_bar.dart': 2, // admit to ward
     'patient/widgets/er/er_stat_orders_panel.dart': 2, // fluid presets
     'patient/widgets/fluid_order_panel.dart': 1, // warning: info

@@ -5,7 +5,7 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/staged_medication_change.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../controllers/medication_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
 
 class StagedMedicationPlanDialog extends StatefulWidget {
   final MedicationController medicationController;
@@ -22,10 +22,10 @@ class StagedMedicationPlanDialog extends StatefulWidget {
     return showDialog<bool>(
       context: context,
       barrierDismissible: false,
+      // The theme gives the dialog its card colour and corners.
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Container(
-          width: 780,
+          width: AppDimensions.dialogXLarge,
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(context).size.height * 0.88,
           ),
@@ -47,6 +47,10 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
   PlanType _selectedPlanType = PlanType.initialManagement;
   bool _isSubmitting = false;
   bool _isNarrativeCustomized = false;
+
+  /// Below this width (at the user's text size) the title and plan type
+  /// fields stack instead of sharing a row.
+  static const double _fieldsStackWidth = 520;
 
   @override
   void initState() {
@@ -103,61 +107,104 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final ctrl = widget.medicationController;
 
     return Obx(() {
+      final colors = context.colors;
+      final text = context.text;
       final stagedList = ctrl.stagedChanges.toList();
 
+      final titleField = TextFormField(
+        controller: _titleController,
+        enabled: !_isSubmitting,
+        decoration: const InputDecoration(
+          labelText: 'Plan Title *',
+          isDense: true,
+        ),
+      );
+      final planTypeField = DropdownButtonFormField<PlanType>(
+        value: _selectedPlanType,
+        isDense: true,
+        // The selected type gets the field's width, so its name can give
+        // way at a large text size instead of overflowing.
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Plan Type',
+        ),
+        items: PlanType.values.map((type) {
+          return DropdownMenuItem(
+            value: type,
+            child: Row(
+              children: [
+                Icon(type.icon, size: AppDimensions.iconXs, color: type.color),
+                const SizedBox(width: AppSpacing.xsPlus),
+                Flexible(
+                  child: Text(
+                    type.displayName,
+                    style: AppTypography.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+        onChanged: _isSubmitting
+            ? null
+            : (val) {
+                if (val != null) setState(() => _selectedPlanType = val);
+              },
+      );
+
       return Padding(
-        padding: const EdgeInsets.all(24),
+        padding: AppInsets.dialog,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // The header scrolls with the body: at a large text size on a
+            // phone a wrapped title alone can take half the dialog, and only
+            // the actions need to stay in reach.
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
             // Header
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF059669).withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(LucideIcons.clipboardCheck, color: Color(0xFF059669), size: 24),
+                AppIconTile(
+                  icon: LucideIcons.clipboardCheck,
+                  color: colors.successStrong,
+                  size: AppIconTileSize.page,
+                  circle: true,
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: AppSpacing.mdPlus),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      // The count goes under the title when both no longer
+                      // fit on one line.
+                      Wrap(
+                        spacing: AppSpacing.smPlus,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Text(
+                          Text(
                             'Review & Confirm Medication Plan',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            style: text.dialogTitle,
                           ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF059669).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${stagedList.length} Staged Item${stagedList.length == 1 ? "" : "s"}',
-                              style: const TextStyle(
-                                color: Color(0xFF059669),
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                          AppBadge(
+                            label: '${stagedList.length} Staged Item${stagedList.length == 1 ? "" : "s"}',
+                            color: colors.successStrong,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppSpacing.xxs),
                       Text(
                         'Confirming will create a unified Clinical Plan containing all staged medication actions',
-                        style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                        style: text.bodySmall.copyWith(color: colors.textMuted),
                       ),
                     ],
                   ),
@@ -169,85 +216,47 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
               ],
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             const Divider(height: 1),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
 
             // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
+            Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Plan Metadata Inputs Card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                        ),
-                      ),
+                    AppInset(
+                      padding: AppInsets.card,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Plan Properties',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                          Text('Plan Properties', style: text.cardTitle),
+                          const SizedBox(height: AppSpacing.md),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final stack = constraints.maxWidth / AppDimensions.textFactor(context) <
+                                  _fieldsStackWidth;
+                              if (stack) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    titleField,
+                                    const SizedBox(height: AppSpacing.field),
+                                    planTypeField,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 3, child: titleField),
+                                  const SizedBox(width: AppSpacing.md),
+                                  Expanded(flex: 2, child: planTypeField),
+                                ],
+                              );
+                            },
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: TextFormField(
-                                  controller: _titleController,
-                                  enabled: !_isSubmitting,
-                                  decoration: InputDecoration(
-                                    labelText: 'Plan Title *',
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                flex: 2,
-                                child: DropdownButtonFormField<PlanType>(
-                                  value: _selectedPlanType,
-                                  isDense: true,
-                                  decoration: InputDecoration(
-                                    labelText: 'Plan Type',
-                                    filled: true,
-                                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                  items: PlanType.values.map((type) {
-                                    return DropdownMenuItem(
-                                      value: type,
-                                      child: Row(
-                                        children: [
-                                          Icon(type.icon, size: 14, color: type.color),
-                                          const SizedBox(width: 6),
-                                          Text(type.displayName, style: const TextStyle(fontSize: 12)),
-                                        ],
-                                      ),
-                                    );
-                                  }).toList(),
-                                  onChanged: _isSubmitting
-                                      ? null
-                                      : (val) {
-                                          if (val != null) setState(() => _selectedPlanType = val);
-                                        },
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: AppSpacing.md),
                           TextFormField(
                             controller: _summaryController,
                             enabled: !_isSubmitting,
@@ -255,115 +264,106 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                             onChanged: (_) {
                               _isNarrativeCustomized = true;
                             },
-                            decoration: InputDecoration(
+                            decoration: const InputDecoration(
                               labelText: 'Plan Summary / Clinical Narrative',
                               hintText: 'Clinical narrative generated automatically from staged medication actions. Edit if needed.',
                               isDense: true,
-                              filled: true,
-                              fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                             ),
                           ),
                         ],
                       ),
                     ),
 
-                    const SizedBox(height: 20),
+                    const SizedBox(height: AppSpacing.lgPlus),
 
                     // Staged Changes List Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Staged Medication Actions',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                        ),
-                        if (stagedList.isNotEmpty && !_isSubmitting)
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: const Color(0xFFDC2626),
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        children: [
+                          Text('Staged Medication Actions', style: text.cardTitle),
+                          if (stagedList.isNotEmpty && !_isSubmitting)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.dangerStrong,
+                                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                              ),
+                              icon: const Icon(LucideIcons.trash2, size: AppDimensions.iconXs),
+                              label: const Text('Discard All', style: AppTypography.label),
+                              onPressed: () async {
+                                if (!await confirmDiscardStagedChanges(context, stagedList.length)) return;
+                                ctrl.clearStagedChanges();
+                                if (context.mounted) Navigator.of(context).pop(false);
+                              },
                             ),
-                            icon: const Icon(LucideIcons.trash2, size: 14),
-                            label: const Text('Discard All', style: TextStyle(fontSize: 12)),
-                            onPressed: () async {
-                              if (!await confirmDiscardStagedChanges(context, stagedList.length)) return;
-                              ctrl.clearStagedChanges();
-                              if (context.mounted) Navigator.of(context).pop(false);
-                            },
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
 
                     if (stagedList.isEmpty)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(32),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                        ),
-                        child: Center(
-                          child: Text(
-                            'No medication changes are currently staged.',
-                            style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                          ),
-                        ),
+                      const AppEmptyState.card(
+                        icon: LucideIcons.clipboardList,
+                        title: 'No medication changes are currently staged.',
                       )
                     else
                       ListView.separated(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: stagedList.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
                         itemBuilder: (context, idx) {
                           final item = stagedList[idx];
-                          return _buildStagedItemCard(item, isDark);
+                          return _buildStagedItemCard(context, item);
                         },
                       ),
+                  ],
+                ),
                   ],
                 ),
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             const Divider(height: 1),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
 
-            // Footer Action Buttons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(false),
-                  icon: const Icon(LucideIcons.arrowLeft, size: 16),
-                  label: const Text('Back to Medication Workspace'),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF059669),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            // Footer Action Buttons: they wrap onto two lines when large
+            // text no longer fits them side by side.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(false),
+                    icon: const Icon(LucideIcons.arrowLeft, size: AppDimensions.iconSm),
+                    label: const Text('Back to Medication Workspace'),
                   ),
-                  icon: _isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(LucideIcons.checkCheck, size: 18),
-                  label: Text(
-                    _isSubmitting
-                        ? 'Creating Plan...'
-                        : 'Confirm & Create Plan (${stagedList.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  FilledButton.icon(
+                    style: AppButtonStyles.filledIn(colors.successStrong),
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: AppDimensions.iconSm,
+                            height: AppDimensions.iconSm,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(LucideIcons.checkCheck, size: AppDimensions.iconMd),
+                    label: Text(
+                      _isSubmitting
+                          ? 'Creating Plan...'
+                          : 'Confirm & Create Plan (${stagedList.length})',
+                      style: AppTypography.button.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: (_isSubmitting || stagedList.isEmpty) ? null : _handleConfirm,
                   ),
-                  onPressed: (_isSubmitting || stagedList.isEmpty) ? null : _handleConfirm,
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -371,109 +371,69 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
     });
   }
 
-  Widget _buildStagedItemCard(StagedMedicationChange item, bool isDark) {
+  Widget _buildStagedItemCard(BuildContext context, StagedMedicationChange item) {
+    final colors = context.colors;
+    final text = context.text;
     final color = item.changeType.color;
     final icon = item.changeType.icon;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppInsets.cardDense,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colors.card,
+        borderRadius: AppRadius.insetAll,
+        border: Border.all(color: AppColors.tintBorder(color), width: 1.2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: color, size: 18),
-          ),
-          const SizedBox(width: 12),
+          AppIconTile(icon: icon, color: color),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        item.changeType.displayName,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
+                    AppBadge(label: item.changeType.displayName, color: color),
+                    const SizedBox(width: AppSpacing.sm),
+                    // The drug's name wraps; it is never cut short.
                     Expanded(
                       child: Text(
                         item.medicationName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
+                        style: text.cardTitle,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   item.summaryDescription,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[300] : const Color(0xFF334155),
-                  ),
+                  style: text.bodySmall.copyWith(color: colors.textBody),
                 ),
                 if (item.changeType == StagedMedicationChangeType.adjust &&
                     item.changes != null &&
                     item.changes!.isNotEmpty) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: AppSpacing.xsPlus),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
+                    spacing: AppSpacing.xsPlus,
+                    runSpacing: AppSpacing.xs,
                     children: item.changes!.entries.map((e) {
                       final from = e.value['from'] ?? '';
                       final to = e.value['to'] ?? '';
                       return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
+                        padding: AppInsets.badge,
                         decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: isDark
-                                ? const Color(0xFF475569)
-                                : const Color(0xFFCBD5E1),
-                          ),
+                          color: colors.inset,
+                          borderRadius: AppRadius.badgeAll,
+                          border: Border.all(color: colors.borderStrong),
                         ),
-                        child: RichText(
-                          text: TextSpan(
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: isDark
-                                  ? Colors.grey[300]
-                                  : const Color(0xFF1E293B),
-                            ),
+                        // Text.rich, not RichText, so the change grows with
+                        // the user's text size.
+                        child: Text.rich(
+                          TextSpan(
+                            style: AppTypography.caption.copyWith(color: colors.textPrimary),
                             children: [
                               TextSpan(
                                 text: '${e.key}: ',
@@ -483,17 +443,17 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                               ),
                               TextSpan(
                                 text: '$from ',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   decoration: TextDecoration.lineThrough,
-                                  color: Color(0xFFDC2626),
+                                  color: colors.dangerStrong,
                                 ),
                               ),
                               const TextSpan(text: '→ '),
                               TextSpan(
                                 text: to,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: Color(0xFF059669),
+                                  color: colors.successStrong,
                                 ),
                               ),
                             ],
@@ -507,13 +467,12 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                     item.reason!.isNotEmpty &&
                     item.changeType != StagedMedicationChangeType.hold &&
                     item.changeType != StagedMedicationChangeType.stop) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Reason: ${item.reason}',
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: text.caption.copyWith(
                       fontStyle: FontStyle.italic,
-                      color: isDark ? Colors.grey[400] : AppTheme.action,
+                      color: colors.accent,
                     ),
                   ),
                 ],
@@ -522,7 +481,7 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
           ),
           if (!_isSubmitting)
             IconButton(
-              icon: const Icon(LucideIcons.trash2, size: 16, color: Color(0xFFEF4444)),
+              icon: Icon(LucideIcons.trash2, size: AppDimensions.iconSm, color: colors.danger),
               tooltip: 'Remove staged action',
               onPressed: () {
                 widget.medicationController.removeStagedChange(item.id);

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
-import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
 
 /// Compact, focused dialog optimized for rapid bedside medication titrations and adjustments.
 class QuickTitrateMedicationDialog extends StatefulWidget {
@@ -162,11 +162,12 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         key: const Key('titrate-guardrail-dialog'),
-        title: const Row(
+        scrollable: true,
+        title: Row(
           children: [
-            Icon(LucideIcons.shieldAlert, color: Color(0xFFDC2626)),
-            SizedBox(width: 8),
-            Expanded(child: Text('Rate Outside Prescribed Limits')),
+            Icon(LucideIcons.shieldAlert, color: ctx.colors.dangerStrong),
+            const SizedBox(width: AppSpacing.sm),
+            const Expanded(child: Text('Rate Outside Prescribed Limits')),
           ],
         ),
         content: Column(
@@ -174,12 +175,12 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(message),
-            const SizedBox(height: 12),
-            const Text(
+            const SizedBox(height: AppSpacing.md),
+            Text(
               'Going outside the prescribed range needs a reason. It is recorded on the order\'s audit trail.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+              style: ctx.text.bodySmall.copyWith(color: ctx.colors.textMuted),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               key: const Key('titrate-guardrail-reason'),
               controller: controller,
@@ -197,9 +198,9 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
             onPressed: () => Navigator.of(ctx).pop(null),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
+          FilledButton(
             key: const Key('titrate-guardrail-confirm'),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626), foregroundColor: Colors.white),
+            style: AppButtonStyles.destructive(ctx),
             onPressed: () {
               if (controller.text.trim().isEmpty) return;
               Navigator.of(ctx).pop(controller.text.trim());
@@ -213,268 +214,180 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
 
   Widget _buildReasonChip(String label, String fullReason) {
     final isSelected = _reasonController.text.trim() == fullReason;
-    return InkWell(
-      onTap: () {
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) {
         setState(() {
           _reasonController.text = fullReason;
         });
       },
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.action : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? Colors.white : const Color(0xFF334155),
-          ),
-        ),
-      ),
     );
   }
 
+  Widget _sectionLabel(String text) => Text(
+        text,
+        style: context.text.label.copyWith(fontWeight: FontWeight.bold, color: context.colors.textSecondary),
+      );
+
+  /// The value field and its stepper buttons: side by side while they fit,
+  /// the buttons wrapping under the field when the dialog is narrow at the
+  /// user's text size. The value itself keeps the full width.
+  Widget _valueWithSteppers(Widget field, List<Widget> steppers) {
+    final buttons = Wrap(spacing: AppSpacing.xs, runSpacing: AppSpacing.xs, children: steppers);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth / AppDimensions.textFactor(context) < 400) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [field, const SizedBox(height: AppSpacing.sm), buttons],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: field),
+            const SizedBox(width: AppSpacing.sm),
+            buttons,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _stepper(String label, VoidCallback onPressed) => OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm)),
+        child: Text(label),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final minRate = _minRate;
     final maxRate = _maxRate;
     final currentVal = double.tryParse(_doseOrRateController.text.trim()) ?? 0;
     final isBelowMin = minRate != null && currentVal < minRate;
     final isAboveMax = maxRate != null && currentVal > maxRate;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 520,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(LucideIcons.slidersHorizontal, color: AppTheme.action, size: 20),
+    return AppDialog(
+      title: 'Quick Titrate: ${widget.order.medicationName}',
+      subtitle: 'Active (v${widget.order.version}): ${widget.order.formattedRegimen}',
+      icon: LucideIcons.slidersHorizontal,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          icon: const Icon(LucideIcons.checkCheck, size: AppDimensions.iconSm),
+          label: const Text('Stage Adjustment'),
+          onPressed: _stage,
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Value & Stepper Row
+          if (_isContinuous) ...[
+            _sectionLabel('Infusion Rate'),
+            const SizedBox(height: AppSpacing.xsPlus),
+            _valueWithSteppers(
+              TextFormField(
+                controller: _doseOrRateController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixText: widget.order.schedule.dosingUnit ?? 'mL/hr',
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Quick Titrate: ${widget.order.medicationName}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        'Active (v${widget.order.version}): ${widget.order.formattedRegimen}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(LucideIcons.x, size: 18),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              [
+                _stepper('-5', () => _applyRateDelta(-5)),
+                _stepper('-1', () => _applyRateDelta(-1)),
+                _stepper('+1', () => _applyRateDelta(1)),
+                _stepper('+5', () => _applyRateDelta(5)),
               ],
             ),
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
-
-            // Value & Stepper Row
-            if (_isContinuous) ...[
-              const Text(
-                'Infusion Rate',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _doseOrRateController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                        suffixText: widget.order.schedule.dosingUnit ?? 'mL/hr',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Wrap(
-                    spacing: 4,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () => _applyRateDelta(-5),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('-5'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _applyRateDelta(-1),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('-1'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _applyRateDelta(1),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('+1'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _applyRateDelta(5),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('+5'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              if (isBelowMin || isAboveMax) ...[
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: const Color(0xFFFCA5A5)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(LucideIcons.triangleAlert, size: 14, color: Color(0xFFDC2626)),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          isBelowMin
-                              ? 'Warning: Rate is below the prescribed minimum ($minRate $_dosingUnit)'
-                              : 'Warning: Rate exceeds the prescribed maximum ($maxRate $_dosingUnit)',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
+            if (isBelowMin || isAboveMax) ...[
+              const SizedBox(height: AppSpacing.xsPlus),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+                decoration: BoxDecoration(
+                  color: AppColors.tint(colors.danger),
+                  borderRadius: const BorderRadius.all(Radius.circular(AppRadius.xs)),
+                  border: Border.all(color: AppColors.tintBorder(colors.danger)),
                 ),
-              ],
-            ] else ...[
-              const Text(
-                'Adjust Dose',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _doseOrRateController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                        suffixText: widget.order.unit,
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.triangleAlert, size: AppDimensions.iconXs, color: colors.dangerStrong),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Expanded(
+                      child: Text(
+                        isBelowMin
+                            ? 'Warning: Rate is below the prescribed minimum ($minRate $_dosingUnit)'
+                            : 'Warning: Rate exceeds the prescribed maximum ($maxRate $_dosingUnit)',
+                        style: context.text.caption.copyWith(color: colors.dangerStrong, fontWeight: FontWeight.bold),
                       ),
-                      onChanged: (_) => setState(() {}),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Wrap(
-                    spacing: 4,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () => _applyDoseMultiplier(0.5),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('½x'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _applyDoseMultiplier(1.5),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('+50%'),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _applyDoseMultiplier(2.0),
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                        child: const Text('2x'),
-                      ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
-
-            const SizedBox(height: 14),
-
-            // Fast-Pick Reason Chips
-            const Text(
-              'Adjustment Reason',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
-                _buildReasonChip('🫘 Renal Adj.', 'Dose adjusted for renal clearance (eGFR/CrCl)'),
-                _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance'),
-                _buildReasonChip('🧫 Sensitivity', 'Adjusted per culture sensitivity results'),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              key: const Key('titrate-reason'),
-              controller: _reasonController,
-              onChanged: (_) {
-                if (_reasonError != null) setState(() => _reasonError = null);
-              },
-              decoration: InputDecoration(
-                isDense: true,
-                border: const OutlineInputBorder(),
-                labelText: 'Reason *',
-                hintText: 'Enter clinical justification...',
-                errorText: _reasonError,
+          ] else ...[
+            _sectionLabel('Adjust Dose'),
+            const SizedBox(height: AppSpacing.xsPlus),
+            _valueWithSteppers(
+              TextFormField(
+                controller: _doseOrRateController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixText: widget.order.unit,
+                ),
+                onChanged: (_) => setState(() {}),
               ),
-            ),
-
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-
-            // Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 10),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.action,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                  icon: const Icon(LucideIcons.checkCheck, size: 16),
-                  label: const Text('Stage Adjustment'),
-                  onPressed: _stage,
-                ),
+              [
+                _stepper('½x', () => _applyDoseMultiplier(0.5)),
+                _stepper('+50%', () => _applyDoseMultiplier(1.5)),
+                _stepper('2x', () => _applyDoseMultiplier(2.0)),
               ],
             ),
           ],
-        ),
+
+          const SizedBox(height: AppSpacing.mdPlus),
+
+          // Fast-Pick Reason Chips
+          _sectionLabel('Adjustment Reason'),
+          const SizedBox(height: AppSpacing.xsPlus),
+          Wrap(
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xsPlus,
+            children: [
+              _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
+              _buildReasonChip('🫘 Renal Adj.', 'Dose adjusted for renal clearance (eGFR/CrCl)'),
+              _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance'),
+              _buildReasonChip('🧫 Sensitivity', 'Adjusted per culture sensitivity results'),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            key: const Key('titrate-reason'),
+            controller: _reasonController,
+            onChanged: (_) {
+              if (_reasonError != null) setState(() => _reasonError = null);
+            },
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              labelText: 'Reason *',
+              hintText: 'Enter clinical justification...',
+              errorText: _reasonError,
+            ),
+          ),
+        ],
       ),
     );
   }

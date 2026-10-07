@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../design_system/design_system.dart';
 
 /// The pharmacy's check of [order], beside its name on the medication chart
 /// (docs/pharmacy-portal-design.md §5). A badge, not a gate: an unverified or
@@ -15,8 +16,11 @@ class MedicationVerificationBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final by = order.verifiedBy ?? 'the pharmacy';
-    final at = order.verifiedAt == null ? '' : ', ${DateFormat('d MMM HH:mm').format(order.verifiedAt!)}';
+    final at = order.verifiedAt == null
+        ? ''
+        : ', ${DateFormat('d MMM HH:mm').format(order.verifiedAt!)}';
     switch (order.verificationStatus) {
       case VerificationStatus.notRequired:
         return const SizedBox.shrink();
@@ -24,44 +28,58 @@ class MedicationVerificationBadge extends StatelessWidget {
         return _chip(
           'Unverified',
           LucideIcons.clock,
-          const Color(0xFFB45309),
+          AppPalette.amber700,
           'Not yet checked by the pharmacy. It can still be given.',
         );
       case VerificationStatus.queried:
         return _chip(
           'Pharmacy query',
           LucideIcons.messageSquare,
-          const Color(0xFFBE123C),
+          colors.dangerStrong,
           'Queried by $by$at: ${order.verificationNote ?? 'speak to the pharmacist'}',
         );
       case VerificationStatus.verified:
         return _chip(
           'Verified',
           LucideIcons.check,
-          const Color(0xFF15803D),
+          AppPalette.emerald700,
           'Checked by $by$at${order.verificationNote == null ? '' : ': ${order.verificationNote}'}',
         );
     }
   }
 
-  Widget _chip(String label, IconData icon, Color color, String tooltip) => Tooltip(
+  Widget _chip(String label, IconData icon, Color color, String tooltip) =>
+      Tooltip(
         message: tooltip,
-        child: Container(
+        child: Padding(
           key: ValueKey('verification-badge-${order.id}'),
-          margin: const EdgeInsets.only(left: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-          decoration: BoxDecoration(
-            color: color.withAlpha(24),
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: color.withAlpha(90)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 10, color: color),
-              const SizedBox(width: 3),
-              Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color)),
-            ],
+          padding: const EdgeInsets.only(left: AppSpacing.xsPlus),
+          // AppBadge's tint and border, drawn denser: it shares a narrow
+          // fixed chart row with the drug's name and the other badges.
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.xxs,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.tint(color, alpha: AppOpacity.tintStrong),
+              borderRadius: AppRadius.badgeAll,
+              border: Border.all(color: AppColors.tintBorder(color)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 10, color: color),
+                const SizedBox(width: AppSpacing.xxs),
+                Text(
+                  label,
+                  style: AppTypography.overline.copyWith(
+                    color: color,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
