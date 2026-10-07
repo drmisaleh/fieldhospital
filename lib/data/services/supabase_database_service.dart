@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
@@ -6570,50 +6571,73 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> recordMedicationAdministration(
-    MedicationAdministrationRecord record,
-  ) async {
+    MedicationAdministrationRecord record, {
+    MedicationDoseOverrides overrides = const MedicationDoseOverrides(),
+    String? requestId,
+  }) async {
     final validDoseOccurrenceId =
         record.doseOccurrenceId != null &&
             _uuidRegex.hasMatch(record.doseOccurrenceId!)
         ? record.doseOccurrenceId
         : null;
+    // Only what the nurse decides. Patient, encounter, drug name and who
+    // gave it are the database's to fill in, from the order and the session.
+    final dose = <String, dynamic>{
+      'doseOccurrenceId': validDoseOccurrenceId,
+      'scheduledTime': AppDateTimeUtils.toUtcIso(record.scheduledTime),
+      'administeredTime': AppDateTimeUtils.toUtcIso(record.administeredTime),
+      'doseGiven': record.doseGiven,
+      'administeredDoseUnit': record.administeredDoseUnit,
+      'routeUsed': record.routeUsed,
+      'status': record.status.name,
+      'reasonNotGiven': record.reasonNotGiven,
+      'notes': record.notes,
+      'witnessId': record.witnessId,
+      'eventType': record.eventType,
+      'volumeMl': record.volumeMl,
+      'lotNumber': record.lotNumber,
+    }..removeWhere((_, v) => v == null);
+    final params = {
+      'p_order_id': record.medicationOrderId,
+      'p_dose': dose,
+      'p_overrides': overrides.toJson(),
+      'p_request_id': requestId ?? _newRequestId(),
+    };
+    Future<String> send() async => (await _db.rpc('record_medication_administration', params: params)) as String;
+    try {
+      try {
+        return await send();
+      } on PostgrestException {
+        rethrow;
+      } catch (_) {
+        // The answer was lost, not refused: ask again with the same request
+        // id, which returns the dose if it was charted, and charts it once if
+        // it was not.
+        return await send();
+      }
+    } on PostgrestException catch (e) {
+      final allergy = e.hint == 'allergy_reason'
+          ? AllergyConflictException.fromServerDetail(e.details?.toString(),
+              fallbackName: record.medicationName)
+          : _allergyRefusal(e, medicationName: record.medicationName);
+      if (allergy != null) throw allergy;
+      throw DoseChartingRefused(
+        e.message,
+        kind: e.hint,
+        existingId: e.hint == 'duplicate_dose' ? e.details?.toString() : null,
+      );
+    }
+  }
 
-    // No copyWith on this model (matches the Firebase implementation, which
-    // also constructs a fresh instance field-by-field here).
-    final newRecord = MedicationAdministrationRecord(
-      id: record.id,
-      medicationOrderId: record.medicationOrderId,
-      doseOccurrenceId: validDoseOccurrenceId,
-      medicationName: record.medicationName,
-      patientId: record.patientId,
-      encounterId: record.encounterId,
-      scheduledTime: record.scheduledTime,
-      administeredTime: record.administeredTime ?? DateTime.now(),
-      administeredById: record.administeredById,
-      witnessId: record.witnessId,
-      doseGiven: record.doseGiven,
-      administeredDoseUnit: record.administeredDoseUnit,
-      routeUsed: record.routeUsed,
-      status: record.status,
-      reasonNotGiven: record.reasonNotGiven,
-      notes: record.notes,
-      createdAt: DateTime.now(),
-      eventType: record.eventType,
-      rateMlPerHr: record.rateMlPerHr,
-      volumeMl: record.volumeMl,
-      bagVolumeMl: record.bagVolumeMl,
-      lotNumber: record.lotNumber,
-      bloodUnitNumber: record.bloodUnitNumber,
-      lineSite: record.lineSite,
-      device: record.device,
-    );
-    final row = _toRow(newRecord.toMap(), drop: {'id'});
-    final inserted = await _db
-        .from('medication_administration')
-        .insert(row)
-        .select('id')
-        .single();
-    return inserted['id'] as String;
+  /// A fresh v4 uuid, for a request the database must take at most once.
+  static String _newRequestId() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
+        '${h.substring(16, 20)}-${h.substring(20)}';
   }
 
   @override

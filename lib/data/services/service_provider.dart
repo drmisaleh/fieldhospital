@@ -2050,8 +2050,12 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getMedicationAdministrationsForPatientStream(patientId);
 
   @override
-  Future<String> recordMedicationAdministration(MedicationAdministrationRecord record) =>
-      _sp.db.recordMedicationAdministration(record);
+  Future<String> recordMedicationAdministration(
+    MedicationAdministrationRecord record, {
+    MedicationDoseOverrides overrides = const MedicationDoseOverrides(),
+    String? requestId,
+  }) =>
+      _sp.db.recordMedicationAdministration(record, overrides: overrides, requestId: requestId);
 
   @override
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(String encounterId) =>

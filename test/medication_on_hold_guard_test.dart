@@ -68,6 +68,9 @@ void main() {
         createdAt: now.subtract(const Duration(hours: 6)),
         updatedAt: now,
       );
+      // In the database too: it is the database that checks the hold and
+      // writes the override record (record_medication_administration).
+      await db.createMedicationOrder(heldOrder);
       medCtrl.orders.assignAll([heldOrder]);
 
       final marId = await medCtrl.recordAdministration(

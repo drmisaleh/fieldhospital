@@ -832,6 +832,7 @@ class MedicationController extends GetxController {
     String? overrideReason,
     bool overrideHold = false,
     String? overrideHoldReason,
+    String? prnOverrideReason,
     bool overrideAllergy = false,
     String? overrideAllergyReason,
     String? eventType,
@@ -857,10 +858,20 @@ class MedicationController extends GetxController {
     final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final effectiveAdministeredById = administeredById ?? activeUser?.uid;
 
-    String? effectiveNotes = notes;
-    final effectiveOverrideReason = (overrideHoldReason != null && overrideHoldReason.trim().isNotEmpty)
+    // Each reason belongs to its own check. A PRN reason used to stand in
+    // for the hold reason when both came up, and the hold override was
+    // recorded with it.
+    final holdReason = (overrideHoldReason != null && overrideHoldReason.trim().isNotEmpty)
         ? overrideHoldReason.trim()
-        : overrideReason?.trim();
+        : (overrideHold ? overrideReason?.trim() : null);
+    final prnReason = (prnOverrideReason != null && prnOverrideReason.trim().isNotEmpty)
+        ? prnOverrideReason.trim()
+        : (overridePrnLimit && !overrideHold ? overrideReason?.trim() : null);
+    String? allergyReason;
+
+    // These checks come first, before anything is written, so the dialogs
+    // can ask; record_medication_administration checks them all again and
+    // writes the override records itself, once, with the dose.
 
     // Guard: Medication order is currently on hold
     if (targetOrder != null &&
@@ -871,31 +882,16 @@ class MedicationController extends GetxController {
           'Medication "${targetOrder.medicationName}" is currently ON HOLD. Routine administration is suspended.',
         );
       }
-      if (effectiveOverrideReason == null || effectiveOverrideReason.isEmpty) {
+      if (holdReason == null || holdReason.isEmpty) {
         throw ArgumentError('overrideReason is required when overrideHold is true.');
       }
-      effectiveNotes = [
-        'HOLD OVERRIDDEN ($effectiveOverrideReason)',
-        if (effectiveNotes != null && effectiveNotes.isNotEmpty) effectiveNotes,
-      ].join(' • ');
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: medicationOrderId,
-          medicationName: targetOrder.medicationName,
-          actionType: MedicationOrderActionType.holdOverride,
-          performedById: effectiveAdministeredById,
-          performedAt: DateTime.now(),
-          reason: effectiveOverrideReason,
-          notes: 'Administered while order status was onHold',
-        ),
-      );
     }
 
     // Guard: the drug runs into the patient's allergy record. The nurse
     // giving the dose always has to know. What the prescriber already
     // accepted (the order's snapshot) needs a confirmation; anything new -
     // an allergy recorded since the order - needs the nurse's own reason.
+    var allergyAcknowledged = false;
     if (targetOrder != null && status.countsAsAdministered) {
       // An intolerance is shown, not asked about.
       final matches = (await checkAllergies(targetOrder))
@@ -918,32 +914,11 @@ class MedicationController extends GetxController {
             prescriberReason: prescriberReason,
           );
         }
-        final allergyReason = (overrideAllergyReason ?? '').trim();
+        allergyReason = (overrideAllergyReason ?? '').trim();
         if (fresh.isNotEmpty && allergyReason.isEmpty) {
           throw ArgumentError('overrideAllergyReason is required when overrideAllergy is true.');
         }
-        final names = matches.map((c) => c.substance).join(', ');
-        effectiveNotes = [
-          if (fresh.isEmpty)
-            'ALLERGY ACKNOWLEDGED ($names): prescribed because "$prescriberReason"'
-                '${allergyReason.isEmpty ? '' : '; $allergyReason'}'
-          else
-            'ALLERGY OVERRIDDEN ($names): $allergyReason',
-          if (effectiveNotes != null && effectiveNotes.isNotEmpty) effectiveNotes,
-        ].join(' • ');
-        await _db.logMedicationOrderAction(
-          MedicationOrderActionLog(
-            id: '',
-            medicationOrderId: medicationOrderId,
-            medicationName: targetOrder.medicationName,
-            actionType: MedicationOrderActionType.allergyOverride,
-            performedById: effectiveAdministeredById,
-            performedAt: DateTime.now(),
-            reason: allergyReason.isEmpty ? 'Given as prescribed, allergy acknowledged' : allergyReason,
-            notes: 'Administered although the allergy record matches: '
-                '${matches.map((c) => '${c.substance} (${c.tier.displayName.toLowerCase()})').join(', ')}',
-          ),
-        );
+        allergyAcknowledged = true;
       }
     }
 
@@ -954,6 +929,7 @@ class MedicationController extends GetxController {
         targetOrder,
         administrations.toList(),
         orders: orders.toList(),
+        referenceTime: actualTime,
         proposedDose: doseGiven,
         proposedUnit: administeredDoseUnit ?? targetOrder.unit,
       );
@@ -961,25 +937,9 @@ class MedicationController extends GetxController {
         if (!overridePrnLimit) {
           throw PrnLimitExceededException(avail.reason ?? 'PRN safety limit exceeded.');
         }
-        if (overrideReason == null || overrideReason.trim().isEmpty) {
+        if (prnReason == null || prnReason.isEmpty) {
           throw ArgumentError('overrideReason is required when overridePrnLimit is true.');
         }
-        effectiveNotes = [
-          'PRN LIMIT OVERRIDDEN (${avail.reason ?? 'limit exceeded'}): ${overrideReason.trim()}',
-          if (notes != null && notes.isNotEmpty) notes,
-        ].join(' • ');
-        await _db.logMedicationOrderAction(
-          MedicationOrderActionLog(
-            id: '',
-            medicationOrderId: medicationOrderId,
-            medicationName: targetOrder.medicationName,
-            actionType: MedicationOrderActionType.prnOverride,
-            performedById: effectiveAdministeredById,
-            performedAt: DateTime.now(),
-            reason: overrideReason.trim(),
-            notes: avail.reason,
-          ),
-        );
       }
     }
 
@@ -1024,14 +984,8 @@ class MedicationController extends GetxController {
       }
     }
 
-    final isDoseOccUuid = doseOccurrenceId != null &&
-        RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
-            .hasMatch(doseOccurrenceId);
-    final effectiveDoseOccurrenceId = matchedOcc != null &&
-            RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
-                .hasMatch(matchedOcc.id)
-        ? matchedOcc.id
-        : (isDoseOccUuid ? doseOccurrenceId : null);
+    // The slot's own id; the database ignores one that is not a row's.
+    final effectiveDoseOccurrenceId = matchedOcc?.id ?? doseOccurrenceId;
 
     final record = MedicationAdministrationRecord(
       id: '',
@@ -1049,31 +1003,38 @@ class MedicationController extends GetxController {
       routeUsed: routeUsed,
       status: status,
       reasonNotGiven: reasonNotGiven,
-      notes: effectiveNotes,
+      notes: notes,
       createdAt: DateTime.now(),
       eventType: eventType,
       volumeMl: volumeMl,
       lotNumber: lotNumber != null && lotNumber.trim().isNotEmpty ? lotNumber.trim() : null,
     );
 
-    final adminId = await _db.recordMedicationAdministration(record);
-
-    // Update DoseOccurrence if matched
-    if (matchedOcc != null) {
-      DoseOccurrenceStatus occStatus = DoseOccurrenceStatus.administered;
-      if (status == AdministrationStatus.held) {
-        occStatus = DoseOccurrenceStatus.held;
-      } else if (status == AdministrationStatus.refused) {
-        occStatus = DoseOccurrenceStatus.refused;
-      } else if (status == AdministrationStatus.missed || status == AdministrationStatus.notAvailable) {
-        occStatus = DoseOccurrenceStatus.notGiven;
-      }
-
-      final updatedOcc = matchedOcc.copyWith(
-        status: occStatus,
-        administrationEventId: adminId,
+    final String adminId;
+    try {
+      adminId = await _db.recordMedicationAdministration(
+        record,
+        overrides: MedicationDoseOverrides(
+          holdReason: holdReason,
+          prnReason: prnReason,
+          allergyAcknowledged: allergyAcknowledged,
+          allergyReason: allergyReason,
+        ),
       );
-      await _db.saveDoseOccurrences([updatedOcc]);
+    } on DoseChartingRefused catch (e) {
+      // What the server caught that the cached chart did not - another
+      // nurse's dose a moment ago, a dose from the patient's last
+      // encounter - asks the same questions as the checks above.
+      switch (e.kind) {
+        case 'order_on_hold':
+          throw MedicationOnHoldException(e.message);
+        case 'prn_limit':
+          throw PrnLimitExceededException(e.message);
+        case 'duplicate_dose':
+          final existing = administrations.firstWhereOrNull((m) => m.id == e.existingId);
+          if (existing != null) throw DuplicateAdministrationException(existing);
+      }
+      rethrow;
     }
 
     // A dose given on the ward comes off the ward's own shelf

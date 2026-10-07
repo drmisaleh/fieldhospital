@@ -1517,9 +1517,18 @@ abstract class DatabaseService {
   getMedicationAdministrationsForEncounterStream(String encounterId);
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForPatientStream(String patientId);
+  /// Charts one dose (record_medication_administration): the database takes
+  /// patient, encounter and drug from the order and the giver from the
+  /// session, refuses a closed order, a second dose for a slot, a future
+  /// time, and a held order, PRN past its limits or allergy without what
+  /// [overrides] says, and writes the slot's status and the override
+  /// records. A retry with the same [requestId] returns the dose already
+  /// charted. Throws [DoseChartingRefused], or AllergyConflictException.
   Future<String> recordMedicationAdministration(
-    MedicationAdministrationRecord record,
-  );
+    MedicationAdministrationRecord record, {
+    MedicationDoseOverrides overrides = const MedicationDoseOverrides(),
+    String? requestId,
+  });
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
     String encounterId,
   );
@@ -10683,11 +10692,117 @@ class MockDatabaseService implements DatabaseService {
 
   @override
   Future<String> recordMedicationAdministration(
-    MedicationAdministrationRecord record,
-  ) async {
+    MedicationAdministrationRecord record, {
+    MedicationDoseOverrides overrides = const MedicationDoseOverrides(),
+    String? requestId,
+  }) async {
     await Future.delayed(const Duration(milliseconds: 150));
-    return _insertAdministration(record);
+    // The same refusals as record_medication_administration() for what the
+    // chart decides on its own; PRN and allergy are checked by the
+    // controller before it gets here.
+    if (requestId != null && _chartedRequests.containsKey(requestId)) {
+      return _chartedRequests[requestId]!;
+    }
+    final order = _medicationOrders.firstWhereOrNull((o) => o.id == record.medicationOrderId);
+    if (order == null) throw const DoseChartingRefused('That order no longer exists.');
+    final counts = record.status.countsAsAdministered;
+    if (order.status != MedicationOrderStatus.active && order.status != MedicationOrderStatus.onHold) {
+      throw DoseChartingRefused(
+        '${order.medicationName} is ${order.status.name.toLowerCase()}; a dose is not charted against it.',
+        kind: 'order_closed',
+      );
+    }
+    final hold = overrides.holdReason?.trim() ?? '';
+    if (order.status == MedicationOrderStatus.onHold && counts && hold.isEmpty) {
+      throw DoseChartingRefused('${order.medicationName} is on hold. Giving it needs a reason.',
+          kind: 'order_on_hold');
+    }
+    final at = record.administeredTime ?? DateTime.now();
+    if (at.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+      throw const DoseChartingRefused(
+        'A dose is charted at the time it was given, which cannot be later than now.',
+        kind: 'future_time',
+      );
+    }
+    final occIdx = record.doseOccurrenceId == null
+        ? -1
+        : _doseOccurrences.indexWhere((o) =>
+            o.id == record.doseOccurrenceId ||
+            MedicationSchedulerService.generateOccurrenceId(o.medicationOrderId, o.scheduledDateTime) ==
+                record.doseOccurrenceId);
+    final slot = record.scheduledTime ?? (occIdx == -1 ? null : _doseOccurrences[occIdx].scheduledDateTime);
+    if (counts && record.eventType == null) {
+      final already = _medicationAdministrations.firstWhereOrNull((m) =>
+          m.medicationOrderId == order.id &&
+          m.eventType == null &&
+          m.status.countsAsAdministered &&
+          ((record.doseOccurrenceId != null && m.doseOccurrenceId == record.doseOccurrenceId) ||
+              (slot != null &&
+                  m.scheduledTime != null &&
+                  m.scheduledTime!.difference(slot).abs() < const Duration(minutes: 30)) ||
+              order.isStat ||
+              order.course.kind == CourseKind.singleDose));
+      if (already != null) {
+        throw DoseChartingRefused('This dose is already charted.',
+            kind: 'duplicate_dose', existingId: already.id);
+      }
+    }
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final tags = [
+      if (order.status == MedicationOrderStatus.onHold && counts) 'HOLD OVERRIDDEN ($hold)',
+      if ((overrides.prnReason ?? '').trim().isNotEmpty) 'PRN LIMIT OVERRIDDEN: ${overrides.prnReason!.trim()}',
+      if (overrides.allergyAcknowledged)
+        (overrides.allergyReason ?? '').trim().isEmpty
+            ? 'ALLERGY ACKNOWLEDGED: prescribed because '
+                '"${(order.allergyOverrideReason ?? '').trim().isEmpty ? 'Accepted when prescribed' : order.allergyOverrideReason!.trim()}"'
+            : 'ALLERGY OVERRIDDEN: ${overrides.allergyReason!.trim()}',
+      if ((record.notes ?? '').trim().isNotEmpty) record.notes!.trim(),
+    ];
+    final id = _insertAdministration(record.copyWith(
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      medicationName: order.medicationName,
+      administeredById: user?.uid ?? record.administeredById,
+      administeredTime: at,
+      scheduledTime: slot,
+      notes: tags.isEmpty ? null : tags.join(' • '),
+    ));
+    if (occIdx != -1) {
+      final occStatus = switch (record.status) {
+        AdministrationStatus.given || AdministrationStatus.delayed => DoseOccurrenceStatus.administered,
+        AdministrationStatus.held => DoseOccurrenceStatus.held,
+        AdministrationStatus.refused => DoseOccurrenceStatus.refused,
+        _ => DoseOccurrenceStatus.notGiven,
+      };
+      _doseOccurrences[occIdx] =
+          _doseOccurrences[occIdx].copyWith(status: occStatus, administrationEventId: id);
+    }
+    for (final (type, reason) in [
+      if (order.status == MedicationOrderStatus.onHold && counts) (MedicationOrderActionType.holdOverride, hold),
+      if ((overrides.prnReason ?? '').trim().isNotEmpty)
+        (MedicationOrderActionType.prnOverride, overrides.prnReason!.trim()),
+      if (overrides.allergyAcknowledged)
+        (MedicationOrderActionType.allergyOverride,
+            (overrides.allergyReason ?? '').trim().isEmpty
+                ? 'Given as prescribed, allergy acknowledged'
+                : overrides.allergyReason!.trim()),
+    ]) {
+      _medicationOrderActions.add(MedicationOrderActionLog(
+        id: 'mact_${DateTime.now().microsecondsSinceEpoch}_${type.name}',
+        medicationOrderId: order.id,
+        medicationName: order.medicationName,
+        actionType: type,
+        performedById: user?.uid,
+        performedAt: DateTime.now(),
+        reason: reason,
+      ));
+    }
+    if (requestId != null) _chartedRequests[requestId] = id;
+    return id;
   }
+
+  /// Doses charted, by the request that charted them.
+  final Map<String, String> _chartedRequests = {};
 
   /// The MAR insert, with what the database's triggers do on it: fill in the
   /// volume a one-off dose puts in, and post it to the fluid balance.

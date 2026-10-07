@@ -1863,6 +1863,11 @@ class MedicationAdministrationRecord {
   MedicationAdministrationRecord copyWith({
     String? id,
     String? doseOccurrenceId,
+    String? medicationName,
+    String? patientId,
+    String? encounterId,
+    DateTime? scheduledTime,
+    String? administeredById,
     DateTime? administeredTime,
     AdministrationStatus? status,
     DateTime? createdAt,
@@ -1879,12 +1884,12 @@ class MedicationAdministrationRecord {
       id: id ?? this.id,
       medicationOrderId: medicationOrderId,
       doseOccurrenceId: doseOccurrenceId ?? this.doseOccurrenceId,
-      medicationName: medicationName,
-      patientId: patientId,
-      encounterId: encounterId,
-      scheduledTime: scheduledTime,
+      medicationName: medicationName ?? this.medicationName,
+      patientId: patientId ?? this.patientId,
+      encounterId: encounterId ?? this.encounterId,
+      scheduledTime: scheduledTime ?? this.scheduledTime,
       administeredTime: administeredTime ?? this.administeredTime,
-      administeredById: administeredById,
+      administeredById: administeredById ?? this.administeredById,
       witnessId: witnessId,
       doseGiven: doseGiven,
       administeredDoseUnit: administeredDoseUnit,
@@ -2097,3 +2102,53 @@ class MedicationOrderActionLog {
 }
 
 
+
+/// What a nurse said when a dose went past a check, sent with the dose to
+/// record_medication_administration (20261215200000), which checks again
+/// and writes the override records itself. Each reason belongs to its own
+/// check: a PRN reason never stands in for a hold reason.
+class MedicationDoseOverrides {
+  /// Why a held order was given.
+  final String? holdReason;
+
+  /// Why a PRN dose was given past its interval or 24-hour ceiling.
+  final String? prnReason;
+
+  /// The nurse saw the allergy the drug runs into.
+  final bool allergyAcknowledged;
+
+  /// Why it was given anyway; needed for an allergy recorded since the order.
+  final String? allergyReason;
+
+  const MedicationDoseOverrides({
+    this.holdReason,
+    this.prnReason,
+    this.allergyAcknowledged = false,
+    this.allergyReason,
+  });
+
+  static String? _clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+
+  Map<String, dynamic> toJson() => {
+        if (_clean(holdReason) != null) 'holdReason': _clean(holdReason),
+        if (_clean(prnReason) != null) 'prnReason': _clean(prnReason),
+        if (allergyAcknowledged) 'allergyAcknowledged': true,
+        if (_clean(allergyReason) != null) 'allergyReason': _clean(allergyReason),
+      };
+}
+
+/// The database refused to chart a dose (record_medication_administration):
+/// [kind] says which check - order_closed, order_on_hold, duplicate_dose,
+/// prn_limit, future_time, too_old - and [message] says it in words.
+class DoseChartingRefused implements Exception {
+  final String? kind;
+  final String message;
+
+  /// For duplicate_dose: the dose already charted.
+  final String? existingId;
+
+  const DoseChartingRefused(this.message, {this.kind, this.existingId});
+
+  @override
+  String toString() => message;
+}

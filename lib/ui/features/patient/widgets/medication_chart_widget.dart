@@ -426,6 +426,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     bool overridePrnLimit = false,
     bool overrideHold = false,
     String? overrideReason,
+    String? prnOverrideReason,
     bool overrideAllergy = false,
     String? overrideAllergyReason,
   }) async {
@@ -448,6 +449,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         overridePrnLimit: overridePrnLimit,
         overrideHold: overrideHold,
         overrideReason: overrideReason,
+        prnOverrideReason: prnOverrideReason,
         overrideAllergy: overrideAllergy,
         overrideAllergyReason: overrideAllergyReason,
       );
@@ -484,7 +486,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         notes: notes,
         overridePrnLimit: true,
         overrideHold: overrideHold,
-        overrideReason: reason,
+        // The hold reason stays the hold's; the PRN reason is its own.
+        overrideReason: overrideReason,
+        prnOverrideReason: reason,
         overrideAllergy: overrideAllergy,
         overrideAllergyReason: overrideAllergyReason,
       );
@@ -522,6 +526,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         overridePrnLimit: overridePrnLimit,
         overrideHold: overrideHold,
         overrideReason: overrideReason,
+        prnOverrideReason: prnOverrideReason,
         overrideAllergy: true,
         overrideAllergyReason: reason,
       );
@@ -542,6 +547,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         backgroundColor: context.colors.warning,
         colorText: Colors.white,
         icon: const Icon(LucideIcons.circlePause, color: Colors.white),
+      );
+    } on DoseChartingRefused catch (e) {
+      // The database's refusal: a closed order, a time not yet come.
+      if (!mounted) return;
+      AppToast.snackbar(
+        'Not Recorded',
+        e.message,
+        backgroundColor: context.colors.danger,
+        colorText: Colors.white,
+        icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
       );
     }
   }
