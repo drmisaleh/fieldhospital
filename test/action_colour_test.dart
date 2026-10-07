@@ -15,7 +15,6 @@ void main() {
     'mci/widgets/mci_encounter_orders_disposition_tab.dart': 1, // fluid preset
     'patient/views/er_encounter_view.dart': 1, // triage: expectant
     'patient/widgets/clinical_action_center_widget.dart': 3, // ongoing: filter, sections
-    'patient/views/patient_timeline_view.dart': 1, // medication "resume"
     'patient/widgets/administer_medication_dialog.dart': 1, // dose tile
     'patient/widgets/clinical_plan_form.dart': 1, // elective
     'patient/widgets/er/er_fast_disposition_bar.dart': 2, // admit to ward
@@ -49,7 +48,6 @@ void main() {
     'patient/views/anthropometrics_form_view.dart': 1, // weight
     'patient/views/encounter_form_view.dart': 2, // inpatient, future
     'patient/views/patient_list_view.dart': 2, // male
-    'patient/views/patient_timeline_view.dart': 7, // stays, scheduled
     'patient/views/vitals_form_view.dart': 1, // mild pain
     'patient/widgets/charts/blood_glucose_chart_widget.dart': 2, // low
     'patient/widgets/charts/lab_flowsheet_widget.dart': 1, // comparison series palette

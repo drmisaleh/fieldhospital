@@ -213,10 +213,6 @@ abstract class AppLinks {
   static String patient(String? patientId, {String? parentEncounterId}) =>
       _patient(patientId, query: {'parentEncounterId': parentEncounterId});
 
-  /// A patient's encounter timeline.
-  static String patientTimeline(String? patientId) =>
-      _patient(patientId, suffix: '/timeline');
-
   /// Anthropometric history for a patient.
   ///
   /// Resolves to the encounter-scoped location when an encounter is named,

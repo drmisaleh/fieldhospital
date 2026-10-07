@@ -279,15 +279,15 @@ class CommandPaletteController extends GetxController {
           ),
           CommandItem(
             id: 'ctx_patient_timeline',
-            title: 'View Longitudinal Clinical Timeline',
-            subtitle: 'Chronological history of encounters, vitals, and orders',
+            title: 'View Encounter History',
+            subtitle: 'Every visit and admission, on the patient page',
             icon: LucideIcons.history,
             category: CommandCategory.contextual,
             trailingBadge: 'Patient Context',
             badgeColor: const Color(0xFF6366F1),
             keywords: const ['timeline', 'history', 'longitudinal', 'record'],
             onExecute: () {
-              context.push(AppLinks.patientTimeline(patientId));
+              context.push(AppLinks.patient(patientId));
             },
           ),
           CommandItem(

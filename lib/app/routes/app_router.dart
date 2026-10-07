@@ -9,7 +9,6 @@ import '../../ui/features/auth/views/user_profile_view.dart';
 import '../../ui/features/dashboard/views/dashboard_view.dart';
 import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
 import '../../ui/features/patient/views/patient_detail_view.dart';
-import '../../ui/features/patient/views/patient_timeline_view.dart';
 import '../../ui/features/patient/views/encounter_detail_view.dart';
 import '../../ui/features/patient/views/er_encounter_view.dart';
 import '../../ui/features/patient/views/opd_encounter_view.dart';
@@ -474,17 +473,13 @@ class AppRouter {
           },
         ),
         GoRoute(
+          // The separate timeline screen is retired: the patient page lists
+          // every encounter. Old links and open tabs land there.
           path: '${Routes.PATIENTS}/:patientId/timeline',
           redirect: (context, state) {
             final encounterId = _named(state, 'encounterId');
-            return encounterId == null ? null : AppLinks.encounter(encounterId);
-          },
-          pageBuilder: (context, state) {
-            final patientId = state.pathParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('timeline_$patientId'),
-              child: PatientTimelineView(patientId: patientId),
-            );
+            if (encounterId != null) return AppLinks.encounter(encounterId);
+            return AppLinks.patient(state.pathParameters['patientId']);
           },
         ),
         GoRoute(
@@ -493,7 +488,7 @@ class AppRouter {
           redirect: (context, state) {
             final encounterId = _named(state, 'encounterId');
             if (encounterId != null) return AppLinks.encounter(encounterId);
-            return AppLinks.patientTimeline(_named(state, 'patientId'));
+            return AppLinks.patient(_named(state, 'patientId'));
           },
         ),
         GoRoute(

@@ -379,11 +379,6 @@
     "fontSizes": 2,
     "radii": 3
   },
-  "lib/ui/features/patient/views/patient_timeline_view.dart": {
-    "colours": 116,
-    "fontSizes": 45,
-    "radii": 29
-  },
   "lib/ui/features/patient/views/vitals_form_view.dart": {
     "colours": 103,
     "fontSizes": 52,

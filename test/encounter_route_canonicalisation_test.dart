@@ -56,7 +56,6 @@ void main() {
 
     test('builds the canonical patient chart', () {
       expect(AppLinks.patient('p1'), equals('/patients/p1'));
-      expect(AppLinks.patientTimeline('p1'), equals('/patients/p1/timeline'));
       expect(
         AppLinks.newEncounter('p1'),
         equals('/patients/p1/encounters/new'),
@@ -146,6 +145,8 @@ void main() {
       // patient chart
       '/er-portal/:encounterId/patient/:patientId',
       '/patient-timeline',
+      // the timeline screen is retired; the patient page lists encounters
+      '/patients/:patientId/timeline',
       // vitals
       '/encounter/:encounterId/vital',
       '/encounter-details/:encounterId/vital',
@@ -192,7 +193,6 @@ void main() {
       '/encounters/:encounterId/vital',
       '/encounters/:encounterId/anthropometric',
       '/patients/:patientId',
-      '/patients/:patientId/timeline',
       '/patients/:patientId/anthropometric',
     ];
 
