@@ -187,6 +187,50 @@ class MedicationController extends GetxController {
   StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
   StreamSubscription<List<FluidRecord>>? _fluidSub;
   StreamSubscription<List<TransfusionObservation>>? _transfusionSub;
+
+  /// What was done to each of the encounter's orders, newest first, from
+  /// one query for the chart. Every row's badge opened its own, and a
+  /// filter switch tore them all down and opened them again.
+  final RxMap<String, List<MedicationOrderActionLog>> orderActions =
+      <String, List<MedicationOrderActionLog>>{}.obs;
+  StreamSubscription<List<MedicationOrderActionLog>>? _orderActionsSub;
+  Set<String> _orderActionsFor = const {};
+
+  /// Plan titles the badges name, fetched once each.
+  final RxMap<String, String> planTitles = <String, String>{}.obs;
+  final Set<String> _planTitlesAsked = {};
+
+  void _watchOrderActions() {
+    final ids = {for (final o in orders) o.id};
+    if (ids.length == _orderActionsFor.length && ids.containsAll(_orderActionsFor)) return;
+    _orderActionsFor = ids;
+    _orderActionsSub?.cancel();
+    _orderActionsSub = null;
+    if (ids.isEmpty) {
+      orderActions.clear();
+      return;
+    }
+    _orderActionsSub = _db.getMedicationOrderActionsForOrdersStream(ids.toList()).listen((logs) {
+      final byOrder = <String, List<MedicationOrderActionLog>>{};
+      for (final l in logs) {
+        (byOrder[l.medicationOrderId] ??= []).add(l);
+      }
+      orderActions.assignAll(byOrder);
+      _fetchPlanTitles({for (final l in logs) ?l.planId});
+    }, onError: (Object e) => debugPrint('Order actions stream failed: $e'));
+  }
+
+  Future<void> _fetchPlanTitles(Set<String> planIds) async {
+    for (final id in planIds) {
+      if (id.isEmpty || !_planTitlesAsked.add(id)) continue;
+      try {
+        final plan = await _db.getClinicalPlan(id);
+        planTitles[id] = plan?.title ?? 'Plan';
+      } catch (_) {
+        _planTitlesAsked.remove(id);
+      }
+    }
+  }
   Worker? _ordersWorker;
   Worker? _adminsWorker;
   Worker? _occurrencesWorker;
@@ -311,6 +355,7 @@ class MedicationController extends GetxController {
     // Batch update chart projection when any stream changes
     _ordersWorker = ever(orders, (_) {
       _ordersArrived();
+      _watchOrderActions();
       _scheduleProjectionUpdate();
     });
     _adminsWorker = ever(administrations, (_) => _scheduleProjectionUpdate());
@@ -321,6 +366,10 @@ class MedicationController extends GetxController {
   }
 
   void _disposeBindings() {
+    _orderActionsSub?.cancel();
+    _orderActionsSub = null;
+    _orderActionsFor = const {};
+    orderActions.clear();
     _ordersSub?.cancel();
     _adminsSub?.cancel();
     _occurrencesSub?.cancel();
@@ -966,11 +1015,17 @@ class MedicationController extends GetxController {
     final dose = double.tryParse(doseGiven.trim());
     if (dose == null || dose <= 0) return;
 
-    List<DrugProduct> products;
-    try {
-      products = await _db.getDrugProductsStream().first;
-    } catch (_) {
-      return; // No formulary to count the dose in; nothing to take off.
+    // The formulary the app already holds; fetched only when it holds none.
+    // Each dose used to download the whole formulary to find one product.
+    List<DrugProduct> products = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().drugProducts.toList()
+        : const [];
+    if (!products.any((p) => p.id == productId)) {
+      try {
+        products = await _db.getDrugProductsStream().first;
+      } catch (_) {
+        return; // No formulary to count the dose in; nothing to take off.
+      }
     }
     DrugProduct? product;
     for (final p in products) {

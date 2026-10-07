@@ -2106,6 +2106,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getMedicationOrderActionsStream(medicationOrderId);
 
   @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForOrdersStream(List<String> medicationOrderIds) =>
+      _sp.db.getMedicationOrderActionsForOrdersStream(medicationOrderIds);
+
+  @override
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForPlanStream(String planId) =>
       _sp.db.getMedicationOrderActionsForPlanStream(planId);
 

@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/medication_models.dart';
-import '../../../../data/services/database_service.dart';
+import '../../workspace/widgets/patient_scope.dart';
+import '../controllers/medication_controller.dart';
+import '../controllers/patient_session_registry.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 /// Shows a small icon button next to medication orders whose audit trail
@@ -22,44 +24,13 @@ class MedicationPlanHistoryBadge extends StatefulWidget {
 }
 
 class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge> {
-  final Map<String, String> _planTitles = {};
-  Stream<List<MedicationOrderActionLog>>? _actionsStream;
-
-  @override
-  void initState() {
-    super.initState();
-    _initStream();
-  }
-
-  @override
-  void didUpdateWidget(covariant MedicationPlanHistoryBadge oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.orderId != widget.orderId) {
-      _initStream();
-    }
-  }
-
-  void _initStream() {
-    if (Get.isRegistered<DatabaseService>()) {
-      _actionsStream = Get.find<DatabaseService>().getMedicationOrderActionsStream(widget.orderId);
-    } else {
-      _actionsStream = null;
-    }
-  }
-
-  Future<void> _fetchPlanTitles(List<String> planIds) async {
-    if (!Get.isRegistered<DatabaseService>()) return;
-    final db = Get.find<DatabaseService>();
-    bool updated = false;
-    for (final id in planIds) {
-      if (!_planTitles.containsKey(id)) {
-        final plan = await db.getClinicalPlan(id);
-        _planTitles[id] = plan?.title ?? 'Plan';
-        updated = true;
-      }
-    }
-    if (updated && mounted) {
-      setState(() {});
+  /// The chart's medications, or none outside a chart.
+  static MedicationController? _controller(BuildContext context) {
+    if (!Get.isRegistered<PatientSessionRegistry>()) return null;
+    try {
+      return PatientScope.medicationsOf(context);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -308,12 +279,15 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
 
   @override
   Widget build(BuildContext context) {
-    if (_actionsStream == null) return const SizedBox.shrink();
+    // The chart's one query for every row's history (orderActions), and its
+    // plan titles, fetched once each - not a query per row, and not a fetch
+    // from inside build on every rebuild.
+    final ctrl = _controller(context);
+    if (ctrl == null) return const SizedBox.shrink();
 
-    return StreamBuilder<List<MedicationOrderActionLog>>(
-      stream: _actionsStream,
-      builder: (context, snapshot) {
-        final entries = snapshot.data ?? const <MedicationOrderActionLog>[];
+    return Obx(
+      () {
+        final entries = ctrl.orderActions[widget.orderId] ?? const <MedicationOrderActionLog>[];
         final planEntries =
             entries.where((e) => e.planId != null && e.planId!.isNotEmpty).toList()
               ..sort((a, b) => a.performedAt.compareTo(b.performedAt));
@@ -321,11 +295,9 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
         final distinctPlanIds = planEntries.map((e) => e.planId!).toSet().toList();
         if (distinctPlanIds.length < 2) return const SizedBox.shrink();
 
-        _fetchPlanTitles(distinctPlanIds);
-
         String resolvePlanTitle(String? planId) {
           if (planId == null || planId.isEmpty) return 'Untitled Plan';
-          return _planTitles[planId] ?? 'Plan';
+          return ctrl.planTitles[planId] ?? 'Plan';
         }
 
         final tooltipLines = planEntries.map((e) {

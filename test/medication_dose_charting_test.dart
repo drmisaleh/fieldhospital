@@ -145,4 +145,19 @@ void main() {
     expect(logs.where((l) => l.actionType == MedicationOrderActionType.holdOverride), hasLength(1),
         reason: 'written once, by the database, not again by the app');
   });
+
+  test("the chart's order histories come from one query, grouped by order", () async {
+    final a = order('hist_a', schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
+        course: const MedicationCourse(kind: CourseKind.untilDiscontinued));
+    final b = order('hist_b', schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
+        course: const MedicationCourse(kind: CourseKind.untilDiscontinued));
+    await db.createMedicationOrder(a);
+    await db.createMedicationOrder(b);
+    ctrl.orders.assignAll([a, b]);
+    await db.setMedicationOrderStatus('hist_a', MedicationOrderStatus.onHold, reason: 'Procedure');
+    await db.setMedicationOrderStatus('hist_b', MedicationOrderStatus.discontinued, reason: 'Course done');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(ctrl.orderActions['hist_a']!.single.actionType, MedicationOrderActionType.hold);
+    expect(ctrl.orderActions['hist_b']!.single.actionType, MedicationOrderActionType.stop);
+  });
 }

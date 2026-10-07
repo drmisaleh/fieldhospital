@@ -1580,6 +1580,12 @@ abstract class DatabaseService {
     String medicationOrderId,
   );
 
+  /// What was done to any of [medicationOrderIds], newest first: one query
+  /// for a chart's rows, where each row opened its own.
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForOrdersStream(
+    List<String> medicationOrderIds,
+  );
+
   /// What was done to medications under [planId] - started, held, stopped,
   /// changed - newest first. The one part of a plan's card the encounter's
   /// own lists do not hold: the log has a plan but no encounter.
@@ -11288,6 +11294,18 @@ class MockDatabaseService implements DatabaseService {
       (list) =>
           list.where((a) => a.medicationOrderId == medicationOrderId).toList()
             ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
+    );
+  }
+
+  @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForOrdersStream(
+    List<String> medicationOrderIds,
+  ) {
+    final ids = medicationOrderIds.toSet();
+    return _createMockStream(
+      _medicationOrderActions,
+      (list) => list.where((a) => ids.contains(a.medicationOrderId)).toList()
+        ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
     );
   }
 

@@ -6088,7 +6088,15 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(
     String encounterId,
-  ) {
+  ) =>
+      // One query for every reader of an encounter's medication orders.
+      _encounterMedicationOrders
+          .putIfAbsent(encounterId, () => SharedReplayStream(() => _openEncounterMedicationOrders(encounterId)))
+          .stream;
+
+  final Map<String, SharedReplayStream<List<MedicationOrder>>> _encounterMedicationOrders = {};
+
+  Stream<List<MedicationOrder>> _openEncounterMedicationOrders(String encounterId) {
     return _db
         .from('medication_orders')
         .stream(primaryKey: ['id'])
@@ -6560,7 +6568,16 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<MedicationAdministrationRecord>>
-  getMedicationAdministrationsForEncounterStream(String encounterId) {
+  getMedicationAdministrationsForEncounterStream(String encounterId) =>
+      // One query per encounter: the chart and the encounter view each
+      // opened their own copy of the same rows.
+      _encounterAdministrations
+          .putIfAbsent(encounterId, () => SharedReplayStream(() => _openEncounterAdministrations(encounterId)))
+          .stream;
+
+  final Map<String, SharedReplayStream<List<MedicationAdministrationRecord>>> _encounterAdministrations = {};
+
+  Stream<List<MedicationAdministrationRecord>> _openEncounterAdministrations(String encounterId) {
     return _db
         .from('medication_administration')
         .stream(primaryKey: ['id'])
@@ -6768,6 +6785,25 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
     String medicationOrderId,
   ) => _medicationOrderActionLogs('medication_order_id', medicationOrderId);
+
+  @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForOrdersStream(
+    List<String> medicationOrderIds,
+  ) {
+    final ids = [for (final id in medicationOrderIds.toSet()) if (_uuidRegex.hasMatch(id)) id];
+    if (ids.isEmpty) return Stream.value(const []);
+    return _db
+        .from('medication_order_actions')
+        .stream(primaryKey: ['id'])
+        .inFilter('medication_order_id', ids)
+        .map((rows) {
+          final list = rows
+              .map((r) => MedicationOrderActionLog.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .toList();
+          list.sort((a, b) => b.performedAt.compareTo(a.performedAt));
+          return list;
+        });
+  }
 
   Stream<List<MedicationOrderActionLog>> _medicationOrderActionLogs(
     String column,
