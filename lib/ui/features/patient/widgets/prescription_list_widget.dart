@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/prescription.dart';
@@ -323,6 +324,7 @@ class PrescriptionListWidget extends StatelessWidget {
   void _prescribe(BuildContext context, MedicationController medCtrl) {
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (_) => PrescriptionFormDialog(
         patientId: patientId,
         encounterId: encounterId,
@@ -401,7 +403,9 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
         PrescriptionListWidget(
           patientId: patientId,
           encounterId: encounterId,
-          canPrescribe: true,
+          // Whoever may prescribe; it was everyone who opened a discharge.
+          canPrescribe: Get.isRegistered<AuthController>() &&
+              Get.find<AuthController>().can(AppPermissions.prescribeMedication),
         ),
         Obx(() {
           final visit = medCtrl.orders

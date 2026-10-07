@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -35,7 +37,9 @@ class PrescriptionFormDialog extends StatefulWidget {
   final List<DrugProduct>? drugProducts;
 
   final String submitLabel;
-  final void Function(MedicationOrder order) onSubmit;
+  /// Saves it. The dialog waits, closes once it has, and stays open with
+  /// what was typed when it throws.
+  final FutureOr<void> Function(MedicationOrder order) onSubmit;
 
   const PrescriptionFormDialog({
     super.key,
@@ -95,6 +99,9 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
   String _frequency = 'QD';
   PrescriptionSupply _supply = PrescriptionSupply.pharmacy;
   bool _saving = false;
+
+  /// Why the last save did not go through.
+  String? _submitError;
 
   @override
   void initState() {
@@ -268,7 +275,19 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
       order = order.copyWith(allergyOverrideReason: reason.trim());
     }
 
-    widget.onSubmit(order);
+    setState(() => _saving = true);
+    try {
+      await widget.onSubmit(order);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = e is StateError ? e.message : '$e';
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
     Navigator.of(context).pop();
   }
 
@@ -300,6 +319,15 @@ class _PrescriptionFormDialogState extends State<PrescriptionFormDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_submitError != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: Text(
+                  'Not saved: $_submitError',
+                  key: const Key('prescription-save-error'),
+                  style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                ),
+              ),
             _nameField(),
             DrugAllergyBanner(
               patientId: widget.patientId,

@@ -224,17 +224,31 @@ class MedicationController extends GetxController {
     return plan.id;
   }
 
+  /// Staged changes of encounters bound before, kept until they come back.
+  final Map<String, List<StagedMedicationChange>> _stagedByEncounter = {};
+
   /// Bind streams for a specific encounter with strict ID Tracking Guard.
   void bindEncounter({required String patientId, required String encounterId}) {
     if (_boundEncounterId == encounterId) return;
 
     _disposeBindings();
 
+    // A plan being staged belongs to its encounter. It was cleared, unsaved
+    // and unasked, when the chart bound another one; it now waits there.
+    final leaving = _boundEncounterId;
+    if (leaving != null) {
+      if (stagedChanges.isEmpty) {
+        _stagedByEncounter.remove(leaving);
+      } else {
+        _stagedByEncounter[leaving] = stagedChanges.toList();
+      }
+    }
+
     _boundPatientId = patientId;
     _boundEncounterId = encounterId;
     _sessionPlanId = null;
     _sessionPlanTitle = null;
-    stagedChanges.clear();
+    stagedChanges.assignAll(_stagedByEncounter.remove(encounterId) ?? const []);
     pane.value = null;
     marFilter.value = MarFilter.all;
     isLoading.value = true;

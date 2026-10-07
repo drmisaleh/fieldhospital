@@ -31,16 +31,9 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
   @override
   void initState() {
     super.initState();
-    if (widget.activeOrders.isNotEmpty) {
-      if (widget.initialSelectedOrderId != null) {
-        _selectedOrder = widget.activeOrders.firstWhere(
-          (o) => o.id == widget.initialSelectedOrderId,
-          orElse: () => widget.activeOrders.first,
-        );
-      } else {
-        _selectedOrder = widget.activeOrders.first;
-      }
-    }
+    // The order the row was opened from, and no other: a fallback to the
+    // first on the list put a different drug in front of the clinician.
+    _selectedOrder = widget.activeOrders.firstWhereOrNull((o) => o.id == widget.initialSelectedOrderId);
   }
 
   @override
@@ -297,16 +290,9 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
   @override
   void initState() {
     super.initState();
-    if (widget.activeOrders.isNotEmpty) {
-      if (widget.initialSelectedOrderId != null) {
-        _selectedOrder = widget.activeOrders.firstWhere(
-          (o) => o.id == widget.initialSelectedOrderId,
-          orElse: () => widget.activeOrders.first,
-        );
-      } else {
-        _selectedOrder = widget.activeOrders.first;
-      }
-    }
+    // The order the row was opened from, and no other: a fallback to the
+    // first on the list put a different drug in front of the clinician.
+    _selectedOrder = widget.activeOrders.firstWhereOrNull((o) => o.id == widget.initialSelectedOrderId);
   }
 
   @override
@@ -527,16 +513,9 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
   @override
   void initState() {
     super.initState();
-    if (widget.heldOrders.isNotEmpty) {
-      if (widget.initialSelectedOrderId != null) {
-        _selectedOrder = widget.heldOrders.firstWhere(
-          (o) => o.id == widget.initialSelectedOrderId,
-          orElse: () => widget.heldOrders.first,
-        );
-      } else {
-        _selectedOrder = widget.heldOrders.first;
-      }
-    }
+    // The order the row was opened from, and no other: a fallback to the
+    // first on the list put a different drug in front of the clinician.
+    _selectedOrder = widget.heldOrders.firstWhereOrNull((o) => o.id == widget.initialSelectedOrderId);
   }
 
   @override
@@ -770,9 +749,7 @@ class _SelectMedicationToAdjustDialogState
   @override
   void initState() {
     super.initState();
-    if (widget.activeOrders.isNotEmpty) {
-      _selectedOrder = widget.activeOrders.first;
-    }
+    // Chosen, not assumed.
   }
 
   @override

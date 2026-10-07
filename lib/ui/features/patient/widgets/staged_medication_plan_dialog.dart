@@ -286,9 +286,10 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                             ),
                             icon: const Icon(LucideIcons.trash2, size: 14),
                             label: const Text('Discard All', style: TextStyle(fontSize: 12)),
-                            onPressed: () {
+                            onPressed: () async {
+                              if (!await confirmDiscardStagedChanges(context, stagedList.length)) return;
                               ctrl.clearStagedChanges();
-                              Navigator.of(context).pop(false);
+                              if (context.mounted) Navigator.of(context).pop(false);
                             },
                           ),
                       ],
@@ -532,4 +533,32 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
       ),
     );
   }
+}
+
+/// Asks before [count] staged medication changes are thrown away: they were
+/// cleared with one tap, a doctor's plan with them.
+Future<bool> confirmDiscardStagedChanges(BuildContext context, int count) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Discard staged changes?'),
+      content: Text(count == 1
+          ? 'The staged change is thrown away; nothing has been applied.'
+          : 'All $count staged changes are thrown away; nothing has been applied.'),
+      actions: [
+        TextButton(
+          key: const Key('discard-staged-keep'),
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Keep'),
+        ),
+        FilledButton(
+          key: const Key('discard-staged-confirm'),
+          style: FilledButton.styleFrom(backgroundColor: ctx.colors.danger),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Discard'),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
 }

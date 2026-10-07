@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../data/models/app_permissions.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../medication_chart_widget.dart';
 import '../prescription_list_widget.dart';
 import '../../controllers/medication_controller.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../../../design_system/design_system.dart';
 
@@ -34,6 +36,10 @@ class EncounterMedicationsTab extends StatelessWidget {
     required this.encounter,
     required this.canEdit,
   });
+
+  /// The viewer's own permission, or none when nobody is signed in.
+  static bool _can(String permission) =>
+      Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +80,9 @@ class EncounterMedicationsTab extends StatelessWidget {
           patientId: patient.id,
           encounterId: encounter.id,
           planId: '',
-          isPhysician: canEdit,
+          canPrescribe: canEdit && _can(AppPermissions.prescribeMedication),
+          canModify: canEdit && _can(AppPermissions.modifyMedicationOrder),
+          canAdminister: canEdit && _can(AppPermissions.administerMedication),
           isErEncounter: encounter.type == ServiceType.er,
           leading: switcher,
         );
@@ -83,7 +91,7 @@ class EncounterMedicationsTab extends StatelessWidget {
         child: PrescriptionListWidget(
           patientId: patient.id,
           encounterId: encounter.id,
-          canPrescribe: canEdit,
+          canPrescribe: canEdit && _can(AppPermissions.prescribeMedication),
           leading: switcher,
         ),
       );

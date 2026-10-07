@@ -32,7 +32,17 @@ class MedicationChartWidget extends StatefulWidget {
   final String planId;
   final String? diagnosisId;
   final double? patientWeightKg;
-  final bool isPhysician;
+
+  /// What the viewer may do here, each by its own permission: start a
+  /// medication (prescribe_medication), change one - titrate, adjust,
+  /// hold, stop (modify_medication_order) - and chart a dose or an infusion
+  /// event (administer_medication). The tab gated all of it on "may edit
+  /// the encounter", which every nurse holds: a nurse was offered Stop, a
+  /// surgeon a dose, and the database refused them after the form was
+  /// filled in.
+  final bool canPrescribe;
+  final bool canModify;
+  final bool canAdminister;
   final bool isErEncounter;
 
   /// Put first on the header row: the tab's switch between the medicines
@@ -46,7 +56,9 @@ class MedicationChartWidget extends StatefulWidget {
     required this.planId,
     this.diagnosisId,
     this.patientWeightKg,
-    this.isPhysician = true,
+    this.canPrescribe = true,
+    this.canModify = true,
+    this.canAdminister = true,
     this.isErEncounter = false,
     this.leading,
   });
@@ -144,6 +156,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   void _openStartDialog() {
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => UnifiedMedicationFormDialog(
         patientId: widget.patientId,
@@ -174,6 +188,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         .toList();
     if (initialOrder != null) {
       showDialog(
+        // Typed clinical input is not lost to a tap outside.
+        barrierDismissible: false,
         context: context,
         builder: (ctx) => UnifiedMedicationFormDialog(
           patientId: widget.patientId,
@@ -198,6 +214,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       );
     } else {
       showDialog(
+        // Typed clinical input is not lost to a tap outside.
+        barrierDismissible: false,
         context: context,
         builder: (ctx) => SelectMedicationToAdjustDialog(
           activeOrders: activeOrders,
@@ -213,6 +231,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   // hatch for schedule types this dialog doesn't cover.
   void _openQuickAdjustDialog(MedicationOrder order) {
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => QuickAdjustMedicationDialog(
         order: order,
@@ -231,6 +251,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   void _openQuickTitrateDialog(MedicationOrder order) {
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => QuickTitrateMedicationDialog(
         order: order,
@@ -252,6 +274,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         )
         .toList();
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => HoldMedicationDialog(
         activeOrders: activeOrders,
@@ -277,6 +301,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         )
         .toList();
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => ResumeMedicationDialog(
         heldOrders: heldOrders,
@@ -303,6 +329,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         )
         .toList();
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => StopMedicationDialog(
         activeOrders: activeOrHeldOrders,
@@ -324,6 +352,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       context,
       medicationController: _medController,
     );
+  }
+
+  /// Whether the viewer may chart here; says so when not.
+  bool _mayAdminister() {
+    if (widget.canAdminister) return true;
+    AppToast.snackbar(
+      'Not Permitted',
+      'Charting a dose is for whoever may give medication.',
+      backgroundColor: context.colors.warning,
+      colorText: Colors.white,
+      icon: const Icon(LucideIcons.lock, color: Colors.white),
+    );
+    return false;
   }
 
   void _openAdministerDialog(
@@ -355,6 +396,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         return;
       }
     }
+    // Charting is for whoever may give medication; the dialog is not opened
+    // for anyone else to fill in and be refused.
+    if (!_mayAdminister()) return;
     // A replacement dose is worked out from the losses in its window.
     if (slot != null &&
         ReplacementDose.isReplacementOrder(order) &&
@@ -371,6 +415,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       }
     }
     showDialog(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (ctx) => AdministerMedicationDialog(
         order: order,
@@ -414,7 +460,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   /// dose, prompts the clinician for a mandatory override reason and — only
   /// if one is given — resubmits with the override, which is written to the
   /// audit trail. Declining the override means the dose is NOT recorded.
-  Future<void> _recordAdministrationWithPrnGuard({
+  /// True once the dose is charted; false when it was not, having said why.
+  Future<bool> _recordAdministrationWithPrnGuard({
     required MedicationOrder order,
     MedicationChartSlot? slot,
     required AdministrationStatus status,
@@ -464,8 +511,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         colorText: Colors.white,
         icon: const Icon(LucideIcons.checkCircle2, color: Colors.white),
       );
+      return true;
     } on PrnLimitExceededException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final reason = await _promptPrnOverrideReason(e.reason);
       if (reason == null || reason.trim().isEmpty) {
         AppToast.snackbar(
@@ -475,9 +523,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
           colorText: Colors.white,
           icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
         );
-        return;
+        return false;
       }
-      await _recordAdministrationWithPrnGuard(
+      return _recordAdministrationWithPrnGuard(
         order: order,
         slot: slot,
         status: status,
@@ -498,7 +546,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         overrideAllergyReason: overrideAllergyReason,
       );
     } on AllergyConflictException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final reason = await AllergyOverrideDialog.show(
         context,
         drugs: [DrugConflicts(e.medicationName, e.conflicts)],
@@ -515,9 +563,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
           colorText: Colors.white,
           icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
         );
-        return;
+        return false;
       }
-      await _recordAdministrationWithPrnGuard(
+      return _recordAdministrationWithPrnGuard(
         order: order,
         slot: slot,
         status: status,
@@ -537,7 +585,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         overrideAllergyReason: reason,
       );
     } on DuplicateAdministrationException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       AppToast.snackbar(
         'Already Charted',
         e.message,
@@ -546,7 +594,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         icon: const Icon(LucideIcons.info, color: Colors.white),
       );
     } on MedicationOnHoldException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       AppToast.snackbar(
         'Medication On Hold',
         e.message,
@@ -556,7 +604,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       );
     } on DoseChartingRefused catch (e) {
       // The database's refusal: a closed order, a time not yet come.
-      if (!mounted) return;
+      if (!mounted) return false;
       AppToast.snackbar(
         'Not Recorded',
         e.message,
@@ -564,7 +612,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         colorText: Colors.white,
         icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
       );
+    } catch (e) {
+      // Anything else - the network, a permission - is said too, and the
+      // dialog stays open with what was typed: it used to close as if saved.
+      if (!mounted) return false;
+      AppToast.snackbar(
+        'Not Recorded',
+        e is StateError ? e.message : (e is ArgumentError ? '${e.message}' : '$e'),
+        backgroundColor: context.colors.danger,
+        colorText: Colors.white,
+        icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
+      );
     }
+    return false;
   }
 
   Future<String?> _promptPrnOverrideReason(String blockReason) {
@@ -750,12 +810,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                 ),
                 label: const Text('History'),
               ),
-              FilledButton.icon(
-                key: const Key('mar-add'),
-                onPressed: _openStartDialog,
-                icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
-                label: const Text('Add'),
-              ),
+              if (widget.canPrescribe)
+                FilledButton.icon(
+                  key: const Key('mar-add'),
+                  onPressed: _openStartDialog,
+                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                  label: const Text('Add'),
+                ),
             ],
           ),
         ],
@@ -983,8 +1044,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                 onDeleted: () => _medController.removeStagedChange(item.id),
               ),
             TextButton(
+              key: const Key('mar-discard-staged'),
               style: TextButton.styleFrom(foregroundColor: colors.danger),
-              onPressed: _medController.clearStagedChanges,
+              onPressed: () async {
+                if (await confirmDiscardStagedChanges(context, _medController.stagedChanges.length)) {
+                  _medController.clearStagedChanges();
+                }
+              },
               child: const Text('Discard'),
             ),
             FilledButton.icon(
@@ -1584,7 +1650,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     final currentHour = DateTime.now().hour;
     final dims = _MarGridDimensions.of(context);
-    final rowHeight = widget.isPhysician
+    final rowHeight = widget.canModify
         ? dims.physicianRowHeight
         : dims.nurseRowHeight;
 
@@ -2115,7 +2181,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   Widget _rowMenu(MedicationOrder order) {
     final active = order.status == MedicationOrderStatus.active;
     final held = order.status == MedicationOrderStatus.onHold;
-    if (!widget.isPhysician || (!active && !held))
+    if (!widget.canModify || (!active && !held))
       return const SizedBox.shrink();
     final titratable =
         order.scheduleType == MedicationScheduleType.scheduled ||
@@ -2830,6 +2896,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   Future<void> _startBolus(MedicationOrder order) async {
     if (AlbuminDose.isAlbumin(order)) {
       final albumin = await showDialog<AlbuminStart>(
+        // Typed clinical input is not lost to a tap outside.
+        barrierDismissible: false,
         context: context,
         builder: (_) =>
             AlbuminStartDialog(order: order),
@@ -2862,6 +2930,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   Future<void> _completeBolus(MedicationOrder order) async {
     final result = await showDialog<BolusCompletion>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) => BolusCompleteDialog(
         order: order,
@@ -2887,6 +2957,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   Future<void> _recordPumpReading(MedicationOrder order) async {
     final reading = await showDialog<PumpReading>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) => PumpReadingDialog(
         order: order,
@@ -2915,6 +2987,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     ReplacementDose dose,
   ) async {
     final given = await showDialog<ReplacementGiven>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) => ReplacementDoseDialog(order: order, dose: dose),
     );
@@ -2954,6 +3028,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
 
   Future<void> _startTransfusionUnit(MedicationOrder order) async {
     final start = await showDialog<TransfusionStart>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) =>
           TransfusionStartDialog(order: order),
@@ -2978,6 +3054,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     TransfusionUnit unit,
   ) async {
     final result = await showDialog<TransfusionVitals>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) => TransfusionVitalsDialog(
         order: order,
@@ -3005,6 +3083,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     TransfusionUnit unit,
   ) async {
     final result = await showDialog<TransfusionVitals>(
+      // Typed clinical input is not lost to a tap outside.
+      barrierDismissible: false,
       context: context,
       builder: (_) => TransfusionVitalsDialog(
         order: order,
@@ -3054,6 +3134,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     MedicationOrder order, [
     InfusionActionMode mode = InfusionActionMode.titrate,
   ]) {
+    if (!_mayAdminister()) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -3097,13 +3178,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                   actionTime: actionTime,
                   notes: notes,
                 );
-              } on StateError catch (e) {
-                // The infusion dialog has already closed by the time this
-                // async callback resolves — surface the rejection clearly
-                // rather than letting it fail silently.
+                return true;
+              } catch (e) {
+                // The dialog stays open with what was typed; this says why.
                 AppToast.snackbar(
                   'Infusion Action Not Recorded',
-                  e.message,
+                  e is StateError ? e.message : '$e',
                   backgroundColor: context.colors.danger,
                   colorText: Colors.white,
                   icon: const Icon(
@@ -3112,6 +3192,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                   ),
                   duration: const Duration(seconds: 6),
                 );
+                return false;
               }
             },
       ),
@@ -3672,7 +3753,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                                 InfusionActionMode.stop,
                               ),
                             ),
-                            if (widget.isPhysician) ...[
+                            if (widget.canModify) ...[
                               TextButton.icon(
                                 icon: const Icon(
                                   LucideIcons.slidersHorizontal,

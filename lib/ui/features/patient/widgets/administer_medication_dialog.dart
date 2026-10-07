@@ -99,6 +99,10 @@ class _AdministerMedicationDialogState
 
   /// The second person's badge-and-PIN check, once made (attest_witness).
   WitnessAttestation? _witness;
+
+  /// While the dose is being charted: the dialog waits for the answer, and
+  /// closes only when it is charted.
+  bool _saving = false;
   bool _witnessMissing = false;
 
   late AdminMode _adminMode;
@@ -1164,7 +1168,7 @@ class _AdministerMedicationDialogState
                             ? 'Finalize Administration'
                             : 'Finalize Not Given',
                       ),
-                      onPressed: () {
+                      onPressed: _saving ? null : () async {
                         if (_needsWitness && _witness == null) {
                           setState(() => _witnessMissing = true);
                           return;
@@ -1224,7 +1228,8 @@ class _AdministerMedicationDialogState
                             finalReasonNotGiven = '${cat.label}: $reasonDetail';
                           }
 
-                          widget.onDocumented(
+                          setState(() => _saving = true);
+                          final result = await widget.onDocumented(
                             status: finalStatus,
                             doseGiven: finalDose,
                             routeUsed: _adminMode == AdminMode.given
@@ -1243,6 +1248,11 @@ class _AdministerMedicationDialogState
                                 ? _holdOverrideReasonController.text.trim()
                                 : null,
                           );
+                          if (!context.mounted) return;
+                          setState(() => _saving = false);
+                          // Kept open, with what was typed, when it was not
+                          // charted; the chart has said why.
+                          if (result == false) return;
                           Navigator.of(context).pop();
                         }
                       },

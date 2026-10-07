@@ -368,7 +368,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                       _getSubmitButtonText(_currentMode),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    onPressed: () => _submitAction(),
+                    onPressed: _saving ? null : () => _submitAction(),
                   ),
                 ],
               ),
@@ -708,6 +708,9 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     return double.tryParse(match.group(0)!);
   }
 
+  /// While the event is being recorded: the dialog closes only once it is.
+  bool _saving = false;
+
   Future<void> _submitAction() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -753,7 +756,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     final activeUser = authCtrl?.user.value;
     final effectiveAdministeredById = _administeredById ?? activeUser?.uid;
 
-    widget.onActionCompleted(
+    setState(() => _saving = true);
+    final result = await widget.onActionCompleted(
       mode: _currentMode,
       rate: rateWithUnit,
       administeredById: effectiveAdministeredById,
@@ -768,8 +772,11 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
       actionTime: _actionTime,
       notes: combinedNotes.isNotEmpty ? combinedNotes : null,
     );
-
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    setState(() => _saving = false);
+    // Kept open when it was not recorded; the chart has said why.
+    if (result == false) return;
+    Navigator.of(context).pop();
   }
 
   Future<String?> _promptGuardrailOverrideReason(String message) {
