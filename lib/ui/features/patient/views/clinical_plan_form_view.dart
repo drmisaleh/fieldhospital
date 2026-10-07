@@ -54,6 +54,7 @@ class ClinicalPlanFormView extends StatefulWidget {
     ClinicalService? encounter,
     Patient? patient,
     ActionCategory section = ActionCategory.laboratory,
+    bool openOrderSets = false,
   }) {
     final here = GoRouter.of(
       context,
@@ -64,6 +65,7 @@ class ClinicalPlanFormView extends StatefulWidget {
         'encounter': encounter,
         'patient': patient,
         'returnTo': here,
+        _openOrderSetsKey: openOrderSets,
       },
     );
   }
@@ -73,7 +75,8 @@ class ClinicalPlanFormView extends StatefulWidget {
   /// The objects the caller already holds ride along as `extra`, so the page
   /// renders at once instead of waiting for the encounter list; a deep link or
   /// a refresh, which has no `extra`, resolves them by id instead. `returnTo`
-  /// is where Save and Cancel go back to.
+  /// is where Save and Cancel go back to. [openOrderSets] opens the order
+  /// set picker over the form as it appears; a link or a refresh does not.
   static void open(
     BuildContext context, {
     required String encounterId,
@@ -82,6 +85,7 @@ class ClinicalPlanFormView extends StatefulWidget {
     ActionCategory section = ActionCategory.laboratory,
     PlanType? type,
     ClinicalPlan? addingTo,
+    bool openOrderSets = false,
   }) {
     // From the router rather than GoRouterState.of: some callers sit in menus
     // and dialogs, whose context is not under a route.
@@ -100,9 +104,13 @@ class ClinicalPlanFormView extends StatefulWidget {
         'patient': patient,
         'plan': addingTo,
         'returnTo': here,
+        _openOrderSetsKey: openOrderSets,
       },
     );
   }
+
+  /// The `extra` entry asking for the order set picker on arrival.
+  static const _openOrderSetsKey = 'openOrderSets';
 
   @override
   State<ClinicalPlanFormView> createState() => _ClinicalPlanFormViewState();
@@ -261,7 +269,10 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
                 type: widget.type,
                 plan: widget.planId,
               ),
-        extra: state.extra,
+        // The picker opened on arrival; another section does not reopen it.
+        extra: state.extra is Map
+            ? {...state.extra as Map, ClinicalPlanFormView._openOrderSetsKey: false}
+            : state.extra,
       ),
     );
   }
@@ -329,6 +340,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             initialPlanType: widget.type,
             addingTo: addingTo,
             outsidePlan: widget.outsidePlan,
+            openOrderSets: extra[ClinicalPlanFormView._openOrderSetsKey] == true,
             onSectionChanged: (section) =>
                 _showSection(context, section),
             onExit: (exit) => _exit(context, exit, encounter.id),

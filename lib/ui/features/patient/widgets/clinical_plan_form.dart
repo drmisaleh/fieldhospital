@@ -310,6 +310,10 @@ class ClinicalPlanForm extends StatefulWidget {
   /// chooses an open plan to put them in. No plan type, title or narrative.
   final bool outsidePlan;
 
+  /// Opens the order set picker over the form as it first appears: the
+  /// Order menu's "Order set" is a step from the picker, not from the form.
+  final bool openOrderSets;
+
   const ClinicalPlanForm({
     super.key,
     required this.patientId,
@@ -324,6 +328,7 @@ class ClinicalPlanForm extends StatefulWidget {
     this.existingPlans,
     this.addingTo,
     this.outsidePlan = false,
+    this.openOrderSets = false,
     this.onSectionChanged,
     this.onExit,
   });
@@ -571,6 +576,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   void _cancelEditingAction() {
     setState(() {
+      _clearAddError();
       final cat = _selectedCategory;
       _editingActionIndex = null;
       _editingSurgeryId = null;
@@ -654,6 +660,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
 
     setState(() {
+      _clearAddError();
       _editingActionIndex = idx;
       _selectedCategory = act.actionCategory;
       if (act is DispositionActionOrder) {
@@ -1426,13 +1433,33 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           .getClinicalPlanTemplatesStream()
           .listen((list) {
         if (mounted) setState(() => _dynamicTemplates = list);
+        if (!_templatesLoaded.isCompleted) _templatesLoaded.complete();
+      }, onError: (_) {
+        if (!_templatesLoaded.isCompleted) _templatesLoaded.complete();
       });
+    } else {
+      _templatesLoaded.complete();
     }
+    if (widget.openOrderSets) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openOrderSetsOnArrival());
+    }
+  }
+
+  /// The hospital's saved order sets have arrived, or could not be read.
+  final _templatesLoaded = Completer<void>();
+
+  /// The picker, over the form as it first appears ([ClinicalPlanForm.openOrderSets]).
+  /// It waits a moment for the saved sets rather than open without them.
+  Future<void> _openOrderSetsOnArrival() async {
+    await _templatesLoaded.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    if (!mounted) return;
+    await _browseOrderSets(_offeredOrderSetGroups());
   }
 
   @override
   void dispose() {
     _templatesSub?.cancel();
+    _addErrorWatch?.removeListener(_onErroredFieldEdited);
     // Leaving by any route but Save or Discard: keep what was typed.
     _flushDraft();
     _disposed = true;
@@ -2883,10 +2910,84 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
-  /// Says what an order still needs before it can be added.
-  void _missing(String message) => AppToast.snackbar('Not added yet', message);
+  /// What Add last found missing, shown at its field until the field is
+  /// filled in, the section changes or an order is added. It used to be a
+  /// "Validation Error" toast and nothing at the field.
+  ({String field, String message})? _addError;
 
-  void _addCurrentAction() {
+  /// The text field [_addError] is at, followed so typing in it clears it:
+  /// typing does not rebuild the form.
+  TextEditingController? _addErrorWatch;
+
+  /// Says what an order still needs before it can be added: [message] at
+  /// [field], when there is one, and a toast naming [what] is missing; the
+  /// toast says it in full where there is no field to mark.
+  void _missing(
+    String message, {
+    required String what,
+    String? field,
+    TextEditingController? watch,
+  }) {
+    setState(() {
+      _clearAddError();
+      if (field != null) _addError = (field: field, message: message);
+    });
+    if (field != null && watch != null) {
+      _addErrorWatch = watch..addListener(_onErroredFieldEdited);
+    }
+    AppToast.snackbar(
+      'Not added: $what missing',
+      field == null ? message : 'Fill in the field marked in red, then add it again.',
+    );
+  }
+
+  /// Forgets [_addError]. Call inside setState, or before one.
+  void _clearAddError() {
+    _addErrorWatch?.removeListener(_onErroredFieldEdited);
+    _addErrorWatch = null;
+    _addError = null;
+  }
+
+  void _onErroredFieldEdited() {
+    if (_addErrorWatch?.text.trim().isNotEmpty ?? false) setState(_clearAddError);
+  }
+
+  /// [field]'s message for an InputDecoration's errorText, while it is
+  /// [stillMissing].
+  String? _errorText(String field, {bool stillMissing = true}) =>
+      stillMissing && _addError?.field == field ? _addError!.message : null;
+
+  /// [field]'s message under a group of chips, while it is [stillMissing].
+  Widget _fieldError(String field, {bool stillMissing = true}) {
+    final message = _errorText(field, stillMissing: stillMissing);
+    if (message == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Text(message, key: Key('add-error-$field'), style: context.text.error),
+    );
+  }
+
+  /// The staged list, for the footer's summary to bring into view.
+  final _stagedListKey = GlobalKey();
+
+  /// Whether the staged list sits beside the form (wide) or under it, out
+  /// of sight after an Add (a phone). Set as the body is laid out.
+  bool _stagedListBesideForm = true;
+
+  void _revealStaged() {
+    final target = _stagedListKey.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// Stages the order filled in on the section on screen. [confirm] says
+  /// so where the staged list is out of sight; Save, which stages what was
+  /// left filled in, does not.
+  void _addCurrentAction({bool confirm = true}) {
     final authCtrl = Get.find<AuthController>();
     final clinicianName = authCtrl.user.value?.name ?? 'Clinician';
     final clinicianId = authCtrl.user.value?.uid;
@@ -2897,15 +2998,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     switch (_selectedCategory) {
       case ActionCategory.laboratory:
         if (_selectedLabTests.isEmpty) {
-          AppToast.snackbar(
-            'Validation Error',
-            'Select at least one laboratory test',
-          );
+          _missing('Choose at least one laboratory test.', what: 'test', field: 'lab-tests');
           return;
         }
         final labPriority = _labPriority;
         if (labPriority == null) {
-          _missing('Choose the priority of the lab request.');
+          _missing('Choose the priority of the lab request.', what: 'priority', field: 'lab-priority');
           return;
         }
         newAction = LabActionOrder(
@@ -2935,15 +3033,20 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         final imagingPriority = _imagingPriority;
         final modality = _imagingModality;
         if (imagingPriority == null) {
-          _missing('Choose the priority of the imaging request.');
+          _missing('Choose the priority of the imaging request.', what: 'priority', field: 'imaging-priority');
           return;
         }
         if (modality == null) {
-          _missing('Choose the imaging modality.');
+          _missing('Choose the imaging modality.', what: 'modality', field: 'imaging-modality');
           return;
         }
         if (_imagingBodySiteController.text.trim().isEmpty) {
-          _missing('Choose or type the body site to image.');
+          _missing(
+            'Choose or type the body site to image.',
+            what: 'body site',
+            field: 'imaging-body-site',
+            watch: _imagingBodySiteController,
+          );
           return;
         }
         newAction = RadiologyActionOrder(
@@ -2978,12 +3081,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.procedure:
         if (_procNameController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Procedure name is required');
+          _missing(
+            'Choose or type the procedure.',
+            what: 'procedure',
+            field: 'procedure-name',
+            watch: _procNameController,
+          );
           return;
         }
         final procPriority = _procPriority;
         if (procPriority == null) {
-          _missing('Choose the priority of the procedure.');
+          _missing('Choose the priority of the procedure.', what: 'priority', field: 'procedure-priority');
           return;
         }
         newAction = ProcedureActionOrder(
@@ -3008,12 +3116,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.bedsideIntervention:
         if (_bedsideNameController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Intervention name is required');
+          _missing(
+            'Choose or type the intervention.',
+            what: 'intervention',
+            field: 'bedside-name',
+            watch: _bedsideNameController,
+          );
           return;
         }
         final bedsidePriority = _bedsidePriority;
         if (bedsidePriority == null) {
-          _missing('Choose the priority of the bedside intervention.');
+          _missing(
+            'Choose the priority of the bedside intervention.',
+            what: 'priority',
+            field: 'bedside-priority',
+          );
           return;
         }
         newAction = BedsideActionOrder(
@@ -3037,20 +3154,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.consultation:
         if (_consultReasonController.text.trim().isEmpty) {
-          AppToast.snackbar(
-            'Validation Error',
-            'Reason for consultation is required',
+          _missing(
+            'Give the question for the specialist.',
+            what: 'reason for consultation',
+            field: 'consult-reason',
+            watch: _consultReasonController,
           );
           return;
         }
         final consultPriority = _consultPriority;
         final specialty = _consultSpecialty;
         if (specialty == null) {
-          _missing('Choose the specialty to consult.');
+          _missing('Choose the specialty to consult.', what: 'specialty', field: 'consult-specialty');
           return;
         }
         if (consultPriority == null) {
-          _missing('Choose how soon the consult is wanted.');
+          _missing('Choose how soon the consult is wanted.', what: 'priority', field: 'consult-priority');
           return;
         }
         newAction = ConsultationActionOrder(
@@ -3074,11 +3193,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.monitoring:
         if (_monParamController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Monitoring parameter is required');
+          _missing(
+            'Choose or type what to monitor.',
+            what: 'parameter',
+            field: 'monitoring-parameter',
+            watch: _monParamController,
+          );
           return;
         }
         if (_monFreqController.text.trim().isEmpty) {
-          _missing('Say how often to monitor ${_monParamController.text.trim()}.');
+          _missing(
+            'Say how often to monitor ${_monParamController.text.trim()}.',
+            what: 'frequency',
+            field: 'monitoring-frequency',
+            watch: _monFreqController,
+          );
           return;
         }
         newAction = MonitoringActionOrder(
@@ -3099,7 +3228,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         final care = _careKind == null ? null : (_careSpec ?? CareSpec(_careKind!));
         if (care != null) {
           if (care.missing.isNotEmpty) {
-            AppToast.snackbar('Validation Error', care.missing.first);
+            _missing(care.missing.first, what: 'detail');
             return;
           }
           newAction = careOrder(
@@ -3122,7 +3251,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           break;
         }
         if (_nursingInstructionController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Instruction is required');
+          _missing(
+            'Choose or type the instruction.',
+            what: 'instruction',
+            field: 'nursing-instruction',
+            watch: _nursingInstructionController,
+          );
           return;
         }
         newAction = NursingInstructionActionOrder(
@@ -3148,7 +3282,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.followUp:
         if (_followUpTitleController.text.trim().isEmpty) {
-          AppToast.snackbar('Validation Error', 'Follow-up title is required');
+          _missing(
+            'Say what to follow up.',
+            what: 'follow-up',
+            field: 'followup-title',
+            watch: _followUpTitleController,
+          );
           return;
         }
         newAction = FollowUpActionOrder(
@@ -3175,21 +3314,31 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             c.text.trim().isNotEmpty ? c.text.trim() : null;
         final disposition = _selectedDisposition;
         if (disposition == null) {
-          _missing('Choose the outcome: discharge, admission, transfer, clinic or referral.');
+          _missing(
+            'Choose the outcome: discharge, admission, transfer, clinic or referral.',
+            what: 'outcome',
+            field: 'disposition-outcome',
+          );
           return;
         }
         final condition = _dispositionCondition;
         if (condition == null &&
             (disposition == EncounterDisposition.dischargeHome ||
                 disposition == EncounterDisposition.leftAgainstMedicalAdvice)) {
-          _missing('Choose the condition the patient is leaving in.');
+          _missing(
+            'Choose the condition the patient is leaving in.',
+            what: 'condition',
+            field: 'disposition-condition',
+          );
           return;
         }
         final isReferral = disposition == EncounterDisposition.referToHospital;
         if (isReferral && text(_dispositionHospitalCtrl) == null) {
-          AppToast.snackbar(
-            'Validation Error',
-            'Name the receiving facility for the referral',
+          _missing(
+            'Name the receiving facility for the referral.',
+            what: 'receiving facility',
+            field: 'disposition-facility',
+            watch: _dispositionHospitalCtrl,
           );
           return;
         }
@@ -3217,16 +3366,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           case EncounterDisposition.inpatientAdmission:
             final ward = _dispositionWard?.name ?? _dispositionWardId;
             if (ward == null) {
-              _missing('Choose the ward to admit to.');
+              _missing('Choose the ward to admit to.', what: 'ward');
               return;
             }
             final immediate = _dispositionIsImmediate;
             if (immediate == null) {
-              _missing('Choose whether to admit now or on a later date.');
+              _missing('Choose whether to admit now or on a later date.', what: 'admission time');
               return;
             }
             if (!immediate && _dispositionScheduledAdmDate == null) {
-              _missing('Choose the date and time of the admission.');
+              _missing('Choose the date and time of the admission.', what: 'admission date');
               return;
             }
             wardNumber = ward;
@@ -3239,7 +3388,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           case EncounterDisposition.internalTransfer:
             final ward = _dispositionWard?.name ?? _dispositionWardId;
             if (ward == null) {
-              _missing('Choose the ward or unit to transfer to.');
+              _missing('Choose the ward or unit to transfer to.', what: 'ward');
               return;
             }
             wardNumber = ward;
@@ -3258,11 +3407,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           case EncounterDisposition.scheduleOpd:
             final clinic = _dispositionClinic;
             if (clinic == null) {
-              _missing('Choose the clinic for the follow-up visit.');
+              _missing('Choose the clinic for the follow-up visit.', what: 'clinic');
               return;
             }
             if (_dispositionOpdDate == null) {
-              _missing('Choose the date of the clinic visit.');
+              _missing('Choose the date of the clinic visit.', what: 'visit date');
               return;
             }
             clinicId = clinic.id;
@@ -3329,35 +3478,46 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.surgery:
         final procName = _surgeryProcedureController.text.trim();
         if (procName.isEmpty) {
-          AppToast.snackbar(
-            'Required Field',
-            'Please enter a surgical procedure name',
+          _missing(
+            'Choose or type the operation.',
+            what: 'procedure',
+            field: 'surgery-procedure',
+            watch: _surgeryProcedureController,
           );
           return;
         }
         final urgency = _surgeryUrgency;
         if (urgency == null) {
-          _missing('Choose the urgency of the operation.');
+          _missing('Choose the urgency of the operation.', what: 'urgency', field: 'surgery-urgency');
           return;
         }
         final region = _surgeryRegion;
         if (region == null) {
-          _missing('Choose the region being operated on.');
+          _missing('Choose the region being operated on.', what: 'region', field: 'surgery-region');
           return;
         }
         final day = _surgeryScheduledDate;
         if (day == null) {
-          _missing('Choose the day of the operation.');
+          _missing('Choose the day of the operation.', what: 'day', field: 'surgery-date');
           return;
         }
         final time = _surgeryIsTimeTBD ? null : _surgeryTime;
         if (!_surgeryIsTimeTBD && time == null) {
-          _missing('Choose a session or a time for the operation, or queue it.');
+          _missing(
+            'Choose a session or a time for the operation, or queue it.',
+            what: 'time',
+            field: 'surgery-session',
+          );
           return;
         }
         final leadSurgeon = _surgerySurgeonController.text.trim();
         if (leadSurgeon.isEmpty) {
-          _missing('Name the lead surgeon, or choose To be assigned.');
+          _missing(
+            'Name the lead surgeon, or choose To be assigned.',
+            what: 'lead surgeon',
+            field: 'surgery-surgeon',
+            watch: _surgerySurgeonController,
+          );
           return;
         }
         final specialty = _surgerySpecialtyController.text.trim();
@@ -3453,8 +3613,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _editingActionIndex == null &&
         _stagedActions.any((a) => a is DispositionActionOrder)) {
       AppToast.snackbar(
-        'Validation Error',
-        'This plan already has a disposition. Remove it to choose another.',
+        'Disposition not added',
+        'This ${widget.outsidePlan ? 'order' : 'plan'} already has a disposition. '
+            'Remove it to choose another.',
       );
       return;
     }
@@ -3479,6 +3640,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     String? note;
     setState(() {
       note = _stageAction(newAction, editingIndex: editing);
+      _clearAddError();
       if (editing != null) {
         _editingActionIndex = null;
         _editingSurgeryId = null;
@@ -3496,7 +3658,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _autoSelectDispositionPlan();
       }
     });
-    _toldAboutStaging(note);
+    if (_toldAboutStaging(note)) return;
+    // On a phone the staged list is under the form, out of sight: nothing
+    // said the order was added.
+    if (editing == null && confirm && !_stagedListBesideForm) {
+      final count = _stagedActions.length;
+      AppToast.success(
+        'Order staged',
+        'Added ${newAction.title} — $count staged',
+        actionLabel: 'View',
+        onAction: _revealStaged,
+      );
+    }
   }
 
   /// The side a limb region names; none for the others.
@@ -3626,7 +3799,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _nothingToPlace();
         return false;
       }
-      _addCurrentAction();
+      _addCurrentAction(confirm: false);
       // Not added - something it needs is missing, and the toast says what.
       return _stagedActions.isNotEmpty;
     }
@@ -3662,7 +3835,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     if (addIt == null || !mounted) return false;
     if (!addIt) return true;
     final before = _stagedActions.length;
-    _addCurrentAction();
+    _addCurrentAction(confirm: false);
     // Not added - something it needs is missing, and the toast says what.
     return _stagedActions.length > before;
   }
@@ -3834,6 +4007,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   void _selectCategory(ActionCategory cat) {
     setState(() {
+      _clearAddError();
       _selectedCategory = cat;
       if (cat == ActionCategory.disposition) {
         _autoSelectDispositionPlan();
@@ -4040,18 +4214,27 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             : 'Clinician',
       );
 
-  Future<void> _browseOrderSets(List<OrderSetGroup> groups) async {
-    final chosen = await OrderSetPicker.show(context, groups: groups, ordersOf: _ordersOfSet);
-    if (chosen != null && mounted) _applyOrderSet(chosen);
+  /// The order sets offered on this chart: the hospital's saved sets, those
+  /// its modules bring, and the built-in ones, grouped by why.
+  List<OrderSetGroup> _offeredOrderSetGroups() {
+    final saved = _dynamicTemplates.map(OrderSetTemplate.fromPlanTemplate).toList();
+    // The modules attached to this chart, if there is a chart and a
+    // controller: a plain read, no mutation, and the isRegistered guard keeps
+    // widget tests that pump this form bare working.
+    final moduleTemplates = ClinicalPlanTemplates.getModuleOrderSets(
+      widget.encounter == null || !Get.isRegistered<PatientController>()
+          ? const <ClinicalModule>[]
+          : Get.find<PatientController>().modulesFor(widget.encounter!, widget.patient),
+      saved: saved,
+    );
+    return _orderSetGroups(saved, moduleTemplates);
   }
 
-  Widget _buildPlanMetadataCard(
-    bool isDark,
-    List<OrderSetTemplate> savedTemplates,
-    List<OrderSetTemplate> moduleTemplates,
-  ) {
-    final orderSetGroups = _orderSetGroups(savedTemplates, moduleTemplates);
+  /// The order sets in one row: Browse finds any of them, and what fits this
+  /// chart is one tap beside it. Null when there are none.
+  Widget? _buildOrderSetRow(List<OrderSetGroup> orderSetGroups) {
     final orderSetCount = orderSetGroups.fold(0, (n, g) => n + g.sets.length);
+    if (orderSetCount == 0) return null;
     // One tap for what fits this chart - its specialty, then its diagnoses -
     // and no more than three; everything else is a search away.
     final quickSets = [
@@ -4059,6 +4242,40 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         if (g.suggested)
           for (final t in g.sets) (set: t, hue: g.hue),
     ].take(3).toList();
+    return Wrap(
+      key: const Key('order-set-row'),
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('order-set-browse'),
+          onPressed: () => _browseOrderSets(orderSetGroups),
+          icon: const Icon(LucideIcons.libraryBig, size: AppDimensions.iconSm),
+          label: Text('Order sets ($orderSetCount)'),
+        ),
+        if (quickSets.isNotEmpty)
+          Text('Suggested:', style: context.text.caption),
+        for (final q in quickSets)
+          ActionChip(
+            key: Key('order-set-quick-${q.set.title}'),
+            avatar: Icon(LucideIcons.plus, size: AppDimensions.iconXs, color: q.hue),
+            label: Text(q.set.title),
+            tooltip: q.set.description,
+            backgroundColor: AppColors.tint(q.hue),
+            side: BorderSide(color: AppColors.tintBorder(q.hue)),
+            onPressed: () => _applyOrderSet(q.set),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _browseOrderSets(List<OrderSetGroup> groups) async {
+    final chosen = await OrderSetPicker.show(context, groups: groups, ordersOf: _ordersOfSet);
+    if (chosen != null && mounted) _applyOrderSet(chosen);
+  }
+
+  Widget _buildPlanMetadataCard(bool isDark, Widget? orderSetRow) {
     final availablePlanTypes = PlanType.values.where((t) {
       if (_hasInitialManagementPlan && t == PlanType.initialManagement) {
         return false;
@@ -4157,36 +4374,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             },
           ),
           // The order sets: one row, where they used to be a wall of chips
-          // above the orders. Browse finds any of them; what fits this chart
-          // is one tap beside it.
-          if (orderSetCount > 0) ...[
+          // above the orders.
+          if (orderSetRow != null) ...[
             const SizedBox(height: AppSpacing.md),
-            Wrap(
-              key: const Key('order-set-row'),
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('order-set-browse'),
-                  onPressed: () => _browseOrderSets(orderSetGroups),
-                  icon: const Icon(LucideIcons.libraryBig, size: AppDimensions.iconSm),
-                  label: Text('Order sets ($orderSetCount)'),
-                ),
-                if (quickSets.isNotEmpty)
-                  Text('Suggested:', style: context.text.caption),
-                for (final q in quickSets)
-                  ActionChip(
-                    key: Key('order-set-quick-${q.set.title}'),
-                    avatar: Icon(LucideIcons.plus, size: AppDimensions.iconXs, color: q.hue),
-                    label: Text(q.set.title),
-                    tooltip: q.set.description,
-                    backgroundColor: AppColors.tint(q.hue),
-                    side: BorderSide(color: AppColors.tintBorder(q.hue)),
-                    onPressed: () => _applyOrderSet(q.set),
-                  ),
-              ],
-            ),
+            orderSetRow,
           ],
         ],
       ),
@@ -4605,7 +4796,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Select a category on the left or use an Order Set to stage actions.',
+                    'Choose a category, fill in the order and add it, or use an order set.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -4699,65 +4890,75 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                       color: ActionStanding.scheduled.color,
                                     ),
                                   ),
+                                // Under the title, not beside it: beside it, with
+                                // the two buttons, the title had no room left on
+                                // a phone at a large text size.
+                                Padding(
+                                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                                  child: Wrap(
+                                    spacing: AppSpacing.xsPlus,
+                                    runSpacing: AppSpacing.xs,
+                                    children: [
+                                      if (isCurrentlyEditing)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: act.actionCategory.color.withValues(
+                                              alpha: 0.2,
+                                            ),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(
+                                              color: act.actionCategory.color,
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                LucideIcons.pencil,
+                                                size: 10,
+                                                color: act.actionCategory.color,
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                'Editing',
+                                                style: TextStyle(
+                                                  color: act.actionCategory.color,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: act.priority.color.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          act.priority.displayName,
+                                          style: TextStyle(
+                                            color: act.priority.color,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
-                            ),
-                          ),
-                          if (isCurrentlyEditing) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              margin: const EdgeInsets.only(right: 6),
-                              decoration: BoxDecoration(
-                                color: act.actionCategory.color.withValues(
-                                  alpha: 0.2,
-                                ),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: act.actionCategory.color,
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    LucideIcons.pencil,
-                                    size: 10,
-                                    color: act.actionCategory.color,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    'Editing',
-                                    style: TextStyle(
-                                      color: act.actionCategory.color,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: act.priority.color.withValues(
-                                alpha: 0.15,
-                              ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              act.priority.displayName,
-                              style: TextStyle(
-                                color: act.priority.color,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -4898,19 +5099,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final convertedDynamic = _dynamicTemplates
-        .map((t) => OrderSetTemplate.fromPlanTemplate(t))
-        .toList();
-    // The modules attached to this chart, if there is a chart and a
-    // controller: a plain read, no mutation, and the isRegistered guard keeps
-    // widget tests that pump this form bare working.
-    final moduleTemplates = ClinicalPlanTemplates.getModuleOrderSets(
-      widget.encounter == null || !Get.isRegistered<PatientController>()
-          ? const <ClinicalModule>[]
-          : Get.find<PatientController>()
-              .modulesFor(widget.encounter!, widget.patient),
-      saved: convertedDynamic,
-    );
+    final orderSetRow = _buildOrderSetRow(_offeredOrderSetGroups());
 
     return Column(
       children: [
@@ -5053,15 +5242,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 960;
-              final metadataCard = _buildPlanMetadataCard(
-                isDark,
-                convertedDynamic,
-                moduleTemplates,
-              );
+              final isWide = constraints.maxWidth >= AppBreakpoints.split;
+              // Read by the Add confirmation: beside the form, the staged
+              // list confirms an Add itself; under it, it is out of sight.
+              _stagedListBesideForm = isWide;
+              final metadataCard = _buildPlanMetadataCard(isDark, orderSetRow);
+              // Orders only: no plan details card, so the order sets have a
+              // card of their own above the orders.
+              final orderSetCard = _ordersOnly && orderSetRow != null
+                  ? AppCard(
+                      key: const Key('order-set-card'),
+                      padding: AppInsets.cardDense,
+                      child: SizedBox(width: double.infinity, child: orderSetRow),
+                    )
+                  : null;
               final actionSelector = _buildActionCategorySelector(isDark);
               final categoryForm = _buildCategoryFormContainer(isDark);
-              final stagedList = _buildStagedActionsList(isDark);
+              final stagedList = KeyedSubtree(
+                key: _stagedListKey,
+                child: _buildStagedActionsList(isDark),
+              );
               final narrativeCard = _buildNarrativeCard(isDark);
 
               if (isWide) {
@@ -5076,6 +5276,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       if (!_ordersOnly) ...[
                         metadataCard,
                         const SizedBox(height: 20),
+                      ],
+                      if (orderSetCard != null) ...[
+                        orderSetCard,
+                        const SizedBox(height: AppSpacing.lg),
                       ],
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5128,6 +5332,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       metadataCard,
                       const SizedBox(height: 16),
                     ],
+                    if (orderSetCard != null) ...[
+                      orderSetCard,
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
                     actionSelector,
                     const SizedBox(height: 14),
                     categoryForm,
@@ -5148,8 +5356,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ),
         ),
 
-        // Workspace Footer Actions
-        Container(
+        // Workspace Footer Actions. As wide as the body, so it knows whether
+        // the staged list sits beside the form or out of sight under it.
+        LayoutBuilder(builder: (context, footer) {
+          final stagedBesideForm = footer.maxWidth >= AppBreakpoints.split;
+          return Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -5166,9 +5377,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               // On a phone or at a large text size the buttons go under the
               // summary and wrap, where in one row they ran off the screen.
               final narrow = constraints.maxWidth / AppDimensions.textFactor(context) < 640;
+              // Tapping it brings the staged list into view: on a phone it is
+              // under the form, out of sight after an Add.
               final summary = SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Container(
+                  child: InkWell(
+                    key: const Key('staged-summary'),
+                    onTap: _stagedActions.isEmpty ? null : _revealStaged,
+                    borderRadius: AppRadius.buttonAll,
+                    child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 5,
@@ -5215,9 +5432,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                   : _selectedPlanType.color,
                             ),
                           ),
+                          if (_stagedActions.isNotEmpty && !stagedBesideForm) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Icon(
+                              LucideIcons.chevronDown,
+                              size: AppDimensions.iconXs,
+                              color: _selectedPlanType.color,
+                            ),
+                          ],
                         ],
                       ),
                     ),
+                  ),
                   );
               final actions = <Widget>[
               // Post-op orders written in theatre wait for the patient.
@@ -5322,7 +5548,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               );
             },
           ),
-        ),
+          );
+        }),
       ],
     );
   }
@@ -5340,7 +5567,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Priority *', style: context.text.label),
-          if (value == null)
+          // What Add found missing, in place of the hint.
+          if (_errorText('$keyPrefix-priority', stillMissing: value == null) case final error?)
+            Text(error, key: Key('add-error-$keyPrefix-priority'), style: context.text.error)
+          else if (value == null)
             Text(
               'Choose one',
               key: Key('$keyPrefix-priority-unset'),
@@ -5400,6 +5630,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         label: 'Body Site / Region',
         hint: 'Pick a common site or type one',
         options: _commonBodySites,
+        errorText: _errorText('imaging-body-site'),
       );
 
   /// A field that lists [options] as it is used and narrows them as it is
@@ -5414,6 +5645,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     required String hint,
     required List<String> options,
     ValueChanged<String>? onPicked,
+    String? errorText,
   }) =>
       LayoutBuilder(
         builder: (context, constraints) => RawAutocomplete<String>(
@@ -5432,6 +5664,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             decoration: InputDecoration(
               labelText: label,
               hintText: hint,
+              errorText: errorText,
               suffixIcon: const Icon(LucideIcons.chevronDown, size: AppDimensions.iconSm),
             ),
           ),
@@ -5631,6 +5864,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 if (!_selectedLabTests.remove(name)) _selectedLabTests.add(name);
               }),
             ),
+            _fieldError('lab-tests', stillMissing: _selectedLabTests.isEmpty),
             const SizedBox(height: AppSpacing.lg),
 
             LabDrawTimingPicker(
@@ -5696,6 +5930,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
               ],
             ),
+            _fieldError('imaging-modality', stillMissing: _imagingModality == null),
             const SizedBox(height: AppSpacing.md),
             // Where: the common sites offered as the field is used, any
             // other typed in. They were a wall of eleven chips.
@@ -5864,6 +6099,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               label: 'Procedure',
               hint: 'Pick a common procedure or type one',
               options: [for (final p in OrderPresets.procedures) p.text],
+              errorText: _errorText('procedure-name'),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
@@ -5909,6 +6145,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               label: 'Intervention',
               hint: 'Pick a common intervention or type one',
               options: [for (final p in OrderPresets.bedside) p.text],
+              errorText: _errorText('bedside-name'),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
@@ -5944,7 +6181,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               value: _consultSpecialty,
               isExpanded: true,
               hint: const Text('Choose the specialty'),
-              decoration: const InputDecoration(labelText: 'Specialty *'),
+              decoration: InputDecoration(
+                labelText: 'Specialty *',
+                errorText: _errorText('consult-specialty', stillMissing: _consultSpecialty == null),
+              ),
               // The wire value is what a discipline portal filters on, so
               // this dropdown is deliberately the only thing that writes one.
               // A specialty loaded from an older order that the catalogue has
@@ -5991,9 +6231,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               minLines: 2,
               maxLines: 5,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Reason for Consultation',
                 hintText: 'The question for the specialist',
+                errorText: _errorText('consult-reason'),
               ),
             ),
           ],
@@ -6132,6 +6373,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     ),
                 ],
               ),
+              _fieldError('surgery-urgency', stillMissing: _surgeryUrgency == null),
             ]),
             _formGroup('Procedure', [
               _suggestingField(
@@ -6141,6 +6383,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 label: 'Surgical procedure',
                 hint: 'Pick a common procedure or type one',
                 options: _commonSurgicalProcedures,
+                errorText: _errorText('surgery-procedure'),
               ),
               const SizedBox(height: AppSpacing.md),
               _fieldsSideBySide(
@@ -6151,7 +6394,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   value: _surgeryRegion,
                   isExpanded: true,
                   hint: const Text('Choose the region'),
-                  decoration: const InputDecoration(labelText: 'Region *'),
+                  decoration: InputDecoration(
+                    labelText: 'Region *',
+                    errorText: _errorText('surgery-region', stillMissing: _surgeryRegion == null),
+                  ),
                   items: [
                     for (final r in AnatomicalRegion.values)
                       DropdownMenuItem(
@@ -6218,6 +6464,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                 ],
               ),
+              _fieldError(
+                'surgery-session',
+                stillMissing: !_surgeryIsTimeTBD && _surgeryTime == null,
+              ),
               const SizedBox(height: AppSpacing.md),
               _fieldsSideBySide(
                 InkWell(
@@ -6225,10 +6475,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   onTap: () => _showSurgeryDateDistributionSheet(context),
                   borderRadius: AppRadius.inputAll,
                   child: InputDecorator(
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Date *',
-                      prefixIcon: Icon(LucideIcons.calendarDays, size: AppDimensions.iconMd),
-                      suffixIcon: Icon(LucideIcons.calendarSearch, size: AppDimensions.iconSm),
+                      errorText: _errorText('surgery-date', stillMissing: _surgeryScheduledDate == null),
+                      prefixIcon: const Icon(LucideIcons.calendarDays, size: AppDimensions.iconMd),
+                      suffixIcon: const Icon(LucideIcons.calendarSearch, size: AppDimensions.iconSm),
                     ),
                     child: Text(
                       _surgeryScheduledDate == null
@@ -6262,10 +6513,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   // per keystroke: the chips below follow the text on their
                   // own, and the draft follows the controller.
                   onChanged: (_) => _leadSurgeonId = null,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Lead surgeon *',
                     hintText: 'On-Duty Surgeon, or a name',
-                    prefixIcon: Icon(LucideIcons.userCheck, size: AppDimensions.iconMd),
+                    errorText: _errorText('surgery-surgeon'),
+                    prefixIcon: const Icon(LucideIcons.userCheck, size: AppDimensions.iconMd),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -6466,6 +6718,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 label: 'Parameter',
                 hint: 'Pick a common one or type one',
                 options: [for (final p in OrderPresets.monitoring) p.text],
+                errorText: _errorText('monitoring-parameter'),
                 // A common one comes with how often it is usually done.
                 onPicked: (picked) {
                   final usual = OrderPresets.monitoring
@@ -6479,9 +6732,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               TextField(
                 key: const Key('monitoring-frequency-field'),
                 controller: _monFreqController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Frequency',
                   hintText: 'e.g. q15m, q4h, daily',
+                  errorText: _errorText('monitoring-frequency'),
                 ),
               ),
               StandingFrequencyHint(controller: _monFreqController),
@@ -6525,6 +6779,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   label: 'Nursing instruction',
                   hint: 'Pick a common one or type one',
                   options: [for (final p in OrderPresets.nursingCare) p.text],
+                  errorText: _errorText('nursing-instruction'),
                   // A common one comes with how often it is usually done.
                   onPicked: (picked) {
                     final usual = OrderPresets.nursingCare
@@ -6582,9 +6837,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 minLines: 1,
                 maxLines: 3,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Follow-up',
                   hintText: 'e.g. Repeat CT, review the wound, recheck Hb',
+                  errorText: _errorText('followup-title'),
                 ),
               ),
             ]),
@@ -6801,6 +7057,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 ),
             ],
           ),
+          _fieldError('disposition-outcome', stillMissing: _selectedDisposition == null),
           // What the chosen outcome means, in full, under the choices.
           if (chosen != null)
             Padding(
@@ -6834,6 +7091,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 ),
             ],
           ),
+          _fieldError('disposition-condition', stillMissing: _dispositionCondition == null),
         ]),
 
         if (_selectedDisposition == EncounterDisposition.dischargeHome ||
@@ -6929,9 +7187,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             _fieldsSideBySide(
               TextField(
                 controller: _dispositionHospitalCtrl,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Receiving Facility / Hospital Name *',
                   hintText: 'e.g. ICRC Trauma Center',
+                  errorText: _errorText('disposition-facility'),
                 ),
               ),
               TextField(

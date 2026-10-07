@@ -480,14 +480,13 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ActionFilter.all => LucideIcons.layers,
       };
 
-  /// Where the order sets are: the plan form, whose order-set row opens the
-  /// picker. The orders-only form offers none yet, and neither form opens on
-  /// the picker by itself, so this is one tap short of the picker.
+  /// The plan form, opened on its order set picker.
   void _openOrderSets(BuildContext context) => ClinicalPlanFormView.open(
         context,
         encounterId: widget.encounterId,
         encounter: widget.encounter,
         patient: widget.patient,
+        openOrderSets: true,
       );
 
   /// The order form for orders placed outside any plan, on [section].
