@@ -735,8 +735,13 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
                                 ],
                               ),
                             ),
-                            // A standing order is discontinued, never done.
-                            if (!isCompleted && widget.canEdit && !isStandingOrder(action))
+                            // A standing order is discontinued, never done; a
+                            // medication is done when its dose is charted on
+                            // the MAR, not by a tick here that charted none.
+                            if (!isCompleted &&
+                                widget.canEdit &&
+                                !isStandingOrder(action) &&
+                                action.actionCategory != ActionCategory.medication)
                               TextButton.icon(
                                 onPressed: () => _completeAction(action),
                                 icon: const Icon(LucideIcons.check, size: 14),

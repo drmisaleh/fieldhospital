@@ -91,7 +91,7 @@ void main() {
       expect(overrideLog.reason, contains('Dr. House'));
     });
 
-    test('Resuming medication autofills past scheduled occurrences during hold duration to HELD', () async {
+    test('Resuming marks the doses due since the hold as held, and no others', () async {
       final now = DateTime.now();
       final order = MedicationOrder(
         id: 'ord_resume_1',
@@ -110,69 +110,57 @@ void main() {
       );
       await db.createMedicationOrder(order);
       medCtrl.orders.assignAll([order]);
-
-      // Seed 2 past scheduled occurrences during the hold window
-      final occ1 = DoseOccurrence(
-        id: 'occ_1',
+      // Held ten hours ago.
+      await db.logMedicationOrderAction(MedicationOrderActionLog(
+        id: '',
         medicationOrderId: order.id,
-        patientId: 'pat_1',
-        encounterId: 'enc_1',
-        scheduledDateTime: now.subtract(const Duration(hours: 12)),
-        dose: '80',
-        doseUnit: 'mg',
-        route: 'IV',
-        status: DoseOccurrenceStatus.scheduled,
-        createdAt: now.subtract(const Duration(hours: 18)),
-      );
-      final occ2 = DoseOccurrence(
-        id: 'occ_2',
-        medicationOrderId: order.id,
-        patientId: 'pat_1',
-        encounterId: 'enc_1',
-        scheduledDateTime: now.subtract(const Duration(hours: 4)),
-        dose: '80',
-        doseUnit: 'mg',
-        route: 'IV',
-        status: DoseOccurrenceStatus.scheduled,
-        createdAt: now.subtract(const Duration(hours: 18)),
-      );
-      medCtrl.occurrences.assignAll([occ1, occ2]);
-      await db.saveDoseOccurrences([occ1, occ2]);
+        medicationName: order.medicationName,
+        actionType: MedicationOrderActionType.hold,
+        performedAt: now.subtract(const Duration(hours: 10)),
+        reason: 'Creatinine rising',
+      ));
 
-      // Stage and commit RESUME
+      DoseOccurrence occ(String id, Duration ago) => DoseOccurrence(
+            id: id,
+            medicationOrderId: order.id,
+            patientId: 'pat_1',
+            encounterId: 'enc_1',
+            scheduledDateTime: now.subtract(ago),
+            dose: '80',
+            doseUnit: 'mg',
+            route: 'IV',
+            status: DoseOccurrenceStatus.scheduled,
+            createdAt: now.subtract(const Duration(hours: 18)),
+          );
+      // Missed before the hold, and due during it.
+      final before = occ('occ_before', const Duration(hours: 12));
+      final during = occ('occ_during', const Duration(hours: 4));
+      medCtrl.occurrences.assignAll([before, during]);
+      await db.saveDoseOccurrences([before, during]);
+
       medCtrl.stageResume(
         order: order,
         clinicianName: 'Dr. Watson',
         clinicianId: 'dr_watson',
         notes: 'Patient lab results cleared, resuming schedule',
       );
-
-      final planId = await medCtrl.commitStagedMedicationPlan(
-        planTitle: 'Resume Antibiotics Plan',
-      );
+      final planId = await medCtrl.commitStagedMedicationPlan(planTitle: 'Resume Antibiotics Plan');
       expect(planId, isNotEmpty);
 
-      // Verify order is now active
       final orders = await db.getMedicationOrdersForEncounterOnce('enc_1');
-      final resumedOrder = orders.firstWhere((o) => o.id == order.id);
-      expect(resumedOrder.status, equals(MedicationOrderStatus.active));
+      expect(orders.firstWhere((o) => o.id == order.id).status, MedicationOrderStatus.active);
 
-      // Verify occurrences during hold window are updated to held
-      final allOccs = (await db.getDoseOccurrencesForEncounterStream('enc_1').first)
-          .where((o) => o.medicationOrderId == order.id)
-          .toList();
-      final heldOccs = allOccs.where((o) => o.status == DoseOccurrenceStatus.held).toList();
-      expect(heldOccs.length, equals(2));
-      expect(heldOccs.map((o) => o.id), containsAll(['occ_1', 'occ_2']));
+      final byId = {
+        for (final o in await db.getDoseOccurrencesForEncounterStream('enc_1').first) o.id: o.status,
+      };
+      expect(byId['occ_during'], DoseOccurrenceStatus.held);
+      expect(byId['occ_before'], DoseOccurrenceStatus.scheduled,
+          reason: 'missed before the hold: still missed, not "held by clinician"');
 
-      // Verify automated MAR records were created
+      // No dose record is invented for a dose nobody charted.
       final marRecords = (await db.getMedicationAdministrationsForEncounterStream('enc_1').first)
-          .where((m) => m.medicationOrderId == order.id)
-          .toList();
-      expect(marRecords.length, equals(2));
-      expect(marRecords.every((m) => m.status == AdministrationStatus.held), isTrue);
-      expect(marRecords.first.reasonNotGiven, contains('Medication was on hold'));
-      expect(marRecords.first.notes, contains('Automatically documented as held'));
+          .where((m) => m.medicationOrderId == order.id);
+      expect(marRecords, isEmpty);
     });
   });
 }

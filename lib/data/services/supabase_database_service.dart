@@ -6028,18 +6028,11 @@ class SupabaseDatabaseService implements DatabaseService {
   }) async {
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     if (collectionName == 'medication_orders') {
-      // medication_orders has no completedAt/technicianNotes/consultantNotes
-      // columns (those only exist in the actions table's `details` tail) —
-      // Firestore silently tolerated writing them onto a document that
-      // never read them back; Postgres would reject the unknown columns
-      // outright, so they're intentionally not attempted here.
-      final updated = await _db
-          .from('medication_orders')
-          .update({'status': newStatus, 'updated_at': now})
-          .eq('id', actionId)
-          .select('id');
-      _requireActionUpdated(updated);
-      return;
+      // A medication's status is the database's to change: a dose is
+      // charted, an order held, resumed or stopped, and the course ends
+      // when it has (medication_orders_guard_status, 20261216200000).
+      throw StateError('A medication is completed by charting its dose on the MAR, '
+          'or held, resumed or stopped from the Medication tab.');
     }
 
     // A disposition order is executed by discharging through it
@@ -6330,38 +6323,31 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updateMedicationOrderStatus(
+  Future<void> setMedicationOrderStatus(
     String orderId,
-    MedicationOrderStatus status, {
-    String? clinicianName,
-    String? clinicianId,
+    MedicationOrderStatus to, {
     String? reason,
     String? planId,
   }) async {
-    final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-    final data = <String, dynamic>{'status': status.name, 'updated_at': now};
-    if (status == MedicationOrderStatus.discontinued ||
-        status == MedicationOrderStatus.completed) {
-      data['stop_at'] = now;
-      data['discontinued_at'] = now;
-      if (clinicianName != null && clinicianName.isNotEmpty) {
-        data['discontinued_by'] = clinicianName;
-      }
-      if (clinicianId != null && clinicianId.isNotEmpty) {
-        data['discontinued_by_id'] = clinicianId;
-      }
-      if (reason != null && reason.isNotEmpty) {
-        data['discontinue_reason'] = reason;
-      }
-    } else if (status == MedicationOrderStatus.onHold &&
-        reason != null &&
-        reason.isNotEmpty) {
-      data['discontinue_reason'] = reason;
+    try {
+      await _db.rpc('set_medication_order_status', params: {
+        'p_order_id': orderId,
+        'p_to': to.name,
+        'p_reason': reason,
+        'p_plan_id': planId != null && _uuidRegex.hasMatch(planId) ? planId : null,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
-    if (planId != null && planId.isNotEmpty) {
-      data['plan_id'] = planId;
+  }
+
+  @override
+  Future<bool> completeMedicationCourse(String orderId) async {
+    try {
+      return (await _db.rpc('complete_medication_course', params: {'p_order_id': orderId})) == true;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
-    await _db.from('medication_orders').update(data).eq('id', orderId);
   }
 
   @override

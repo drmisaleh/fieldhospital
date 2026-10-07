@@ -371,37 +371,27 @@ class MedicationController extends GetxController {
     }
   }
 
-  /// Auto-completes a finished order's course. Guarded against duplicate
-  /// concurrent writes (repeated stream emissions can re-trigger this for
-  /// the same order before the first write lands), awaited so a failure is
-  /// caught rather than silently dropped, and logged to the audit trail
-  /// like every other status transition.
+  /// Asks the database to end a course this chart sees as finished
+  /// (complete_medication_course). The database decides, from what it holds:
+  /// it ends the course only when it can see it has ended, and writes the
+  /// trail entry once. An order it does not end is not asked about again for
+  /// a while - this runs on every recalculation.
   Future<void> _autoCompleteOrder(MedicationOrder order) async {
     if (_autoCompletingOrderIds.contains(order.id)) return;
+    final asked = _courseAskedAt[order.id];
+    if (asked != null && DateTime.now().difference(asked) < const Duration(minutes: 5)) return;
     _autoCompletingOrderIds.add(order.id);
+    _courseAskedAt[order.id] = DateTime.now();
     try {
-      await _db.updateMedicationOrderStatus(
-        order.id,
-        MedicationOrderStatus.completed,
-        clinicianName: 'System Engine',
-        reason: 'Medication course reached endpoint automatically.',
-      );
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: order.id,
-          medicationName: order.medicationName,
-          actionType: MedicationOrderActionType.autoComplete,
-          performedAt: DateTime.now(),
-          reason: 'Medication course reached endpoint automatically.',
-        ),
-      );
+      await _db.completeMedicationCourse(order.id);
     } catch (e) {
-      debugPrint('Failed to auto-complete medication order ${order.id}: $e');
+      debugPrint('Course of ${order.id} not completed: $e');
     } finally {
       _autoCompletingOrderIds.remove(order.id);
     }
   }
+
+  final Map<String, DateTime> _courseAskedAt = {};
 
   /// Evaluates PRN availability for a given PRN order.
   PrnAvailabilityResult checkPrnAvailability(MedicationOrder order) {
@@ -486,7 +476,9 @@ class MedicationController extends GetxController {
     }
   }
 
-  /// Physician Action: Hold medication order (HOLD).
+  /// Physician Action: Hold medication order (HOLD). One step on the server
+  /// (set_medication_order_status): the hold, its reason and the trail entry
+  /// stand or fall together.
   Future<void> holdMedicationOrder({
     required String orderId,
     required String clinicianName,
@@ -496,35 +488,19 @@ class MedicationController extends GetxController {
   }) async {
     final order = orders.firstWhereOrNull((o) => o.id == orderId);
     final medName = order?.medicationName ?? 'Medication';
+    final why = [
+      if ((reason ?? '').trim().isNotEmpty) reason!.trim(),
+      if ((instructions ?? '').trim().isNotEmpty) instructions!.trim(),
+    ].join(' — ');
 
     try {
-      // Ensure valid planId for Action Center integration (single plan for user & session)
       final planId = await ensureSessionPlanId();
-
-      await _db.updateMedicationOrderStatus(
+      await _db.setMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.onHold,
-        clinicianName: clinicianName,
-        clinicianId: clinicianId,
-        reason: reason ?? 'Placed on hold by clinician',
+        reason: why,
         planId: planId.isNotEmpty ? planId : null,
       );
-
-      // Log HOLD action
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: orderId,
-          medicationName: medName,
-          actionType: MedicationOrderActionType.hold,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: reason ?? 'Placed on hold',
-          notes: instructions,
-          planId: planId.isNotEmpty ? planId : null,
-        ),
-      );
-
       _showSnackbar(
         'Action Plan Synchronized',
         'HOLD: $medName placed ON HOLD in Action Center',
@@ -544,7 +520,9 @@ class MedicationController extends GetxController {
     }
   }
 
-  /// Physician Action: Resume medication order (RESUME).
+  /// Physician Action: Resume medication order (RESUME). The server marks
+  /// the doses that fell due while it was held as held - from the hold on,
+  /// not before - in the same step.
   Future<void> resumeMedicationOrder({
     required String orderId,
     required String clinicianName,
@@ -555,44 +533,13 @@ class MedicationController extends GetxController {
     final medName = order?.medicationName ?? 'Medication';
 
     try {
-      // Ensure valid planId for Action Center integration (single plan for user & session)
       final planId = await ensureSessionPlanId();
-
-      await _db.updateMedicationOrderStatus(
+      await _db.setMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.active,
-        clinicianName: clinicianName,
-        clinicianId: clinicianId,
-        reason: 'Resumed by clinician',
+        reason: notes,
         planId: planId.isNotEmpty ? planId : null,
       );
-
-      // Backfill past scheduled occurrences during hold duration to HELD with automated MAR
-      if (order != null) {
-        await _backfillHeldOccurrencesOnResume(
-          orderId: orderId,
-          order: order,
-          patientId: order.patientId,
-          encounterId: order.encounterId,
-          clinicianId: clinicianId,
-        );
-      }
-
-      // Log RESUME action
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: orderId,
-          medicationName: medName,
-          actionType: MedicationOrderActionType.resume,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: 'Order resumed',
-          notes: notes,
-          planId: planId.isNotEmpty ? planId : null,
-        ),
-      );
-
       _showSnackbar(
         'Action Plan Synchronized',
         'RESUME: $medName RESUMED in Action Center',
@@ -612,67 +559,10 @@ class MedicationController extends GetxController {
     }
   }
 
-  /// When resuming a held medication order, automatically mark all occurrences
-  /// scheduled during the hold period up to [resumeTime] that have not yet been documented
-  /// as Held, creating automated MAR records.
-  Future<void> _backfillHeldOccurrencesOnResume({
-    required String orderId,
-    required MedicationOrder order,
-    required String patientId,
-    required String encounterId,
-    String? clinicianId,
-    DateTime? resumeTime,
-  }) async {
-    final now = resumeTime ?? DateTime.now();
-    final pastOccurrences = occurrences.where((o) =>
-        o.medicationOrderId == orderId &&
-        !o.scheduledDateTime.isAfter(now) &&
-        (o.status == DoseOccurrenceStatus.scheduled || o.status == DoseOccurrenceStatus.due)
-    ).toList();
-
-    final List<DoseOccurrence> updatedOccs = [];
-    for (final occ in pastOccurrences) {
-      final existingMar = administrations.firstWhereOrNull((m) =>
-          m.medicationOrderId == orderId &&
-          (m.doseOccurrenceId == occ.id ||
-              (m.scheduledTime != null &&
-                  m.scheduledTime!.difference(occ.scheduledDateTime).abs().inMinutes < 5)));
-
-      if (existingMar == null) {
-        final autoMar = MedicationAdministrationRecord(
-          id: '',
-          medicationOrderId: orderId,
-          doseOccurrenceId: occ.id,
-          patientId: patientId,
-          encounterId: encounterId,
-          scheduledTime: occ.scheduledDateTime,
-          administeredTime: occ.scheduledDateTime,
-          administeredById: clinicianId,
-          doseGiven: '0',
-          administeredDoseUnit: order.unit,
-          routeUsed: order.route,
-          status: AdministrationStatus.held,
-          reasonNotGiven: 'Medication was on hold by clinician',
-          notes: 'Automatically documented as held upon order resumption.',
-          createdAt: now,
-        );
-        try {
-          await _db.recordMedicationAdministration(autoMar);
-        } catch (_) {}
-        updatedOccs.add(occ.copyWith(status: DoseOccurrenceStatus.held));
-      } else if (existingMar.status == AdministrationStatus.scheduled) {
-        updatedOccs.add(occ.copyWith(status: DoseOccurrenceStatus.held));
-      }
-    }
-
-    if (updatedOccs.isNotEmpty) {
-      try {
-        await _db.saveDoseOccurrences(updatedOccs);
-      } catch (_) {}
-    }
-  }
-
-  /// Physician Action: Stop medication order (STOP).
+  /// Physician Action: Stop medication order (STOP). The stop, the doses
+  /// to come cancelled and the trail entry are one step on the server: it
+  /// used to be three, and said "was NOT stopped" when the second failed
+  /// with the order already stopped.
   Future<void> discontinueMedicationOrder({
     required String orderId,
     required String clinicianName,
@@ -683,46 +573,13 @@ class MedicationController extends GetxController {
     final medName = order?.medicationName ?? 'Medication';
 
     try {
-      // Ensure valid planId for Action Center integration (single plan for user & session)
       final planId = await ensureSessionPlanId();
-
-      await _db.updateMedicationOrderStatus(
+      await _db.setMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.discontinued,
-        clinicianName: clinicianName,
-        clinicianId: clinicianId,
-        reason: reason ?? 'Discontinued by clinician',
+        reason: reason,
         planId: planId.isNotEmpty ? planId : null,
       );
-
-      // Cancel future scheduled occurrences
-      final now = DateTime.now();
-      final futureOccs = occurrences.where((o) =>
-          o.medicationOrderId == orderId &&
-          o.scheduledDateTime.isAfter(now) &&
-          o.status == DoseOccurrenceStatus.scheduled).toList();
-
-      if (futureOccs.isNotEmpty) {
-        final updatedOccs = futureOccs
-            .map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled))
-            .toList();
-        await _db.saveDoseOccurrences(updatedOccs);
-      }
-
-      // Log STOP action
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: orderId,
-          medicationName: medName,
-          actionType: MedicationOrderActionType.stop,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: reason ?? 'Discontinued',
-          planId: planId.isNotEmpty ? planId : null,
-        ),
-      );
-
       _showSnackbar(
         'Action Plan Synchronized',
         'STOP: $medName STOPPED in Action Center',
@@ -2120,22 +1977,8 @@ class MedicationController extends GetxController {
       _sessionPlanId = planId;
       _sessionPlanTitle = newPlan.title;
 
-      // Doses missed while an order was held are recorded as held. A record
-      // of what was not given, written after the commit: if it fails, the
-      // changes stand.
-      for (final change in changesToApply) {
-        if (change.changeType == StagedMedicationChangeType.resume &&
-            change.originalOrder != null) {
-          await _backfillHeldOccurrencesOnResume(
-            orderId: change.originalOrder!.id,
-            order: change.originalOrder!,
-            patientId: patientId,
-            encounterId: encounterId,
-            clinicianId: change.clinicianId,
-            resumeTime: now,
-          );
-        }
-      }
+      // Doses that fell due while an order was held are marked held by
+      // add_to_clinical_plan, in the same transaction as the resume.
 
       final count = stagedChanges.length;
       stagedChanges.clear();

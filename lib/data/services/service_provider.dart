@@ -2001,15 +2001,16 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getTransfusionObservationsForPatientStream(patientId);
 
   @override
-  Future<void> updateMedicationOrderStatus(
+  Future<void> setMedicationOrderStatus(
     String orderId,
-    MedicationOrderStatus status, {
-    String? clinicianName,
-    String? clinicianId,
+    MedicationOrderStatus to, {
     String? reason,
     String? planId,
   }) =>
-      _sp.db.updateMedicationOrderStatus(orderId, status, clinicianName: clinicianName, clinicianId: clinicianId, reason: reason, planId: planId);
+      _sp.db.setMedicationOrderStatus(orderId, to, reason: reason, planId: planId);
+
+  @override
+  Future<bool> completeMedicationCourse(String orderId) => _sp.db.completeMedicationCourse(orderId);
 
   @override
   Future<String> modifyMedicationOrder({

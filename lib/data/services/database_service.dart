@@ -1470,19 +1470,24 @@ abstract class DatabaseService {
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
   Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId);
-  Future<void> updateMedicationOrderStatus(
+  /// Holds an active order, resumes a held one or stops either
+  /// (set_medication_order_status, 20261216200000), for whoever may change
+  /// medication orders; hold and stop need [reason]. The trail entry and the
+  /// order's doses change with it: a stop cancels the doses to come, a
+  /// resume marks those that fell due while it was held. [planId], when
+  /// given, files the change under that plan. Throws when the order is no
+  /// longer in the state the change was made from.
+  Future<void> setMedicationOrderStatus(
     String orderId,
-    MedicationOrderStatus status, {
-    String? clinicianName,
-    String? clinicianId,
+    MedicationOrderStatus to, {
     String? reason,
-    // When provided, also reassigns the order's planId — used when a
-    // hold/resume/stop action is staged under a different (newer) plan than
-    // the one that originally started the order, so it becomes visible
-    // under that plan's action list (getActionsForPlanStream queries
-    // medication_orders by planId).
     String? planId,
   });
+
+  /// Ends [orderId]'s course when the database can see it has ended
+  /// (complete_medication_course); true when it did, false when it is not
+  /// over or no longer active.
+  Future<bool> completeMedicationCourse(String orderId);
   Future<String> modifyMedicationOrder({
     required String originalOrderId,
     required MedicationOrder newOrder,
@@ -10394,7 +10399,114 @@ class MockDatabaseService implements DatabaseService {
       );
 
   @override
-  Future<void> updateMedicationOrderStatus(
+  Future<void> setMedicationOrderStatus(
+    String orderId,
+    MedicationOrderStatus to, {
+    String? reason,
+    String? planId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals as set_medication_order_status().
+    final why = reason?.trim() ?? '';
+    if (to != MedicationOrderStatus.onHold &&
+        to != MedicationOrderStatus.active &&
+        to != MedicationOrderStatus.discontinued) {
+      throw StateError('A medication is held, resumed or stopped here.');
+    }
+    if (to != MedicationOrderStatus.active && why.isEmpty) {
+      throw StateError('A medication is ${to == MedicationOrderStatus.onHold ? 'held' : 'stopped'} with a reason.');
+    }
+    final order = _medicationOrders.firstWhereOrNull((m) => m.id == orderId);
+    if (order == null) throw StateError('That order no longer exists.');
+    final from = order.status;
+    final allowed = switch (to) {
+      MedicationOrderStatus.onHold => from == MedicationOrderStatus.active,
+      MedicationOrderStatus.active => from == MedicationOrderStatus.onHold,
+      _ => from == MedicationOrderStatus.active || from == MedicationOrderStatus.onHold,
+    };
+    if (!allowed) throw StateError('${order.medicationName} is ${from.name}; that change no longer applies.');
+    final now = DateTime.now();
+    await _writeOrderStatus(orderId, to,
+        reason: why.isEmpty ? null : why,
+        planId: planId,
+        clinicianName: Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.name : null,
+        clinicianId: Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null);
+    if (to == MedicationOrderStatus.discontinued) {
+      for (var i = 0; i < _doseOccurrences.length; i++) {
+        final o = _doseOccurrences[i];
+        if (o.medicationOrderId == orderId &&
+            o.scheduledDateTime.isAfter(now) &&
+            (o.status == DoseOccurrenceStatus.scheduled || o.status == DoseOccurrenceStatus.due)) {
+          _doseOccurrences[i] = o.copyWith(status: DoseOccurrenceStatus.cancelled);
+        }
+      }
+    } else if (to == MedicationOrderStatus.active) {
+      _markDosesHeldWhileOnHold(orderId, now);
+    }
+    _medicationOrderActions.add(MedicationOrderActionLog(
+      id: 'mact_${now.microsecondsSinceEpoch}',
+      medicationOrderId: orderId,
+      medicationName: order.medicationName,
+      actionType: switch (to) {
+        MedicationOrderStatus.onHold => MedicationOrderActionType.hold,
+        MedicationOrderStatus.active => MedicationOrderActionType.resume,
+        _ => MedicationOrderActionType.stop,
+      },
+      performedById: Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null,
+      performedAt: now,
+      reason: why.isEmpty ? 'Order resumed' : why,
+      planId: planId,
+    ));
+  }
+
+  /// What _mark_doses_held_while_on_hold() does: the doses that fell due
+  /// from the latest hold to [until], not yet charted, become held.
+  void _markDosesHeldWhileOnHold(String orderId, DateTime until) {
+    final order = _medicationOrders.firstWhereOrNull((m) => m.id == orderId);
+    final family = order == null
+        ? {orderId}
+        : MedicationSchedulerService.lineageOrderIds(order, _medicationOrders.toList());
+    final holds = _medicationOrderActions
+        .where((a) => family.contains(a.medicationOrderId) && a.actionType == MedicationOrderActionType.hold)
+        .map((a) => a.performedAt);
+    if (holds.isEmpty) return;
+    final from = holds.reduce((a, b) => a.isAfter(b) ? a : b);
+    for (var i = 0; i < _doseOccurrences.length; i++) {
+      final o = _doseOccurrences[i];
+      if (o.medicationOrderId != orderId) continue;
+      if (o.status != DoseOccurrenceStatus.scheduled && o.status != DoseOccurrenceStatus.due) continue;
+      if (o.scheduledDateTime.isBefore(from) || o.scheduledDateTime.isAfter(until)) continue;
+      if (_medicationAdministrations.any((m) => m.doseOccurrenceId == o.id)) continue;
+      _doseOccurrences[i] = o.copyWith(status: DoseOccurrenceStatus.held);
+    }
+  }
+
+  @override
+  Future<bool> completeMedicationCourse(String orderId) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    final order = _medicationOrders.firstWhereOrNull((m) => m.id == orderId);
+    if (order == null || order.status != MedicationOrderStatus.active) return false;
+    final done = MedicationSchedulerService.checkAndCompleteOrderCourse(
+      order,
+      _doseOccurrences.toList(),
+      _medicationAdministrations.toList(),
+    );
+    if (!done) return false;
+    await _writeOrderStatus(orderId, MedicationOrderStatus.completed,
+        clinicianName: 'Course completed', reason: 'Medication course reached its end.');
+    _medicationOrderActions.add(MedicationOrderActionLog(
+      id: 'mact_${DateTime.now().microsecondsSinceEpoch}',
+      medicationOrderId: orderId,
+      medicationName: order.medicationName,
+      actionType: MedicationOrderActionType.autoComplete,
+      performedAt: DateTime.now(),
+      reason: 'Medication course reached its end.',
+    ));
+    return true;
+  }
+
+  /// The order row's status, as the database's functions write it.
+  Future<void> _writeOrderStatus(
     String orderId,
     MedicationOrderStatus status, {
     String? clinicianName,
@@ -10402,7 +10514,6 @@ class MockDatabaseService implements DatabaseService {
     String? reason,
     String? planId,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 150));
     final idx = _medicationOrders.indexWhere((m) => m.id == orderId);
     if (idx != -1) {
       final current = _medicationOrders[idx];
@@ -10451,7 +10562,7 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 200));
 
     // 1. Discontinue original
-    await updateMedicationOrderStatus(
+    await _writeOrderStatus(
       originalOrderId,
       MedicationOrderStatus.discontinued,
       reason: 'Modified to new regimen: ${newOrder.formattedRegimen}',
@@ -10530,7 +10641,18 @@ class MockDatabaseService implements DatabaseService {
               (MedicationOrderStatus.active, MedicationOrderActionType.resume),
             _ => (MedicationOrderStatus.discontinued, MedicationOrderActionType.stop),
           };
-          await updateMedicationOrderStatus(
+          // As add_to_clinical_plan: only to what it was staged against.
+          final current = _medicationOrders.firstWhereOrNull((o) => o.id == target!.id)?.status;
+          final applies = switch (c.changeType) {
+            StagedMedicationChangeType.hold => current == MedicationOrderStatus.active,
+            StagedMedicationChangeType.resume => current == MedicationOrderStatus.onHold,
+            _ => current == MedicationOrderStatus.active || current == MedicationOrderStatus.onHold,
+          };
+          if (!applies) {
+            throw StateError('Medication order ${target!.id} is no longer what this change was made '
+                'from, so the plan was not saved.');
+          }
+          await _writeOrderStatus(
             target!.id,
             status,
             clinicianName: c.clinicianName,
@@ -10548,6 +10670,9 @@ class MockDatabaseService implements DatabaseService {
             reason: c.reason,
             planId: planId,
           ));
+          if (c.changeType == StagedMedicationChangeType.resume) {
+            _markDosesHeldWhileOnHold(target.id, now);
+          }
       }
     }
     return planId;
@@ -10581,7 +10706,7 @@ class MockDatabaseService implements DatabaseService {
       planId = plan.id;
     }
 
-    await updateMedicationOrderStatus(
+    await _writeOrderStatus(
       originalOrderId,
       MedicationOrderStatus.discontinued,
       reason: adjustmentReason,
