@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../design_system/design_system.dart';
@@ -8,6 +9,8 @@ import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -30,14 +33,34 @@ const verbalOrderCategories = [
 /// Enters an order a doctor gave by voice or telephone on [encounterId]:
 /// who gave it, what it is, and that it was read back. Returns whether it
 /// was entered.
+///
+/// The dialog names the patient - [patient], with the visit's ICRC number
+/// from [encounter] - at its head, as a telephone order is read back
+/// against the patient's name. With no patient it does not open: an order
+/// entered on nobody would reach no chart.
 Future<bool> enterVerbalOrderDialog(
   BuildContext context, {
   required String encounterId,
   required String patientId,
+  Patient? patient,
+  ClinicalService? encounter,
 }) async {
+  if (patientId.trim().isEmpty || encounterId.trim().isEmpty) {
+    AppToast.error(
+      'No patient',
+      'This chart has no patient loaded, so a verbal order cannot be entered on it. '
+          'Reopen the patient\'s chart and try again.',
+    );
+    return false;
+  }
   final entered = await showDialog<(ClinicalAction, String, UserProfile)>(
     context: context,
-    builder: (_) => _VerbalOrderDialog(encounterId: encounterId, patientId: patientId),
+    builder: (_) => _VerbalOrderDialog(
+      encounterId: encounterId,
+      patientId: patientId,
+      patient: patient,
+      icrcId: encounter?.icrcId,
+    ),
   );
   if (entered == null) return false;
   final (order, mode, doctor) = entered;
@@ -63,8 +86,15 @@ Future<bool> enterVerbalOrderDialog(
 class _VerbalOrderDialog extends StatefulWidget {
   final String encounterId;
   final String patientId;
+  final Patient? patient;
+  final String? icrcId;
 
-  const _VerbalOrderDialog({required this.encounterId, required this.patientId});
+  const _VerbalOrderDialog({
+    required this.encounterId,
+    required this.patientId,
+    this.patient,
+    this.icrcId,
+  });
 
   @override
   State<_VerbalOrderDialog> createState() => _VerbalOrderDialogState();
@@ -75,7 +105,8 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   UserProfile? _doctor;
   ActionCategory _category = ActionCategory.laboratory;
   String _modality = 'X-ray';
-  ActionPriority _priority = ActionPriority.urgent;
+  // Routine unless the doctor said otherwise: most orders are.
+  ActionPriority _priority = ActionPriority.routine;
   bool _readBack = false;
   final _what = TextEditingController();
   final _frequency = TextEditingController();
@@ -84,6 +115,13 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   /// midnight", "he's DNR" - is entered as what it is, not as free text.
   CareOrderKind? _careKind;
   CareSpec? _careSpec;
+
+  /// Anything read back changes: the read-back no longer covers it, and is
+  /// ticked again once the new order has been read back.
+  void _changed(VoidCallback change) => setState(() {
+        change();
+        _readBack = false;
+      });
 
   CareSpec? get _care =>
       _category == ActionCategory.nursingInstruction && _careKind != null
@@ -175,11 +213,56 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
     });
   }
 
+  /// Whose order this is, first: the name and the numbers it is checked
+  /// against when it is read back.
+  Widget _patientBanner(BuildContext context) {
+    final patient = widget.patient;
+    final ids = [
+      if (patient != null) ...[
+        'Born ${DateFormat('d MMM yyyy').format(patient.dateOfBirth)}'
+            '${patient.dobIsEstimated ? ' (estimated)' : ''} · ${patient.ageString}',
+        patient.gender.displayName,
+        if (patient.nationalId.trim().isNotEmpty) 'ID ${patient.nationalId.trim()}',
+      ],
+      if (widget.icrcId?.trim().isNotEmpty ?? false) 'ICRC ${widget.icrcId!.trim()}',
+      if (patient == null) 'Patient record ${widget.patientId}',
+    ];
+    return AppInset(
+      key: const Key('verbal-patient'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(LucideIcons.user, size: AppDimensions.iconMd, color: context.colors.accent),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  patient?.displayIdentifier ?? 'Patient',
+                  key: const Key('verbal-patient-name'),
+                  style: context.text.sectionTitle,
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  ids.join(' · '),
+                  key: const Key('verbal-patient-ids'),
+                  style: context.text.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final doctors = _doctors;
     final care = _care;
-    final ready = _doctor != null &&
+    final ready = widget.patientId.trim().isNotEmpty &&
+        _doctor != null &&
         _readBack &&
         (care != null ? care.missing.isEmpty : _what.text.trim().isNotEmpty);
     const gap = SizedBox(height: AppSpacing.md);
@@ -203,6 +286,8 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _patientBanner(context),
+          const SizedBox(height: AppSpacing.lg),
           SegmentedButton<String>(
             key: const Key('verbal-mode'),
             segments: const [
@@ -242,7 +327,7 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
               for (final c in verbalOrderCategories)
                 DropdownMenuItem(value: c, child: Text(c.displayName)),
             ],
-            onChanged: (c) => setState(() => _category = c ?? _category),
+            onChanged: (c) => _changed(() => _category = c ?? _category),
           ),
           if (_category == ActionCategory.radiology) ...[
             gap,
@@ -254,14 +339,14 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
                 for (final m in const ['X-ray', 'Ultrasound', 'CT'])
                   DropdownMenuItem(value: m, child: Text(m)),
               ],
-              onChanged: (m) => setState(() => _modality = m ?? _modality),
+              onChanged: (m) => _changed(() => _modality = m ?? _modality),
             ),
           ],
           if (_category == ActionCategory.nursingInstruction) ...[
             gap,
             CareKindChips(
               kind: _careKind,
-              onChanged: (k) => setState(() {
+              onChanged: (k) => _changed(() {
                 _careKind = k;
                 _careSpec = k == null ? null : CareSpec(k);
               }),
@@ -272,13 +357,13 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
             CareOrderFields(
               key: ValueKey(care.kind),
               spec: care,
-              onChanged: (spec) => setState(() => _careSpec = spec),
+              onChanged: (spec) => _changed(() => _careSpec = spec),
             )
           else
             TextField(
               key: const Key('verbal-what'),
               controller: _what,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _changed(() {}),
               decoration: InputDecoration(labelText: _whatLabel),
             ),
           if (_standing) ...[
@@ -286,7 +371,7 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
             TextField(
               key: const Key('verbal-frequency'),
               controller: _frequency,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _changed(() {}),
               decoration: const InputDecoration(labelText: 'Frequency (e.g. q15m, q1h)'),
             ),
             StandingFrequencyHint(controller: _frequency),
@@ -306,7 +391,7 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
                 ChoiceChip(
                   label: Text(p.displayName),
                   selected: _priority == p,
-                  onSelected: (_) => setState(() => _priority = p),
+                  onSelected: (_) => _changed(() => _priority = p),
                 ),
             ],
           ),
@@ -322,6 +407,10 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
             ),
             child: CheckboxListTile(
               key: const Key('verbal-read-back'),
+              subtitle: Text(
+                'Ticked again after any change to the order.',
+                style: context.text.caption,
+              ),
               value: _readBack,
               onChanged: (v) => setState(() => _readBack = v ?? false),
               controlAffinity: ListTileControlAffinity.leading,

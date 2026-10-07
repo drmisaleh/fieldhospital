@@ -8,6 +8,9 @@ import '../../../design_system/design_system.dart';
 /// Pops the text, trimmed - empty only when [required] is false - or null
 /// when the clinician backs out. The reason lands on the order's history
 /// (app.status_reason, record_action_event).
+///
+/// The app's form dialog (AppDialog): a question with a field to fill is a
+/// form, not a yes/no.
 class OrderReasonDialog extends StatefulWidget {
   final String title;
   final String message;
@@ -68,6 +71,37 @@ class OrderReasonDialog extends StatefulWidget {
         fieldKey = const Key('stop-series-reason'),
         confirmKey = const Key('confirm-stop-series');
 
+  /// Withdrawing a lab, an imaging study, a procedure or a consult not yet
+  /// done (discontinue_order).
+  const OrderReasonDialog.cancelOrder({super.key, required String orderTitle})
+      : title = 'Cancel this order?',
+        message = '"$orderTitle" is withdrawn before it is done, and leaves every worklist. '
+            'The reason is kept on its history.',
+        label = 'Reason',
+        hint = 'e.g. Ordered in error, no longer indicated',
+        confirmLabel = 'Cancel order',
+        keepLabel = 'Keep',
+        required = true,
+        fieldKey = const Key('cancel-order-reason'),
+        confirmKey = const Key('confirm-cancel-order');
+
+  /// Cosigning a verbal order another doctor gave (cosign_order): the
+  /// doctor named on it cosigns without a reason, anyone else says why.
+  const OrderReasonDialog.cosign({
+    super.key,
+    required String orderTitle,
+    required String givenBy,
+  })  : title = 'Cosign for $givenBy?',
+        message = '"$orderTitle" was given by $givenBy. You are cosigning it in their '
+            'place: say why. The reason is kept with the order.',
+        label = 'Reason',
+        hint = 'e.g. Dr Haddad off shift; I reviewed and agree with the order',
+        confirmLabel = 'Cosign',
+        keepLabel = 'Back',
+        required = true,
+        fieldKey = const Key('cosign-reason-field'),
+        confirmKey = const Key('confirm-cosign');
+
   /// A follow-up that was done (complete_follow_up); how is optional.
   const OrderReasonDialog.completeFollowUp({super.key, required String orderTitle})
       : title = 'Mark this follow-up done?',
@@ -96,29 +130,9 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
   @override
   Widget build(BuildContext context) {
     final text = _controller.text.trim();
-    return AlertDialog(
-      title: Text(widget.title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppDimensions.dialogSmall),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.message),
-            const SizedBox(height: AppSpacing.lg),
-            TextField(
-              key: widget.fieldKey,
-              controller: _controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              minLines: 1,
-              maxLines: 4,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: widget.label, hintText: widget.hint),
-            ),
-          ],
-        ),
-      ),
+    return AppDialog(
+      title: widget.title,
+      maxWidth: AppDimensions.dialogSmall,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -130,6 +144,24 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
           child: Text(widget.confirmLabel),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(widget.message, style: context.text.body),
+          const SizedBox(height: AppSpacing.lg),
+          TextField(
+            key: widget.fieldKey,
+            controller: _controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            minLines: 1,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: widget.label, hintText: widget.hint),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -107,6 +107,9 @@ class OrderRow extends StatelessWidget {
   ///
   /// A draw of a repeating lab series offers Stop series beside its own
   /// step, to the same: the rest of the series is theirs to stop.
+  ///
+  /// A lab, an imaging study, a procedure or a consult not yet done offers
+  /// Cancel, with a reason, to the same.
   static ActionStep? secondaryStepFor(ClinicalAction action) {
     final first = stepFor(action);
     if (first?.kind == ActionStepKind.completeFollowUp) {
@@ -120,7 +123,20 @@ class OrderRow extends StatelessWidget {
         mayTakeActionStep(ActionStep.stopSeries, action.actionCategory, _can)) {
       return ActionStep.stopSeries;
     }
+    final cancel = cancelStepFor(action);
+    if (cancel != null &&
+        first?.kind != ActionStepKind.cancelOrder &&
+        mayTakeActionStep(cancel, action.actionCategory, _can)) {
+      return cancel;
+    }
     return null;
+  }
+
+  /// Whether the signed-in clinician is the doctor named on [action], who
+  /// cosigns their own verbal order without a reason (cosign_order).
+  static bool isNamedDoctor(ClinicalAction action) {
+    final uid = _auth?.user.value?.uid;
+    return uid != null && uid.isNotEmpty && action.requestedById == uid;
   }
 
   /// Stopping a standing order takes it off every nurse's list, so it is
@@ -133,6 +149,12 @@ class OrderRow extends StatelessWidget {
           ActionStepKind.completeFollowUp =>
             OrderReasonDialog.completeFollowUp(orderTitle: action.title),
           ActionStepKind.stopSeries => OrderReasonDialog.stopSeries(orderTitle: action.title),
+          ActionStepKind.cancelOrder => OrderReasonDialog.cancelOrder(orderTitle: action.title),
+          ActionStepKind.cosign => OrderReasonDialog.cosign(
+              orderTitle: action.title,
+              givenBy: _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
+                  action.requestedBy,
+            ),
           _ => OrderReasonDialog.discontinue(orderTitle: action.title),
         },
       );
@@ -217,7 +239,8 @@ class OrderRow extends StatelessWidget {
     String? reason,
   }) async {
     final db = Get.find<DatabaseService>();
-    if (step.kind == ActionStepKind.discontinue) {
+    // Cancel withdraws it through discontinue_order, which keeps the reason.
+    if (step.kind == ActionStepKind.discontinue || step.kind == ActionStepKind.cancelOrder) {
       await db.discontinueOrder(action.id, reason ?? '');
       return true;
     }
@@ -240,7 +263,10 @@ class OrderRow extends StatelessWidget {
       return true;
     }
     if (step.kind == ActionStepKind.cosign) {
-      await db.cosignOrder(action.id);
+      // The doctor named on it cosigns without one; anyone else gives a
+      // reason, which cosign_order refuses to go without.
+      final why = reason?.trim();
+      await db.cosignOrder(action.id, reason: why == null || why.isEmpty ? null : why);
       return true;
     }
     if (step.kind == ActionStepKind.review) {
@@ -297,6 +323,7 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.completeFollowUp:
       case ActionStepKind.cancelFollowUp:
       case ActionStepKind.stopSeries:
+      case ActionStepKind.cancelOrder:
         break;
     }
     // A timed draw taken early - the cannula is in now - is asked about,
@@ -327,12 +354,23 @@ class OrderRow extends StatelessWidget {
       );
       if (early != true || !context.mounted) return;
     }
+    // A step that closes the order is asked first: one tap on the wrong
+    // row used to mark a procedure performed or a consult seen.
+    if (step.closesOrder) {
+      if (!context.mounted) return;
+      final sure = await _confirmClosingStep(context, step);
+      if (sure != true || !context.mounted) return;
+    }
     final discontinuing = step.kind == ActionStepKind.discontinue;
     String? reason;
     if (discontinuing ||
         step.kind == ActionStepKind.cancelFollowUp ||
         step.kind == ActionStepKind.completeFollowUp ||
-        step.kind == ActionStepKind.stopSeries) {
+        step.kind == ActionStepKind.stopSeries ||
+        step.kind == ActionStepKind.cancelOrder ||
+        // Cosigning another doctor's verbal order is done with a reason.
+        (step.kind == ActionStepKind.cosign && !isNamedDoctor(action))) {
+      if (!context.mounted) return;
       reason = await _askReason(context, step.kind);
       if (reason == null) return;
     }
@@ -389,6 +427,11 @@ class OrderRow extends StatelessWidget {
             duration: const Duration(seconds: 2));
         return;
       }
+      if (step.kind == ActionStepKind.cancelOrder) {
+        AppToast.success('Order cancelled', '${action.title} is withdrawn.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
       if (step.kind == ActionStepKind.stopSeries) {
         AppToast.success('Series stopped', '${action.title}: the draws not yet taken are cancelled.',
             duration: const Duration(seconds: 2));
@@ -429,6 +472,32 @@ class OrderRow extends StatelessWidget {
       AppToast.error('Order not updated', '$e'.replaceFirst('Bad state: ', ''));
     }
   }
+
+  /// Asks before a step that closes the order: what it is, and what it
+  /// becomes. True when the clinician goes ahead.
+  Future<bool?> _confirmClosingStep(BuildContext context, ActionStep step) =>
+      showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('confirm-step-dialog'),
+          title: Text('${step.label}?'),
+          content: Text(
+            '"${action.title}" will be marked ${step.toStatus!.replaceAll('_', ' ')}. '
+            'It is recorded on the order\'s history with your name.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Go back'),
+            ),
+            FilledButton(
+              key: const Key('confirm-step'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(step.label),
+            ),
+          ],
+        ),
+      );
 
   /// A disposition order is carried out through the discharge dialog - the
   /// one path that runs the bedside checklist, creates the follow-up and

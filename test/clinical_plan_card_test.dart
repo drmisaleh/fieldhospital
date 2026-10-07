@@ -260,6 +260,9 @@ void main() {
 
     await tester.tap(stepOn('proc1'));
     await tester.pumpAndSettle();
+    // Perform closes the order, so it is asked first.
+    await tester.tap(find.byKey(const Key('confirm-step')));
+    await tester.pumpAndSettle();
 
     expect(AppToast.toasts.map((t) => t.type), [ToastType.error]);
     expect(AppToast.toasts.single.message, kActionNotUpdatedMessage);

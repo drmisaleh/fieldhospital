@@ -66,6 +66,12 @@ enum ActionStepKind {
   /// A repeating lab series is stopped, through stop_lab_series: its draws
   /// not yet taken are cancelled, those drawn go on to their results.
   stopSeries,
+
+  /// A lab, an imaging study, a procedure or a consult not yet done is
+  /// withdrawn with a reason, through discontinue_order, which keeps the
+  /// reason on its history and in its details (discontinueReason). It reads
+  /// as withdrawn, not done, so a plan holding it can be closed.
+  cancelOrder,
 }
 
 class ActionStep {
@@ -127,6 +133,36 @@ class ActionStep {
 
   /// The rest of a repeating lab series is cancelled, with a reason.
   static const stopSeries = ActionStep._(ActionStepKind.stopSeries, 'Stop series');
+
+  /// An order not yet done is withdrawn, with a reason (discontinue_order).
+  static const cancelOrder =
+      ActionStep._(ActionStepKind.cancelOrder, 'Cancel', toStatus: 'discontinued');
+
+  /// Whether taking the step closes the order - it leaves the pending list
+  /// for Completed - so it is asked before it is taken, never one tap:
+  /// Complete, Perform, Mark completed, Mark seen, Dispatch, Handover
+  /// complete. Schedule leaves the order open.
+  bool get closesOrder =>
+      kind == ActionStepKind.status && toStatus != null && toStatus != 'scheduled';
+}
+
+/// Orders of these kinds are withdrawn with a reason while not yet done
+/// ([cancelStepFor]). They had no way to be cancelled, so a plan holding one
+/// could never be closed.
+const cancellableCategories = {
+  ActionCategory.laboratory,
+  ActionCategory.radiology,
+  ActionCategory.procedure,
+  ActionCategory.consultation,
+};
+
+/// The Cancel step on [action], or null when it has none: it is not of
+/// [cancellableCategories], or it is done, withdrawn, or has a result.
+ActionStep? cancelStepFor(ClinicalAction action) {
+  if (!cancellableCategories.contains(action.actionCategory)) return null;
+  if (action.isCompleted || hasResult(action)) return null;
+  if (_withdrawnStatuses.contains(action.status.toLowerCase())) return null;
+  return ActionStep.cancelOrder;
 }
 
 /// Closed without being done. Nothing follows either.
@@ -234,9 +270,13 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
 ActionStep? nextStatusStep(ActionCategory category, String status) {
   switch (category) {
     case ActionCategory.radiology:
+      // Once scheduled, what remains is the report, written in the
+      // radiology portal (RadiologyFormView), which completes the study with
+      // it. "Complete" here marked it completed - and resulted, for review -
+      // with no report at all.
       return status == 'requested'
           ? const ActionStep.status('Schedule', 'scheduled')
-          : const ActionStep.status('Complete', 'completed');
+          : null;
     case ActionCategory.procedure:
       return const ActionStep.status('Perform', 'performed');
     case ActionCategory.bedsideIntervention:
@@ -342,6 +382,9 @@ bool mayTakeActionStep(
     case ActionStepKind.stopSeries:
       // The orderer's, as discontinuing is (stop_lab_series).
       return can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.cancelOrder:
+      // Whoever may place orders (discontinue_order).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 
@@ -409,6 +452,11 @@ const _ongoingStatuses = {
 ActionStanding actionStanding(ClinicalAction action, {DateTime? now}) {
   final status = action.status.toLowerCase();
   if (status == 'cancelled') return ActionStanding.withdrawn;
+  // A procedure or consult withdrawn before it was done (Cancel, through
+  // discontinue_order): their isCompleted counts discontinued as done.
+  if (status == 'discontinued' && cancellableCategories.contains(action.actionCategory)) {
+    return ActionStanding.withdrawn;
+  }
   if (action.isHeld) return ActionStanding.held;
   if (isScheduledDraw(action, now ?? DateTime.now())) return ActionStanding.scheduled;
   // Resulted but not yet read by a clinician: still something to do.

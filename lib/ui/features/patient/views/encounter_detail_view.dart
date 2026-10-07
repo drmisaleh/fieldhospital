@@ -1211,6 +1211,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                                   standingChecks:
                                                       checks.data ?? const [],
                                                   lastVitalsAt: lastVitalsAt,
+                                                  // A failed stream is said,
+                                                  // not spun on or dropped.
+                                                  ordersError: actionsSnapshot.error ??
+                                                      plansSnapshot.error,
+                                                  labResultsError: labResults.error,
+                                                  standingChecksError: checks.error,
                                                 );
                                             final session = _boundSession;
                                             if (session == null) return centre(null);

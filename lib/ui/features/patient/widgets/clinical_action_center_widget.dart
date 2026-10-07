@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -15,14 +14,14 @@ import '../../../../data/services/database_service.dart';
 import '../../../../data/services/device_settings.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_draw_schedule.dart';
+import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
 import 'order_row.dart';
 import 'verbal_order_dialog.dart';
-import '../../common/widgets/app_tab_bar.dart';
-import '../../common/widgets/app_toast.dart';
+import '../../../design_system/design_system.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
   final String encounterId;
@@ -45,6 +44,18 @@ class ClinicalActionCenterWidget extends StatefulWidget {
   final List<StandingOrderCheck> standingChecks;
   final DateTime? lastVitalsAt;
 
+  /// Why the encounter's plans or orders could not be loaded, if they could
+  /// not. The tab says so rather than spinning for ever.
+  final Object? ordersError;
+
+  /// Why the lab results could not be loaded, if they could not. The orders
+  /// still show, under a warning that critical values may not be flagged.
+  final Object? labResultsError;
+
+  /// Why the standing-order checks could not be loaded: when obs are next
+  /// due may be wrong.
+  final Object? standingChecksError;
+
   const ClinicalActionCenterWidget({
     super.key,
     required this.encounterId,
@@ -55,6 +66,9 @@ class ClinicalActionCenterWidget extends StatefulWidget {
     this.lastVitalsAt,
     this.patient,
     this.encounter,
+    this.ordersError,
+    this.labResultsError,
+    this.standingChecksError,
   });
 
   @override
@@ -151,13 +165,26 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
   }
 
+  /// Whether the banner lists every new order, or the first few.
+  bool _showAllUnseen = false;
+
   /// What nursing has not seen yet, for whoever acknowledges it: each new
-  /// order by name, most pressing first, and one press to acknowledge them
-  /// all. Each row carries its own "New order" pill, for the doctor too.
+  /// order by name, most pressing first, and one press to acknowledge them.
+  /// Each row carries its own "New order" pill, for the doctor too.
+  ///
+  /// Only what the banner names is acknowledged. It used to name four and
+  /// acknowledge them all, unseen: the rest are listed on "Show all", and
+  /// until then the button acknowledges the four it shows.
   Widget _newOrdersBanner(List<ClinicalAction> unseen) {
-    const shown = 4;
-    final names = [for (final o in unseen.take(shown)) o.title];
+    const firstFew = 4;
+    final listed = _showAllUnseen ? unseen : unseen.take(firstFew).toList();
+    final names = [for (final o in listed) o.title];
     final more = unseen.length - names.length;
+    final label = unseen.length == 1
+        ? 'Acknowledge'
+        : more == 0
+            ? 'Acknowledge all'
+            : 'Acknowledge these ${listed.length}';
     return Container(
       key: const Key('new-orders-banner'),
       margin: const EdgeInsets.only(bottom: 16),
@@ -196,9 +223,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        [...names, if (more > 0) '+$more more'].join(' · '),
-                        style: const TextStyle(fontSize: 13),
+                        names.join(' · '),
+                        key: const Key('new-orders-names'),
+                        style: context.text.body,
                       ),
+                      if (more > 0 || _showAllUnseen && unseen.length > firstFew)
+                        TextButton(
+                          key: const Key('new-orders-show-all'),
+                          onPressed: () => setState(() => _showAllUnseen = !_showAllUnseen),
+                          child: Text(more > 0 ? 'Show all ${unseen.length} (+$more more)' : 'Show fewer'),
+                        ),
                     ],
                   ),
                 ),
@@ -207,7 +241,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           ),
           FilledButton.icon(
             key: const Key('acknowledge-all-button'),
-            onPressed: _acknowledging ? null : () => _acknowledgeAll(unseen),
+            onPressed: _acknowledging ? null : () => _acknowledgeAll(listed),
             style: FilledButton.styleFrom(
               backgroundColor: newOrderColor,
               minimumSize: const Size(0, 44),
@@ -219,7 +253,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(LucideIcons.checkCheck, size: 16),
-            label: Text(unseen.length == 1 ? 'Acknowledge' : 'Acknowledge all'),
+            label: Text(label),
           ),
         ],
       ),
@@ -515,11 +549,15 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           if (_canEnterVerbalOrder)
                             OutlinedButton.icon(
                               key: const Key('verbal-order-button'),
+                              // Refused, with a word why, when the chart has
+                              // no patient to enter it on.
                               onPressed: () => enterVerbalOrderDialog(
                                 context,
                                 encounterId: widget.encounterId,
                                 patientId:
                                     widget.patient?.id ?? widget.encounter?.patientId ?? '',
+                                patient: widget.patient,
+                                encounter: widget.encounter,
                               ),
                               icon: const Icon(LucideIcons.phoneCall, size: AppDimensions.iconSm),
                               label: const Text('Verbal order'),
@@ -739,6 +777,30 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         // Operated on without consent: a second doctor confirms it.
         PendingOverridesBanner(encounterId: widget.encounterId),
 
+        // Orders shown without their results' flags would read as normal.
+        if (widget.ordersError == null &&
+            (widget.labResultsError != null || widget.standingChecksError != null))
+          Padding(
+            key: const Key('orders-partial-error'),
+            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+            child: AppCard(
+            child: AppErrorState(
+              title: widget.labResultsError != null
+                  ? 'Lab results could not be loaded'
+                  : 'Standing-order checks could not be loaded',
+              message: [
+                if (widget.labResultsError != null)
+                  'Critical and abnormal values are not flagged below, and results '
+                      'may be missing. Check the lab portal before acting on a lab.',
+                if (widget.standingChecksError != null)
+                  'When standing orders were last done, and when they are next due, '
+                      'may be wrong.',
+                'Reopen the chart when the connection is back.',
+              ].join(' '),
+            ),
+            ),
+          ),
+
         if (widget.actions != null)
           if (widget.actions!.where((a) => a.isHeld).toList() case final held
               when held.isNotEmpty)
@@ -751,8 +813,20 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             _newOrdersBanner(unseen),
 
         // Plan cards list their orders from the encounter's, so the plan view
-        // waits for both lists.
-        if (_selectedViewMode == 'plans')
+        // waits for both lists - unless one could not be loaded, which is
+        // said, not waited on.
+        if (widget.ordersError != null)
+          AppCard(
+            key: const Key('orders-load-error'),
+            child: AppErrorState(
+              title: 'Orders could not be loaded',
+              message: 'This encounter\'s plans and orders did not load, so nothing is '
+                  'shown rather than a list that may be missing orders. Reopen the '
+                  'chart when the connection is back. '
+                  '(${'${widget.ordersError}'.replaceFirst('Bad state: ', '')})',
+            ),
+          )
+        else if (_selectedViewMode == 'plans')
           widget.plans == null || widget.actions == null
               ? _loading()
               : _buildPlanList(context, surfaces, widget.plans!, widget.actions!)
@@ -924,6 +998,80 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
   }
 
+  /// Whether [step] on [a] may be swept up in a batch. Discontinuing,
+  /// cancelling, releasing a held order and cosigning are each asked order
+  /// by order: a cosign attests to one doctor's order, a release puts an
+  /// order in force. A timed draw not yet due is never marked drawn in a
+  /// batch: drawn early, it is asked about on its own row.
+  bool _batchable(ClinicalAction a, ActionStep step) {
+    switch (step.kind) {
+      case ActionStepKind.status:
+      case ActionStepKind.review:
+      case ActionStepKind.check:
+      case ActionStepKind.acknowledge:
+        return step.toStatus != ActionStep.discontinue.toStatus;
+      case ActionStepKind.specimen:
+        return !(step.toStage == LabSpecimenStage.collected && isScheduledDraw(a, DateTime.now()));
+      case ActionStepKind.release:
+      case ActionStepKind.cosign:
+      case ActionStepKind.discontinue:
+      case ActionStepKind.cancelOrder:
+      case ActionStepKind.discharge:
+      case ActionStepKind.dossier:
+      case ActionStepKind.completeFollowUp:
+      case ActionStepKind.cancelFollowUp:
+      case ActionStepKind.stopSeries:
+        return false;
+    }
+  }
+
+  /// Asks before a batch runs: each order by name, and the step it will
+  /// take. True when the clinician goes ahead.
+  Future<bool> _confirmBatch(List<(ClinicalAction, ActionStep)> steps) async {
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        key: const Key('batch-confirm-dialog'),
+        title: steps.length == 1 ? 'Update 1 order?' : 'Update ${steps.length} orders?',
+        subtitle: 'Each order below takes the step beside it.',
+        icon: LucideIcons.listChecks,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            key: const Key('batch-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(steps.length == 1 ? 'Update 1 order' : 'Update ${steps.length} orders'),
+          ),
+        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (a, step) in steps)
+              Padding(
+                key: Key('batch-confirm-item-${a.id}'),
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(a.actionCategory.icon,
+                        size: AppDimensions.iconSm, color: a.actionCategory.color),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(child: Text(a.title, style: ctx.text.body)),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppBadge(label: step.label, color: ctx.colors.accent),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return sure == true;
+  }
+
   /// A change of filter or search starts the selection afresh, so nothing
   /// ticked out of sight is carried along.
   void _clearSelection() => _selectedActionIds.clear();
@@ -943,18 +1091,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     var criticalHeldBack = 0;
     for (final a in selectedActions) {
       final step = OrderRow.stepFor(a);
-      // Discontinuing is asked order by order, never swept up in a batch.
-      if (step == null ||
-          step.toStatus == ActionStep.discontinue.toStatus ||
-          !(step.kind == ActionStepKind.status ||
-              step.kind == ActionStepKind.specimen ||
-              step.kind == ActionStepKind.review ||
-              step.kind == ActionStepKind.check ||
-              step.kind == ActionStepKind.acknowledge ||
-              step.kind == ActionStepKind.release ||
-              step.kind == ActionStepKind.cosign)) {
-        continue;
-      }
+      if (step == null || !_batchable(a, step)) continue;
       // A critical value is read and acted on one at a time, never signed
       // off unseen among a dozen normal ones.
       if (step.kind == ActionStepKind.review && _awaitsCriticalReview(a)) {
@@ -1031,7 +1168,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             key: const Key('batch-advance-button'),
             onPressed: actionable.isEmpty || _isExecutingBatch
                 ? null
-                : () => _runBatch(actionable),
+                : () async {
+                    if (await _confirmBatch(actionable) && mounted) {
+                      await _runBatch(actionable);
+                    }
+                  },
             icon: _isExecutingBatch
                 ? const SizedBox(
                     width: 14,

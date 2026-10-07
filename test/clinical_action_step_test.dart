@@ -124,9 +124,9 @@ void main() {
 
   group('every status step ends at a status the order counts as done', () {
     // The categories moved on by status alone, starting from the status a new
-    // one is written with.
+    // one is written with. Imaging is scheduled from here and completed where
+    // its report is written (below).
     const statusDriven = [
-      ActionCategory.radiology,
       ActionCategory.procedure,
       ActionCategory.bedsideIntervention,
       ActionCategory.consultation,
@@ -271,6 +271,113 @@ void main() {
     test('any other order a nurse moves on is untouched', () {
       final dressing = order(ActionCategory.bedsideIntervention);
       expect(offered(nurse, dressing)?.toStatus, 'completed');
+    });
+  });
+
+  group('imaging is completed where its report is written', () {
+    // "Complete" marked a study completed - resulted, for a clinician to
+    // review - with no report at all.
+    test('it is scheduled from the chart, and then nothing more', () {
+      expect(
+        nextActionStep(order(ActionCategory.radiology)),
+        isA<ActionStep>().having((s) => s.toStatus, 'to', 'scheduled'),
+      );
+      expect(nextActionStep(order(ActionCategory.radiology, status: 'scheduled')), isNull);
+    });
+
+    test('no step on it ever writes completed', () {
+      for (final status in ['requested', 'scheduled', 'in_progress']) {
+        expect(
+          actionSteps(order(ActionCategory.radiology, status: status)).map((s) => s.toStatus),
+          isNot(contains('completed')),
+          reason: status,
+        );
+      }
+    });
+  });
+
+  group('a lab, an imaging study, a procedure or a consult is cancelled with a reason', () {
+    final doctor = roleCan('doctor');
+    final nurse = roleCan('nurse');
+
+    test('while it is not yet done', () {
+      for (final category in cancellableCategories) {
+        expect(cancelStepFor(order(category)), same(ActionStep.cancelOrder),
+            reason: category.name);
+      }
+      expect(cancelStepFor(order(ActionCategory.laboratory, status: 'received')),
+          same(ActionStep.cancelOrder),
+          reason: 'not resulted yet');
+    });
+
+    test('never once it is done, resulted or withdrawn', () {
+      expect(cancelStepFor(order(ActionCategory.procedure, status: 'performed')), isNull);
+      expect(cancelStepFor(order(ActionCategory.consultation, status: 'seen')), isNull);
+      expect(cancelStepFor(order(ActionCategory.laboratory, status: 'completed')), isNull);
+      expect(cancelStepFor(order(ActionCategory.radiology, status: 'cancelled')), isNull);
+      expect(cancelStepFor(order(ActionCategory.procedure, status: 'discontinued')), isNull);
+    });
+
+    test('nor on the orders that have their own way to stop', () {
+      for (final category in [
+        ActionCategory.nursingInstruction,
+        ActionCategory.monitoring,
+        ActionCategory.followUp,
+        ActionCategory.surgery,
+        ActionCategory.disposition,
+        ActionCategory.medication,
+      ]) {
+        expect(cancelStepFor(order(category)), isNull, reason: category.name);
+      }
+    });
+
+    test('by whoever may place orders, as discontinue_order requires', () {
+      expect(mayTakeActionStep(ActionStep.cancelOrder, ActionCategory.procedure, doctor), isTrue);
+      expect(mayTakeActionStep(ActionStep.cancelOrder, ActionCategory.laboratory, nurse), isFalse);
+    });
+
+    test('cancelled, it is withdrawn - not done - and out of the plan\'s count', () {
+      for (final category in cancellableCategories) {
+        final stopped = order(category, status: 'discontinued');
+        expect(actionStanding(stopped), ActionStanding.withdrawn, reason: category.name);
+        expect(isActionOpen(stopped), isFalse, reason: category.name);
+        expect(actionSteps(stopped), isEmpty, reason: category.name);
+      }
+      final progress = planProgress('plan1', [
+        order(ActionCategory.procedure, status: 'discontinued'),
+        order(ActionCategory.consultation, status: 'seen'),
+      ]);
+      expect(progress, (done: 1, total: 1));
+    });
+  });
+
+  group('steps that close an order are asked first', () {
+    test('Complete, Perform, Mark completed, Mark seen, Dispatch, Handover complete', () {
+      for (final (category, status) in [
+        (ActionCategory.procedure, 'requested'),
+        (ActionCategory.bedsideIntervention, 'requested'),
+        (ActionCategory.consultation, 'requested'),
+        (ActionCategory.referral, 'ordered'),
+        (ActionCategory.referral, 'dispatched'),
+      ]) {
+        final step = nextStatusStep(category, status)!;
+        expect(step.closesOrder, isTrue, reason: '${category.name} ${step.label}');
+      }
+    });
+
+    test('but not Schedule, nor a step with its own dialog', () {
+      expect(nextStatusStep(ActionCategory.radiology, 'requested')!.closesOrder, isFalse);
+      for (final step in [
+        ActionStep.review,
+        ActionStep.acknowledge,
+        ActionStep.discontinue,
+        ActionStep.cancelOrder,
+        ActionStep.completeFollowUp,
+        ActionStep.cosign,
+        ActionStep.release,
+      ]) {
+        expect(step.closesOrder, isFalse, reason: step.label);
+      }
     });
   });
 

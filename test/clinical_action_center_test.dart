@@ -22,6 +22,8 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/verbal_order_dialog.dart';
+import 'package:icrc_fieldhospital/ui/design_system/app_dialog.dart';
+import 'package:icrc_fieldhospital/ui/design_system/app_states.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stands in for the chart and its database. It holds the encounter's plans
@@ -109,9 +111,14 @@ class _EncounterDb extends MockDatabaseService {
     return 'new';
   }
 
+  /// Why each order was cosigned, when it was cosigned for another doctor.
+  final cosignReasons = <String, String?>{};
+
   @override
-  Future<void> cosignOrder(String actionId, {String? reason}) async =>
-      cosigned.add(actionId);
+  Future<void> cosignOrder(String actionId, {String? reason}) async {
+    cosigned.add(actionId);
+    cosignReasons[actionId] = reason;
+  }
 
   @override
   Future<int> releaseOrders(List<String> actionIds) async {
@@ -313,6 +320,8 @@ void main() {
     double height = 2400,
     double textScale = 1,
     ThemeData? theme,
+    Object? ordersError,
+    Object? labResultsError,
   }) async {
     Get.put<DatabaseService>(db);
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
@@ -348,6 +357,8 @@ void main() {
                   labResults: db.labResults,
                   standingChecks: db.standingChecks,
                   lastVitalsAt: db.lastVitalsAt,
+                  ordersError: ordersError,
+                  labResultsError: labResultsError,
                 ),
               ),
             ),
@@ -1599,8 +1610,12 @@ void main() {
     expect(find.text('2 of 2 selected'), findsOneWidget);
     expect(find.byKey(const Key('batch-advance-button')), findsOneWidget);
 
-    // Tap advance
+    // Tap advance: it asks first, naming each order and its step.
     await tester.tap(find.byKey(const Key('batch-advance-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('batch-confirm-item-proc1')), findsOneWidget);
+    expect(find.byKey(const Key('batch-confirm-item-bed1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('batch-confirm')));
     await tester.pumpAndSettle();
 
     // Both orders advance to their next status
@@ -1703,6 +1718,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('batch-advance-button')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('batch-confirm-item-ni1')), findsNothing);
+      await tester.tap(find.byKey(const Key('batch-confirm')));
+      await tester.pumpAndSettle();
 
       expect(db.statusUpdates, [('proc1', 'performed')]);
     });
@@ -1730,6 +1748,85 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Advance, and say yes when the batch asks.
+    Future<void> advance(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('batch-confirm')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('ask first, naming each order and the step it takes', (tester) async {
+      final db = _EncounterDb(orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await selectAll(tester);
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+
+      final item = find.byKey(const Key('batch-confirm-item-proc1'));
+      expect(find.descendant(of: item, matching: find.text('Chest drain dressing')), findsOneWidget);
+      expect(find.descendant(of: item, matching: find.text('Perform')), findsOneWidget);
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, isEmpty, reason: 'nothing runs until it is confirmed');
+
+      await advance(tester);
+      expect(db.statusUpdates, [('proc1', 'performed')]);
+    });
+
+    testWidgets('never release a held order or cosign a verbal one', (tester) async {
+      final db = _EncounterDb(orders: [
+        order('held1', 'plan1', ActionCategory.procedure, status: 'held', fields: {
+          'procedureName': 'Wound check',
+          'releaseStatus': 'requested',
+          'holdUntil': 'On arrival from theatre',
+        }),
+        lab('verbal1', 'plan1', 'FBC', extra: {
+          'orderMode': 'verbal',
+          'readBack': true,
+          'enteredBy': 'Nurse Amal',
+          'enteredById': 'n1',
+          ...seenByNursing,
+        }),
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'All');
+      await selectAll(tester);
+      expect(find.text('3 of 3 selected'), findsOneWidget);
+      expect(find.text('Perform (1)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('batch-confirm-item-held1')), findsNothing);
+      expect(find.byKey(const Key('batch-confirm-item-verbal1')), findsNothing);
+      await tester.tap(find.byKey(const Key('batch-confirm')));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, [('proc1', 'performed')]);
+      expect(db.released, isEmpty);
+      expect(db.cosigned, isEmpty);
+    });
+
+    testWidgets('never mark a timed draw drawn before it is due', (tester) async {
+      final db = _EncounterDb(orders: [
+        lab('later', 'plan1', 'FBC', extra: {
+          'drawAt': DateTime.now().add(const Duration(hours: 8)).toUtc().toIso8601String(),
+          ...seenByNursing,
+        }),
+        lab('now', 'plan1', 'U&E', extra: seenByNursing),
+      ]);
+      await pumpCentre(tester, role: 'nurse', db: db);
+      await chooseFilter(tester, 'All');
+      await selectAll(tester);
+      expect(find.text('Mark drawn (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('batch-confirm-item-later')), findsNothing);
+      expect(find.byKey(const Key('batch-confirm-item-now')), findsOneWidget);
+    });
+
     testWidgets('never sign off a critical result unseen', (tester) async {
       final db = _EncounterDb(
         orders: [resultedLab('crit'), resultedLab('norm')],
@@ -1743,8 +1840,7 @@ void main() {
 
       expect(find.text('1 critical result is reviewed on its own'), findsOneWidget);
       expect(find.text('Mark reviewed (1)'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('batch-advance-button')));
-      await tester.pumpAndSettle();
+      await advance(tester);
       expect(db.signedOff, ['norm']);
     });
 
@@ -1794,8 +1890,7 @@ void main() {
       ])..refused['proc2'] = 'Only the orderer may do this';
       await pumpCentre(tester, role: 'doctor', db: db);
       await selectAll(tester);
-      await tester.tap(find.byKey(const Key('batch-advance-button')));
-      await tester.pumpAndSettle();
+      await advance(tester);
 
       expect(db.statusUpdates, [('proc1', 'performed')]);
       final toast = AppToast.toasts.last;
@@ -1812,8 +1907,7 @@ void main() {
       ])..refused['proc1'] = 'Offline';
       await pumpCentre(tester, role: 'doctor', db: db);
       await selectAll(tester);
-      await tester.tap(find.byKey(const Key('batch-advance-button')));
-      await tester.pumpAndSettle();
+      await advance(tester);
 
       expect(AppToast.toasts.last.type, ToastType.error);
       expect(AppToast.toasts.last.title, 'No orders updated');
@@ -2389,8 +2483,10 @@ void main() {
     });
 
     testWidgets('is cosigned by the doctor, while the ward carries on with it', (tester) async {
+      // The signed-in doctor (u1) is the one named on it: no reason asked.
       final orders = [
-        lab('lab1', 'plan1', 'FBC', extra: {...givenBy('Dr Haddad'), ...seenByNursing}),
+        lab('lab1', 'plan1', 'FBC',
+            extra: {...givenBy('Dr Haddad'), 'requestedById': 'u1', ...seenByNursing}),
       ];
       final db = _EncounterDb(orders: orders);
       await pumpCentre(tester, role: 'doctor', db: db);
@@ -2400,7 +2496,9 @@ void main() {
       expect(find.descendant(of: step, matching: find.text('Cosign')), findsOneWidget);
       await tester.tap(step);
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cosign-reason-field')), findsNothing);
       expect(db.cosigned, ['lab1']);
+      expect(db.cosignReasons['lab1'], isNull);
 
       Get.reset();
       await pumpCentre(tester, role: 'nurse', db: _EncounterDb(orders: orders));
@@ -2418,6 +2516,7 @@ void main() {
           'parameter': 'Obs',
           'frequency': 'q15m',
           ...givenBy('Dr Okafor'),
+          'requestedById': 'u1',
           ...seenByNursing,
         }),
       ]);
@@ -2427,6 +2526,34 @@ void main() {
       await tester.tap(step);
       await tester.pumpAndSettle();
       expect(db.cosigned, ['mon1']);
+    });
+
+    testWidgets('cosigned by another doctor, it is cosigned only with a reason', (tester) async {
+      final db = _EncounterDb(orders: [
+        lab('lab1', 'plan1', 'FBC',
+            extra: {...givenBy('Dr Haddad'), 'requestedById': 'd1', ...seenByNursing}),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.byKey(const Key('action-step-lab1')));
+      await tester.pumpAndSettle();
+
+      bool canCosign() =>
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-cosign'))).onPressed != null;
+      expect(find.byType(AppDialog), findsOneWidget);
+      expect(canCosign(), isFalse, reason: 'not without a reason');
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(db.cosigned, isEmpty);
+
+      await tester.tap(find.byKey(const Key('action-step-lab1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('cosign-reason-field')), ' Dr Haddad off shift ');
+      await tester.pump();
+      expect(canCosign(), isTrue);
+      await tester.tap(find.byKey(const Key('confirm-cosign')));
+      await tester.pumpAndSettle();
+      expect(db.cosigned, ['lab1']);
+      expect(db.cosignReasons['lab1'], 'Dr Haddad off shift');
     });
 
     testWidgets('once cosigned, it says so, and asks nothing more', (tester) async {
@@ -2537,5 +2664,306 @@ void main() {
       'Stopped: Replaced by: Clear fluids',
     );
     expect(find.byKey(const Key('order-stopped-clear')), findsNothing);
+  });
+
+  group('a step that closes an order is asked first', () {
+    testWidgets('Perform asks, and Go back leaves it as it was', (tester) async {
+      final db = _EncounterDb(orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      await tester.tap(find.byKey(const Key('action-step-proc1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm-step-dialog')), findsOneWidget);
+      expect(find.text('"Chest drain dressing" will be marked performed. '
+          'It is recorded on the order\'s history with your name.'), findsOneWidget);
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, isEmpty);
+
+      await tester.tap(find.byKey(const Key('action-step-proc1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-step')));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, [('proc1', 'performed')]);
+    });
+
+    testWidgets('as Mark seen and Mark completed do', (tester) async {
+      final db = _EncounterDb(orders: [
+        order('cons1', 'plan1', ActionCategory.consultation,
+            status: 'requested', fields: {'specialty': 'Orthopaedics', ...seenByNursing}),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.byKey(const Key('action-step-cons1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm-step-dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm-step')));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, [('cons1', 'seen')]);
+    });
+
+    testWidgets('Schedule is not: the order stays open', (tester) async {
+      final db = _EncounterDb(orders: [
+        order('rad1', 'plan1', ActionCategory.radiology,
+            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.byKey(const Key('action-step-rad1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm-step-dialog')), findsNothing);
+      expect(db.statusUpdates, [('rad1', 'scheduled')]);
+    });
+  });
+
+  group('an imaging study is completed where its report is written', () {
+    ClinicalAction scheduled() => order('rad1', 'plan1', ActionCategory.radiology,
+        status: 'scheduled', fields: {'modality': 'X-ray', 'bodySite': 'Chest', ...seenByNursing});
+
+    testWidgets('the chart offers no Complete once it is scheduled', (tester) async {
+      for (final role in ['doctor', 'xrayTech']) {
+        final db = _EncounterDb(orders: [scheduled()]);
+        await pumpCentre(tester, role: role, db: db);
+        expect(find.byKey(const Key('action-step-rad1')), findsNothing, reason: role);
+        expect(find.text('Complete'), findsNothing, reason: role);
+        await tester.pumpWidget(const SizedBox());
+        Get.reset();
+      }
+    });
+
+    testWidgets('the radiographer writes the report from its sheet', (tester) async {
+      await pumpCentre(tester, role: 'xrayTech', db: _EncounterDb(orders: [scheduled()]));
+      await chooseFilter(tester, 'All');
+      await tester.tap(row('rad1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('imaging-report-none-rad1')), findsOneWidget);
+      expect(find.byKey(const Key('result-enter-rad1')), findsOneWidget);
+    });
+  });
+
+  group('an order not yet done is cancelled with a reason', () {
+    testWidgets('a doctor cancels a lab, and says why', (tester) async {
+      final db = _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC', extra: seenByNursing)]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      final cancel = find.byKey(const Key('action-secondary-step-lab1'));
+      expect(find.descendant(of: cancel, matching: find.text('Cancel')), findsOneWidget);
+
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      bool canConfirm() =>
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-cancel-order'))).onPressed !=
+          null;
+      expect(canConfirm(), isFalse, reason: 'not without a reason');
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(db.discontinued, isEmpty);
+
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('cancel-order-reason')), ' Ordered in error ');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-cancel-order')));
+      await tester.pumpAndSettle();
+      // Through discontinue_order, which keeps the reason on its history.
+      expect(db.discontinued, [('lab1', 'Ordered in error')]);
+      expect(db.statusUpdates, isEmpty);
+    });
+
+    testWidgets('procedures, imaging and consults too; never one already done', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          procedure('proc1', 'plan1', 'Chest drain'),
+          order('rad1', 'plan1', ActionCategory.radiology,
+              status: 'scheduled', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
+          order('cons1', 'plan1', ActionCategory.consultation,
+              status: 'requested', fields: {'specialty': 'Orthopaedics'}),
+          procedure('done', 'plan1', 'Wound wash', status: 'performed'),
+        ]),
+      );
+      await chooseFilter(tester, 'All');
+      for (final id in ['proc1', 'rad1', 'cons1']) {
+        expect(find.byKey(Key('action-secondary-step-$id')), findsOneWidget, reason: id);
+      }
+      expect(find.byKey(const Key('action-secondary-step-done')), findsNothing);
+    });
+
+    testWidgets('the ward is not offered it', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC', extra: seenByNursing)]),
+      );
+      expect(find.byKey(const Key('action-secondary-step-lab1')), findsNothing);
+    });
+
+    testWidgets('cancelled, it reads as withdrawn, with its reason', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          parseClinicalActionFromMap({
+            ...procedure('proc1', 'plan1', 'Chest drain', status: 'discontinued').toMap(),
+            'discontinueReason': 'Drain not needed',
+          }),
+        ]),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(row('proc1'), findsNothing, reason: 'withdrawn is not done');
+      await chooseFilter(tester, 'All');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('order-stopped-proc1'))).data,
+        'Stopped: Drain not needed',
+      );
+    });
+  });
+
+  group('acknowledging new orders covers only those shown', () {
+    _EncounterDb many() => _EncounterDb(orders: [
+          for (var i = 1; i <= 6; i++)
+            procedure('p$i', 'plan1', 'Procedure $i', ago: Duration(minutes: 70 - i)),
+        ]);
+
+    testWidgets('four named, four acknowledged', (tester) async {
+      final db = many();
+      await pumpCentre(tester, role: 'nurse', db: db);
+      expect(find.text('6 new orders to acknowledge'), findsOneWidget);
+      final shown = tester.widget<Text>(find.byKey(const Key('new-orders-names'))).data!.split(' · ');
+      expect(shown, hasLength(4));
+      expect(find.text('Acknowledge these 4'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('acknowledge-all-button')));
+      await tester.pumpAndSettle();
+      final acknowledged = db.acknowledged.single;
+      expect(acknowledged, hasLength(4));
+      final titles = {for (final a in db.chart.value.$2!) a.id: a.title};
+      expect([for (final id in acknowledged) titles[id]], shown,
+          reason: 'exactly the orders the banner names');
+    });
+
+    testWidgets('all of them once all are shown', (tester) async {
+      final db = many();
+      await pumpCentre(tester, role: 'nurse', db: db);
+      await tester.tap(find.byKey(const Key('new-orders-show-all')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('new-orders-names'))).data!.split(' · '),
+        hasLength(6),
+      );
+      expect(find.text('Acknowledge all'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('acknowledge-all-button')));
+      await tester.pumpAndSettle();
+      expect(db.acknowledged.single.toSet(), {'p1', 'p2', 'p3', 'p4', 'p5', 'p6'});
+    });
+  });
+
+  group('the verbal order dialog', () {
+    Future<_EncounterDb> open(WidgetTester tester) async {
+      final db = _EncounterDb(orders: const []);
+      await pumpCentre(tester, role: 'nurse', db: db);
+      Get.find<AuthController>().userCache['d1'] =
+          UserProfile(uid: 'd1', name: 'Dr Haddad', email: 'h@x.org', role: 'doctor');
+      await tester.tap(find.byKey(const Key('verbal-order-button')));
+      await tester.pumpAndSettle();
+      return db;
+    }
+
+    testWidgets('names the patient it is for, with their numbers', (tester) async {
+      await open(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('verbal-patient-name'))).data,
+        'Test Patient',
+      );
+      final ids = tester.widget<Text>(find.byKey(const Key('verbal-patient-ids'))).data!;
+      expect(ids, contains('Born 1 Jan 1990'));
+      expect(ids, contains('ID p1'));
+    });
+
+    testWidgets('a change to the order clears the read-back; Routine by default',
+        (tester) async {
+      final db = await open(tester);
+      bool canEnter() =>
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-verbal-order'))).onPressed !=
+          null;
+      bool readBack() =>
+          tester.widget<CheckboxListTile>(find.byKey(const Key('verbal-read-back'))).value!;
+
+      await tester.tap(find.byKey(const Key('verbal-doctor')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dr Haddad').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('verbal-what')), 'FBC');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('verbal-read-back')));
+      await tester.pump();
+      expect(readBack(), isTrue);
+      expect(canEnter(), isTrue);
+
+      // The doctor adds a test: what was read back no longer covers it.
+      await tester.enterText(find.byKey(const Key('verbal-what')), 'FBC, U&E');
+      await tester.pump();
+      expect(readBack(), isFalse);
+      expect(canEnter(), isFalse);
+
+      await tester.tap(find.byKey(const Key('verbal-read-back')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-verbal-order')));
+      await tester.pumpAndSettle();
+      final (order, _, _) = db.verbalOrders.single;
+      expect(order.priority, ActionPriority.routine);
+      expect(order.patientId, 'p1');
+    });
+
+    testWidgets('does not open with no patient', (tester) async {
+      Get.put<DatabaseService>(_EncounterDb());
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'n1', name: 'Nurse Amal', email: 'n@x.org', role: 'nurse');
+      await tester.pump(const Duration(milliseconds: 500));
+      bool? entered;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  entered = await enterVerbalOrderDialog(context, encounterId: 'e1', patientId: ''),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(entered, isFalse);
+      expect(AppToast.toasts.last.type, ToastType.error);
+    });
+  });
+
+  group('a stream that fails is said, not spun on', () {
+    testWidgets('orders that could not load', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(plans: null, orders: null),
+        ordersError: StateError('Offline'),
+      );
+      expect(find.byKey(const Key('orders-load-error')), findsOneWidget);
+      expect(find.byType(AppErrorState), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Orders could not be loaded'), findsOneWidget);
+    });
+
+    testWidgets('lab results that could not load: the orders, under a warning', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [resultedLab('lab1')]),
+        labResultsError: StateError('Offline'),
+      );
+      expect(find.byKey(const Key('orders-partial-error')), findsOneWidget);
+      expect(find.text('Lab results could not be loaded'), findsOneWidget);
+      expect(row('lab1'), findsOneWidget);
+    });
   });
 }
