@@ -26,6 +26,8 @@ class AdministerMedicationDialog extends StatefulWidget {
     String? witnessId,
     String? witnessAttestationId,
     String? injectionSite,
+    String? prnReason,
+    String? preDoseAssessment,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -93,6 +95,15 @@ class _AdministerMedicationDialogState
 
   /// Why the route given is not the one ordered; asked only then.
   final _routeReasonController = TextEditingController();
+
+  /// A PRN dose: what it is for, and how the patient is before it, so its
+  /// effect can be judged when it is reassessed.
+  final _prnReasonController = TextEditingController();
+  final _preDoseController = TextEditingController();
+  bool get _isPrnDose =>
+      _adminMode == AdminMode.given &&
+      (widget.order.scheduleType == MedicationScheduleType.prn ||
+          widget.order.schedule.kind == ScheduleKind.prn);
 
   /// Where an IM or SC dose went; asked only for an injection.
   String? _injectionSite;
@@ -207,6 +218,8 @@ class _AdministerMedicationDialogState
     _doseGivenController.dispose();
     _routeUsedController.dispose();
     _routeReasonController.dispose();
+    _prnReasonController.dispose();
+    _preDoseController.dispose();
     _reasonNotGivenController.dispose();
     _delayReasonController.dispose();
     _partialDoseReasonController.dispose();
@@ -933,6 +946,46 @@ class _AdministerMedicationDialogState
                     ),
                   ),
 
+                  // A PRN dose: what for, and how the patient is before it.
+                  if (_isPrnDose) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    if ((widget.order.schedule.prnIndication ?? '').trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                        child: Text(
+                          'Prescribed for: ${widget.order.schedule.prnIndication!.trim()}',
+                          style: context.text.helper,
+                        ),
+                      ),
+                    TextFormField(
+                      key: const Key('administer-prn-reason'),
+                      controller: _prnReasonController,
+                      decoration: const InputDecoration(
+                        labelText: 'Given for *',
+                        hintText: 'e.g. Pain in the wound; nausea',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      validator: (v) => _isPrnDose && (v == null || v.trim().isEmpty)
+                          ? 'Say what this dose is for'
+                          : null,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    TextFormField(
+                      key: const Key('administer-pre-dose'),
+                      controller: _preDoseController,
+                      decoration: const InputDecoration(
+                        labelText: 'Before the dose *',
+                        hintText: 'e.g. Pain 8/10; vomiting twice',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      validator: (v) => _isPrnDose && (v == null || v.trim().isEmpty)
+                          ? 'Say how the patient is before it, to judge its effect'
+                          : null,
+                    ),
+                  ],
+
                   // An injection says where it went: rotation, and the site
                   // to look at when a reaction follows.
                   if (_isInjection) ...[
@@ -1467,6 +1520,8 @@ class _AdministerMedicationDialogState
                                     witnessId: _witness?.witnessId,
                                     witnessAttestationId: _witness?.id,
                                     injectionSite: _isInjection ? _injectionSite : null,
+                                    prnReason: _isPrnDose ? _prnReasonController.text.trim() : null,
+                                    preDoseAssessment: _isPrnDose ? _preDoseController.text.trim() : null,
                                     actualTime: _actualTime,
                                     reasonNotGiven: finalReasonNotGiven,
                                     notes: notesList.isNotEmpty

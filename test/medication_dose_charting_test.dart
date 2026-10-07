@@ -54,6 +54,9 @@ void main() {
           bool overridePrn = false,
           String? prnReason}) =>
       ctrl.recordAdministration(
+        // A PRN dose says what it is for and how the patient is before it.
+        prnReason: 'Pain',
+        preDoseAssessment: 'Pain 8/10',
         medicationOrderId: orderId,
         patientId: 'someone_else',
         encounterId: 'another_encounter',
@@ -159,5 +162,32 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(ctrl.orderActions['hist_a']!.single.actionType, MedicationOrderActionType.hold);
     expect(ctrl.orderActions['hist_b']!.single.actionType, MedicationOrderActionType.stop);
+  });
+
+  test('a PRN dose asks why and how before, and is reassessed once', () async {
+    final prn = order('prn_re',
+        schedule: const MedicationSchedule(kind: ScheduleKind.prn, minIntervalMinutes: 60),
+        course: const MedicationCourse(kind: CourseKind.untilDiscontinued));
+    await db.createMedicationOrder(prn);
+    ctrl.orders.assignAll([prn]);
+    await expectLater(
+      ctrl.recordAdministration(
+        medicationOrderId: 'prn_re',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+        doseGiven: '5',
+        routeUsed: 'IV',
+        status: AdministrationStatus.given,
+      ),
+      throwsA(isA<DoseChartingRefused>().having((e) => e.kind, 'kind', 'prn_assessment_required')),
+    );
+    final id = await give('prn_re');
+    var mar = (await db.getMedicationAdministrationsForEncounterStream('enc_1').first).firstWhere((m) => m.id == id);
+    expect(mar.awaitsReassessment, isTrue);
+    expect(mar.reassessDueAt!.difference(mar.administeredTime!), const Duration(minutes: 30), reason: 'IV');
+    await ctrl.recordPrnReassessment(id, 'Effective — Pain 3/10');
+    mar = (await db.getMedicationAdministrationsForEncounterStream('enc_1').first).firstWhere((m) => m.id == id);
+    expect(mar.awaitsReassessment, isFalse);
+    await expectLater(ctrl.recordPrnReassessment(id, 'again'), throwsA(isA<StateError>()));
   });
 }

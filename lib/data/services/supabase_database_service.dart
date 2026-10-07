@@ -6646,6 +6646,8 @@ class SupabaseDatabaseService implements DatabaseService {
       'notes': record.notes,
       'witnessAttestationId': record.witnessAttestationId,
       'injectionSite': record.lineSite,
+      'prnReason': record.prnReason,
+      'preDoseAssessment': record.preDoseAssessment,
       'eventType': record.eventType,
       'volumeMl': record.volumeMl,
       'lotNumber': record.lotNumber,
@@ -6748,6 +6750,18 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_to_status': to.name,
         'p_reason': reason,
         'p_dose_given': doseGiven,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> recordPrnReassessment(String adminId, String reassessment) async {
+    try {
+      await _db.rpc('record_prn_reassessment', params: {
+        'p_administration_id': adminId,
+        'p_reassessment': reassessment,
       });
     } on PostgrestException catch (e) {
       throw StateError(e.message);

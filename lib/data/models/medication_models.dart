@@ -1760,6 +1760,19 @@ class MedicationAdministrationRecord {
   /// (record_transfusion_event): a typed number is not enough.
   final String? bloodUnitId;
   final String? lineSite;
+
+  /// A PRN dose: what it was given for, how the patient was before it, when
+  /// its effect is to be looked at, and what was found
+  /// (record_prn_reassessment, 20261219200002). Read, never written back.
+  final String? prnReason;
+  final String? preDoseAssessment;
+  final DateTime? reassessDueAt;
+  final DateTime? reassessedAt;
+  final String? reassessment;
+  final String? reassessedByName;
+
+  /// A PRN dose whose effect nobody has looked at yet.
+  bool get awaitsReassessment => reassessDueAt != null && reassessedAt == null;
   final String? device;
 
   // Audit trail for corrections
@@ -1795,6 +1808,12 @@ class MedicationAdministrationRecord {
     this.bloodUnitNumber,
     this.bloodUnitId,
     this.lineSite,
+    this.prnReason,
+    this.preDoseAssessment,
+    this.reassessDueAt,
+    this.reassessedAt,
+    this.reassessment,
+    this.reassessedByName,
     this.device,
     this.isAmended = false,
     this.amendedById,
@@ -1832,6 +1851,12 @@ class MedicationAdministrationRecord {
       'bloodUnitId': bloodUnitId,
       'lineSite': lineSite,
       'device': device,
+      if (prnReason != null) 'prnReason': prnReason,
+      if (preDoseAssessment != null) 'preDoseAssessment': preDoseAssessment,
+      if (reassessDueAt != null) 'reassessDueAt': AppDateTimeUtils.toUtcIso(reassessDueAt),
+      if (reassessedAt != null) 'reassessedAt': AppDateTimeUtils.toUtcIso(reassessedAt),
+      if (reassessment != null) 'reassessment': reassessment,
+      if (reassessedByName != null) 'reassessedByName': reassessedByName,
       'isAmended': isAmended,
       'amendedById': amendedById,
       'amendmentReason': amendmentReason,
@@ -1866,6 +1891,12 @@ class MedicationAdministrationRecord {
       bloodUnitNumber: map['bloodUnitNumber']?.toString(),
       bloodUnitId: map['bloodUnitId']?.toString(),
       lineSite: map['lineSite']?.toString(),
+      prnReason: map['prnReason']?.toString(),
+      preDoseAssessment: map['preDoseAssessment']?.toString(),
+      reassessDueAt: AppDateTimeUtils.parseToLocal(map['reassessDueAt']),
+      reassessedAt: AppDateTimeUtils.parseToLocal(map['reassessedAt']),
+      reassessment: map['reassessment']?.toString(),
+      reassessedByName: map['reassessedByName']?.toString(),
       device: map['device']?.toString(),
       isAmended: map['isAmended'] ?? false,
       amendedById: map['amendedById'],
@@ -1923,6 +1954,12 @@ class MedicationAdministrationRecord {
       bloodUnitId: bloodUnitId,
       lineSite: lineSite,
       device: device,
+      prnReason: prnReason,
+      preDoseAssessment: preDoseAssessment,
+      reassessDueAt: reassessDueAt,
+      reassessedAt: reassessedAt,
+      reassessment: reassessment,
+      reassessedByName: reassessedByName,
       isAmended: isAmended ?? this.isAmended,
       amendedById: amendedById ?? this.amendedById,
       amendmentReason: amendmentReason ?? this.amendmentReason,

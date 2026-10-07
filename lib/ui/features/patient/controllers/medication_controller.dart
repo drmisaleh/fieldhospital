@@ -681,6 +681,8 @@ class MedicationController extends GetxController {
     String? administeredDoseUnit,
     required String routeUsed,
     String? injectionSite,
+    String? prnReason,
+    String? preDoseAssessment,
     required AdministrationStatus status,
     String? reasonNotGiven,
     String? notes,
@@ -720,7 +722,7 @@ class MedicationController extends GetxController {
     final holdReason = (overrideHoldReason != null && overrideHoldReason.trim().isNotEmpty)
         ? overrideHoldReason.trim()
         : (overrideHold ? overrideReason?.trim() : null);
-    final prnReason = (prnOverrideReason != null && prnOverrideReason.trim().isNotEmpty)
+    final prnOverride = (prnOverrideReason != null && prnOverrideReason.trim().isNotEmpty)
         ? prnOverrideReason.trim()
         : (overridePrnLimit && !overrideHold ? overrideReason?.trim() : null);
     String? allergyReason;
@@ -793,7 +795,7 @@ class MedicationController extends GetxController {
         if (!overridePrnLimit) {
           throw PrnLimitExceededException(avail.reason ?? 'PRN safety limit exceeded.');
         }
-        if (prnReason == null || prnReason.isEmpty) {
+        if (prnOverride == null || prnOverride.isEmpty) {
           throw ArgumentError('overrideReason is required when overridePrnLimit is true.');
         }
       }
@@ -866,6 +868,8 @@ class MedicationController extends GetxController {
       volumeMl: volumeMl,
       lotNumber: lotNumber != null && lotNumber.trim().isNotEmpty ? lotNumber.trim() : null,
       lineSite: injectionSite != null && injectionSite.trim().isNotEmpty ? injectionSite.trim() : null,
+      prnReason: prnReason?.trim().isEmpty ?? true ? null : prnReason!.trim(),
+      preDoseAssessment: preDoseAssessment?.trim().isEmpty ?? true ? null : preDoseAssessment!.trim(),
     );
 
     final String adminId;
@@ -874,7 +878,7 @@ class MedicationController extends GetxController {
         record,
         overrides: MedicationDoseOverrides(
           holdReason: holdReason,
-          prnReason: prnReason,
+          prnReason: prnOverride,
           allergyAcknowledged: allergyAcknowledged,
           allergyReason: allergyReason,
         ),
@@ -973,6 +977,11 @@ class MedicationController extends GetxController {
   }
 
   /// Nursing Action: Amend finalized administration record with audited trail.
+  /// How the patient is after a PRN dose; recorded once.
+  Future<void> recordPrnReassessment(String adminId, String reassessment) async {
+    await _db.recordPrnReassessment(adminId, reassessment);
+  }
+
   /// The database corrects the record, its slot and the fluid balance, and
   /// keeps the correction; who amended it is the session's.
   Future<void> amendAdministration({

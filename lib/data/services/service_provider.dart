@@ -2098,6 +2098,10 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<List<DoseAmendment>> getDoseAmendments(String adminId) => _sp.db.getDoseAmendments(adminId);
 
   @override
+  Future<void> recordPrnReassessment(String adminId, String reassessment) =>
+      _sp.db.recordPrnReassessment(adminId, reassessment);
+
+  @override
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog) =>
       _sp.db.logMedicationOrderAction(actionLog);
 

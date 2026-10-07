@@ -1575,6 +1575,10 @@ abstract class DatabaseService {
 
   /// The corrections of [adminId], oldest first.
   Future<List<DoseAmendment>> getDoseAmendments(String adminId);
+
+  /// How the patient is after PRN dose [adminId] (record_prn_reassessment):
+  /// once, by whoever may give medication.
+  Future<void> recordPrnReassessment(String adminId, String reassessment);
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog);
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
     String medicationOrderId,
@@ -11016,6 +11020,16 @@ class MockDatabaseService implements DatabaseService {
         );
       }
     }
+    final isPrn = order.schedule.kind == ScheduleKind.prn;
+    if (counts &&
+        record.eventType == null &&
+        isPrn &&
+        ((record.prnReason ?? '').trim().isEmpty || (record.preDoseAssessment ?? '').trim().isEmpty)) {
+      throw const DoseChartingRefused(
+        'A PRN dose is charted with what it is for and how the patient is before it.',
+        kind: 'prn_assessment_required',
+      );
+    }
     if (counts &&
         record.eventType == null &&
         InjectionSites.isInjection(record.routeUsed ?? order.route) &&
@@ -11033,7 +11047,13 @@ class MockDatabaseService implements DatabaseService {
             : 'ALLERGY OVERRIDDEN: ${overrides.allergyReason!.trim()}',
       if ((record.notes ?? '').trim().isNotEmpty) record.notes!.trim(),
     ];
-    final id = _insertAdministration(record.copyWith(
+    final prnDue = counts && record.eventType == null && isPrn
+        ? at.add(Duration(minutes: (record.routeUsed ?? order.route).toUpperCase().startsWith('IV') ? 30 : 60))
+        : null;
+    final id = _insertAdministration(MedicationAdministrationRecord.fromMap({
+      ...record.toMap(),
+      if (prnDue != null) 'reassessDueAt': prnDue.toUtc().toIso8601String(),
+    }, docId: record.id).copyWith(
       patientId: order.patientId,
       encounterId: order.encounterId,
       medicationName: order.medicationName,
@@ -11263,6 +11283,25 @@ class MockDatabaseService implements DatabaseService {
         },
       );
     }
+  }
+
+  @override
+  Future<void> recordPrnReassessment(String adminId, String reassessment) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    final text = reassessment.trim();
+    if (text.isEmpty) throw StateError('Say how the patient is after the dose.');
+    final i = _medicationAdministrations.indexWhere((m) => m.id == adminId);
+    if (i == -1) throw StateError('That dose record no longer exists.');
+    final m = _medicationAdministrations[i];
+    if (m.reassessDueAt == null) throw StateError('That dose is not one that is reassessed.');
+    if (m.reassessedAt != null) throw StateError('That dose has been reassessed already.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    _medicationAdministrations[i] = MedicationAdministrationRecord.fromMap({
+      ...m.toMap(),
+      'reassessedAt': DateTime.now().toUtc().toIso8601String(),
+      'reassessment': text,
+      'reassessedByName': user?.name,
+    }, docId: m.id);
   }
 
   @override

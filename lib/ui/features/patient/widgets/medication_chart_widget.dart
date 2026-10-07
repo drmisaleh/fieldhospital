@@ -446,6 +446,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
               witnessId,
               witnessAttestationId,
               injectionSite,
+              prnReason,
+              preDoseAssessment,
               actualTime,
               reasonNotGiven,
               notes,
@@ -461,6 +463,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
               witnessId: witnessId,
               witnessAttestationId: witnessAttestationId,
               injectionSite: injectionSite,
+              prnReason: prnReason,
+              preDoseAssessment: preDoseAssessment,
               actualTime: actualTime,
               reasonNotGiven: reasonNotGiven,
               notes: notes,
@@ -488,6 +492,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     String? witnessId,
     String? witnessAttestationId,
     String? injectionSite,
+    String? prnReason,
+    String? preDoseAssessment,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -510,6 +516,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         witnessId: witnessId,
         witnessAttestationId: witnessAttestationId,
         injectionSite: injectionSite,
+        prnReason: prnReason,
+        preDoseAssessment: preDoseAssessment,
         doseGiven: doseGiven,
         administeredDoseUnit: order.unit,
         routeUsed: routeUsed,
@@ -554,6 +562,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         witnessId: witnessId,
         witnessAttestationId: witnessAttestationId,
         injectionSite: injectionSite,
+        prnReason: prnReason,
+        preDoseAssessment: preDoseAssessment,
         actualTime: actualTime,
         reasonNotGiven: reasonNotGiven,
         notes: notes,
@@ -595,6 +605,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         witnessId: witnessId,
         witnessAttestationId: witnessAttestationId,
         injectionSite: injectionSite,
+        prnReason: prnReason,
+        preDoseAssessment: preDoseAssessment,
         actualTime: actualTime,
         reasonNotGiven: reasonNotGiven,
         notes: notes,
@@ -910,7 +922,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   }
 
   Map<MarFilter, int> _filterCounts(MedicationChartProjection proj) => {
-    MarFilter.due: proj.dueNowSlots.length + _pendingStatOrders(proj).length,
+    MarFilter.due: proj.dueNowSlots.length +
+        _pendingStatOrders(proj).length +
+        _reassessmentsDue().where((m) => !m.reassessDueAt!.isAfter(DateTime.now())).length,
     MarFilter.prn: proj.prnOrders.length,
     MarFilter.infusions: _infusionOrders(proj).length,
     MarFilter.held: proj.activeOrders
@@ -1104,8 +1118,89 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     });
   }
 
+  /// PRN doses whose effect is still to be looked at, soonest first.
+  List<MedicationAdministrationRecord> _reassessmentsDue() =>
+      _medController.administrations.where((m) => m.awaitsReassessment).toList()
+        ..sort((a, b) => a.reassessDueAt!.compareTo(b.reassessDueAt!));
+
+  /// "Did it work?": each PRN dose given, until someone has looked. A PRN
+  /// is given as needed so that its effect is judged; nothing used to ask.
+  List<Widget> _reassessmentSection() {
+    final due = _reassessmentsDue();
+    if (due.isEmpty) return const [];
+    final colors = context.colors;
+    final now = DateTime.now();
+    return [
+      _sectionTitle('PRN reassessment', due.length),
+      for (final m in due)
+        Padding(
+          key: ValueKey('mar-reassess-${m.id}'),
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: AppInset(
+            child: Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${m.medicationName ?? 'PRN'} ${m.doseGiven ?? ''} ${m.administeredDoseUnit ?? ''}'.trim(),
+                      style: context.text.cardTitle,
+                    ),
+                    Text(
+                      'Given ${DateFormat('HH:mm').format(m.administeredTime ?? m.createdAt)}'
+                      '${m.prnReason == null ? '' : ' for ${m.prnReason}'}'
+                      '${m.preDoseAssessment == null ? '' : ' · before: ${m.preDoseAssessment}'}',
+                      style: context.text.bodySmall,
+                    ),
+                    Text(
+                      m.reassessDueAt!.isAfter(now)
+                          ? 'Reassess at ${DateFormat('HH:mm').format(m.reassessDueAt!)}'
+                          : 'Reassessment due since ${DateFormat('HH:mm').format(m.reassessDueAt!)}',
+                      style: context.text.bodySmall.copyWith(
+                        color: m.reassessDueAt!.isAfter(now) ? colors.textMuted : colors.dangerStrong,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                if (widget.canAdminister)
+                  FilledButton.tonal(
+                    key: ValueKey('mar-reassess-open-${m.id}'),
+                    onPressed: () => _openReassessment(m),
+                    child: const Text('Reassess'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      const SizedBox(height: AppSpacing.lg),
+    ];
+  }
+
+  Future<void> _openReassessment(MedicationAdministrationRecord m) async {
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _PrnReassessDialog(record: m, controller: _medController),
+    );
+    if (done == true && mounted) {
+      AppToast.snackbar(
+        'Reassessed',
+        '${m.medicationName ?? 'PRN'}: the effect is on the record.',
+        backgroundColor: context.colors.successStrong,
+        colorText: Colors.white,
+      );
+    }
+  }
+
   /// What a nurse works from: the doses due now and in the next six hours.
   List<Widget> _dueSections(MedicationChartProjection proj) => [
+    ..._reassessmentSection(),
     _sectionTitle('Due now', proj.dueNowSlots.length),
     _buildActionSlotsList(proj.dueNowSlots, 'Nothing is due now.'),
     const SizedBox(height: AppSpacing.lg),
@@ -5201,6 +5296,112 @@ class _StatWaitingState extends State<_StatWaiting> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// How the patient is after a PRN dose: its effect, and the score or sign
+/// it was judged by (record_prn_reassessment). Recorded once.
+class _PrnReassessDialog extends StatefulWidget {
+  final MedicationAdministrationRecord record;
+  final MedicationController controller;
+
+  const _PrnReassessDialog({required this.record, required this.controller});
+
+  @override
+  State<_PrnReassessDialog> createState() => _PrnReassessDialogState();
+}
+
+class _PrnReassessDialogState extends State<_PrnReassessDialog> {
+  static const _effects = ['Effective', 'Partly effective', 'Not effective', 'Adverse effect'];
+  String? _effect;
+  final _after = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _after.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_effect == null) {
+      setState(() => _error = 'Choose how well it worked.');
+      return;
+    }
+    if (_after.text.trim().isEmpty) {
+      setState(() => _error = 'Say how the patient is now, e.g. Pain 3/10.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.recordPrnReassessment(widget.record.id, '$_effect — ${_after.text.trim()}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is StateError ? e.message : '$e';
+      });
+      return;
+    }
+    if (mounted) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.record;
+    return AppDialog(
+      key: const Key('prn-reassess-dialog'),
+      title: 'Reassess ${r.medicationName ?? 'PRN dose'}',
+      subtitle: 'Given ${DateFormat('HH:mm').format(r.administeredTime ?? r.createdAt)}'
+          '${r.preDoseAssessment == null ? '' : ' · before: ${r.preDoseAssessment}'}',
+      icon: LucideIcons.stethoscope,
+      maxWidth: AppDimensions.dialogMedium,
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('prn-reassess-save'),
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Saving…' : 'Record'),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final e in _effects)
+                ChoiceChip(
+                  key: ValueKey('prn-effect-$e'),
+                  label: Text(e),
+                  selected: _effect == e,
+                  onSelected: (_) => setState(() => _effect = e),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const Key('prn-reassess-after'),
+            controller: _after,
+            decoration: const InputDecoration(
+              labelText: 'Now *',
+              hintText: 'e.g. Pain 3/10; settled, sleeping',
+              isDense: true,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_error!, style: context.text.bodySmall.copyWith(color: context.colors.danger)),
+          ],
+        ],
+      ),
     );
   }
 }
