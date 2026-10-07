@@ -162,6 +162,7 @@ void main() {
                 administeredById,
                 witness,
                 witnessId,
+                witnessAttestationId,
                 lineSite,
                 pumpChannel,
                 rationale,

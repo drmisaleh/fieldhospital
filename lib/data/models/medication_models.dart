@@ -1728,6 +1728,10 @@ class MedicationAdministrationRecord {
   final DateTime? scheduledTime;
   final DateTime? administeredTime;
   final String? administeredById;
+  /// The witness's badge-and-PIN check, sent with the dose for the database
+  /// to take the witness from (attest_witness). Not stored: the record's
+  /// [witnessId] is what the database read from it.
+  final String? witnessAttestationId;
   final String? witnessId;
   final String? doseGiven;
   final String? administeredDoseUnit;
@@ -1768,6 +1772,7 @@ class MedicationAdministrationRecord {
     this.administeredTime,
     this.administeredById,
     this.witnessId,
+    this.witnessAttestationId,
     this.doseGiven,
     this.administeredDoseUnit,
     this.routeUsed,
@@ -1802,6 +1807,8 @@ class MedicationAdministrationRecord {
       'administeredTime': AppDateTimeUtils.toUtcIso(administeredTime),
       'administeredById': administeredById,
       'witnessId': witnessId,
+      // Sent, never stored: the database consumes it.
+      if (witnessAttestationId != null) 'witnessAttestationId': witnessAttestationId,
       'doseGiven': doseGiven,
       'administeredDoseUnit': administeredDoseUnit,
       'routeUsed': routeUsed,
@@ -1868,6 +1875,7 @@ class MedicationAdministrationRecord {
     String? encounterId,
     DateTime? scheduledTime,
     String? administeredById,
+    String? witnessId,
     DateTime? administeredTime,
     AdministrationStatus? status,
     DateTime? createdAt,
@@ -1890,7 +1898,8 @@ class MedicationAdministrationRecord {
       scheduledTime: scheduledTime ?? this.scheduledTime,
       administeredTime: administeredTime ?? this.administeredTime,
       administeredById: administeredById ?? this.administeredById,
-      witnessId: witnessId,
+      witnessId: witnessId ?? this.witnessId,
+      witnessAttestationId: witnessAttestationId,
       doseGiven: doseGiven,
       administeredDoseUnit: administeredDoseUnit,
       routeUsed: routeUsed,

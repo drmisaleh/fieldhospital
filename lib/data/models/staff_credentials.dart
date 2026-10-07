@@ -395,3 +395,82 @@ class IssuedBadge {
         userId: map['userId'] as String,
       );
 }
+
+/// A second person's badge-and-PIN check on this device, without signing
+/// them in (attest_witness, 20261217200000). Good once, for one order and
+/// the nurse who asked, for ten minutes; the database takes the witness
+/// from it and from nowhere else.
+class WitnessAttestation {
+  final String id;
+  final String witnessId;
+  final String name;
+  final String? roleName;
+  final String? badgeNo;
+  final DateTime? expiresAt;
+
+  const WitnessAttestation({
+    required this.id,
+    required this.witnessId,
+    required this.name,
+    this.roleName,
+    this.badgeNo,
+    this.expiresAt,
+  });
+
+  /// "Hana Saleh · Nurse".
+  String get display => roleName == null || roleName!.isEmpty ? name : '$name · $roleName';
+
+  factory WitnessAttestation.fromMap(Map<String, dynamic> map) => WitnessAttestation(
+        id: map['attestationId'] as String,
+        witnessId: map['witnessId'] as String,
+        name: (map['name'] as String?) ?? 'Staff member',
+        roleName: map['roleName'] as String?,
+        badgeNo: map['badgeNo'] as String?,
+        expiresAt: AppDateTimeUtils.parseToLocal(map['expiresAt']),
+      );
+}
+
+/// What attest_witness answered: an attestation, or why there is none.
+class WitnessCheckResult {
+  final String status;
+  final WitnessAttestation? attestation;
+  final int? attemptsLeft;
+  final DateTime? lockedUntil;
+  final String? name;
+
+  const WitnessCheckResult(this.status, {this.attestation, this.attemptsLeft, this.lockedUntil, this.name});
+
+  bool get ok => status == 'ok' && attestation != null;
+
+  factory WitnessCheckResult.fromMap(Map<String, dynamic> map) {
+    final status = (map['status'] as String?) ?? 'error';
+    return WitnessCheckResult(
+      status,
+      attestation: status == 'ok' ? WitnessAttestation.fromMap(map) : null,
+      attemptsLeft: (map['attemptsLeft'] as num?)?.toInt(),
+      lockedUntil: AppDateTimeUtils.parseToLocal(map['lockedUntil']),
+      name: map['name'] as String?,
+    );
+  }
+
+  /// In words, for the person at the bedside.
+  String get message => switch (status) {
+        'ok' => 'Witnessed by ${attestation!.display}.',
+        'badge_unknown' => 'That badge is not recognised.',
+        'badge_revoked' => 'That badge has been revoked. Ask them for their new one.',
+        'account_disabled' => 'That account is disabled.',
+        'rate_limited' => 'Too many attempts. Wait a minute and try again.',
+        'pin_not_set' => 'They have not set a badge PIN yet; they set it on their own profile.',
+        'locked' => lockedUntil == null
+            ? 'Their PIN is locked.'
+            : 'Their PIN is locked until ${lockedUntil!.hour.toString().padLeft(2, '0')}:'
+                '${lockedUntil!.minute.toString().padLeft(2, '0')}.',
+        'pin_incorrect' => attemptsLeft == null
+            ? 'That PIN is not right.'
+            : 'That PIN is not right - $attemptsLeft '
+                '${attemptsLeft == 1 ? 'attempt' : 'attempts'} left before it locks.',
+        'same_person' => 'That is your own badge. The witness must be someone else.',
+        'not_permitted' => '${name ?? 'They'} may not give medication, so cannot witness it.',
+        _ => 'The witness could not be checked.',
+      };
+}

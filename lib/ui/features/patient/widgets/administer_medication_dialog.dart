@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+
+import 'witness_badge_check.dart';
+import '../../../../data/models/staff_credentials.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
-import '../../../../data/models/pharmacy_stock.dart';
-import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
@@ -21,6 +22,7 @@ class AdministerMedicationDialog extends StatefulWidget {
     String? administeredBy,
     String? administeredById,
     String? witnessId,
+    String? witnessAttestationId,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -94,11 +96,10 @@ class _AdministerMedicationDialogState
   final _notesController = TextEditingController();
   final _holdOverrideReasonController = TextEditingController();
   String? _administeredById;
-  String? _selectedWitnessId;
 
-  /// Who may witness: the active staff other than whoever is giving the
-  /// dose, as the database itself judges it. Null until they have loaded.
-  List<StaffRef>? _witnessCandidates;
+  /// The second person's badge-and-PIN check, once made (attest_witness).
+  WitnessAttestation? _witness;
+  bool _witnessMissing = false;
 
   late AdminMode _adminMode;
   NotGivenReasonCategory? _selectedNotGivenCategory;
@@ -133,29 +134,6 @@ class _AdministerMedicationDialogState
         ? Get.find<AuthController>().user.value
         : null;
     _administeredById = currentUser?.uid;
-    _loadWitnessCandidates();
-  }
-
-  /// A controlled drug's every movement needs a witness: someone else, on
-  /// the active staff (pharmacy_check_witness, 20260912300000). The
-  /// database decides who that can be; the signed-in users it already
-  /// knows about stand in when they cannot be reached.
-  Future<void> _loadWitnessCandidates() async {
-    List<StaffRef> candidates;
-    try {
-      candidates = await Get.find<DatabaseService>().getWitnessCandidates();
-    } catch (_) {
-      final authCtrl =
-          Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-      candidates = [
-        for (final u in authCtrl?.userCache.values ?? const <UserProfile>[])
-          StaffRef(id: u.uid, name: u.name, role: u.role.displayName),
-      ];
-    }
-    final me = _administeredById;
-    candidates = candidates.where((c) => c.id != me).toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    if (mounted) setState(() => _witnessCandidates = candidates);
   }
 
   /// The formulary product this order is for, when it names one.
@@ -1065,11 +1043,8 @@ class _AdministerMedicationDialogState
 
                 const SizedBox(height: 14),
 
-                // Actual Administration / Event Time & Witness Dropdown
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
+                // Actual Administration / Event Time
+                InkWell(
                         onTap: () async {
                           final time = await showTimePicker(
                             context: context,
@@ -1099,74 +1074,30 @@ class _AdministerMedicationDialogState
                           child: Text(_formatTime(_actualTime)),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Builder(
-                        builder: (context) {
-                          final candidates =
-                              _witnessCandidates ?? const <StaffRef>[];
-                          final required = _needsWitness;
 
-                          return DropdownButtonFormField<String?>(
-                            key: const Key('administer-witness'),
-                            initialValue: _selectedWitnessId,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: required
-                                  ? 'Witness / Co-Signer *'
-                                  : 'Witness / Co-Signer',
-                              helperText: required
-                                  ? 'A controlled drug needs a witness.'
-                                  : null,
-                              helperMaxLines: 2,
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(
-                                LucideIcons.shieldCheck,
-                                size: 18,
-                                color: Color(0xFF059669),
-                              ),
-                              isDense: true,
-                            ),
-                            items: [
-                              if (!required)
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text(
-                                    'None / Optional',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ...candidates.map(
-                                (c) => DropdownMenuItem<String?>(
-                                  value: c.id,
-                                  child: Text(
-                                    c.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            validator: (value) {
-                              if (!required) return null;
-                              if (candidates.isEmpty) {
-                                return 'Nobody else is on the active staff to witness this.';
-                              }
-                              return value == null
-                                  ? 'Choose who witnessed this dose.'
-                                  : null;
-                            },
-                            onChanged: (val) {
-                              setState(() {
-                                _selectedWitnessId = val;
-                              });
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 14),
+
+                // The witness: their badge and PIN, here, with nobody
+                // signed out. A controlled drug cannot be charted without.
+                WitnessBadgeCheck(
+                  key: const Key('administer-witness'),
+                  orderId: widget.order.id,
+                  required: _needsWitness,
+                  label: _needsWitness ? 'Witness (controlled drug)' : 'Witness (optional)',
+                  onChanged: (w) => setState(() {
+                    _witness = w;
+                    if (w != null) _witnessMissing = false;
+                  }),
                 ),
+                if (_witnessMissing && _needsWitness)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text(
+                      'A controlled drug needs a witness: ask them to scan their badge and enter their PIN.',
+                      key: const Key('administer-witness-missing'),
+                      style: context.text.bodySmall.copyWith(color: context.colors.danger),
+                    ),
+                  ),
 
                 const SizedBox(height: 14),
 
@@ -1234,6 +1165,10 @@ class _AdministerMedicationDialogState
                             : 'Finalize Not Given',
                       ),
                       onPressed: () {
+                        if (_needsWitness && _witness == null) {
+                          setState(() => _witnessMissing = true);
+                          return;
+                        }
                         if (_formKey.currentState!.validate()) {
                           final authCtrl = Get.isRegistered<AuthController>()
                               ? Get.find<AuthController>()
@@ -1296,7 +1231,8 @@ class _AdministerMedicationDialogState
                                 ? _routeUsedController.text.trim()
                                 : widget.order.route,
                             administeredById: effectiveAdministeredById,
-                            witnessId: _selectedWitnessId,
+                            witnessId: _witness?.witnessId,
+                            witnessAttestationId: _witness?.id,
                             actualTime: _actualTime,
                             reasonNotGiven: finalReasonNotGiven,
                             notes: notesList.isNotEmpty

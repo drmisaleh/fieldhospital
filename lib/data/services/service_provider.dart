@@ -2013,6 +2013,25 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<bool> completeMedicationCourse(String orderId) => _sp.db.completeMedicationCourse(orderId);
 
   @override
+  Future<WitnessCheckResult> attestWitness({
+    required String orderId,
+    required String purpose,
+    required BadgeCredential credential,
+    required String pin,
+    String deviceId = '',
+  }) =>
+      _sp.db.attestWitness(orderId: orderId, purpose: purpose, credential: credential, pin: pin, deviceId: deviceId);
+
+  @override
+  Future<String> prescribeMedicationOrder(
+    MedicationOrder order, {
+    required String planId,
+    List<DoseOccurrence> occurrences = const [],
+    String? reason,
+  }) =>
+      _sp.db.prescribeMedicationOrder(order, planId: planId, occurrences: occurrences, reason: reason);
+
+  @override
   Future<String> modifyMedicationOrder({
     required String originalOrderId,
     required MedicationOrder newOrder,

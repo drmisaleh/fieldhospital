@@ -24,6 +24,7 @@ import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_plan_template.dart';
 import '../models/clinical_action_models.dart';
+import '../models/staff_credentials.dart';
 import '../models/clinical_action_step.dart';
 import '../models/staged_medication_change.dart';
 import '../models/surgical_dossier_models.dart';
@@ -1482,6 +1483,29 @@ abstract class DatabaseService {
     MedicationOrderStatus to, {
     String? reason,
     String? planId,
+  });
+
+  /// A second person's badge and PIN, checked on this device without
+  /// signing them in (attest_witness): an attestation for [orderId] and
+  /// [purpose] ('medication' or 'transfusion'), good once for ten minutes,
+  /// or why there is none. A wrong PIN counts toward their lockout, as at
+  /// a badge sign-in.
+  Future<WitnessCheckResult> attestWitness({
+    required String orderId,
+    required String purpose,
+    required BadgeCredential credential,
+    required String pin,
+    String deviceId = '',
+  });
+
+  /// A new medication order, its doses and its trail entry in one step
+  /// (prescribe_medication_order), on [planId]'s patient and encounter.
+  /// Returns the order's id.
+  Future<String> prescribeMedicationOrder(
+    MedicationOrder order, {
+    required String planId,
+    List<DoseOccurrence> occurrences = const [],
+    String? reason,
   });
 
   /// Ends [orderId]'s course when the database can see it has ended
@@ -10197,6 +10221,8 @@ class MockDatabaseService implements DatabaseService {
     final added = (delta != null && delta > 0 ? delta : 0.0) + (correction ?? 0.0);
     final adminId = _insertAdministration(
       administration.copyWith(
+        witnessId: _consumeWitness(administration.witnessAttestationId, orderId, 'medication') ??
+            administration.witnessId,
         volumeMl: added > 0 ? added : null,
         notes: pumpNote == null
             ? administration.notes
@@ -10343,7 +10369,17 @@ class MockDatabaseService implements DatabaseService {
       vitalsId = 'vital_${DateTime.now().microsecondsSinceEpoch}';
       _vitals.add(vitals.copyWith(id: vitalsId, patientId: order.patientId, encounterId: order.encounterId));
     }
-    final adminId = administration == null ? null : _insertAdministration(administration);
+    // The second check: whoever proved it with their badge and PIN.
+    final witness = administration == null
+        ? null
+        : _consumeWitness(administration.witnessAttestationId, order.id, 'transfusion') ??
+            administration.witnessId;
+    if (administration?.eventType == TransfusionEvent.start && witness == null) {
+      throw StateError('A second nurse must check the unit before it is started: '
+          'they scan their badge and enter their PIN.');
+    }
+    final adminId =
+        administration == null ? null : _insertAdministration(administration.copyWith(witnessId: witness));
     final saved = observation.copyWith(
       id: 'tobs_${DateTime.now().microsecondsSinceEpoch}',
       patientId: order.patientId,
@@ -10479,6 +10515,90 @@ class MockDatabaseService implements DatabaseService {
       if (_medicationAdministrations.any((m) => m.doseOccurrenceId == o.id)) continue;
       _doseOccurrences[i] = o.copyWith(status: DoseOccurrenceStatus.held);
     }
+  }
+
+  /// Badges a test can hand a witness: badge number to who holds it.
+  final Map<String, ({String userId, String name, String pin, String? roleName, bool mayGive})>
+      debugWitnessBadges = {};
+  final Map<String, ({String witnessId, String requestedBy, String orderId, String purpose, DateTime expires})>
+      _witnessAttestations = {};
+  final Set<String> _consumedAttestations = {};
+
+  @override
+  Future<WitnessCheckResult> attestWitness({
+    required String orderId,
+    required String purpose,
+    required BadgeCredential credential,
+    required String pin,
+    String deviceId = '',
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    final badge = debugWitnessBadges[credential.badgeNo];
+    if (badge == null) return const WitnessCheckResult('badge_unknown');
+    if (badge.pin != pin) return const WitnessCheckResult('pin_incorrect', attemptsLeft: 4);
+    final me = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null;
+    if (badge.userId == me) return const WitnessCheckResult('same_person');
+    if (!badge.mayGive) return WitnessCheckResult('not_permitted', name: badge.name);
+    final id = 'att_${DateTime.now().microsecondsSinceEpoch}';
+    final expires = DateTime.now().add(const Duration(minutes: 10));
+    _witnessAttestations[id] =
+        (witnessId: badge.userId, requestedBy: me ?? '', orderId: orderId, purpose: purpose, expires: expires);
+    return WitnessCheckResult('ok',
+        attestation: WitnessAttestation(
+          id: id,
+          witnessId: badge.userId,
+          name: badge.name,
+          roleName: badge.roleName,
+          badgeNo: credential.badgeNo,
+          expiresAt: expires,
+        ));
+  }
+
+  /// The witness [id] names, once, as _consume_witness_attestation() does.
+  String? _consumeWitness(String? id, String orderId, String purpose) {
+    if (id == null) return null;
+    final a = _witnessAttestations[id];
+    if (a == null || a.orderId != orderId || a.purpose != purpose) {
+      throw StateError('That witness check is not for this.');
+    }
+    if (_consumedAttestations.contains(id)) {
+      throw StateError('That witness check has been used. Ask them to scan their badge again.');
+    }
+    if (a.expires.isBefore(DateTime.now())) {
+      throw StateError('That witness check has expired. Ask them to scan their badge again.');
+    }
+    _consumedAttestations.add(id);
+    return a.witnessId;
+  }
+
+  @override
+  Future<String> prescribeMedicationOrder(
+    MedicationOrder order, {
+    required String planId,
+    List<DoseOccurrence> occurrences = const [],
+    String? reason,
+  }) async {
+    final id = await createMedicationOrder(order.copyWith(planId: planId));
+    if (occurrences.isNotEmpty) {
+      await saveDoseOccurrences([
+        for (final o in occurrences)
+          o.copyWith(
+            id: MedicationSchedulerService.generateOccurrenceId(id, o.scheduledDateTime),
+            medicationOrderId: id,
+          ),
+      ]);
+    }
+    _medicationOrderActions.add(MedicationOrderActionLog(
+      id: 'mact_${DateTime.now().microsecondsSinceEpoch}',
+      medicationOrderId: id,
+      medicationName: order.medicationName,
+      actionType: MedicationOrderActionType.add,
+      performedById: Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null,
+      performedAt: DateTime.now(),
+      reason: reason ?? 'Initial prescription activated',
+      planId: planId,
+    ));
+    return id;
   }
 
   @override
@@ -10873,6 +10993,16 @@ class MockDatabaseService implements DatabaseService {
       }
     }
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final attested = _consumeWitness(record.witnessAttestationId, order.id, 'medication');
+    if (counts && attested == null && record.witnessId == null && order.drugProductId != null) {
+      final product = _drugProducts.firstWhereOrNull((p) => p.id == order.drugProductId);
+      if (product?.isControlled == true) {
+        throw const DoseChartingRefused(
+          'A controlled drug needs a witness: the second person scans their badge and enters their PIN.',
+          kind: 'witness_required',
+        );
+      }
+    }
     final tags = [
       if (order.status == MedicationOrderStatus.onHold && counts) 'HOLD OVERRIDDEN ($hold)',
       if ((overrides.prnReason ?? '').trim().isNotEmpty) 'PRN LIMIT OVERRIDDEN: ${overrides.prnReason!.trim()}',
@@ -10890,6 +11020,7 @@ class MockDatabaseService implements DatabaseService {
       administeredById: user?.uid ?? record.administeredById,
       administeredTime: at,
       scheduledTime: slot,
+      witnessId: attested ?? record.witnessId,
       notes: tags.isEmpty ? null : tags.join(' • '),
     ));
     if (occIdx != -1) {

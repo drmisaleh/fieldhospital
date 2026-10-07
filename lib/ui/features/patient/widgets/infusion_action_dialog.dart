@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
+import 'witness_badge_check.dart';
+import '../../../../data/models/staff_credentials.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/medication_models.dart';
-import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
@@ -26,6 +28,7 @@ class InfusionActionDialog extends StatefulWidget {
     String? administeredById,
     String? witness,
     String? witnessId,
+    String? witnessAttestationId,
     String? lineSite,
     String? pumpChannel,
     String? rationale,
@@ -59,7 +62,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   static String _fmtRate(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
   String? _administeredById;
-  String? _selectedWitnessId;
+  /// The second person's badge-and-PIN check, when one is made.
+  WitnessAttestation? _witness;
   late TextEditingController _lineSiteController;
   late TextEditingController _pumpChannelController;
   late TextEditingController _rationaleController;
@@ -315,49 +319,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                         _buildStopFields(),
                       ],
 
-                      // Witness Dropdown Sign-Off
-                      Builder(
-                        builder: (context) {
-                          final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-                          // Typed explicitly: an untyped [] fallback made this
-                          // List<dynamic>, and displayName is a String extension,
-                          // which the compiler cannot resolve on a dynamic receiver.
-                          // The call below then failed at runtime instead of here.
-                          final List<UserProfile> users =
-                              authCtrl?.userCache.values.toList() ?? <UserProfile>[];
-                          users.sort((a, b) => a.name.compareTo(b.name));
-
-                          return DropdownButtonFormField<String?>(
-                            value: _selectedWitnessId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Dual-Nurse Witness / Co-Signer',
-                              prefixIcon: Icon(LucideIcons.shieldCheck, size: 16, color: Color(0xFF059669)),
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('None / No Co-Signer', overflow: TextOverflow.ellipsis),
-                              ),
-                              ...users.map(
-                                (u) => DropdownMenuItem<String?>(
-                                  value: u.uid,
-                                  child: Text(
-                                    '${u.name} (${u.role.displayName})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: (val) {
-                              setState(() {
-                                _selectedWitnessId = val;
-                              });
-                            },
-                          );
-                        },
+                      // A co-signer proves it with their badge and PIN here.
+                      WitnessBadgeCheck(
+                        key: const Key('infusion-witness'),
+                        orderId: widget.order.id,
+                        label: 'Dual-nurse witness (optional)',
+                        onChanged: (w) => setState(() => _witness = w),
                       ),
                       const SizedBox(height: 12),
 
@@ -790,7 +757,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
       mode: _currentMode,
       rate: rateWithUnit,
       administeredById: effectiveAdministeredById,
-      witnessId: _selectedWitnessId,
+      witnessId: _witness?.witnessId,
+      witnessAttestationId: _witness?.id,
       lineSite: _lineSiteController.text.trim(),
       pumpChannel: _pumpChannelController.text.trim(),
       rationale: _rationaleController.text.trim(),

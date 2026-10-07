@@ -15,6 +15,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
+import '../models/staff_credentials.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
 import '../models/immunisation.dart';
@@ -6342,6 +6343,54 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<WitnessCheckResult> attestWitness({
+    required String orderId,
+    required String purpose,
+    required BadgeCredential credential,
+    required String pin,
+    String deviceId = '',
+  }) async {
+    final body = credential.toRequest();
+    try {
+      final result = await _db.rpc('attest_witness', params: {
+        'p_order_id': orderId,
+        'p_purpose': purpose,
+        'p_badge_token': body['badgeToken'],
+        'p_badge_no': body['badgeNo'],
+        'p_manual_code': body['manualCode'],
+        'p_pin': pin,
+        'p_device_id': deviceId,
+      });
+      return WitnessCheckResult.fromMap(Map<String, dynamic>.from(result as Map));
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<String> prescribeMedicationOrder(
+    MedicationOrder order, {
+    required String planId,
+    List<DoseOccurrence> occurrences = const [],
+    String? reason,
+  }) async {
+    final row = _toRow(order.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
+    try {
+      final id = await _db.rpc('prescribe_medication_order', params: {
+        'p_plan_id': planId,
+        'p_order': row,
+        'p_occurrences': [
+          for (final d in occurrences) _toRow(d.toMap(), drop: {'id', 'medicationOrderId'}),
+        ],
+        'p_reason': reason,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw _allergyRefusal(e, medicationName: order.medicationName) ?? e;
+    }
+  }
+
+  @override
   Future<bool> completeMedicationCourse(String orderId) async {
     try {
       return (await _db.rpc('complete_medication_course', params: {'p_order_id': orderId})) == true;
@@ -6578,7 +6627,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'status': record.status.name,
       'reasonNotGiven': record.reasonNotGiven,
       'notes': record.notes,
-      'witnessId': record.witnessId,
+      'witnessAttestationId': record.witnessAttestationId,
       'eventType': record.eventType,
       'volumeMl': record.volumeMl,
       'lotNumber': record.lotNumber,

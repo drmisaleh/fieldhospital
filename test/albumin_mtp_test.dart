@@ -175,7 +175,7 @@ void main() {
     testWidgets('starting albumin needs the batch; the second nurse is optional', (tester) async {
       final results = await open<AlbuminStart>(
         tester,
-        AlbuminStartDialog(order: _albumin('Albumin 20%'), witnesses: const {'n2': 'Nurse Two'}),
+        AlbuminStartDialog(order: _albumin('Albumin 20%')),
       );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();

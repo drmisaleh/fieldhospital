@@ -427,29 +427,14 @@ class MedicationController extends GetxController {
                   ),
             )
           : order.copyWith(planId: planId);
-      final id = await _db.createMedicationOrder(orderWithPlan);
-
-      // Pre-calculate initial occurrences for the new order
-      final initialOccurrences = MedicationSchedulerService.calculateDoseOccurrences(
-        orderWithPlan.copyWith(id: id),
-      );
-      if (initialOccurrences.isNotEmpty) {
-        await _db.saveDoseOccurrences(initialOccurrences);
-      }
-
-      final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
-
-      // Log ADD action
-      await _db.logMedicationOrderAction(
-        MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: id,
-          medicationName: order.medicationName,
-          actionType: MedicationOrderActionType.add,
-          performedById: activeUser?.uid,
-          performedAt: DateTime.now(),
-          reason: 'Initial prescription activated',
-          planId: planId,
+      // The order, its first doses and its trail entry in one step
+      // (prescribe_medication_order): they were three calls, and a failure
+      // after the first said "was NOT started" with the order already in.
+      final id = await _db.prescribeMedicationOrder(
+        orderWithPlan,
+        planId: planId,
+        occurrences: MedicationSchedulerService.calculateDoseOccurrences(
+          orderWithPlan.copyWith(id: 'preview'),
         ),
       );
 
@@ -679,6 +664,7 @@ class MedicationController extends GetxController {
     String? administeredById,
     String? witness,
     String? witnessId,
+    String? witnessAttestationId,
     required String doseGiven,
     String? administeredDoseUnit,
     required String routeUsed,
@@ -855,6 +841,7 @@ class MedicationController extends GetxController {
       administeredTime: actualTime,
       administeredById: effectiveAdministeredById,
       witnessId: witnessId,
+      witnessAttestationId: witnessAttestationId,
       doseGiven: doseGiven,
       administeredDoseUnit: administeredDoseUnit ?? targetOrder?.unit,
       routeUsed: routeUsed,
@@ -1011,6 +998,7 @@ class MedicationController extends GetxController {
     String? administeredById,
     String? witness,
     String? witnessId,
+    String? witnessAttestationId,
     String? lineSite,
     String? pumpChannel,
     String? rationale,
@@ -1065,6 +1053,7 @@ class MedicationController extends GetxController {
       administeredTime: eventTime,
       administeredById: effectiveAdministeredById,
       witnessId: witnessId,
+      witnessAttestationId: witnessAttestationId,
       doseGiven: 'Infusion @ $rate ($actionType)',
       administeredDoseUnit: targetOrder.dosingUnit ?? targetOrder.unit,
       routeUsed: targetOrder.route,
@@ -1269,6 +1258,7 @@ class MedicationController extends GetxController {
     String? notes,
     String? lotNumber,
     String? witnessId,
+    String? witnessAttestationId,
   }) {
     final minutes = order.fluidProfile?.bolusDurationMinutes;
     final pending = occurrences.firstWhereOrNull((o) =>
@@ -1285,6 +1275,7 @@ class MedicationController extends GetxController {
       routeUsed: order.route,
       status: AdministrationStatus.given,
       witnessId: witnessId,
+      witnessAttestationId: witnessAttestationId,
       notes: [
         'Bolus started - ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}',
         if (lotNumber != null && lotNumber.trim().isNotEmpty) 'Batch ${lotNumber.trim()}',
@@ -1442,6 +1433,7 @@ class MedicationController extends GetxController {
     required String unitNumber,
     required String bloodUnitId,
     required String witnessId,
+    String? witnessAttestationId,
     required VitalEntry baseline,
     DateTime? at,
     String? notes,
@@ -1461,6 +1453,7 @@ class MedicationController extends GetxController {
         bloodUnitId: bloodUnitId,
         doseGiven: 'Unit started',
         witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         notes: [
           'Two-nurse bedside check: patient identity, ABO/Rh, unit number, expiry',
           if (notes != null && notes.isNotEmpty) notes,
@@ -1582,6 +1575,7 @@ class MedicationController extends GetxController {
     String? bloodUnitId,
     double? volumeMl,
     String? witnessId,
+    String? witnessAttestationId,
     String? notes,
   }) {
     return MedicationAdministrationRecord(
@@ -1594,6 +1588,7 @@ class MedicationController extends GetxController {
       administeredTime: at,
       administeredById: _currentUserId,
       witnessId: witnessId,
+      witnessAttestationId: witnessAttestationId,
       bloodUnitId: bloodUnitId,
       doseGiven: doseGiven,
       administeredDoseUnit: volumeMl != null ? 'mL' : '',

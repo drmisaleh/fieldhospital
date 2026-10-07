@@ -10,7 +10,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/transfusion.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/badge_auth_client.dart';
+import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -346,7 +346,7 @@ void main() {
               onPressed: () async => showDialog<TransfusionStart>(
                 context: context,
                 builder: (_) =>
-                    TransfusionStartDialog(order: _prbc(), witnesses: const {'n2': 'Nurse Two'}),
+                    TransfusionStartDialog(order: _prbc()),
               ),
               child: const Text('open'),
             ),
@@ -417,8 +417,7 @@ void main() {
               onPressed: () => showDialog<TransfusionStart>(
                 context: context,
                 builder: (_) => TransfusionStartDialog(
-                    order: _prbc(patientId: patientId),
-                    witnesses: const {'n2': 'Nurse Two'}),
+                    order: _prbc(patientId: patientId)),
               ),
               child: const Text('open'),
             ),
@@ -464,7 +463,7 @@ void main() {
       expect(find.byKey(const Key('tx-unit-verified')), findsOneWidget);
     });
 
-    testWidgets("a scanned badge names the second nurse, and refuses your own",
+    testWidgets("the second nurse's badge and PIN name them, and your own is refused",
         (tester) async {
       tester.view.physicalSize = const Size(1400, 2200);
       tester.view.devicePixelRatio = 1;
@@ -475,21 +474,14 @@ void main() {
       Get.put<DatabaseService>(db);
       final auth = MockAuthService();
       Get.put<AuthService>(auth);
-      Get.put<BadgeAuthClient>(MockBadgeAuthClient(auth));
-
-      late String mineQr;
-      late String theirsQr;
-      late String theirName;
+      late String myUid;
       await tester.runAsync(() async {
-        // issueBadge needs manage_users, so this runs as the admin - who is
-        // then also the person the dialog must refuse a badge from.
-        final me = await auth.login('admin@icrc-hospital.org', 'pw');
-        final them = MockAuthService.mockStaff
-            .firstWhere((u) => u.uid != me.uid && u.isActive);
-        theirName = them.name;
-        mineQr = (await auth.issueBadge(me.uid)).qrData;
-        theirsQr = (await auth.issueBadge(them.uid)).qrData;
+        myUid = (await auth.login('admin@icrc-hospital.org', 'pw')).uid;
       });
+      db.debugWitnessBadges['B-0001'] =
+          (userId: myUid, name: 'Me', pin: '1357', roleName: 'Admin', mayGive: true);
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'n2', name: 'Nurse Two', pin: '4826', roleName: 'Nurse', mayGive: true);
 
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -497,8 +489,7 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () => showDialog<TransfusionStart>(
                 context: context,
-                builder: (_) => TransfusionStartDialog(
-                    order: _prbc(), witnesses: const {'n2': 'Nurse Two'}),
+                builder: (_) => TransfusionStartDialog(order: _prbc()),
               ),
               child: const Text('open'),
             ),
@@ -508,31 +499,23 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      const field = Key("scan-input-Second nurse's badge");
-
       // Something that is not a badge at all.
-      await tester.enterText(find.byKey(field), 'DIN-5500');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+      await _scanWitnessBadge(tester, 'DIN-5500');
       expect(find.text('That is not a staff badge.'), findsOneWidget);
 
-      // Your own badge is not a second check.
-      await tester.enterText(find.byKey(field), mineQr);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+      // Your own badge is not a second check, with your PIN or any other.
+      await _scanWitnessBadge(tester, _badgeQr('B-0001'));
+      await _enterWitnessPin(tester, '1357');
       expect(find.textContaining('your own badge'), findsOneWidget);
 
-      // Someone else's resolves to a person, by name.
-      await tester.enterText(find.byKey(field), theirsQr);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Checked by $theirName'), findsOneWidget);
-
-      // With a badge scanned the list is out of the way, and can be recalled.
-      expect(find.byKey(const Key('tx-witness')), findsNothing);
-      await tester.tap(find.byKey(const Key('tx-clear-witness')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tx-witness')), findsOneWidget);
+      // Someone else's badge needs their PIN, and a wrong one is said so.
+      await _scanWitnessBadge(tester, _badgeQr('B-0042'));
+      await _enterWitnessPin(tester, '1111');
+      expect(find.textContaining('That PIN is not right'), findsOneWidget);
+      expect(find.byKey(const Key('witness-confirmed')), findsNothing);
+      await _enterWitnessPin(tester, '4826');
+      expect(find.textContaining('Checked by Nurse Two · Nurse'), findsOneWidget);
+      expect(find.text('Me'), findsNothing, reason: 'nobody was switched');
     });
 
     testWidgets('the start dialog verifies the issued unit, then takes the checks, a second nurse and vitals',
@@ -544,6 +527,8 @@ void main() {
 
       final db = MockDatabaseService();
       Get.put<DatabaseService>(db);
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'n2', name: 'Nurse Two', pin: '4826', roleName: 'Nurse', mayGive: true);
 
       late String patientId;
       late String donation;
@@ -590,8 +575,7 @@ void main() {
               onPressed: () async => results.add(await showDialog<TransfusionStart>(
                 context: context,
                 builder: (_) => TransfusionStartDialog(
-                    order: _prbc(patientId: patientId),
-                    witnesses: const {'n2': 'Nurse Two'}),
+                    order: _prbc(patientId: patientId)),
               )),
               child: const Text('open'),
             ),
@@ -617,11 +601,9 @@ void main() {
         await tester.tap(find.byKey(Key('tx-check-$i')));
       }
       await start();
-      expect(find.textContaining("Scan the second nurse's badge"), findsOneWidget);
-      await tester.tap(find.byKey(const Key('tx-witness')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Nurse Two').last);
-      await tester.pumpAndSettle();
+      expect(find.text('The second nurse scans their badge and enters their PIN.'), findsOneWidget);
+      await _scanWitnessBadge(tester, _badgeQr('B-0042'));
+      await _enterWitnessPin(tester, '4826');
       await start();
       expect(find.text('Record blood pressure, heart rate and temperature.'), findsOneWidget);
       await tester.enterText(find.byKey(const Key('tx-bp')), '118/76');
@@ -634,8 +616,37 @@ void main() {
       expect(result.bloodUnitId, isNotEmpty,
           reason: 'the bag, not just what was typed');
       expect(result.witnessId, 'n2');
+      expect(result.witnessAttestationId, isNotNull,
+          reason: 'the database takes the witness from the check, not from the id');
       expect(result.baseline.heartRate, 84);
       expect(result.baseline.bloodPressure, '118/76');
     });
   });
+}
+
+/// What a staff badge's QR holds.
+String _badgeQr(String badgeNo) =>
+    QrBadgeCredential(badgeNo: badgeNo, token: 'tok${badgeNo.replaceAll('-', '')}abcdefghijklmnop').encode();
+
+/// The witness's badge, read into the check.
+Future<void> _scanWitnessBadge(WidgetTester tester, String value) async {
+  final other = find.byKey(const Key('witness-other-badge'));
+  if (other.evaluate().isNotEmpty) {
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+  }
+  final field = find.byKey(const Key('scan-input-Witness badge'));
+  await tester.ensureVisible(field);
+  await tester.enterText(field, value);
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pumpAndSettle();
+}
+
+/// The witness's PIN, and Confirm.
+Future<void> _enterWitnessPin(WidgetTester tester, String pin) async {
+  await tester.enterText(find.byKey(const Key('witness-pin')), pin);
+  final confirm = find.byKey(const Key('witness-confirm'));
+  await tester.ensureVisible(confirm);
+  await tester.tap(confirm);
+  await tester.pumpAndSettle();
 }

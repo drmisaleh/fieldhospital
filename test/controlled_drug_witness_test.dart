@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/administer_medication_dialog.dart';
 
 // A controlled drug's every movement needs a witness (pharmacy_check_witness,
-// 20260912300000), and a dose given on a ward comes off that ward's stock
-// (20260915100000). Without a witness the dose is charted but the stock
-// movement is refused, so the ward's controlled drug register is left
-// holding an ampoule it no longer has. The dialog asks for the witness
-// before that can happen.
+// 20260912300000), and the database refuses to chart one without
+// (record_medication_administration, 20261217200000). The witness proves who
+// they are with their badge and PIN on this device - nobody is switched - and
+// the dose carries the check, which the database takes the witness from.
 
 MedicationOrder order({required String drugProductId, required String name}) {
   final at = DateTime(2026, 9, 16, 8);
@@ -37,12 +37,15 @@ MedicationOrder order({required String drugProductId, required String name}) {
 void main() {
   setUp(Get.reset);
 
-  /// Pumps the dialog and collects the witness each finalised dose carried.
+  /// Pumps the dialog and collects the witness check each finalised dose
+  /// carried.
   Future<List<String?>> pumpDialog(WidgetTester tester, MedicationOrder o) async {
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final db = MockDatabaseService();
+    db.debugWitnessBadges['B-0042'] =
+        (userId: 'n2', name: 'Nurse Two', pin: '4826', roleName: 'Nurse', mayGive: true);
     Get.put<DatabaseService>(db);
     Get.put(PatientController(PatientRepository(db)));
     final documented = <String?>[];
@@ -57,13 +60,14 @@ void main() {
             String? administeredBy,
             String? administeredById,
             String? witnessId,
+            String? witnessAttestationId,
             DateTime? actualTime,
             String? reasonNotGiven,
             String? notes,
             bool overrideHold = false,
             String? overrideReason,
           }) =>
-              documented.add(witnessId),
+              documented.add(witnessAttestationId),
         ),
       ),
     ));
@@ -81,35 +85,44 @@ void main() {
   testWidgets('a controlled drug is not given without a witness', (tester) async {
     final documented = await pumpDialog(tester, order(drugProductId: 'dp_4', name: 'Morphine 10 mg/mL'));
 
-    expect(find.text('A controlled drug needs a witness.'), findsOneWidget);
-    expect(find.text('None / Optional'), findsNothing,
-        reason: 'a controlled drug cannot be witnessed by nobody');
+    expect(find.text('Witness (controlled drug) *'), findsOneWidget);
 
     await finalise(tester);
     expect(documented, isEmpty, reason: 'the dose was not finalised');
-    expect(find.text('Choose who witnessed this dose.'), findsOneWidget);
+    expect(find.byKey(const Key('administer-witness-missing')), findsOneWidget);
   });
 
-  testWidgets('a controlled drug is given once someone has witnessed it', (tester) async {
+  testWidgets('a controlled drug is given once the witness has checked with badge and PIN', (tester) async {
     final documented = await pumpDialog(tester, order(drugProductId: 'dp_4', name: 'Morphine 10 mg/mL'));
 
-    final field = find.byKey(const Key('administer-witness'));
-    await tester.ensureVisible(field);
-    await tester.tap(field);
+    final badge = find.byKey(const Key('scan-input-Witness badge'));
+    await tester.ensureVisible(badge);
+    await tester.enterText(badge, const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop').encode());
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownMenuItem<String?>).last, warnIfMissed: false);
+
+    // A wrong PIN is not a witness.
+    await tester.enterText(find.byKey(const Key('witness-pin')), '0000');
+    await tester.tap(find.byKey(const Key('witness-confirm')));
     await tester.pumpAndSettle();
+    await finalise(tester);
+    expect(documented, isEmpty);
+
+    await tester.enterText(find.byKey(const Key('witness-pin')), '4826');
+    await tester.ensureVisible(find.byKey(const Key('witness-confirm')));
+    await tester.tap(find.byKey(const Key('witness-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Checked by Nurse Two'), findsOneWidget);
 
     await finalise(tester);
     expect(documented, hasLength(1));
-    expect(documented.single, isNotNull, reason: 'the witness reaches the stock movement');
+    expect(documented.single, isNotNull, reason: 'the check goes with the dose');
   });
 
   testWidgets('a drug that is not controlled still needs no witness', (tester) async {
     final documented = await pumpDialog(tester, order(drugProductId: 'dp_2', name: 'Paracetamol 500 mg'));
 
-    expect(find.text('A controlled drug needs a witness.'), findsNothing);
-    expect(find.text('None / Optional'), findsOneWidget);
+    expect(find.text('Witness (optional)'), findsOneWidget);
 
     await finalise(tester);
     expect(documented, hasLength(1));

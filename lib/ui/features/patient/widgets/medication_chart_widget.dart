@@ -383,6 +383,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
               String? administeredBy,
               administeredById,
               witnessId,
+              witnessAttestationId,
               actualTime,
               reasonNotGiven,
               notes,
@@ -396,6 +397,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
               routeUsed: routeUsed,
               administeredById: administeredById,
               witnessId: witnessId,
+              witnessAttestationId: witnessAttestationId,
               actualTime: actualTime,
               reasonNotGiven: reasonNotGiven,
               notes: notes,
@@ -420,6 +422,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     required String routeUsed,
     String? administeredById,
     String? witnessId,
+    String? witnessAttestationId,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -440,6 +443,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         administeredTime: actualTime,
         administeredById: administeredById,
         witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         doseGiven: doseGiven,
         administeredDoseUnit: order.unit,
         routeUsed: routeUsed,
@@ -481,6 +485,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         routeUsed: routeUsed,
         administeredById: administeredById,
         witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         actualTime: actualTime,
         reasonNotGiven: reasonNotGiven,
         notes: notes,
@@ -520,6 +525,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         routeUsed: routeUsed,
         administeredById: administeredById,
         witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         actualTime: actualTime,
         reasonNotGiven: reasonNotGiven,
         notes: notes,
@@ -2826,7 +2832,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       final albumin = await showDialog<AlbuminStart>(
         context: context,
         builder: (_) =>
-            AlbuminStartDialog(order: order, witnesses: _witnessChoices()),
+            AlbuminStartDialog(order: order),
       );
       if (albumin == null) return;
       await _transfusionStep(
@@ -2835,6 +2841,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
           order: order,
           lotNumber: albumin.lotNumber,
           witnessId: albumin.witnessId,
+          witnessAttestationId: albumin.witnessAttestationId,
         ),
       );
       return;
@@ -2929,20 +2936,6 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     }
   }
 
-  /// The other staff who may co-sign a blood unit's bedside check.
-  Map<String, String> _witnessChoices() {
-    final auth = Get.isRegistered<AuthController>()
-        ? Get.find<AuthController>()
-        : null;
-    final me = auth?.user.value?.uid;
-    final users = [...?auth?.userCache.values]
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return {
-      for (final u in users)
-        if (u.uid != me) u.uid: u.name,
-    };
-  }
-
   Future<void> _transfusionStep(
     String failure,
     Future<Object?> Function() step,
@@ -2963,7 +2956,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
     final start = await showDialog<TransfusionStart>(
       context: context,
       builder: (_) =>
-          TransfusionStartDialog(order: order, witnesses: _witnessChoices()),
+          TransfusionStartDialog(order: order),
     );
     if (start == null) return;
     await _transfusionStep(
@@ -2973,6 +2966,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         unitNumber: start.unitNumber,
         bloodUnitId: start.bloodUnitId,
         witnessId: start.witnessId,
+        witnessAttestationId: start.witnessAttestationId,
         baseline: start.baseline,
         notes: start.notes,
       ),
@@ -3074,6 +3068,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
               administeredById,
               witness,
               witnessId,
+              witnessAttestationId,
               lineSite,
               pumpChannel,
               rationale,
@@ -3092,6 +3087,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                   rate: rate,
                   administeredById: administeredById,
                   witnessId: witnessId,
+                  witnessAttestationId: witnessAttestationId,
                   lineSite: lineSite,
                   pumpChannel: pumpChannel,
                   rationale: rationale,

@@ -382,7 +382,7 @@
     "radii": 18
   },
   "lib/ui/features/patient/widgets/administer_medication_dialog.dart": {
-    "colours": 85,
+    "colours": 84,
     "fontSizes": 39,
     "radii": 22
   },
@@ -581,7 +581,7 @@
     "radii": 4
   },
   "lib/ui/features/patient/widgets/infusion_action_dialog.dart": {
-    "colours": 29,
+    "colours": 28,
     "fontSizes": 9,
     "radii": 6
   },
