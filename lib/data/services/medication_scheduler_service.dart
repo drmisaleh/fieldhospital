@@ -709,7 +709,12 @@ class MedicationSchedulerService {
 
     final mine = [
       for (final m in records)
-        if (m.medicationOrderId == order.id && m.eventType == null && !claimed.contains(m.id)) m,
+        // A record entered in error answers for nothing: its slot is open.
+        if (m.medicationOrderId == order.id &&
+            m.eventType == null &&
+            m.status != AdministrationStatus.enteredInError &&
+            !claimed.contains(m.id))
+          m,
     ];
     final byId = mine.where((m) => m.doseOccurrenceId != null && occurrenceIds.contains(m.doseOccurrenceId)).toList()
       ..sort(rank);

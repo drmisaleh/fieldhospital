@@ -949,7 +949,12 @@ enum AdministrationStatus {
   delayed,
   held,
   refused,
-  notAvailable;
+  notAvailable,
+
+  /// Charted by mistake - the wrong patient or order, or never given
+  /// (amend_medication_administration, 20261218200000). Not a dose: the
+  /// slot can be charted again.
+  enteredInError;
 
   String get displayName {
     switch (this) {
@@ -967,6 +972,8 @@ enum AdministrationStatus {
         return 'Refused';
       case AdministrationStatus.notAvailable:
         return 'Not Available';
+      case AdministrationStatus.enteredInError:
+        return 'Entered in error';
     }
   }
 
@@ -2160,4 +2167,46 @@ class DoseChartingRefused implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// One correction of a charted dose (medication_administration_amendments,
+/// 20261218200000): from what, to what, why, by whom and when. Kept, never
+/// changed.
+class DoseAmendment {
+  final String id;
+  final String administrationId;
+  final AdministrationStatus fromStatus;
+  final AdministrationStatus toStatus;
+  final String? fromDose;
+  final String? toDose;
+  final String reason;
+  final String? amendedById;
+  final String? amendedByName;
+  final DateTime amendedAt;
+
+  const DoseAmendment({
+    required this.id,
+    required this.administrationId,
+    required this.fromStatus,
+    required this.toStatus,
+    this.fromDose,
+    this.toDose,
+    required this.reason,
+    this.amendedById,
+    this.amendedByName,
+    required this.amendedAt,
+  });
+
+  factory DoseAmendment.fromMap(Map<String, dynamic> map) => DoseAmendment(
+        id: map['id'] as String,
+        administrationId: map['administrationId'] as String,
+        fromStatus: AdministrationStatus.fromString(map['fromStatus'] as String?),
+        toStatus: AdministrationStatus.fromString(map['toStatus'] as String?),
+        fromDose: map['fromDose'] as String?,
+        toDose: map['toDose'] as String?,
+        reason: (map['reason'] as String?) ?? '',
+        amendedById: map['amendedBy'] as String?,
+        amendedByName: map['amendedByName'] as String?,
+        amendedAt: DateTime.tryParse('${map['amendedAt']}')?.toLocal() ?? DateTime.now(),
+      );
 }

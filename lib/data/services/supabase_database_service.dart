@@ -6720,27 +6720,30 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> amendMedicationAdministration(
     String adminId, {
-    required String newStatus,
+    required AdministrationStatus to,
     required String reason,
-    String? clinicianName,
-    String? clinicianId,
+    String? doseGiven,
   }) async {
-    final row = await _db
-        .from('medication_administration')
-        .select('status')
-        .eq('id', adminId)
-        .maybeSingle();
-    final previousStatus = row?['status'] as String?;
-    final data = <String, dynamic>{
-      'status': newStatus,
-      'is_amended': true,
-      if (clinicianId != null && clinicianId.isNotEmpty)
-        'amended_by_id': clinicianId,
-      'amendment_reason': reason,
-      'amended_at': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
-      if (previousStatus != null) 'previous_status': previousStatus,
-    };
-    await _db.from('medication_administration').update(data).eq('id', adminId);
+    try {
+      await _db.rpc('amend_medication_administration', params: {
+        'p_administration_id': adminId,
+        'p_to_status': to.name,
+        'p_reason': reason,
+        'p_dose_given': doseGiven,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<List<DoseAmendment>> getDoseAmendments(String adminId) async {
+    final rows = await _db
+        .from('medication_administration_amendments')
+        .select()
+        .eq('administration_id', adminId)
+        .order('amended_at');
+    return [for (final r in rows) DoseAmendment.fromMap(_toModelMap(r))];
   }
 
   @override

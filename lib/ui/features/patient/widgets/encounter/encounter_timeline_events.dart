@@ -412,6 +412,7 @@ String marEventTitle(MedicationAdministrationRecord mar) {
     AdministrationStatus.missed => '$drug missed',
     AdministrationStatus.notAvailable => '$drug not available',
     AdministrationStatus.scheduled => '$drug due',
+    AdministrationStatus.enteredInError => '$drug entered in error',
   };
 }
 

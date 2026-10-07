@@ -176,10 +176,10 @@ void main() {
       final orderId = await db.createMedicationOrder(_order(id: ''));
       final adminId = await db.recordMedicationAdministration(_mar(orderId));
 
-      await db.amendMedicationAdministration(adminId, newStatus: 'refused', reason: 'Charted in error');
+      await db.amendMedicationAdministration(adminId, to: AdministrationStatus.refused, reason: 'Charted in error');
       expect((await balance(db)).single.status, FluidRecordStatus.cancelled);
 
-      await db.amendMedicationAdministration(adminId, newStatus: 'given', reason: 'It was given');
+      await db.amendMedicationAdministration(adminId, to: AdministrationStatus.given, reason: 'It was given');
       expect((await balance(db)).single.status, FluidRecordStatus.active);
     });
 
@@ -190,7 +190,7 @@ void main() {
           _mar(orderId, status: AdministrationStatus.held));
       expect(await balance(db), isEmpty);
 
-      await db.amendMedicationAdministration(adminId, newStatus: 'given', reason: 'Given late');
+      await db.amendMedicationAdministration(adminId, to: AdministrationStatus.given, reason: 'Given late');
       expect((await balance(db)).single.volume, 500);
     });
 

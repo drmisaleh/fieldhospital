@@ -1001,21 +1001,16 @@ class MedicationController extends GetxController {
   }
 
   /// Nursing Action: Amend finalized administration record with audited trail.
+  /// The database corrects the record, its slot and the fluid balance, and
+  /// keeps the correction; who amended it is the session's.
   Future<void> amendAdministration({
     required String adminId,
-    required String newStatus,
+    required AdministrationStatus to,
     required String reason,
-    String? clinicianName,
-    String? clinicianId,
+    String? doseGiven,
   }) async {
-    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
-    await _db.amendMedicationAdministration(
-      adminId,
-      newStatus: newStatus,
-      reason: reason,
-      clinicianName: clinicianName ?? activeUser?.name,
-      clinicianId: clinicianId ?? activeUser?.uid,
-    );
+    await _db.amendMedicationAdministration(adminId, to: to, reason: reason, doseGiven: doseGiven);
+    _scheduleProjectionUpdate();
   }
 
   /// Bedside Nursing Action: Record continuous infusion lifecycle event (Start, Titrate, Bag Change, Pause, Resume, Stop).

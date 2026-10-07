@@ -1,0 +1,26 @@
+-- A charted dose is corrected through one function, with a reason, and every
+-- correction is kept.
+--
+-- A dose charted wrongly could not be corrected from the chart - the amend
+-- method had no caller, though the "already charted" message told nurses to
+-- amend the record - and on the server anyone who may give medication could
+-- rewrite any dose row's dose, time, giver or patient, with only a single
+-- previous_status slot that each later edit overwrote. Direct updates are
+-- gone since 20261215200000; this is the way to change a dose now.
+--
+--   1. administration_status gains 'enteredInError': charted against the
+--      wrong patient or order, or never given. It does not count as given,
+--      so the slot can be charted again.
+--   2. medication_administration_amendments (20261218200001): one row per
+--      correction - from and to, the dose before and after, why, who and
+--      when - never updated or deleted.
+--   3. amend_medication_administration(id, to, reason, dose)
+--      (20261218200001): for whoever charted it, or whoever may change
+--      medication orders. The dose row and its slot follow; the fluid
+--      balance follows through its trigger.
+
+-- ---------------------------------------------------------------------------
+-- 1. Entered in error. Alone in this file: a new enum value cannot be used
+--    in the transaction that adds it.
+-- ---------------------------------------------------------------------------
+alter type public.administration_status add value if not exists 'enteredInError';

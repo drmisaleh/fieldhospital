@@ -2088,18 +2088,14 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> amendMedicationAdministration(
     String adminId, {
-    required String newStatus,
+    required AdministrationStatus to,
     required String reason,
-    String? clinicianName,
-    String? clinicianId,
+    String? doseGiven,
   }) =>
-      _sp.db.amendMedicationAdministration(
-        adminId,
-        newStatus: newStatus,
-        reason: reason,
-        clinicianName: clinicianName,
-        clinicianId: clinicianId,
-      );
+      _sp.db.amendMedicationAdministration(adminId, to: to, reason: reason, doseGiven: doseGiven);
+
+  @override
+  Future<List<DoseAmendment>> getDoseAmendments(String adminId) => _sp.db.getDoseAmendments(adminId);
 
   @override
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog) =>

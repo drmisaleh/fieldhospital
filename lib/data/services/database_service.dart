@@ -1562,13 +1562,19 @@ abstract class DatabaseService {
     String encounterId,
   );
   Future<void> saveDoseOccurrences(List<DoseOccurrence> occurrences);
+  /// Corrects a charted dose (amend_medication_administration): to [to],
+  /// with [reason], and [doseGiven] when the dose itself was wrong. For
+  /// whoever charted it, or whoever may change medication orders; every
+  /// correction is kept. Throws StateError when refused.
   Future<void> amendMedicationAdministration(
     String adminId, {
-    required String newStatus,
+    required AdministrationStatus to,
     required String reason,
-    String? clinicianName,
-    String? clinicianId,
+    String? doseGiven,
   });
+
+  /// The corrections of [adminId], oldest first.
+  Future<List<DoseAmendment>> getDoseAmendments(String adminId);
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog);
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
     String medicationOrderId,
@@ -11183,29 +11189,72 @@ class MockDatabaseService implements DatabaseService {
     return count;
   }
 
+  final List<DoseAmendment> _doseAmendments = [];
+
   @override
   Future<void> amendMedicationAdministration(
     String adminId, {
-    required String newStatus,
+    required AdministrationStatus to,
     required String reason,
-    String? clinicianName,
-    String? clinicianId,
+    String? doseGiven,
   }) async {
     await Future.delayed(const Duration(milliseconds: 150));
+    // The same refusals as amend_medication_administration().
+    final why = reason.trim();
+    if (why.isEmpty) throw StateError('A charted dose is amended with a reason.');
+    if (to == AdministrationStatus.scheduled) {
+      throw StateError('A charted dose is amended to what happened, not back to scheduled.');
+    }
     final idx = _medicationAdministrations.indexWhere((m) => m.id == adminId);
-    if (idx != -1) {
-      final old = _medicationAdministrations[idx];
-      final amended = old.copyWith(
-        status: AdministrationStatus.fromString(newStatus),
+    if (idx == -1) throw StateError('That dose record no longer exists.');
+    final old = _medicationAdministrations[idx];
+    final dose = (doseGiven ?? '').trim().isEmpty ? old.doseGiven : doseGiven!.trim();
+    if (to == old.status && dose == old.doseGiven) throw StateError('Nothing would change.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    _doseAmendments.add(DoseAmendment(
+      id: 'amend_${DateTime.now().microsecondsSinceEpoch}',
+      administrationId: adminId,
+      fromStatus: old.status,
+      toStatus: to,
+      fromDose: old.doseGiven,
+      toDose: dose,
+      reason: why,
+      amendedById: user?.uid,
+      amendedByName: user?.name,
+      amendedAt: DateTime.now(),
+    ));
+    final amended = MedicationAdministrationRecord.fromMap({
+      ...old.copyWith(
+        status: to,
         isAmended: true,
-        amendedById: clinicianId,
-        amendmentReason: reason,
+        amendedById: user?.uid,
+        amendmentReason: why,
         amendedAt: DateTime.now(),
+      ).toMap(),
+      'doseGiven': dose,
+    }, docId: old.id);
+    _medicationAdministrations[idx] = amended;
+    _syncFluidPosting(amended);
+    final occIdx = old.doseOccurrenceId == null
+        ? -1
+        : _doseOccurrences.indexWhere((o) => o.id == old.doseOccurrenceId);
+    if (occIdx != -1) {
+      _doseOccurrences[occIdx] = _doseOccurrences[occIdx].copyWith(
+        status: switch (to) {
+          AdministrationStatus.given || AdministrationStatus.delayed => DoseOccurrenceStatus.administered,
+          AdministrationStatus.held => DoseOccurrenceStatus.held,
+          AdministrationStatus.refused => DoseOccurrenceStatus.refused,
+          AdministrationStatus.enteredInError => DoseOccurrenceStatus.scheduled,
+          _ => DoseOccurrenceStatus.notGiven,
+        },
       );
-      _medicationAdministrations[idx] = amended;
-      _syncFluidPosting(amended);
     }
   }
+
+  @override
+  Future<List<DoseAmendment>> getDoseAmendments(String adminId) async =>
+      _doseAmendments.where((a) => a.administrationId == adminId).toList()
+        ..sort((a, b) => a.amendedAt.compareTo(b.amendedAt));
 
   @override
   Future<String> logMedicationOrderAction(

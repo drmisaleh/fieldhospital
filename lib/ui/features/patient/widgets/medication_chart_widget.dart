@@ -16,6 +16,7 @@ import 'unified_medication_form_dialog.dart';
 import 'medication_action_dialogs.dart';
 import 'infusion_action_dialog.dart';
 import 'staged_medication_plan_dialog.dart';
+import 'amend_dose_dialog.dart';
 import 'medication_plan_history_badge.dart';
 import 'medication_version_badge.dart';
 import 'quick_adjust_medication_dialog.dart';
@@ -409,13 +410,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                             const Duration(minutes: 30))),
           );
       if (charted != null && charted.status.countsAsAdministered) {
-        AppToast.snackbar(
-          'Already Charted',
-          DuplicateAdministrationException(charted).message,
-          backgroundColor: context.colors.warning,
-          colorText: Colors.white,
-          icon: const Icon(LucideIcons.info, color: Colors.white),
-        );
+        // Its record, with Amend: it was a toast that said to amend it,
+        // with nowhere to do so.
+        _showChartedRecord(order, slot.scheduledTime, charted);
         return;
       }
     }
@@ -2152,9 +2149,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
           ),
         );
       } else {
+        // Held, refused, not given: tapped, it shows the record and offers
+        // to amend it. It could not be opened at all.
         return Tooltip(
           message: '${mar.status.displayName}: ${mar.reasonNotGiven ?? ''}',
-          child: Container(
+          child: InkWell(
+            key: ValueKey('mar-cell-record-${mar.id}'),
+            onTap: () => _showChartedRecord(order, slotTime, mar),
+            child: Container(
             padding: const EdgeInsets.symmetric(vertical: 4),
             decoration: BoxDecoration(
               color: AppColors.tint(context.colors.warning),
@@ -2178,6 +2180,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
                 ),
               ],
             ),
+          ),
           ),
         );
       }
@@ -4685,6 +4688,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         return context.colors.info;
       case AdministrationStatus.notAvailable:
         return context.colors.textMuted;
+      case AdministrationStatus.enteredInError:
+        return context.colors.textMuted;
       case AdministrationStatus.scheduled:
         return context.colors.info;
     }
@@ -4704,6 +4709,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         return LucideIcons.timer;
       case AdministrationStatus.notAvailable:
         return LucideIcons.alertTriangle;
+      case AdministrationStatus.enteredInError:
+        return LucideIcons.eraser;
       case AdministrationStatus.scheduled:
         return LucideIcons.calendar;
     }
@@ -4934,6 +4941,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
   // ---------------------------------------------------------------------------
   // Occurrence Details Dialog Modal
   // ---------------------------------------------------------------------------
+  /// A charted record of [order]'s [slotTime], in the details dialog.
+  void _showChartedRecord(MedicationOrder order, DateTime slotTime, MedicationAdministrationRecord record) {
+    _showOccurrenceDetailsDialog(MedicationChartSlot(
+      order: order,
+      occurrence: _findOrCreateOccurrence(order, slotTime),
+      scheduledTime: slotTime,
+      shiftName: MedicationSchedulerService.getShiftName(slotTime),
+      administrationRecord: record,
+      displayStatus: record.status,
+    ));
+  }
+
   void _showOccurrenceDetailsDialog(MedicationChartSlot slot) {
     showDialog(
       context: context,
@@ -5044,6 +5063,33 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Close'),
           ),
+          if (slot.administrationRecord != null &&
+              widget.canAdminister &&
+              (slot.administrationRecord!.eventType == null ||
+                  slot.administrationRecord!.eventType == BolusProgress.startEvent ||
+                  slot.administrationRecord!.eventType == BolusProgress.completeEvent))
+            OutlinedButton.icon(
+              key: const Key('mar-record-amend'),
+              icon: const Icon(LucideIcons.filePen, size: AppDimensions.iconSm),
+              label: const Text('Amend'),
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                final amended = await AmendDoseDialog.show(
+                  context,
+                  order: slot.order,
+                  record: slot.administrationRecord!,
+                  controller: _medController,
+                );
+                if (amended == true && mounted) {
+                  AppToast.snackbar(
+                    'Record Amended',
+                    '${slot.order.medicationName}: the correction is kept on the record.',
+                    backgroundColor: context.colors.successStrong,
+                    colorText: Colors.white,
+                  );
+                }
+              },
+            ),
           if (slot.administrationRecord == null)
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
