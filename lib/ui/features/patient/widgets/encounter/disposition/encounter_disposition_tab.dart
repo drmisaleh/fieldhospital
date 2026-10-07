@@ -87,10 +87,10 @@ class EncounterDispositionTab extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                onPressed: () {
-                  final dxList = Get.isRegistered<DiagnosisController>()
-                      ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
-                      : <String>[];
+                onPressed: () async {
+                  final dxList =
+                    await DiagnosisController.activeDiagnosisNamesFor(encounter.id);
+                if (!context.mounted) return;
                   if (hasReferral) {
                     if (primaryDispOrder != null && primaryDispOrder.disposition == EncounterDisposition.referToHospital) {
                       PrintableReferralLetterDialog.show(
@@ -1257,10 +1257,10 @@ Widget buildEncounterReferralActionOrderCard(
             side: BorderSide(color: const Color(0xFFD97706).withValues(alpha: 0.5)),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           ),
-          onPressed: () {
-            final dxList = Get.isRegistered<DiagnosisController>()
-                ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
-                : <String>[];
+          onPressed: () async {
+            final dxList =
+                    await DiagnosisController.activeDiagnosisNamesFor(encounter.id);
+                if (!context.mounted) return;
             PrintableReferralLetterDialog.show(
               context,
               patient: activePatient,

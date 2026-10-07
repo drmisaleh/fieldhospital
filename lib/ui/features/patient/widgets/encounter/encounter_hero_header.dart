@@ -337,7 +337,7 @@ class EncounterAppBarTitle extends StatelessWidget {
         GestureDetector(
           onTap: onOpenPatientProfile,
           child: Tooltip(
-            message: 'View Patient Profile & Timeline',
+            message: 'View Patient Profile',
             child: CircleAvatar(
               radius: 15,
               backgroundColor: accentColor,
@@ -459,13 +459,26 @@ class EncounterAppBarTitle extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 2),
-              // Row 2: MRN, ICRC ID, Triage, Allergies, Modules
+              // Row 2: allergies and what is in force on the patient's care
+              // (code status, isolation, diet) first, where the row starts,
+              // so a narrow screen never scrolls them out of sight; then MRN,
+              // ICRC ID, triage and modules.
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    AllergyBannerChip(
+                      patient: patient,
+                      onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
+                    ),
+                    const SizedBox(width: 6),
+                    CareStatusStrip(
+                      actions: actions,
+                      onOpen: (order) => OrderHistorySheet.show(context, order),
+                    ),
+                    const SizedBox(width: 6),
                     Text(
                       'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8).toUpperCase() : patient.id}',
                       style: TextStyle(
@@ -552,15 +565,6 @@ class EncounterAppBarTitle extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(width: 6),
-                    AllergyBannerChip(
-                      patient: patient,
-                      onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
-                    ),
-                    const SizedBox(width: 6),
-                    CareStatusStrip(
-                      actions: actions,
-                      onOpen: (order) => OrderHistorySheet.show(context, order),
-                    ),
                     _buildModuleBar(
                       patient,
                       encounter,

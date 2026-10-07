@@ -366,12 +366,12 @@ Widget buildEncounterDischargeCard(BuildContext context, ClinicalService encount
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     final activePatient = PatientScope.sessionOrFocused(context).selectedPatient.value;
                     if (activePatient != null) {
-                      final dxList = Get.isRegistered<DiagnosisController>()
-                          ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
-                          : <String>[];
+                      final dxList =
+                    await DiagnosisController.activeDiagnosisNamesFor(encounter.id);
+                if (!context.mounted) return;
                       PrintableDischargeSummaryDialog.show(
                         context,
                         patient: activePatient,

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
+import 'encounter/encounter_vitals_section.dart' show vitalsAge;
+import '../controllers/patient_session_registry.dart';
+import '../../../../app/theme/app_theme.dart' show AppThemeContext;
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -147,19 +150,39 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   OutpatientClinic? _selectedClinic;
   DateTime _opdFollowUpDate = DateTime.now().add(const Duration(days: 3));
 
-  // Condition at discharge
-  String _conditionAtDischarge = 'Stable';
+  // Condition at discharge. No default: it used to start at 'Stable' and
+  // was saved whether or not anyone chose it, on every disposition - a death
+  // included.
+  String? _conditionAtDischarge;
+
+  /// Whether this disposition records the condition the patient left in:
+  /// a patient going home, with or against advice. An admission, a transfer
+  /// or a referral hands the patient on; a death has no condition to record.
+  bool get _asksCondition => const {
+        EncounterDisposition.dischargeHome,
+        EncounterDisposition.leftAgainstMedicalAdvice,
+      }.contains(_selectedDisposition);
 
   // Verification Checklist items. Unticked to start: ticking an item is the
   // verification, and any left unticked needs a reason before finalizing.
-  final Map<String, bool> _checklist = {
-    'Vital signs checked and clinically stable': false,
-    'IV lines, catheters, or drains removed or secured': false,
-    'Surgical wounds & dressings inspected and clean': false,
-    'Prescriptions and medications dispensed / explained': false,
-    'Personal belongings & ID returned to patient / family': false,
-    'Red flag symptoms and return precautions reviewed': false,
-  };
+  // A death is verified against its own list.
+  late final Map<String, bool> _checklist =
+      _selectedDisposition == EncounterDisposition.deceased
+      ? {
+          'Death confirmed and time of death recorded': false,
+          'Next of kin informed': false,
+          'Lines, tubes and drains managed per policy': false,
+          'Body identified and tagged': false,
+          'Belongings recorded and handed over': false,
+        }
+      : {
+          'Vital signs checked and clinically stable': false,
+          'IV lines, catheters, or drains removed or secured': false,
+          'Surgical wounds & dressings inspected and clean': false,
+          'Prescriptions and medications dispensed / explained': false,
+          'Personal belongings & ID returned to patient / family': false,
+          'Red flag symptoms and return precautions reviewed': false,
+        };
 
   bool _isExecuting = false;
 
@@ -922,6 +945,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   }
 
   Widget _buildHomeOrDischargeFields(ThemeData theme) {
+    if (!_asksCondition) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -934,7 +958,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         children: [
           Row(
             children: [
-              const Text('Condition at Discharge:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              const Text('Condition at Discharge (required):', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(width: 12),
               Wrap(
                 spacing: 8,
@@ -952,6 +976,34 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         ],
       ),
     );
+  }
+
+  /// The encounter's last set of vitals and how old it is, for the
+  /// checklist; or that there are none.
+  String _latestVitalsLine() {
+    if (!Get.isRegistered<PatientSessionRegistry>()) {
+      return 'Check the latest vitals on the chart';
+    }
+    final session = PatientScope.sessionFor(widget.patientId);
+    // Opened from a ward list, the session may be following another of the
+    // patient's encounters; say so rather than "none".
+    if (session.boundVitalsEncounterId != widget.encounter.id) {
+      return 'Check the latest vitals on the chart';
+    }
+    final vitals = session.selectedEncounterVitals
+        .where((v) => v.encounterId == widget.encounter.id)
+        .toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    if (vitals.isEmpty) return 'No vitals recorded on this encounter';
+    final v = vitals.first;
+    final parts = [
+      if (v.bloodPressure != null) 'BP ${v.bloodPressure}',
+      if (v.heartRate != null) 'HR ${v.heartRate}',
+      if (v.temperature != null) 'T ${v.temperature}°C',
+      if (v.spo2 != null) 'SpO₂ ${v.spo2}%',
+      if (v.respiratoryRate != null) 'RR ${v.respiratoryRate}',
+    ];
+    return 'Last: ${parts.join(' · ')} — ${vitalsAge(v.timestamp)}';
   }
 
   Widget _buildChecklistSection(ThemeData theme) {
@@ -1002,6 +1054,11 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               type: MaterialType.transparency,
               child: CheckboxListTile(
                 title: Text(item, style: const TextStyle(fontSize: 12)),
+                // The vitals item is ticked against the last set, shown with
+                // its age: a tick over vitals from yesterday verifies nothing.
+                subtitle: item.startsWith('Vital signs')
+                    ? Text(_latestVitalsLine(), style: context.text.caption)
+                    : null,
                 value: _checklist[item],
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -1141,6 +1198,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
+    if (_asksCondition && _conditionAtDischarge == null) {
+      AppToast.snackbar(
+        'Condition at discharge',
+        'Choose the condition the patient is leaving in.',
+      );
+      return;
+    }
 
     final patCtrl = Get.find<PatientController>();
     final currentUserId = authCtrl.user.value?.uid ?? 'staff';
@@ -1165,7 +1229,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     final isReferral =
         _selectedDisposition == EncounterDisposition.referToHospital;
     final execution = DispositionExecution(
-      conditionAtDischarge: _conditionAtDischarge,
+      conditionAtDischarge: _asksCondition ? _conditionAtDischarge : null,
       instructions: text(_instructionsCtrl),
       takeHomeMedications: medsList.isNotEmpty ? medsList : null,
       verifiedChecklist: verifiedItems,

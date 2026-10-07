@@ -1,3 +1,4 @@
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../app/routes/app_links.dart';
@@ -91,15 +92,20 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       pinnedFirst: true,
       minColSpan: 6,
       defaultRowSpan: 5,
-      build: (context, a) => buildEncounterClinicalStatusSection(
-        context,
-        a.patient,
-        a.encounter,
-        a.patientCtrl,
-        a.canEdit,
-        onGoToTab: a.onGoToTab,
-        actions: a.actions,
-        plans: a.plans,
+      // Its own Obx: the diagnoses, long-term problems and notes it lists
+      // arrive after the chart is drawn, and the grid around it watches only
+      // the layout.
+      build: (context, a) => Obx(
+        () => buildEncounterClinicalStatusSection(
+          context,
+          a.patient,
+          a.encounter,
+          a.patientCtrl,
+          a.canEdit,
+          onGoToTab: a.onGoToTab,
+          actions: a.actions,
+          plans: a.plans,
+        ),
       ),
     ),
 

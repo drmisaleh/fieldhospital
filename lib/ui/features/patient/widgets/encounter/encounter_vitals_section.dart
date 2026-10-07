@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -6,6 +7,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/anthropometric_measurement.dart';
+import '../../../../../data/models/clinical_value_interpretation.dart';
+import '../../../../design_system/design_system.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../../../../app/routes/app_links.dart';
 import '../../controllers/patient_controller.dart';
@@ -197,209 +200,281 @@ Widget _buildMinimalVitalsGrid(
   bool isDark,
   int columns,
 ) {
-  final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
-  final VitalEntry? newest = vitals.isNotEmpty ? vitals.first : null;
+  final session = PatientScope.sessionOrFocused(context);
+  // An Obx: the vitals arrive after the overview is first drawn, and nothing
+  // else rebuilds this card when they do. Without it a fresh chart said "No
+  // Vitals Recorded" until the clinician happened to switch tabs.
+  return Obx(() {
+    final vitals = session.selectedEncounterVitals.toList();
+    final loaded = session.vitalsLoadedFor(encounter.id);
+    final VitalEntry? newest = vitals.isNotEmpty ? vitals.first : null;
+    // Generic adult ranges (ClinicalThresholds): a child's normal pulse would
+    // read as high, so a child's values are shown unflagged.
+    final flags = newest != null && patient.age >= 16
+        ? vitalFlags(newest)
+        : const <String, ClinicalValueStatus>{};
 
-  final String bp = newest?.bloodPressure ?? 'N/A';
-  final String hr = newest?.heartRate != null
-      ? '${newest!.heartRate} bpm'
-      : 'N/A';
-  final String temp = newest?.temperature != null
-      ? '${newest!.temperature}°C'
-      : 'N/A';
-  final String spo2 = newest?.spo2 != null ? '${newest!.spo2}%' : 'N/A';
-  final String rr = newest?.respiratoryRate != null
-      ? '${newest!.respiratoryRate}/min'
-      : 'N/A';
-  final String? bg = newest?.bloodGlucoseLevel != null
-      ? '${newest!.bloodGlucoseLevel} mg/dL'
-      : null;
+    final String bp = newest?.bloodPressure ?? 'N/A';
+    final String hr = newest?.heartRate != null
+        ? '${newest!.heartRate} bpm'
+        : 'N/A';
+    final String temp = newest?.temperature != null
+        ? '${newest!.temperature}°C'
+        : 'N/A';
+    final String spo2 = newest?.spo2 != null ? '${newest!.spo2}%' : 'N/A';
+    final String rr = newest?.respiratoryRate != null
+        ? '${newest!.respiratoryRate}/min'
+        : 'N/A';
+    final String? bg = newest?.bloodGlucoseLevel != null
+        ? '${newest!.bloodGlucoseLevel} mg/dL'
+        : null;
 
-  final lastRecordedStr = newest?.timestamp != null
-      ? DateFormat('MMM dd • HH:mm').format(newest!.timestamp)
-      : null;
+    final lastRecordedStr = newest?.timestamp != null
+        ? DateFormat('MMM dd • HH:mm').format(newest!.timestamp)
+        : null;
 
-  void navigateToVitalForm() {
-    context.go(
-      AppLinks.encounterVitals(encounter.id),
-      extra: {
-        'patient': patient,
-        'encounter': encounter,
-        'existingVital': newest,
-      },
-    );
-  }
+    void navigateToVitalForm() {
+      context.go(
+        AppLinks.encounterVitals(encounter.id),
+        extra: {
+          'patient': patient,
+          'encounter': encounter,
+          'existingVital': newest,
+        },
+      );
+    }
 
-  return Padding(
-    padding: const EdgeInsets.all(10),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // The heading gives way first: the actions beside it are the
-            // part of this row a clinician has to be able to reach.
-            Flexible(
-              child: Text(
-                lastRecordedStr != null
-                    ? 'Recorded: $lastRecordedStr'
-                    : 'No Vitals Recorded',
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? const Color(0xFF94A3B8)
-                      : const Color(0xFF64748B),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                InkWell(
-                  onTap: navigateToVitalForm,
-                  child: const Row(
-                    children: [
-                      Text(
-                        'Full View',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF059669),
-                        ),
-                      ),
-                      SizedBox(width: 2),
-                      Icon(
-                        LucideIcons.arrowUpRight,
-                        size: 12,
-                        color: Color(0xFF059669),
-                      ),
-                    ],
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // The heading gives way first: the actions beside it are the
+              // part of this row a clinician has to be able to reach.
+              Flexible(
+                child: Text(
+                  lastRecordedStr != null
+                      ? 'Recorded: $lastRecordedStr · ${vitalsAge(newest!.timestamp)}'
+                      : (loaded ? 'No Vitals Recorded' : 'Loading vitals…'),
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B),
                   ),
                 ),
-                if (canEdit) ...[
-                  const SizedBox(width: 10),
+              ),
+              Row(
+                children: [
                   InkWell(
                     onTap: navigateToVitalForm,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(LucideIcons.plus, size: 10, color: Colors.white),
-                          SizedBox(width: 2),
-                          Text(
-                            'Record',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    child: const Row(
+                      children: [
+                        Text(
+                          'Full View',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF059669),
                           ),
-                        ],
-                      ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          LucideIcons.arrowUpRight,
+                          size: 12,
+                          color: Color(0xFF059669),
+                        ),
+                      ],
                     ),
                   ),
+                  if (canEdit) ...[
+                    const SizedBox(width: 10),
+                    InkWell(
+                      onTap: navigateToVitalForm,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(
+                              LucideIcons.plus,
+                              size: 10,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 2),
+                            Text(
+                              'Record',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Builder(
-          builder: (context) {
-            final String sixthLabel = bg != null
-                ? 'Blood Glucose'
-                : (newest?.consciousLevel != null
-                      ? 'Conscious (AVPU)'
-                      : 'Pain Level');
-            final String sixthValue = bg != null
-                ? bg
-                : (newest?.consciousLevel != null
-                      ? newest!.consciousLevel!
-                      : (newest?.painLevel != null
-                            ? '${newest!.painLevel}/10'
-                            : 'Normal'));
-            final IconData sixthIcon = bg != null
-                ? LucideIcons.droplets
-                : (newest?.consciousLevel != null
-                      ? LucideIcons.brain
-                      : LucideIcons.activity);
-            final Color sixthColor = bg != null
-                ? const Color(0xFFE11D48)
-                : (newest?.consciousLevel != null
-                      ? const Color(0xFF8B5CF6)
-                      : const Color(0xFF6366F1));
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              final String sixthLabel = bg != null
+                  ? 'Blood Glucose'
+                  : (newest?.consciousLevel != null
+                        ? 'Conscious (AVPU)'
+                        : 'Pain Level');
+              final String sixthValue = bg != null
+                  ? bg
+                  : (newest?.consciousLevel != null
+                        ? newest!.consciousLevel!
+                        : (newest?.painLevel != null
+                              ? '${newest!.painLevel}/10'
+                              : 'N/A'));
+              final IconData sixthIcon = bg != null
+                  ? LucideIcons.droplets
+                  : (newest?.consciousLevel != null
+                        ? LucideIcons.brain
+                        : LucideIcons.activity);
+              final Color sixthColor = bg != null
+                  ? const Color(0xFFE11D48)
+                  : (newest?.consciousLevel != null
+                        ? const Color(0xFF8B5CF6)
+                        : const Color(0xFF6366F1));
 
-            return _buildMetricGrid(columns, [
-              _buildMinimalMetricTile(
-                context: context,
-                label: 'Blood Pressure',
-                value: bp,
-                icon: LucideIcons.activity,
-                color: const Color(0xFFA855F7),
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-              _buildMinimalMetricTile(
-                context: context,
-                label: 'Heart Rate',
-                value: hr,
-                icon: LucideIcons.heart,
-                color: const Color(0xFFEF4444),
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-              _buildMinimalMetricTile(
-                context: context,
-                label: 'Temperature',
-                value: temp,
-                icon: LucideIcons.thermometer,
-                color: const Color(0xFFF97316),
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-              _buildMinimalMetricTile(
-                context: context,
-                label: 'SpO2 Saturation',
-                value: spo2,
-                icon: LucideIcons.percent,
-                color: const Color(0xFF3B82F6),
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-              _buildMinimalMetricTile(
-                context: context,
-                label: 'Resp. Rate',
-                value: rr,
-                icon: LucideIcons.wind,
-                color: const Color(0xFF14B8A6),
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-              _buildMinimalMetricTile(
-                context: context,
-                label: sixthLabel,
-                value: sixthValue,
-                icon: sixthIcon,
-                color: sixthColor,
-                isDark: isDark,
-                onTap: navigateToVitalForm,
-              ),
-            ]);
-          },
-        ),
-      ],
-    ),
-  );
+              return _buildMetricGrid(columns, [
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: 'Blood Pressure',
+                  badgeText: _flagText(flags['bp']),
+                  badgeColor: _flagColor(context, flags['bp']),
+                  value: bp,
+                  icon: LucideIcons.activity,
+                  color: const Color(0xFFA855F7),
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: 'Heart Rate',
+                  badgeText: _flagText(flags['hr']),
+                  badgeColor: _flagColor(context, flags['hr']),
+                  value: hr,
+                  icon: LucideIcons.heart,
+                  color: const Color(0xFFEF4444),
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: 'Temperature',
+                  badgeText: _flagText(flags['temp']),
+                  badgeColor: _flagColor(context, flags['temp']),
+                  value: temp,
+                  icon: LucideIcons.thermometer,
+                  color: const Color(0xFFF97316),
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: 'SpO2 Saturation',
+                  badgeText: _flagText(flags['spo2']),
+                  badgeColor: _flagColor(context, flags['spo2']),
+                  value: spo2,
+                  icon: LucideIcons.percent,
+                  color: const Color(0xFF3B82F6),
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: 'Resp. Rate',
+                  badgeText: _flagText(flags['rr']),
+                  badgeColor: _flagColor(context, flags['rr']),
+                  value: rr,
+                  icon: LucideIcons.wind,
+                  color: const Color(0xFF14B8A6),
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+                _buildMinimalMetricTile(
+                  context: context,
+                  label: sixthLabel,
+                  value: sixthValue,
+                  badgeText: bg != null ? _flagText(flags['bg']) : null,
+                  badgeColor: bg != null
+                      ? _flagColor(context, flags['bg'])
+                      : null,
+                  icon: sixthIcon,
+                  color: sixthColor,
+                  isDark: isDark,
+                  onTap: navigateToVitalForm,
+                ),
+              ]);
+            },
+          ),
+        ],
+      ),
+    );
+  });
+}
+
+/// How each of [entry]'s vitals reads against the generic adult ranges,
+/// keyed bp / hr / temp / spo2 / rr / bg. A value with no range is left out.
+Map<String, ClinicalValueStatus> vitalFlags(VitalEntry entry) {
+  final out = <String, ClinicalValueStatus>{};
+  ClinicalValueStatus worse(ClinicalValueStatus a, ClinicalValueStatus b) =>
+      b.isCritical || (b.isAbnormal && !a.isAbnormal) ? b : a;
+  for (final v in VitalEntryInterpreter.interpret(entry)) {
+    final key = switch (v.label) {
+      'Systolic BP' || 'Diastolic BP' => 'bp',
+      'Heart Rate' => 'hr',
+      'Temperature' => 'temp',
+      'SpO2' || 'SpO₂' => 'spo2',
+      'Resp. Rate' => 'rr',
+      'Blood Glucose' => 'bg',
+      _ => null,
+    };
+    if (key == null || v.status == ClinicalValueStatus.unknown) continue;
+    final seen = out[key];
+    out[key] = seen == null ? v.status : worse(seen, v.status);
+  }
+  return out;
+}
+
+/// How long ago [at] was, for the age of a set of vitals.
+String vitalsAge(DateTime at, {DateTime? now}) {
+  final d = (now ?? DateTime.now()).difference(at);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 48) return '${d.inHours} h ago';
+  return '${d.inDays} d ago';
+}
+
+String? _flagText(ClinicalValueStatus? status) =>
+    status != null && status.isAbnormal ? status.label : null;
+
+Color? _flagColor(BuildContext context, ClinicalValueStatus? status) {
+  if (status == null || !status.isAbnormal) return null;
+  return status.isCritical
+      ? context.colors.dangerStrong
+      : context.colors.warningStrong;
 }
 
 Widget _buildMinimalAnthropometricsGrid(
@@ -411,182 +486,190 @@ Widget _buildMinimalAnthropometricsGrid(
   bool isDark,
   int columns,
 ) {
-  final measurements =
-      PatientScope.sessionOrFocused(
-        context,
-      ).selectedPatientAnthropometrics.isNotEmpty
-      ? PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics
-      : patientCtrl.allAnthropometrics
-            .where((a) => a.patientId == patient.id)
-            .toList();
+  // An Obx for the same reason as the vitals grid: the measurements
+  // arrive after the overview is first drawn.
+  return Obx(() {
+    final measurements =
+        PatientScope.sessionOrFocused(
+          context,
+        ).selectedPatientAnthropometrics.isNotEmpty
+        ? PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics
+        : patientCtrl.allAnthropometrics
+              .where((a) => a.patientId == patient.id)
+              .toList();
 
-  final AnthropometricMeasurement? newest = measurements.isNotEmpty
-      ? measurements.first
-      : null;
+    final AnthropometricMeasurement? newest = measurements.isNotEmpty
+        ? measurements.first
+        : null;
 
-  final String weight = newest?.weight != null
-      ? '${newest!.weight!.toStringAsFixed(1)} kg'
-      : 'N/A';
-  final String height = newest?.height != null
-      ? '${newest!.height!.toStringAsFixed(1)} cm'
-      : 'N/A';
-  final String bmi = newest?.bmi != null
-      ? '${newest!.bmi!.toStringAsFixed(1)}'
-      : 'N/A';
-  final String muac = newest?.muac != null
-      ? '${newest!.muac!.toStringAsFixed(1)} cm'
-      : 'N/A';
+    final String weight = newest?.weight != null
+        ? '${newest!.weight!.toStringAsFixed(1)} kg'
+        : 'N/A';
+    final String height = newest?.height != null
+        ? '${newest!.height!.toStringAsFixed(1)} cm'
+        : 'N/A';
+    final String bmi = newest?.bmi != null
+        ? '${newest!.bmi!.toStringAsFixed(1)}'
+        : 'N/A';
+    final String muac = newest?.muac != null
+        ? '${newest!.muac!.toStringAsFixed(1)} cm'
+        : 'N/A';
 
-  final lastRecordedStr = newest?.timestamp != null
-      ? DateFormat('MMM dd • HH:mm').format(newest!.timestamp)
-      : null;
+    final lastRecordedStr = newest?.timestamp != null
+        ? DateFormat('MMM dd • HH:mm').format(newest!.timestamp)
+        : null;
 
-  void navigateToAnthropometricsForm() {
-    context.go(
-      AppLinks.encounterAnthropometrics(encounter.id),
-      extra: {
-        'patient': patient,
-        'encounter': encounter,
-        'existingAnthropometric': newest,
-      },
-    );
-  }
+    void navigateToAnthropometricsForm() {
+      context.go(
+        AppLinks.encounterAnthropometrics(encounter.id),
+        extra: {
+          'patient': patient,
+          'encounter': encounter,
+          'existingAnthropometric': newest,
+        },
+      );
+    }
 
-  return Padding(
-    padding: const EdgeInsets.all(10),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // The heading gives way first: the actions beside it are the
-            // part of this row a clinician has to be able to reach.
-            Flexible(
-              child: Text(
-                lastRecordedStr != null
-                    ? 'Measured: $lastRecordedStr'
-                    : 'No Physical Measurements',
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? const Color(0xFF94A3B8)
-                      : const Color(0xFF64748B),
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // The heading gives way first: the actions beside it are the
+              // part of this row a clinician has to be able to reach.
+              Flexible(
+                child: Text(
+                  lastRecordedStr != null
+                      ? 'Measured: $lastRecordedStr'
+                      : 'No Physical Measurements',
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B),
+                  ),
                 ),
               ),
-            ),
-            Row(
-              children: [
-                InkWell(
-                  onTap: navigateToAnthropometricsForm,
-                  child: const Row(
-                    children: [
-                      Text(
-                        'Full View',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF059669),
-                        ),
-                      ),
-                      SizedBox(width: 2),
-                      Icon(
-                        LucideIcons.arrowUpRight,
-                        size: 12,
-                        color: Color(0xFF059669),
-                      ),
-                    ],
-                  ),
-                ),
-                if (canEdit) ...[
-                  const SizedBox(width: 10),
+              Row(
+                children: [
                   InkWell(
                     onTap: navigateToAnthropometricsForm,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF059669),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(LucideIcons.plus, size: 10, color: Colors.white),
-                          SizedBox(width: 2),
-                          Text(
-                            'Log',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    child: const Row(
+                      children: [
+                        Text(
+                          'Full View',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF059669),
                           ),
-                        ],
-                      ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          LucideIcons.arrowUpRight,
+                          size: 12,
+                          color: Color(0xFF059669),
+                        ),
+                      ],
                     ),
                   ),
+                  if (canEdit) ...[
+                    const SizedBox(width: 10),
+                    InkWell(
+                      onTap: navigateToAnthropometricsForm,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF059669),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(
+                              LucideIcons.plus,
+                              size: 10,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 2),
+                            Text(
+                              'Log',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _buildMetricGrid(columns, [
+            _buildMinimalMetricTile(
+              context: context,
+              label: 'Weight',
+              value: weight,
+              icon: LucideIcons.scale,
+              color: const Color(0xFF3B82F6),
+              isDark: isDark,
+              onTap: navigateToAnthropometricsForm,
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _buildMetricGrid(columns, [
-          _buildMinimalMetricTile(
-            context: context,
-            label: 'Weight',
-            value: weight,
-            icon: LucideIcons.scale,
-            color: const Color(0xFF3B82F6),
-            isDark: isDark,
-            onTap: navigateToAnthropometricsForm,
-          ),
-          _buildMinimalMetricTile(
-            context: context,
-            label: 'Height',
-            value: height,
-            icon: LucideIcons.ruler,
-            color: const Color(0xFF8B5CF6),
-            isDark: isDark,
-            onTap: navigateToAnthropometricsForm,
-          ),
-          _buildMinimalMetricTile(
-            context: context,
-            label: 'Body Mass Index',
-            value: bmi,
-            icon: LucideIcons.activity,
-            color: const Color(0xFF10B981),
-            badgeText: newest?.bmiCategory,
-            badgeColor: _getBmiColor(newest?.bmiCategory),
-            isDark: isDark,
-            onTap: navigateToAnthropometricsForm,
-          ),
-          _buildMinimalMetricTile(
-            context: context,
-            label: 'MUAC',
-            value: muac,
-            icon: LucideIcons.heartPulse,
-            color: const Color(0xFFF59E0B),
-            badgeText: newest?.muacCategory != null
-                ? (newest!.muacCategory!.contains('SAM')
-                      ? 'SAM'
-                      : (newest.muacCategory!.contains('MAM')
-                            ? 'MAM'
-                            : 'Normal'))
-                : null,
-            badgeColor: _getMuacColor(newest?.muacCategory),
-            isDark: isDark,
-            onTap: navigateToAnthropometricsForm,
-          ),
-        ]),
-      ],
-    ),
-  );
+            _buildMinimalMetricTile(
+              context: context,
+              label: 'Height',
+              value: height,
+              icon: LucideIcons.ruler,
+              color: const Color(0xFF8B5CF6),
+              isDark: isDark,
+              onTap: navigateToAnthropometricsForm,
+            ),
+            _buildMinimalMetricTile(
+              context: context,
+              label: 'Body Mass Index',
+              value: bmi,
+              icon: LucideIcons.activity,
+              color: const Color(0xFF10B981),
+              badgeText: newest?.bmiCategory,
+              badgeColor: _getBmiColor(newest?.bmiCategory),
+              isDark: isDark,
+              onTap: navigateToAnthropometricsForm,
+            ),
+            _buildMinimalMetricTile(
+              context: context,
+              label: 'MUAC',
+              value: muac,
+              icon: LucideIcons.heartPulse,
+              color: const Color(0xFFF59E0B),
+              badgeText: newest?.muacCategory != null
+                  ? (newest!.muacCategory!.contains('SAM')
+                        ? 'SAM'
+                        : (newest.muacCategory!.contains('MAM')
+                              ? 'MAM'
+                              : 'Normal'))
+                  : null,
+              badgeColor: _getMuacColor(newest?.muacCategory),
+              isDark: isDark,
+              onTap: navigateToAnthropometricsForm,
+            ),
+          ]),
+        ],
+      ),
+    );
+  });
 }
 
 /// How many tiles each grid holds. The body's height is worked out before

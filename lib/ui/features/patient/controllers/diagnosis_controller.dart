@@ -25,10 +25,46 @@ class DiagnosisController extends GetxController {
   StreamSubscription? _encounterSub;
   StreamSubscription? _patientSub;
 
+  /// The encounter whose diagnoses [encounterDiagnoses] holds once they have
+  /// arrived; null while they are loading. Observable, so a screen can tell
+  /// "this encounter has none" from "still loading" or "another encounter's".
+  final RxnString loadedEncounterId = RxnString();
+
+  /// The encounter's diagnoses, or null while they are loading or the
+  /// controller holds another encounter's. One controller serves every
+  /// chart, so a reader must ask for its own encounter.
+  List<DiagnosisModel>? diagnosesOf(String encounterId) =>
+      loadedEncounterId.value == encounterId ? encounterDiagnoses.toList() : null;
+
+  /// Whether a diagnosis is one the encounter still carries: not resolved,
+  /// cancelled or ruled out.
+  static bool isActive(DiagnosisModel d) =>
+      d.status != DiagnosisClinicalStatus.resolved &&
+      d.status != DiagnosisClinicalStatus.cancelled &&
+      d.status != DiagnosisClinicalStatus.ruledOut &&
+      d.stage != DiagnosisStage.ruledOut &&
+      d.stage != DiagnosisStage.differential;
+
+  /// The names of [encounterId]'s active diagnoses, for a printed document.
+  /// From this controller when it holds that encounter; otherwise read from
+  /// the database, so a referral letter never carries another chart's.
+  static Future<List<String>> activeDiagnosisNamesFor(String encounterId) async {
+    if (Get.isRegistered<DiagnosisController>()) {
+      final held = Get.find<DiagnosisController>().diagnosesOf(encounterId);
+      if (held != null) {
+        return [for (final d in held) if (isActive(d)) d.diagnosisName];
+      }
+    }
+    final db = Get.find<ServiceProvider>().db;
+    final rows = await db.getDiagnosesForEncounterStream(encounterId).first;
+    return [for (final d in rows) if (isActive(d)) d.diagnosisName];
+  }
+
   void initEncounter(String encounterId, String patientId) {
     if (currentEncounterId == encounterId && currentPatientId == patientId) return;
     currentEncounterId = encounterId;
     currentPatientId = patientId;
+    loadedEncounterId.value = null;
 
     _encounterSub?.cancel();
     _patientSub?.cancel();
@@ -37,6 +73,7 @@ class DiagnosisController extends GetxController {
 
     _encounterSub = _db.getDiagnosesForEncounterStream(encounterId).listen((list) {
       encounterDiagnoses.assignAll(list);
+      loadedEncounterId.value = encounterId;
       isLoading.value = false;
     }, onError: (err) {
       isLoading.value = false;
@@ -47,15 +84,8 @@ class DiagnosisController extends GetxController {
     }, onError: (err) {});
   }
 
-  List<DiagnosisModel> get activeDiagnoses {
-    return encounterDiagnoses.where((d) {
-      return d.status != DiagnosisClinicalStatus.resolved &&
-          d.status != DiagnosisClinicalStatus.cancelled &&
-          d.status != DiagnosisClinicalStatus.ruledOut &&
-          d.stage != DiagnosisStage.ruledOut &&
-          d.stage != DiagnosisStage.differential;
-    }).toList();
-  }
+  List<DiagnosisModel> get activeDiagnoses =>
+      encounterDiagnoses.where(isActive).toList();
 
   List<DiagnosisModel> get differentialDiagnoses {
     return encounterDiagnoses.where((d) {

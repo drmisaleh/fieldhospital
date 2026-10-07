@@ -6,6 +6,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../../data/models/clinical_plan_model.dart';
 import '../../../../../../data/models/clinical_action_models.dart';
 import '../../../../../../data/models/clinical_action_step.dart';
+import '../../../../../../data/models/lab_models.dart';
+import '../../../../../design_system/design_system.dart';
 import '../../../../common/widgets/app_toast.dart';
 import '../../../../../../data/models/user_profile.dart';
 import '../../../../auth/controllers/auth_controller.dart';
@@ -370,12 +372,13 @@ Widget _buildActionDetailsBody(BuildContext context, ClinicalAction action) {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: action.testResults.entries.map((e) {
-                return Text(
-                  '${e.key}: ${e.value}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
+                return Wrap(
+                  spacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${e.key}:', style: context.text.bodySmall),
+                    _labValue(context, action.id, e.key, '${e.value}'),
+                  ],
                 );
               }).toList(),
             ),
@@ -669,12 +672,12 @@ Widget buildEncounterLabTimelineCard(BuildContext context, LabActionOrder lab) {
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
-                            Text(
-                              entry.value.toString(),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF10B981),
+                            Flexible(
+                              child: _labValue(
+                                context,
+                                lab.id,
+                                entry.key,
+                                entry.value.toString(),
                               ),
                             ),
                           ],
@@ -895,3 +898,65 @@ Widget buildEncounterRadiologyTimelineCard(
 }
 
 // --- SURGICAL CARD ---
+
+
+/// The encounter's structured lab results, for the timeline's lab cards to
+/// flag each value. Provided once above the timeline; a card without it
+/// shows values unflagged, never as normal.
+class EncounterLabResults extends InheritedWidget {
+  final List<LabResult> results;
+
+  const EncounterLabResults({
+    super.key,
+    required this.results,
+    required super.child,
+  });
+
+  static List<LabResult> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EncounterLabResults>()?.results ??
+      const [];
+
+  /// The result reported for [component] on order [actionId], matched by
+  /// name or code; null when none is on record.
+  static LabResult? find(BuildContext context, String actionId, String component) {
+    final name = component.trim().toLowerCase();
+    for (final r in of(context)) {
+      if (r.actionId != actionId) continue;
+      if (r.componentName.trim().toLowerCase() == name ||
+          r.componentCode.trim().toLowerCase() == name) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  @override
+  bool updateShouldNotify(EncounterLabResults oldWidget) =>
+      !identical(results, oldWidget.results);
+}
+
+/// One reported value with its flag: in the flag's hue with its label when
+/// it is out of range, plain otherwise. Values used to be painted green
+/// whatever they were, which read as "normal".
+Widget _labValue(BuildContext context, String actionId, String name, String value) {
+  final result = EncounterLabResults.find(context, actionId, name);
+  final abnormal = result != null && result.isAbnormal;
+  return Wrap(
+    spacing: AppSpacing.xs,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Text(
+        value,
+        style: context.text.clinicalValue.copyWith(
+          color: abnormal ? result.flag.color : null,
+        ),
+      ),
+      if (abnormal)
+        AppBadge(
+          label: result.flag.label,
+          color: result.flag.color,
+          icon: result.isCritical ? LucideIcons.triangleAlert : null,
+        ),
+    ],
+  );
+}

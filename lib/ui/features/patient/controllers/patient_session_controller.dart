@@ -232,6 +232,20 @@ class PatientSessionController extends GetxController {
       _boundEncounterIds['checkpointResponses'];
   String? get boundConsentsEncounterId => _boundEncounterIds['consents'];
 
+  /// The encounter each per-encounter list has had its first answer for, by
+  /// kind. Until then an empty list means "not loaded yet", not "none" - and
+  /// a chart that says "No vitals recorded" for the seconds before they
+  /// arrive is telling the clinician something false.
+  final RxMap<String, String> _loadedEncounterIds = <String, String>{}.obs;
+
+  /// Whether the encounter's vitals have arrived at least once.
+  bool vitalsLoadedFor(String encounterId) =>
+      _loadedEncounterIds['vitals'] == encounterId;
+
+  /// Whether the encounter's notes have arrived at least once.
+  bool clinicalEntriesLoadedFor(String encounterId) =>
+      _loadedEncounterIds['clinicalEntries'] == encounterId;
+
   // --- encounter binding -----------------------------------------------
 
   void bindEncounterClinicalEntries(String encounterId) => _bindEncounter(
@@ -292,7 +306,13 @@ class PatientSessionController extends GetxController {
     // Cancel before replacing: the previous encounter's stream would otherwise
     // keep writing into this list behind the new one.
     _encounterSubs.remove(kind)?.cancel();
-    _encounterSubs[kind] = source(encounterId).listen(target.assignAll);
+    _loadedEncounterIds.remove(kind);
+    _encounterSubs[kind] = source(encounterId).listen((rows) {
+      target.assignAll(rows);
+      if (_loadedEncounterIds[kind] != encounterId) {
+        _loadedEncounterIds[kind] = encounterId;
+      }
+    });
   }
 
   // --- patient binding --------------------------------------------------

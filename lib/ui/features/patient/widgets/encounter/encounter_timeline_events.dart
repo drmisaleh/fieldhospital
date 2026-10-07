@@ -181,24 +181,31 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   }
 
   // 9. Surgical Procedures
+  // This encounter's surgeries, and the patient's unlinked ones that fall
+  // inside this admission (from 12 h before it to its discharge). With no
+  // upper bound, every later encounter's surgery showed up here too.
   final surgeries = surgeryCtrl.surgeries.where((s) {
-    final sDate = s.preferredDate ?? s.createdAt;
-    return s.encounterId == encounter.id ||
-        (s.patientId == patient.id &&
-            encounter.type == ServiceType.admission &&
-            encounter.admissionDateTime != null &&
-            sDate.isAfter(
-              encounter.admissionDateTime!.subtract(
-                const Duration(hours: 12),
-              ),
-            ));
+    if (s.encounterId == encounter.id) return true;
+    if (s.encounterId.isNotEmpty) return false;
+    final admitted = encounter.admissionDateTime;
+    if (s.patientId != patient.id ||
+        encounter.type != ServiceType.admission ||
+        admitted == null) {
+      return false;
+    }
+    final at = s.scheduledDateTime;
+    final out = encounter.dischargeDateTime;
+    return at.isAfter(admitted.subtract(const Duration(hours: 12))) &&
+        (out == null || !at.isAfter(out));
   }).toList();
 
   for (final surg in surgeries) {
     events.add(
       EncounterEventItem(
         id: 'surg_${surg.id}',
-        date: surg.preferredDate ?? surg.createdAt,
+        // When it is scheduled, as the card shows it: a postponed case's
+        // preferred date sorted it to the top of the list.
+        date: surg.scheduledDateTime,
         type: TimelineEventType.procedure,
         surgery: surg,
         title: 'Surgical Procedure: ${surg.procedureName}',
@@ -315,14 +322,12 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
         date: mar.administeredTime ?? mar.createdAt,
         type: TimelineEventType.medicationAdministered,
         medAdminLog: mar,
-        title: '${mar.medicationName ?? "Medication"} Administered',
-        subtitle:
-            'Dose: ${mar.doseGiven ?? ""} ${mar.administeredDoseUnit ?? ""} (${mar.routeUsed ?? "IV"}) | Status: ${mar.status.displayName}',
-        authorName: mar.administeredById != null
-            ? (Get.isRegistered<AuthController>()
-                ? Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")
-                : "Nurse")
-            : "Nurse",
+        title: marEventTitle(mar),
+        subtitle: marEventSubtitle(mar),
+        // Who recorded it, or nobody named: a dose is never put down to "Nurse".
+        authorName: mar.administeredById != null && Get.isRegistered<AuthController>()
+            ? Get.find<AuthController>().getUserName(mar.administeredById, fallback: 'Not recorded')
+            : 'Not recorded',
         statusText: mar.status.displayName,
       ),
     );
@@ -389,3 +394,32 @@ List<EncounterDiagnosisDisplayItem> buildEncounterDiagnosisItems(
   return items;
 }
 
+
+
+/// A dose's line on the timeline, by what happened to it. Every record used
+/// to read "Administered", so a held or refused dose looked given.
+String marEventTitle(MedicationAdministrationRecord mar) {
+  final drug = mar.medicationName ?? 'Medication';
+  return switch (mar.status) {
+    AdministrationStatus.given => '$drug given',
+    AdministrationStatus.delayed => '$drug given late',
+    AdministrationStatus.held => '$drug held',
+    AdministrationStatus.refused => '$drug refused',
+    AdministrationStatus.missed => '$drug missed',
+    AdministrationStatus.notAvailable => '$drug not available',
+    AdministrationStatus.scheduled => '$drug due',
+  };
+}
+
+/// The dose and route as recorded; a missing route is not filled in.
+String marEventSubtitle(MedicationAdministrationRecord mar) {
+  final dose = [mar.doseGiven, mar.administeredDoseUnit]
+      .whereType<String>()
+      .where((s) => s.trim().isNotEmpty)
+      .join(' ');
+  return [
+    if (dose.isNotEmpty) 'Dose: $dose',
+    'Route: ${(mar.routeUsed ?? '').trim().isEmpty ? 'not recorded' : mar.routeUsed}',
+    'Status: ${mar.status.displayName}',
+  ].join(' | ');
+}

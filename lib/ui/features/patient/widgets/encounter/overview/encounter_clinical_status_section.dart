@@ -42,9 +42,14 @@ Widget buildEncounterClinicalStatusSection(
   final List<String> activeProblems = [];
   final Set<String> seenProblems = {};
 
+  // This encounter's diagnoses only: one controller serves every chart, and
+  // until it has this encounter's the list says "Loading" rather than "none".
+  var diagnosesLoaded = !Get.isRegistered<DiagnosisController>();
   if (Get.isRegistered<DiagnosisController>()) {
     final dxCtrl = Get.find<DiagnosisController>();
-    for (final d in dxCtrl.encounterDiagnoses) {
+    final held = dxCtrl.diagnosesOf(encounter.id);
+    diagnosesLoaded = held != null;
+    for (final d in held ?? const <DiagnosisModel>[]) {
       if (d.status != DiagnosisClinicalStatus.resolved &&
           d.status != DiagnosisClinicalStatus.cancelled &&
           d.status != DiagnosisClinicalStatus.ruledOut &&
@@ -53,30 +58,49 @@ Widget buildEncounterClinicalStatusSection(
         if (seenProblems.add(key)) {
           final prefix =
               (d.isPrimary || d.priority == DiagnosisPriority.primary)
-                  ? '[Primary] '
-                  : '';
-          final code =
-              (d.icd10Code != null && d.icd10Code!.isNotEmpty)
-                  ? ' (${d.icd10Code})'
-                  : '';
+              ? '[Primary] '
+              : '';
+          final code = (d.icd10Code != null && d.icd10Code!.isNotEmpty)
+              ? ' (${d.icd10Code})'
+              : '';
           activeProblems.add('$prefix${d.diagnosisName}$code');
         }
       }
     }
   }
 
-  for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
+  // The patient's long-term problems belong on every chart they open: a
+  // diabetic admitted with a fracture is still diabetic.
+  if (Get.isRegistered<DiagnosisController>()) {
+    final dxCtrl = Get.find<DiagnosisController>();
+    if (dxCtrl.currentPatientId == encounter.patientId) {
+      for (final d in dxCtrl.patientChronicProblems) {
+        if (!DiagnosisController.isActive(d)) continue;
+        final key = d.diagnosisName.trim().toLowerCase();
+        if (seenProblems.add(key)) {
+          final code = (d.icd10Code != null && d.icd10Code!.isNotEmpty)
+              ? ' (${d.icd10Code})'
+              : '';
+          activeProblems.add('${d.diagnosisName}$code · long-term');
+        }
+      }
+    }
+  }
+
+  for (final e in PatientScope.sessionOrFocused(
+    context,
+  ).selectedEncounterClinicalEntries) {
     if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
       final d = e.diagnosis!;
       if (d.status != DiagnosisStatus.ruledOut) {
         final key = d.diagnosisName.trim().toLowerCase();
         if (seenProblems.add(key)) {
-          final prefix =
-              (d.priority == DiagnosisPriority.primary) ? '[Primary] ' : '';
-          final code =
-              (d.icd10Code != null && d.icd10Code!.isNotEmpty)
-                  ? ' (${d.icd10Code})'
-                  : '';
+          final prefix = (d.priority == DiagnosisPriority.primary)
+              ? '[Primary] '
+              : '';
+          final code = (d.icd10Code != null && d.icd10Code!.isNotEmpty)
+              ? ' (${d.icd10Code})'
+              : '';
           activeProblems.add('$prefix${d.diagnosisName}$code');
         }
       }
@@ -94,8 +118,7 @@ Widget buildEncounterClinicalStatusSection(
       final key =
           '${o.medicationName.trim().toLowerCase()}_${o.dose}_${o.route}';
       if (seenTreatments.add(key)) {
-        final freq =
-            o.frequency.isNotEmpty ? ' • ${o.frequency}' : '';
+        final freq = o.frequency.isNotEmpty ? ' • ${o.frequency}' : '';
         activeTreatments.add(
           '${o.medicationName} ${o.dose} ${o.unit} ${o.route}$freq',
         );
@@ -111,8 +134,7 @@ Widget buildEncounterClinicalStatusSection(
         a.status.toLowerCase() != 'cancelled') {
       if (a is MedicationActionOrder) {
         final drugName = a.medication;
-        final key =
-            '${drugName.trim().toLowerCase()}_${a.dose}_${a.route}';
+        final key = '${drugName.trim().toLowerCase()}_${a.dose}_${a.route}';
         if (seenTreatments.add(key)) {
           final freq = a.frequency.isNotEmpty ? ' • ${a.frequency}' : '';
           activeTreatments.add('$drugName ${a.dose} ${a.route}$freq');
@@ -126,15 +148,14 @@ Widget buildEncounterClinicalStatusSection(
     }
   }
 
-  for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
+  for (final e in PatientScope.sessionOrFocused(
+    context,
+  ).selectedEncounterClinicalEntries) {
     if (e.type == ClinicalEntryType.planOrders && e.planOrders != null) {
       for (final m in e.planOrders!.medications) {
         final key = '${m.drug.trim().toLowerCase()}_${m.dose}_${m.route}';
         if (seenTreatments.add(key)) {
-          final freq =
-              m.frequency.isNotEmpty
-                  ? ' • ${m.frequency}'
-                  : '';
+          final freq = m.frequency.isNotEmpty ? ' • ${m.frequency}' : '';
           activeTreatments.add('${m.drug} ${m.dose} ${m.route}$freq');
         }
       }
@@ -197,8 +218,7 @@ Widget buildEncounterClinicalStatusSection(
         a.status.toLowerCase() != 'cancelled') {
       if (a.actionCategory == ActionCategory.surgery ||
           a is SurgeryActionOrder) {
-        final rawTitle =
-            a is SurgeryActionOrder ? a.procedureName : a.title;
+        final rawTitle = a is SurgeryActionOrder ? a.procedureName : a.title;
         final normName = rawTitle
             .replaceFirst(
               RegExp(
@@ -224,16 +244,18 @@ Widget buildEncounterClinicalStatusSection(
 
       if (a.actionCategory == ActionCategory.laboratory) {
         final normName = a.title.trim().toLowerCase();
-        if (patientCtrl.allLabRequests.any((l) =>
-            l.id == a.id || l.title.trim().toLowerCase() == normName)) {
+        if (patientCtrl.allLabRequests.any(
+          (l) => l.id == a.id || l.title.trim().toLowerCase() == normName,
+        )) {
           continue;
         }
       }
 
       if (a.actionCategory == ActionCategory.radiology) {
         final normName = a.title.trim().toLowerCase();
-        if (patientCtrl.allRadiologyRequests.any((r) =>
-            r.id == a.id || r.title.trim().toLowerCase() == normName)) {
+        if (patientCtrl.allRadiologyRequests.any(
+          (r) => r.id == a.id || r.title.trim().toLowerCase() == normName,
+        )) {
           continue;
         }
       }
@@ -267,7 +289,9 @@ Widget buildEncounterClinicalStatusSection(
     }
   }
 
-  for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
+  for (final e in PatientScope.sessionOrFocused(
+    context,
+  ).selectedEncounterClinicalEntries) {
     if (e.type == ClinicalEntryType.consultation && e.consultation != null) {
       final c = e.consultation!;
       if (c.status == ConsultationStatus.requested) {
@@ -302,9 +326,7 @@ Widget buildEncounterClinicalStatusSection(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: accentColor.withValues(alpha: 0.08),
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(16),
-            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             border: Border(
               bottom: BorderSide(color: accentColor.withValues(alpha: 0.2)),
             ),
@@ -329,9 +351,7 @@ Widget buildEncounterClinicalStatusSection(
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: encounter.triageLevel!.color.withValues(
-                      alpha: 0.18,
-                    ),
+                    color: encounter.triageLevel!.color.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
                       color: encounter.triageLevel!.color.withValues(
@@ -369,7 +389,9 @@ Widget buildEncounterClinicalStatusSection(
                             icon: LucideIcons.stethoscope,
                             color: const Color(0xFFE11D48),
                             items: activeProblems,
-                            emptyText: 'No active diagnoses recorded',
+                            emptyText: diagnosesLoaded
+                                ? 'No active diagnoses recorded'
+                                : 'Loading…',
                             onTap: () => onGoToTab(EncounterTab.diagnoses),
                           ),
                         ),
@@ -407,7 +429,9 @@ Widget buildEncounterClinicalStatusSection(
                           icon: LucideIcons.stethoscope,
                           color: const Color(0xFFE11D48),
                           items: activeProblems,
-                          emptyText: 'No active diagnoses recorded',
+                          emptyText: diagnosesLoaded
+                              ? 'No active diagnoses recorded'
+                              : 'Loading…',
                           onTap: () => onGoToTab(EncounterTab.diagnoses),
                         ),
                         const SizedBox(height: 12),
@@ -443,17 +467,26 @@ Widget buildEncounterClinicalStatusSection(
 /// Asks for the allergy history when nobody has taken it, or when entries
 /// imported from the old free text are still waiting to be checked. Nothing
 /// otherwise: the header chip already says what is known.
-Widget _allergyPrompt(BuildContext context, Patient patient, ClinicalService encounter) {
+Widget _allergyPrompt(
+  BuildContext context,
+  Patient patient,
+  ClinicalService encounter,
+) {
   final session = PatientScope.sessionOrFocused(context);
   final profile = session.patientId == patient.id
       ? session.allergyProfile
-      : PatientAllergyProfile(status: patient.allergyStatus, highRisk: patient.allergyHighRisk);
+      : PatientAllergyProfile(
+          status: patient.allergyStatus,
+          highRisk: patient.allergyHighRisk,
+        );
   final String message;
   if (profile.effectiveStatus == PatientAllergyStatus.unknown) {
-    message = 'Allergy status not recorded. Ask the patient, or a relative, before prescribing.';
+    message =
+        'Allergy status not recorded. Ask the patient, or a relative, before prescribing.';
   } else if (profile.toReconcileCount > 0) {
     final n = profile.toReconcileCount;
-    message = '$n allergy entr${n == 1 ? 'y' : 'ies'} imported from the old free-text record '
+    message =
+        '$n allergy entr${n == 1 ? 'y' : 'ies'} imported from the old free-text record '
         '${n == 1 ? 'needs' : 'need'} checking with the patient.';
   } else {
     return const SizedBox.shrink();
@@ -472,10 +505,14 @@ Widget _allergyPrompt(BuildContext context, Patient patient, ClinicalService enc
         const Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFB45309)),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(message, style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
+          child: Text(
+            message,
+            style: const TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+          ),
         ),
         TextButton(
-          onPressed: () => showAllergyRecord(context, patient, encounterId: encounter.id),
+          onPressed: () =>
+              showAllergyRecord(context, patient, encounterId: encounter.id),
           child: const Text('Open allergy record'),
         ),
       ],

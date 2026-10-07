@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/encounter/timeline/encounter_order_timeline_cards.dart' show EncounterLabResults;
 import '../../../../app/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -91,6 +92,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// listens, so there is a live query only while it is on screen.
   late Stream<List<LabResult>> _labResultsStream;
 
+  /// The same results for the Timeline's lab cards to flag their values.
+  /// Its own query: a stream here may be listened to only once.
+  late Stream<List<LabResult>> _timelineLabResultsStream;
+
   /// Each time a standing order on the encounter was carried out, for the
   /// Orders tab to say when each is next due. Only that tab listens.
   late Stream<List<StandingOrderCheck>> _standingChecksStream;
@@ -117,6 +122,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     _actionsStream = db.getActionsForEncounterStream(encounterId);
     _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
     _labResultsStream = db.getLabResultsForEncounterStream(encounterId);
+    _timelineLabResultsStream = db.getLabResultsForEncounterStream(encounterId);
     _standingChecksStream = db.getStandingOrderChecksForEncounterStream(encounterId);
   }
 
@@ -538,6 +544,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       // did the looking up; this rebuilds only when what it found changed.
       final encounter = _encounter.value;
       final patient = _patient.value;
+      // The timeline (and Recent Activity) is built from the chart's vitals
+      // inside the StreamBuilders below, which this Obx does not see into.
+      // Read them here so they are not missing until something else
+      // rebuilds the chart.
+      PatientScope.sessionOrFocused(context).selectedEncounterVitals.length;
 
       if (encounter == null || patient == null) {
         // The StreamBuilders unmount here. Some streams can only be listened
@@ -842,7 +853,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             Container(
                               margin: const EdgeInsets.only(right: 6),
                               child: Tooltip(
-                                message: 'View Patient Profile & Timeline',
+                                message: 'View Patient Profile',
                                 child: screenWidth > 850
                                     ? TextButton.icon(
                                         onPressed: () =>
@@ -1086,14 +1097,21 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       constraints: const BoxConstraints(
                                         maxWidth: 1400,
                                       ),
-                                      child: EncounterTimelineTab(
-                                        patient: activePatient,
-                                        encounter: encounter,
-                                        events: timelineEvents,
-                                        canEdit: canEdit,
-                                        patientCtrl: patientCtrl,
-                                        authCtrl: authCtrl,
-                                        onGoToTab: _goToTab,
+                                      child: StreamBuilder<List<LabResult>>(
+                                        stream: _timelineLabResultsStream,
+                                        builder: (context, labSnap) =>
+                                            EncounterLabResults(
+                                              results: labSnap.data ?? const [],
+                                              child: EncounterTimelineTab(
+                                                patient: activePatient,
+                                                encounter: encounter,
+                                                events: timelineEvents,
+                                                canEdit: canEdit,
+                                                patientCtrl: patientCtrl,
+                                                authCtrl: authCtrl,
+                                                onGoToTab: _goToTab,
+                                              ),
+                                            ),
                                       ),
                                     ),
                                   ),
