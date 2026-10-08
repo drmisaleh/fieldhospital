@@ -21,6 +21,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/ward_stock_card.dart';
 import '../widgets/move_bed_dialog.dart';
+import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -80,6 +81,13 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
       if (mounted) setState(() => _now = DateTime.now());
     });
   }
+
+  /// Whoever execute_encounter_discharge accepts: a plan writer, a nurse
+  /// carrying out care plans, or whoever closes encounters.
+  bool get _mayDischarge =>
+      authCtrl.can(AppPermissions.createClinicalPlan) ||
+      authCtrl.can(AppPermissions.nursingCarePlans) ||
+      authCtrl.can(AppPermissions.closeEncounter);
 
   /// When [adm]'s vitals are owed, by its vital-signs orders
   /// (WardBoard.vitalsDue); nothing ordered when the feed is not open.
@@ -1551,6 +1559,23 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               const SizedBox(width: 6),
               // A bed or ward changes only by a move, which is kept
               // (move_bed); an unplaced patient is given a bed from here.
+              if (authCtrl.can(AppPermissions.recordVitals))
+                IconButton(
+                  key: Key('ward-tile-vitals-${admission.id}'),
+                  tooltip: 'Record vitals',
+                  icon: const Icon(LucideIcons.activity, size: AppDimensions.iconSm),
+                  onPressed: () => context.go(
+                    AppLinks.encounterVitals(admission.id),
+                    extra: {'patient': patient, 'encounter': admission},
+                  ),
+                ),
+              if (_mayDischarge)
+                IconButton(
+                  key: Key('ward-tile-discharge-${admission.id}'),
+                  tooltip: 'Discharge',
+                  icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
+                  onPressed: () => DischargeEncounterDialog.begin(context, encounter: admission, patient: patient),
+                ),
               if (authCtrl.can(AppPermissions.editEncounter))
                 IconButton(
                   key: Key('ward-move-bed-${admission.id}'),
@@ -2804,6 +2829,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                         ],
                       ),
 
+                      const SizedBox(height: 10),
+                      _WardPatientActions(admission: admission, patient: patient),
+
                       // Bottom Metadata Bar: Vitals, Doctor, Linked Surgery & Pending Labs
                       const SizedBox(height: 12),
                       Wrap(
@@ -3085,5 +3113,55 @@ class _WardConsults extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+/// What may be done for a ward patient from the list, each for whoever the
+/// database lets do it: record vitals (record_vitals), move the bed
+/// (edit_encounter, move_bed), and discharge - the one way there is,
+/// carrying out the disposition order or ordering it first.
+class _WardPatientActions extends StatelessWidget {
+  final ClinicalService admission;
+  final Patient patient;
+
+  const _WardPatientActions({required this.admission, required this.patient});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Get.find<AuthController>();
+    final mayDischarge = auth.can(AppPermissions.createClinicalPlan) ||
+        auth.can(AppPermissions.nursingCarePlans) ||
+        auth.can(AppPermissions.closeEncounter);
+    return Wrap(
+      key: Key('ward-actions-${admission.id}'),
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [
+        if (auth.can(AppPermissions.recordVitals))
+          TextButton.icon(
+            key: Key('ward-action-vitals-${admission.id}'),
+            icon: const Icon(LucideIcons.activity, size: AppDimensions.iconXs),
+            label: const Text('Record vitals'),
+            onPressed: () => context.go(
+              AppLinks.encounterVitals(admission.id),
+              extra: {'patient': patient, 'encounter': admission},
+            ),
+          ),
+        if (auth.can(AppPermissions.editEncounter))
+          TextButton.icon(
+            key: Key('ward-action-move-${admission.id}'),
+            icon: const Icon(LucideIcons.arrowLeftRight, size: AppDimensions.iconXs),
+            label: const Text('Move bed'),
+            onPressed: () => showMoveBedDialog(context, admission),
+          ),
+        if (mayDischarge)
+          TextButton.icon(
+            key: Key('ward-action-discharge-${admission.id}'),
+            icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconXs),
+            label: const Text('Discharge'),
+            onPressed: () => DischargeEncounterDialog.begin(context, encounter: admission, patient: patient),
+          ),
+      ],
+    );
   }
 }

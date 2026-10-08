@@ -70,7 +70,12 @@ void main() {
 
   late String admissionId;
 
-  Future<void> pumpWard(WidgetTester tester, {double scale = 1.0, Size size = const Size(1200, 2400)}) async {
+  Future<void> pumpWard(
+    WidgetTester tester, {
+    double scale = 1.0,
+    Size size = const Size(1200, 2400),
+    String as = 'admin@icrc-hospital.org',
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -83,7 +88,7 @@ void main() {
 
     late String wardId;
     await tester.runAsync(() async {
-      await auth.login('admin@icrc-hospital.org', 'pw');
+      await auth.login(as, 'pw');
       await authController.loadRolesCache();
       final ward = (await db.getWardsStream().first).firstWhere((w) => w.isActive);
       wardId = ward.id;
@@ -142,5 +147,14 @@ void main() {
     expect(find.textContaining('Created By'), findsNothing);
     expect(find.textContaining('SpO2 82%'), findsWidgets);
     expect(find.text('CRITICAL VITALS'), findsNothing, reason: 'the list card, not the tile');
+  });
+
+  testWidgets('each ward action is offered to whoever may take it', (tester) async {
+    await pumpWard(tester);
+    await tester.tap(find.text('Patient List'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(Key('ward-action-vitals-$admissionId')), findsOneWidget);
+    expect(find.byKey(Key('ward-action-move-$admissionId')), findsOneWidget);
+    expect(find.byKey(Key('ward-action-discharge-$admissionId')), findsOneWidget);
   });
 }
