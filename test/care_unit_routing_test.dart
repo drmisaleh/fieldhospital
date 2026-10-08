@@ -138,6 +138,47 @@ void main() {
       expect(room?.id, 'yellow');
     });
 
+    test('a Green patient with no Green room goes to Yellow, never Red', () {
+      // Red sorts first; it used to be taken as "the first open room".
+      final room = CareUnitRouter.suggestErRoom(
+          serviceLineId: null, triage: ErTriageLevel.nonUrgent, rooms: rooms, occupancy: const {});
+      expect(room?.id, 'yellow');
+    });
+
+    test('a Green patient goes to the Green room, and to Yellow when it is full', () {
+      final withGreen = [...rooms, _room('green', triage: ErTriageLevel.nonUrgent, sort: 3, capacity: 4)];
+      expect(
+          CareUnitRouter.suggestErRoom(
+                  serviceLineId: null, triage: ErTriageLevel.nonUrgent, rooms: withGreen, occupancy: const {})
+              ?.id,
+          'green');
+      expect(
+          CareUnitRouter.suggestErRoom(
+                  serviceLineId: null,
+                  triage: ErTriageLevel.nonUrgent,
+                  rooms: withGreen,
+                  occupancy: const {'green': 4})
+              ?.id,
+          'yellow');
+    });
+
+    test('a room meant for no triage comes before one meant for another', () {
+      final withPlain = [...rooms, _room('corridor', sort: 9)];
+      final room = CareUnitRouter.suggestErRoom(
+          serviceLineId: null, triage: ErTriageLevel.nonUrgent, rooms: withPlain, occupancy: const {});
+      expect(room?.id, 'corridor');
+    });
+
+    test('between a room above and one below, the more acute', () {
+      final split = [
+        _room('red', triage: ErTriageLevel.immediate, sort: 1),
+        _room('green', triage: ErTriageLevel.nonUrgent, sort: 0),
+      ];
+      final room = CareUnitRouter.suggestErRoom(
+          serviceLineId: null, triage: ErTriageLevel.urgent, rooms: split, occupancy: const {});
+      expect(room?.id, 'red');
+    });
+
     test('a line patient goes to the line\'s room whatever the triage', () {
       final room = CareUnitRouter.suggestErRoom(
           serviceLineId: _mat, triage: ErTriageLevel.immediate, rooms: rooms, occupancy: const {});

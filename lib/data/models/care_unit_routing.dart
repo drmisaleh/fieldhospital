@@ -77,10 +77,12 @@ class CareUnitRouter {
 
   /// The room to pre-select at registration, or null when there are none.
   ///
-  /// A line patient stays in the line's rooms while one has space, preferring
-  /// the one meant for [triage]; otherwise, and for a patient on no line, the
-  /// open general room meant for [triage], then any open general room. When
-  /// everything is full it still suggests the triage's room, or the first.
+  /// A line patient stays in the line's rooms while one has space; otherwise,
+  /// and for a patient on no line, an open general room. Among the open rooms
+  /// the one meant for [triage] comes first, then a room meant for no triage,
+  /// then the room meant for the nearest triage - a Green patient goes to
+  /// Yellow, never to Red because Red sorts first. When everything is full it
+  /// still suggests the room that fits the triage best.
   static ErRoom? suggestErRoom({
     required String? serviceLineId,
     required ErTriageLevel? triage,
@@ -90,18 +92,37 @@ class CareUnitRouter {
     final offered = erRoomsFor(serviceLineId, rooms);
     if (offered.isEmpty) return null;
     bool open(ErRoom r) => !isErRoomFull(r, occupancy);
-    bool forTriage(ErRoom r) => triage != null && r.defaultTriage == triage;
 
     if (serviceLineId != null) {
-      final own = offered.where((r) => r.serviceLineId == serviceLineId);
-      final pick = _first(own, (r) => open(r) && forTriage(r)) ?? _first(own, open);
+      final pick = _bestForTriage(
+        offered.where((r) => r.serviceLineId == serviceLineId && open(r)),
+        triage,
+      );
       if (pick != null) return pick;
     }
-    final general = offered.where((r) => r.serviceLineId == null);
-    return _first(general, (r) => open(r) && forTriage(r)) ??
-        _first(general, open) ??
-        _first(offered, forTriage) ??
-        offered.first;
+    return _bestForTriage(offered.where((r) => r.serviceLineId == null && open(r)), triage) ??
+        _bestForTriage(offered, triage);
+  }
+
+  /// The room in [rooms] that best fits [triage], keeping display order
+  /// between equals; null when there are none.
+  static ErRoom? _bestForTriage(Iterable<ErRoom> rooms, ErTriageLevel? triage) {
+    // Lower is better: the triage's own room, then a room for no triage, then
+    // by distance in acuity, and between a room above and one below, the
+    // more acute - a patient is safer over-triaged than under.
+    int fit(ErRoom r) {
+      final meant = r.defaultTriage;
+      if (triage == null || meant == triage) return 0;
+      if (meant == null) return 1;
+      final distance = (meant.severityIndex - triage.severityIndex).abs();
+      return 2 + distance * 2 + (meant.severityIndex < triage.severityIndex ? 1 : 0);
+    }
+
+    ErRoom? best;
+    for (final r in rooms) {
+      if (best == null || fit(r) < fit(best)) best = r;
+    }
+    return best;
   }
 
   // --- OPD clinics ----------------------------------------------------------
