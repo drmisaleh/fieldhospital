@@ -864,29 +864,40 @@ class EncounterChartDispatcher extends StatelessWidget {
               : null) ??
           staticEncounter;
 
-      // The Overview is the board itself; any other tab opens beside it.
-      final panel = tab.tab == EncounterTab.overview ? null : tab;
-
-      if (enc != null && enc.type == ServiceType.er) {
-        return ErEncounterView(
-          encounterId: encounterId,
-          staticEncounter: enc,
-          panel: panel,
-        );
-      }
-
-      if (enc != null && enc.type == ServiceType.opd) {
-        return OpdEncounterView(
-          encounterId: encounterId,
-          staticEncounter: enc,
-          panel: panel,
-        );
-      }
-
-      return EncounterDetailView(
-        encounterId: encounterId,
-        tab: tab,
-      );
+      return chartFor(encounterId: encounterId, encounter: enc, tab: tab);
     });
+  }
+
+  /// The chart [encounter] is shown in, open on [tab]: an ER visit's board
+  /// or a clinic visit's sheet, with any tab but the Overview beside it;
+  /// the full record for an admission, or while the encounter is unknown.
+  ///
+  /// Pure, so the rule - an ER or clinic visit never becomes the full chart
+  /// by a link - can be held by a test without building either screen.
+  static Widget chartFor({
+    required String? encounterId,
+    required ClinicalService? encounter,
+    required ChartTab tab,
+  }) {
+    // The Overview is the board itself; any other tab opens beside it.
+    final panel = tab.tab == EncounterTab.overview ? null : tab;
+
+    if (encounter != null && encounter.type == ServiceType.er) {
+      return ErEncounterView(
+        encounterId: encounterId,
+        staticEncounter: encounter,
+        panel: panel,
+      );
+    }
+
+    if (encounter != null && encounter.type == ServiceType.opd) {
+      return OpdEncounterView(
+        encounterId: encounterId,
+        staticEncounter: encounter,
+        panel: panel,
+      );
+    }
+
+    return EncounterDetailView(encounterId: encounterId, tab: tab);
   }
 }

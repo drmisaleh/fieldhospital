@@ -315,11 +315,6 @@
     "fontSizes": 30,
     "radii": 38
   },
-  "lib/ui/features/patient/views/er_encounter_view.dart": {
-    "colours": 33,
-    "fontSizes": 18,
-    "radii": 9
-  },
   "lib/ui/features/patient/views/patient_list_view.dart": {
     "colours": 20,
     "fontSizes": 2,
@@ -490,9 +485,9 @@
     "radii": 1
   },
   "lib/ui/features/patient/widgets/er/er_stat_orders_panel.dart": {
-    "colours": 38,
-    "fontSizes": 14,
-    "radii": 6
+    "colours": 32,
+    "fontSizes": 9,
+    "radii": 5
   },
   "lib/ui/features/patient/widgets/er/er_trauma_section.dart": {
     "colours": 21,
