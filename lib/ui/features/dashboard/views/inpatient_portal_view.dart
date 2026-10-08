@@ -1260,13 +1260,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
           children: [
             Row(
               children: [
-                _buildLegendItem('Critical (Red)', const Color(0xFFEF4444)),
+                _buildLegendItem('Critical vitals or result', context.colors.danger),
                 const SizedBox(width: 12),
-                _buildLegendItem('Urgent (Yellow)', const Color(0xFFF59E0B)),
+                _buildLegendItem('No alert', context.colors.textMuted),
                 const SizedBox(width: 12),
-                _buildLegendItem('Stable (Green)', const Color(0xFF10B981)),
-                const SizedBox(width: 12),
-                _buildLegendItem('Available', Colors.grey),
+                _buildLegendItem('Available', context.colors.success),
               ],
             ),
             AppTabBar<bool>(
@@ -1333,6 +1331,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     // the board would then show a bed number nobody recorded.
 
     final totalSlots = capacity + unassigned.length;
+    // Once for the ward, not per bed.
+    final latest = WardBoard.latestVitals(patientCtrl.allVitals);
+    final labs = dashCtrl.allLabRequests.toList();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1363,6 +1364,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                   bedNumber,
                   admission,
                   isOverflow,
+                  WardBoard.alertsFor(admission, latestVitals: latest[admission.id], labs: labs),
                 ),
               );
             } else {
@@ -1398,15 +1400,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     int bedNumber,
     ClinicalService admission,
     bool isOverflow,
+    List<WardAlert> alerts,
   ) {
-    final patient = patientCtrl.patients.firstWhereOrNull(
-      (p) =>
-          p.id == admission.patientId ||
-          (admission.icrcId != null &&
-              admission.icrcId!.isNotEmpty &&
-              p.nationalId.trim().toLowerCase() ==
-                  admission.icrcId!.trim().toLowerCase()),
-    );
+    // By the admission's patient id only: matching the ICRC ID against
+    // national IDs could put another patient's name on this bed.
+    final patient = patientCtrl.patientsById[admission.patientId];
     final isDaycare = admission.isDaycare == true;
     final now = DateTime.now();
     final admissionTime = admission.admissionDateTime ?? admission.timestamp;
@@ -1415,20 +1413,12 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         ? '${diff.inDays}d'
         : (diff.inHours > 0 ? '${diff.inHours}h' : '<1h');
 
-    // 1. Acuity color evaluation
-    Color acuityColor = const Color(0xFF10B981);
-    String acuityLabel = isDaycare ? 'DAYCARE' : 'STABLE';
-    if (admission.triageLevel == ErTriageLevel.immediate) {
-      acuityColor = const Color(0xFFEF4444);
-      acuityLabel = 'CRITICAL';
-    } else if (admission.triageLevel == ErTriageLevel.urgent) {
-      acuityColor = const Color(0xFFF59E0B);
-      acuityLabel = 'URGENT';
-    }
-
-    // No code status is recorded anywhere yet. The card used to guess one
-    // from the allergy text and called every record containing "and" DNR,
-    // so it shows none rather than a wrong one either way.
+    // 1. What needs eyes now (WardBoard.alertsFor): critical vitals or an
+    // unsigned critical result. Nothing is called "stable" without them.
+    final acuityColor = alerts.isNotEmpty ? context.colors.danger : context.colors.textMuted;
+    final acuityLabel = alerts.isNotEmpty
+        ? alerts.map((a) => a.label.toUpperCase()).join(' · ')
+        : (isDaycare ? 'DAYCARE' : 'NO ALERT');
 
     // 2. Primary diagnosis lookup
     String? diagnosis;
@@ -1475,12 +1465,18 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Header: Bed #, Acuity Pill, stay duration
-                Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // Header: Bed #, alert, stay duration - wrapping, as an
+                // alert's words may not fit beside the bed.
+                Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 5,
+                runSpacing: 4,
                 children: [
                   Icon(
                     LucideIcons.bedDouble,
@@ -1490,9 +1486,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                   const SizedBox(width: 5),
                   Text(
                     isOverflow
-                        ? ((admission.bedNumber ?? '').trim().isNotEmpty
-                            ? 'Bed ${admission.bedNumber!.trim()} · unplaced'
-                            : 'No bed recorded')
+                        ? switch (WardBoard.normaliseBed(admission.bedNumber)) {
+                            null => 'No bed yet',
+                            WardBoard.overflow => 'Overflow',
+                            final bed => 'Bed $bed · not a bed here',
+                          }
                         : 'Bed $bedNumber',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
@@ -1565,6 +1563,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 CareTeamChip(encounter: admission),
               ],
               MaternityStatusChip(patientId: admission.patientId, padding: const EdgeInsets.only(top: 3)),
+              // Code status and isolation: what whoever walks up to the bed
+              // must know first.
+              WardCareChips(encounterId: admission.id),
               const SizedBox(height: 3),
               // Primary Diagnosis
               Row(

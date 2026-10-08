@@ -1,5 +1,7 @@
 import '../../app/utils/app_datetime_utils.dart';
+import 'clinical_action_models.dart';
 import 'clinical_service.dart';
+import 'clinical_value_interpretation.dart';
 import 'patient.dart';
 import 'ward.dart';
 
@@ -13,6 +15,20 @@ import 'ward.dart';
 // changed the occupancy and showed the other patients' beds as free; and
 // the census counted inactive wards, ignored the service-line filter, and
 // let "available" go below nothing.
+
+/// What makes a ward patient need eyes now. The card used to take its
+/// colour from the ER triage level, which an admission never has, so every
+/// patient read green "Stable" whatever their vitals said.
+enum WardAlert {
+  /// Their latest vitals are past a critical limit.
+  criticalVitals('Critical vitals'),
+
+  /// A critical lab result nobody has signed off.
+  criticalResult('Critical result');
+
+  const WardAlert(this.label);
+  final String label;
+}
 
 /// One ward's numbers, from the admissions in its beds.
 class WardCount {
@@ -121,6 +137,29 @@ class WardBoard {
   /// The number of the bed [e] holds, or null for none, Overflow or a bed
   /// that is not a number.
   static int? bedOf(ClinicalService e) => int.tryParse(normaliseBed(e.bedNumber) ?? '');
+
+  /// Each admission's latest vitals, in one pass over [vitals].
+  static Map<String, VitalEntry> latestVitals(Iterable<VitalEntry> vitals) {
+    final latest = <String, VitalEntry>{};
+    for (final v in vitals) {
+      final held = latest[v.encounterId];
+      if (held == null || v.timestamp.isAfter(held.timestamp)) latest[v.encounterId] = v;
+    }
+    return latest;
+  }
+
+  /// What needs eyes on [e] now: critical latest vitals, and a critical lab
+  /// result not yet signed off.
+  static List<WardAlert> alertsFor(
+    ClinicalService e, {
+    VitalEntry? latestVitals,
+    Iterable<LabActionOrder> labs = const [],
+  }) =>
+      [
+        if (latestVitals != null && VitalCriticality.isCritical(latestVitals)) WardAlert.criticalVitals,
+        if (labs.any((l) => l.encounterId == e.id && l.criticalResult && l.resultReview == null))
+          WardAlert.criticalResult,
+      ];
 
   /// Whether [e] answers the board's search: the patient's name, the ICRC
   /// ID, or the bed. The search narrows what is listed; it never changes

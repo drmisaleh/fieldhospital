@@ -3,7 +3,9 @@
 // narrows the lists without changing a count.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/models/ward_board.dart';
@@ -121,5 +123,29 @@ void main() {
       await db.addEncounter(_adm('', ward.id, patientId: 'p3', bed: 'overflow'));
       await db.addEncounter(_adm('', ward.id, patientId: 'p4', bed: '3').copyWith(isAdmissionScheduled: true));
     });
+  });
+
+  test('a patient needs eyes for critical vitals or an unsigned critical result, and only then', () {
+    final e = _adm('a', 'w1');
+    VitalEntry vitals(int spo2, int hour) =>
+        VitalEntry(id: 'v$hour', patientId: 'p1', encounterId: 'a', timestamp: DateTime(2026, 10, 8, hour), spo2: spo2);
+    final latest = WardBoard.latestVitals([vitals(80, 8), vitals(97, 10)]);
+    expect(latest['a']!.spo2, 97, reason: 'the latest set, not the first');
+    expect(WardBoard.alertsFor(e, latestVitals: latest['a']), isEmpty);
+    expect(WardBoard.alertsFor(e, latestVitals: vitals(80, 11)), [WardAlert.criticalVitals]);
+
+    LabActionOrder lab({bool critical = true}) => LabActionOrder(
+          id: 'l1',
+          patientId: 'p1',
+          encounterId: 'a',
+          planId: 'plan',
+          createdAt: _t,
+          updatedAt: _t,
+          status: 'completed',
+          tests: const ['K'],
+          criticalResult: critical,
+        );
+    expect(WardBoard.alertsFor(e, labs: [lab()]), [WardAlert.criticalResult]);
+    expect(WardBoard.alertsFor(e, labs: [lab(critical: false)]), isEmpty);
   });
 }
