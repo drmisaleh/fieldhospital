@@ -192,7 +192,7 @@ void main() {
 
     expect(find.byKey(const Key('composed-module-notes')), findsOneWidget);
     expect(
-        find.byKey(const ValueKey('composed-module-note-n1')), findsOneWidget);
+        find.byKey(const ValueKey('encounter-note-n1')), findsOneWidget);
     expect(find.text('Draft'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('composed-module-write-woundReview')),

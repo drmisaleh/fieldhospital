@@ -117,9 +117,15 @@ void main() {
       expect(find.text('Labs'), findsOneWidget);
       expect(find.text('Imaging'), findsOneWidget);
 
-      // Verify active bedside actions are listed
-      expect(find.text('Normal Saline 0.9% 1000 mL STAT Bolus'), findsOneWidget);
-      expect(find.text('STAT'), findsOneWidget);
+      // Each order is the Orders tab's row, with its STAT flag.
+      expect(find.byKey(const Key('er-order-act-1')), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Normal Saline 0.9% 1000 mL STAT Bolus',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
     });
   });
 

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
@@ -23,6 +22,7 @@ import '../controllers/encounter_draft_workspace.dart';
 import '../controllers/patient_controller.dart';
 import 'checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import 'clinical_note_composer.dart';
+import 'encounter/notes/encounter_note_row.dart';
 import 'module_register_card.dart';
 
 /// The page of a module an administrator added. It has no code of its own,
@@ -194,10 +194,17 @@ class _ModuleNotes extends StatelessWidget {
                   style: context.text.caption)
             else
               for (final n in notes)
-                _NoteRow(
+                EncounterNoteRow(
                   note: n,
                   typeName: names[n.typeCode] ?? n.typeCode,
-                  onOpen: () => _open(context, session.draftWorkspace(encounter.id), n),
+                  onOpen: () => openEncounterNote(
+                    context,
+                    session.draftWorkspace(encounter.id),
+                    n,
+                    onRead: () => context.go(
+                      AppLinks.encounter(encounter.id, tab: EncounterTab.notes),
+                    ),
+                  ),
                 ),
             if (writable.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.sm),
@@ -225,20 +232,6 @@ class _ModuleNotes extends StatelessWidget {
         );
       }),
     );
-  }
-
-  /// A draft opens in the composer; anything else on the Notes tab, where
-  /// a note is read.
-  void _open(
-    BuildContext context,
-    EncounterDraftWorkspace workspace,
-    ClinicalEntry note,
-  ) {
-    if (note.status == ClinicalNoteStatus.draft) {
-      workspace.open(note, screenWidth: MediaQuery.sizeOf(context).width);
-      return;
-    }
-    context.go(AppLinks.encounter(encounter.id, tab: EncounterTab.notes));
   }
 
   /// The same start the Notes tab makes, typed from the catalogue row.
@@ -280,54 +273,6 @@ class _ModuleNotes extends StatelessWidget {
       return;
     }
     workspace.open(draft, screenWidth: MediaQuery.sizeOf(context).width);
-  }
-}
-
-class _NoteRow extends StatelessWidget {
-  final ClinicalEntry note;
-  final String typeName;
-  final VoidCallback onOpen;
-
-  const _NoteRow({
-    required this.note,
-    required this.typeName,
-    required this.onOpen,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final isDraft = note.status == ClinicalNoteStatus.draft;
-    return InkWell(
-      key: ValueKey('composed-module-note-${note.id}'),
-      onTap: onOpen,
-      borderRadius: AppRadius.buttonAll,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(typeName, style: context.text.cardTitle),
-                  Text(
-                    '${note.authorName} · '
-                    '${DateFormat('d MMM yyyy, HH:mm').format(note.createdAt)}',
-                    style: context.text.caption,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            AppBadge(
-              label: note.status.displayName,
-              color: isDraft ? colors.warningStrong : colors.successStrong,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 

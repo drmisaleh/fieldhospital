@@ -3,15 +3,12 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/fluid_calculators.dart';
 import '../../../../../data/models/stat_fluid_orders.dart';
@@ -20,6 +17,12 @@ import '../allergy_plan_gate.dart';
 import '../preset_dose_check.dart';
 import '../../../../../data/models/stat_drug_orders.dart';
 import '../stat_fluid_order.dart';
+import '../give_medication_dose.dart';
+import '../../controllers/patient_session_registry.dart';
+import '../order_row.dart';
+import '../../../workspace/widgets/patient_scope.dart';
+import '../../../../../data/models/lab_models.dart';
+import '../../../../design_system/design_system.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
 /// (Fluids, Analgesia, Antibiotics, STAT Labs, Urgent Imaging) and displays
@@ -31,6 +34,9 @@ class ErStatOrdersPanel extends StatefulWidget {
   final List<ClinicalPlan> plans;
   final bool canEdit;
 
+  /// The visit's lab results, shown under the orders they answer.
+  final List<LabResult> labResults;
+
   const ErStatOrdersPanel({
     super.key,
     required this.encounter,
@@ -38,6 +44,7 @@ class ErStatOrdersPanel extends StatefulWidget {
     this.actions = const [],
     this.plans = const [],
     this.canEdit = true,
+    this.labResults = const [],
   });
 
   @override
@@ -397,34 +404,84 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     }
   }
 
-  Future<void> _completeAction(ClinicalAction action) async {
-    try {
-      final db = Get.find<DatabaseService>();
+  /// Giving a dose is for whoever may give medication, on a visit still
+  /// open: the medication chart asks the same.
+  bool get _canAdminister =>
+      widget.canEdit &&
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.administerMedication);
 
-      await db.updateActionStatus(
-        collectionName: action.actionCategory.collectionName,
-        actionId: action.id,
-        newStatus: 'completed',
-      );
+  /// The STAT doses ordered on this visit still to be given, by order id.
+  /// Read inside an Obx: it follows the patient's medication chart.
+  Map<String, MedicationOrder> _pendingStatDoses() {
+    final meds = PatientScope.medicationsFor(widget.patient.id);
+    final projection = meds.chartProjection.value;
+    if (projection == null) return const {};
+    return {for (final o in pendingStatDoses(meds, projection)) o.id: o};
+  }
 
-      if (mounted) {
-        AppToast.snackbar(
-          'Action Completed',
-          '${action.actionCategory.displayName} marked completed',
-          backgroundColor: const Color(0xFF10B981),
-          colorText: Colors.white,
+  void _giveDose(MedicationOrder order) => giveMedicationDose(
+    context,
+    controller: PatientScope.medicationsFor(widget.patient.id),
+    order: order,
+    patientId: widget.patient.id,
+    encounterId: widget.encounter.id,
+  );
+
+  /// The visit's orders, each with a "Give now" under a STAT dose still
+  /// owed. The medication chart is read only when there is a medication
+  /// here to look up.
+  Widget _orderList() {
+    Widget list(Map<String, MedicationOrder> pending) => ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: widget.actions.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, idx) {
+        final action = widget.actions[idx];
+        final owed = pending[action.id];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OrderRow(
+              key: Key('er-order-${action.id}'),
+              action: action,
+              patient: widget.patient,
+              encounter: widget.encounter,
+              labResults: widget.labResults,
+              compact: true,
+            ),
+            // A STAT dose ordered here is given here: it
+            // used to be charted only from the MAR, which
+            // the board had no way to reach.
+            if (owed != null && _canAdminister)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: AppSpacing.sm,
+                  ),
+                  child: FilledButton.icon(
+                    key: ValueKey('er-give-${action.id}'),
+                    onPressed: () => _giveDose(owed),
+                    style: AppButtonStyles.dense(),
+                    icon: const Icon(
+                      LucideIcons.syringe,
+                      size: AppDimensions.iconSm,
+                    ),
+                    label: const Text('Give now'),
+                  ),
+                ),
+              ),
+          ],
         );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppToast.snackbar(
-          'Error',
-          'Could not complete action: $e',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-      }
+      },
+    );
+    final hasMedication = widget.actions.any((a) => a is MedicationActionOrder);
+    if (!hasMedication || !Get.isRegistered<PatientSessionRegistry>()) {
+      return list(const {});
     }
+    return Obx(() => list(_pendingStatDoses()));
   }
 
   @override
@@ -637,130 +694,11 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
                     ),
                   )
                 else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: widget.actions.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, idx) {
-                      final action = widget.actions[idx];
-                      final isCompleted = action.isCompleted;
-                      final isStat = action.priority == ActionPriority.stat;
-
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: isCompleted
-                                    ? Colors.green.withValues(alpha: 0.1)
-                                    : (isStat
-                                        ? const Color(0xFFDC2626).withValues(alpha: 0.1)
-                                        : Colors.blue.withValues(alpha: 0.1)),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                isCompleted
-                                    ? LucideIcons.check
-                                    : (isStat ? LucideIcons.zap : LucideIcons.clock),
-                                size: 14,
-                                color: isCompleted
-                                    ? Colors.green
-                                    : (isStat ? const Color(0xFFDC2626) : Colors.blue),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          action.title,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            decoration: isCompleted
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isStat)
-                                        Container(
-                                          margin: const EdgeInsets.only(left: 6),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 1,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFDC2626),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: const Text(
-                                            'STAT',
-                                            style: TextStyle(
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        action.actionCategory.displayName,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey.shade600,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '• ${DateFormat('HH:mm').format(action.createdAt)}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey.shade500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // A standing order is discontinued, never done; a
-                            // medication is done when its dose is charted on
-                            // the MAR, not by a tick here that charted none;
-                            // a lab test or a scan by its result, from the
-                            // laboratory or radiology (guard_lab_order
-                            // refuses it).
-                            if (!isCompleted &&
-                                widget.canEdit &&
-                                !isStandingOrder(action) &&
-                                action.actionCategory != ActionCategory.medication &&
-                                action.actionCategory != ActionCategory.laboratory &&
-                                action.actionCategory != ActionCategory.radiology)
-                              TextButton.icon(
-                                onPressed: () => _completeAction(action),
-                                icon: const Icon(LucideIcons.check, size: 14),
-                                label: const Text('Complete'),
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  textStyle: const TextStyle(fontSize: 11),
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                  // The Orders tab's own rows: each order's step (a task
+                  // marked done, a result reviewed), its result values and
+                  // flags, a critical result called out. Tapping one opens
+                  // it, a medication in the Medications panel.
+                  _orderList(),
               ],
             ),
           ),
