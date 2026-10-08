@@ -77,9 +77,18 @@ class AdjustStockRequest {
   final StockMovementKind kind;
   final double quantity;
   final String reason;
+
+  /// What a count's difference is; a count needs one.
+  final CountReason? reasonCode;
   final String? witnessAttestationId;
 
-  const AdjustStockRequest({required this.kind, required this.quantity, required this.reason, this.witnessAttestationId});
+  const AdjustStockRequest({
+    required this.kind,
+    required this.quantity,
+    required this.reason,
+    this.reasonCode,
+    this.witnessAttestationId,
+  });
 }
 
 /// A move of part of a batch to another location.
@@ -138,6 +147,13 @@ class PharmacyController extends GetxController {
   /// Every batch, in every location.
   final RxList<StockItem> stockItems = <StockItem>[].obs;
 
+  /// Whether the batches have arrived: before they do, every product with
+  /// a reorder level would read as low.
+  final RxBool stockLoaded = false.obs;
+
+  /// Controlled drugs' counts that differ from the record (20261220200006).
+  final RxList<StockCountDiscrepancy> discrepancies = <StockCountDiscrepancy>[].obs;
+
   /// The places stock can be: the pharmacy and each ward's shelf. Stock may
   /// only be received into, or moved to, one of these, so the dialogs offer
   /// them rather than asking for a location to be typed.
@@ -173,6 +189,7 @@ class PharmacyController extends GetxController {
   StreamSubscription<List<MedicationOrder>>? _sub;
   StreamSubscription<List<DispenseEvent>>? _eventsSub;
   StreamSubscription<List<StockItem>>? _stockSub;
+  StreamSubscription<List<StockCountDiscrepancy>>? _discrepancySub;
   StreamSubscription<List<StockLocation>>? _locationSub;
   StreamSubscription<List<StockRequisition>>? _requisitionSub;
   StreamSubscription<List<DispositionActionOrder>>? _dispositionSub;
@@ -181,6 +198,9 @@ class PharmacyController extends GetxController {
   StreamSubscription<List<StockMovement>>? _reportMovementsSub;
 
   static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+
+  /// Who is signed in: nobody approves their own count.
+  String? get currentUserId => _user.uid;
 
   ({String? name, String? uid}) get _user {
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
@@ -201,8 +221,14 @@ class PharmacyController extends GetxController {
         loaded.value = true;
       },
     );
-    _stockSub =
-        _db.getStockItemsStream().listen(_into(stockItems, _stockItemsError), onError: _failed(_stockItemsError));
+    _stockSub = _db.getStockItemsStream().listen(
+      (rows) {
+        _into(stockItems, _stockItemsError)(rows);
+        stockLoaded.value = true;
+      },
+      onError: _failed(_stockItemsError),
+    );
+    _discrepancySub = _db.getStockDiscrepanciesStream().listen(discrepancies.assignAll, onError: (Object _) {});
     _locationSub =
         _db.getStockLocationsStream().listen(_into(locations, _locationsError), onError: _failed(_locationsError));
     _requisitionSub = _db
@@ -338,10 +364,15 @@ class PharmacyController extends GetxController {
           quantity: r.quantity,
           reason: r.reason,
           witnessAttestationId: r.witnessAttestationId,
+          reasonCode: r.reasonCode,
           performedBy: _user.name,
           performedById: _user.uid,
         ),
       );
+
+  /// A second person's decision on a controlled drug's count.
+  Future<String?> resolveDiscrepancy(StockCountDiscrepancy d, {required bool approve, String? note}) =>
+      _attempt(() => _db.resolveStockDiscrepancy(d.id, approve: approve, note: note));
 
   Future<String?> transfer(StockItem item, TransferStockRequest r) => _attempt(
         () => _db.transferStock(
@@ -381,6 +412,7 @@ class PharmacyController extends GetxController {
     _sub?.cancel();
     _eventsSub?.cancel();
     _stockSub?.cancel();
+    _discrepancySub?.cancel();
     _locationSub?.cancel();
     _requisitionSub?.cancel();
     _dispositionSub?.cancel();

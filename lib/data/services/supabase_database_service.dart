@@ -3070,6 +3070,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required double quantity,
     required String reason,
     String? witnessAttestationId,
+    CountReason? reasonCode,
     String? performedBy,
     String? performedById,
   }) async {
@@ -3077,6 +3078,30 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_stock_item_id': stockItemId,
       'p_kind': kind.dbValue,
       'p_quantity': quantity,
+      'p_reason': reason,
+      'p_witness_attestation_id': witnessAttestationId,
+      'p_reason_code': reasonCode?.dbValue,
+    });
+  }
+
+  @override
+  Stream<List<StockCountDiscrepancy>> getStockDiscrepanciesStream() {
+    return _db.from('stock_count_discrepancies').stream(primaryKey: ['id']).map(
+          (rows) => [
+            for (final r in rows) StockCountDiscrepancy.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort((a, b) => b.countedAt.compareTo(a.countedAt)),
+        );
+  }
+
+  @override
+  Future<void> resolveStockDiscrepancy(String id, {required bool approve, String? note}) async {
+    await _pharmacyRpc('resolve_stock_discrepancy', {'p_id': id, 'p_approve': approve, 'p_note': note});
+  }
+
+  @override
+  Future<void> releaseControlledProduct(String productId, {required String reason, required String witnessAttestationId}) async {
+    await _pharmacyRpc('release_controlled_product', {
+      'p_product_id': productId,
       'p_reason': reason,
       'p_witness_attestation_id': witnessAttestationId,
     });

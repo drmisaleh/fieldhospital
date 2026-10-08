@@ -1321,6 +1321,7 @@ class DelegatingDatabaseService implements DatabaseService {
     required double quantity,
     required String reason,
     String? witnessAttestationId,
+    CountReason? reasonCode,
     String? performedBy,
     String? performedById,
   }) =>
@@ -1330,9 +1331,21 @@ class DelegatingDatabaseService implements DatabaseService {
         quantity: quantity,
         reason: reason,
         witnessAttestationId: witnessAttestationId,
+        reasonCode: reasonCode,
         performedBy: performedBy,
         performedById: performedById,
       );
+
+  @override
+  Stream<List<StockCountDiscrepancy>> getStockDiscrepanciesStream() => _sp.db.getStockDiscrepanciesStream();
+
+  @override
+  Future<void> resolveStockDiscrepancy(String id, {required bool approve, String? note}) =>
+      _sp.db.resolveStockDiscrepancy(id, approve: approve, note: note);
+
+  @override
+  Future<void> releaseControlledProduct(String productId, {required String reason, required String witnessAttestationId}) =>
+      _sp.db.releaseControlledProduct(productId, reason: reason, witnessAttestationId: witnessAttestationId);
 
   @override
   Future<String> transferStock({

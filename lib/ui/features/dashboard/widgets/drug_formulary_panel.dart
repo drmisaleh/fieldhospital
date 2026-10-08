@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../patient/widgets/witness_badge_check.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -414,6 +415,14 @@ class _DrugFormularyPanelState extends State<DrugFormularyPanel> {
     if (existing == null) {
       await ctrl.addDrugProduct(result.product, allergenCodes: result.allergenCodes);
     } else {
+      // A controlled drug stops being controlled through its own witnessed
+      // step first; the rest of the edit follows it.
+      final release = result.releaseWitnessAttestationId;
+      if (release != null &&
+          !await ctrl.releaseControlledProduct(existing,
+              reason: result.reason ?? 'No longer controlled', witnessAttestationId: release)) {
+        return;
+      }
       await ctrl.updateDrugProduct(
         result.product,
         reason: result.reason ?? 'Formulary entry updated',
@@ -469,7 +478,11 @@ class DrugProductEdit {
   final String? reason;
   final List<String> allergenCodes;
 
-  const DrugProductEdit(this.product, {this.reason, this.allergenCodes = const []});
+  /// The witness's badge-and-PIN check when a controlled drug stops being
+  /// controlled (release_controlled_product, 20261220200006).
+  final String? releaseWitnessAttestationId;
+
+  const DrugProductEdit(this.product, {this.reason, this.allergenCodes = const [], this.releaseWitnessAttestationId});
 }
 
 /// Adds or edits one formulary product. [takenKeys] are the other products'
@@ -516,6 +529,10 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
   late List<String> _routes; // in the order ticked; the first is the default
   DrugStorage? _storage;
   late bool _isControlled;
+
+  /// A controlled drug being made uncontrolled, and its witness.
+  bool get _releasing => (widget.existing?.isControlled ?? false) && !_isControlled;
+  String? _releaseWitness;
   late bool _isHighAlert;
   late TherapeuticClass _therapeuticClass;
   late final List<String> _allergenCodes = [...widget.allergenCodes];
@@ -614,6 +631,8 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
       error = 'The daily maximum must be a number above zero.';
     } else if (e != null && _reason.text.trim().isEmpty) {
       error = 'Give a reason for the change.';
+    } else if (_releasing && _releaseWitness == null) {
+      error = 'A controlled drug stops being controlled with a witness: ask them to scan their badge.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -623,6 +642,7 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
       product,
       reason: e != null ? _reason.text.trim() : null,
       allergenCodes: List.unmodifiable(_allergenCodes),
+      releaseWitnessAttestationId: _releasing ? _releaseWitness : null,
     ));
   }
 
@@ -786,6 +806,18 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
                 value: _isControlled,
                 onChanged: (v) => setState(() => _isControlled = v ?? false),
               ),
+              if (_releasing) ...[
+                const SizedBox(height: AppSpacing.sm),
+                WitnessBadgeCheck(
+                  key: const Key('dp-release-witness'),
+                  orderId: widget.existing!.id,
+                  purpose: 'pharmacy',
+                  required: true,
+                  label: 'Witness: it is no longer controlled',
+                  onChanged: (a) => setState(() => _releaseWitness = a?.id),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               CheckboxListTile(
                 key: const Key('dp-high-alert'),
                 dense: true,

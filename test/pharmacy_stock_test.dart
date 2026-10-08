@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
@@ -185,6 +186,63 @@ void main() {
     });
   });
 
+  group("A controlled drug's count is checked by two (20261220200006)", () {
+    test('a count that differs waits for someone else, then becomes the balance', () async {
+      final db = MockDatabaseService();
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'u2', name: 'Pharmacist Two', pin: '4826', roleName: 'Pharmacist', mayGive: true);
+      Future<String> attest(String subject) async => (await db.attestWitness(
+            orderId: subject,
+            purpose: 'pharmacy',
+            credential: const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop'),
+            pin: '4826',
+          ))
+              .attestation!
+              .id;
+      final id = await db.receiveStock(
+          drugProductId: 'dp_4', batchNumber: 'MOR-1', expiryDate: nextYear, quantity: 10,
+          witnessAttestationId: await attest('dp_4'));
+      await db.adjustStock(
+        stockItemId: id,
+        kind: StockMovementKind.adjustment,
+        quantity: 8,
+        reason: 'Two ampoules missing from the box',
+        reasonCode: CountReason.suspectedLoss,
+        witnessAttestationId: await attest(id),
+        performedById: 'u1',
+      );
+      var items = await db.getStockItemsStream().first;
+      expect(items.firstWhere((i) => i.id == id).quantityOnHand, 10, reason: 'not overwritten by whoever counted');
+      final waiting = (await db.getStockDiscrepanciesStream().first).single;
+      expect(waiting.difference, -2);
+
+      await expectLater(db.resolveStockDiscrepancy(waiting.id, approve: false), throwsStateError,
+          reason: 'not approving says why');
+      await db.resolveStockDiscrepancy(waiting.id, approve: true);
+      items = await db.getStockItemsStream().first;
+      expect(items.firstWhere((i) => i.id == id).quantityOnHand, 8);
+      expect((await db.getStockDiscrepanciesStream().first).single.isPending, isFalse);
+    });
+
+    test('a drug stops being controlled only through its own witnessed step', () async {
+      final db = MockDatabaseService();
+      final morphine = (await db.getDrugProductsStream().first).firstWhere((p) => p.id == 'dp_4');
+      await expectLater(db.updateDrugProduct(morphine.copyWith(isControlled: false)), throwsStateError);
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'u2', name: 'Pharmacist Two', pin: '4826', roleName: 'Pharmacist', mayGive: true);
+      final check = (await db.attestWitness(
+        orderId: 'dp_4',
+        purpose: 'pharmacy',
+        credential: const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop'),
+        pin: '4826',
+      ))
+          .attestation!
+          .id;
+      await db.releaseControlledProduct('dp_4', reason: 'Reclassified', witnessAttestationId: check);
+      expect((await db.getDrugProductsStream().first).firstWhere((p) => p.id == 'dp_4').isControlled, isFalse);
+    });
+  });
+
   group('MockDatabaseService stock', () {
     test('a receipt creates the batch, and a second adds to it with its running balance', () async {
       final db = MockDatabaseService();
@@ -226,9 +284,20 @@ void main() {
     test('a count adjusts by the difference; a write-off cannot take more than there is', () async {
       final db = MockDatabaseService();
       final id = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-001', expiryDate: nextYear, quantity: 100);
-      await db.adjustStock(stockItemId: id, kind: StockMovementKind.adjustment, quantity: 96, reason: 'Monthly count');
       await expectLater(
-        db.adjustStock(stockItemId: id, kind: StockMovementKind.adjustment, quantity: 96, reason: 'Again'),
+        db.adjustStock(stockItemId: id, kind: StockMovementKind.adjustment, quantity: 96, reason: 'Monthly count'),
+        throwsStateError,
+        reason: 'a count that differs says what the difference is',
+      );
+      await db.adjustStock(
+          stockItemId: id,
+          kind: StockMovementKind.adjustment,
+          quantity: 96,
+          reason: 'Monthly count',
+          reasonCode: CountReason.breakage);
+      await expectLater(
+        db.adjustStock(
+            stockItemId: id, kind: StockMovementKind.adjustment, quantity: 96, reason: 'Again', reasonCode: CountReason.other),
         throwsStateError,
       );
       await expectLater(
@@ -418,7 +487,13 @@ void main() {
 
       await tester.tap(byKeyPrefix('stock-count-').first);
       await tester.pumpAndSettle();
+      // A count is blind: the record shows only once the count is entered.
+      expect(find.textContaining('On record'), findsNothing);
       await tester.enterText(find.byKey(const Key('stock-quantity')), '90');
+      await tester.tap(find.byKey(const Key('stock-check')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The record says 100 tablet; you counted 90 (-10)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('stock-reason-code-breakage')));
       await tester.enterText(find.byKey(const Key('stock-reason')), 'Monthly count');
       await tester.tap(find.byKey(const Key('stock-submit')));
       await tester.pumpAndSettle();
@@ -472,7 +547,7 @@ void main() {
       // Where the stock is going is chosen, not typed: a typed ward name is
       // a location no ward's shelf and no portal can find (20260916100000).
       expect(
-        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        find.descendant(of: find.byType(AppDialog), matching: find.byType(TextField)),
         findsNWidgets(2),
         reason: 'quantity and reason are typed; the destination is not',
       );

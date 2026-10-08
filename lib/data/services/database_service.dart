@@ -908,9 +908,22 @@ abstract class DatabaseService {
     required double quantity,
     required String reason,
     String? witnessAttestationId,
+    CountReason? reasonCode,
     String? performedBy,
     String? performedById,
   });
+
+  /// Controlled drugs' counts that differ from the record, newest first:
+  /// each waits for a second person (20261220200006).
+  Stream<List<StockCountDiscrepancy>> getStockDiscrepanciesStream();
+
+  /// A second person's decision on a count: [approve]d, it becomes the
+  /// balance; rejected, with [note], it is counted again.
+  Future<void> resolveStockDiscrepancy(String id, {required bool approve, String? note});
+
+  /// Lifts a product's controlled status, with a reason and a witness's
+  /// badge-and-PIN check about the product.
+  Future<void> releaseControlledProduct(String productId, {required String reason, required String witnessAttestationId});
 
   /// Moves [quantity] of a batch to [toLocation]. Returns the id of the
   /// batch there.
@@ -4823,6 +4836,10 @@ class MockDatabaseService implements DatabaseService {
     _checkDrugIdentityFree(product);
     final idx = _drugProducts.indexWhere((p) => p.id == product.id);
     if (idx == -1) throw StateError('Product ${product.id} is not in the formulary.');
+    // drug_products_guard_controlled (20261220200006).
+    if (_drugProducts[idx].isControlled && !product.isControlled) {
+      throw StateError('A controlled drug stops being controlled through its own step, with a reason and a witness.');
+    }
     _drugProducts[idx] = _linkedToDrug(product);
   }
 
@@ -5707,6 +5724,7 @@ class MockDatabaseService implements DatabaseService {
     required double quantity,
     required String reason,
     String? witnessAttestationId,
+    CountReason? reasonCode,
     String? performedBy,
     String? performedById,
   }) async {
@@ -5721,6 +5739,10 @@ class MockDatabaseService implements DatabaseService {
     double delta;
     if (kind == StockMovementKind.adjustment) {
       if (quantity < 0) throw StateError('A count cannot be negative.');
+      if (reasonCode == null) {
+        throw StateError('Say what the difference is: a counting or paperwork error, breakage, expiry, '
+            'a suspected loss, stock found, or something else.');
+      }
       delta = quantity - item.quantityOnHand;
       if (delta == 0) throw StateError('The count matches the stock; there is nothing to adjust.');
     } else {
@@ -5729,12 +5751,74 @@ class MockDatabaseService implements DatabaseService {
     }
     final witnessId = _consumeWitness(witnessAttestationId, stockItemId, 'pharmacy');
     final witnessName = _checkWitness(item.drugProductId, witnessId, performedById);
-    _moveStock(item.id, kind, delta,
+    // A controlled drug's count that differs waits for a second person
+    // (20261220200006).
+    final controlled = _drugProducts.firstWhereOrNull((p) => p.id == item.drugProductId)?.isControlled ?? false;
+    if (kind == StockMovementKind.adjustment && controlled) {
+      _stockDiscrepancies.add(StockCountDiscrepancy(
+        id: 'scd_${DateTime.now().microsecondsSinceEpoch}',
+        stockItemId: item.id,
+        onRecord: item.quantityOnHand,
+        counted: quantity,
+        reasonCode: reasonCode,
         reason: reason.trim(),
+        countedBy: performedBy ?? _mockUserName ?? 'Pharmacy',
+        countedById: performedById ?? _mockUserId,
+        countedAt: DateTime.now(),
+        witnessName: witnessName,
+      ));
+      return;
+    }
+    _moveStock(item.id, kind, delta,
+        reason: kind == StockMovementKind.adjustment ? '${reasonCode!.dbValue}: ${reason.trim()}' : reason.trim(),
         performedBy: performedBy,
         performedById: performedById,
         witnessId: witnessName == null ? null : witnessId,
         witnessName: witnessName);
+  }
+
+  final RxList<StockCountDiscrepancy> _stockDiscrepancies = <StockCountDiscrepancy>[].obs;
+
+  @override
+  Stream<List<StockCountDiscrepancy>> getStockDiscrepanciesStream() => _createMockStream(
+        _stockDiscrepancies,
+        (list) => [...list]..sort((a, b) => b.countedAt.compareTo(a.countedAt)),
+      );
+
+  @override
+  Future<void> resolveStockDiscrepancy(String id, {required bool approve, String? note}) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _stockDiscrepancies.indexWhere((d) => d.id == id);
+    if (idx == -1) throw StateError('That count is no longer there.');
+    final d = _stockDiscrepancies[idx];
+    if (!d.isPending) throw StateError('That count has been decided already.');
+    if (d.countedById != null && d.countedById == _mockUserId) {
+      throw StateError('You made this count; someone else approves it.');
+    }
+    final why = note?.trim();
+    if (!approve && (why == null || why.isEmpty)) throw StateError('Say why it is not approved.');
+    if (approve) {
+      _moveStock(d.stockItemId, StockMovementKind.adjustment, d.difference,
+          referenceId: d.id,
+          reason: '${d.reasonCode?.dbValue ?? 'other'}: ${d.reason}; approved by ${_mockUserName ?? 'the pharmacy'}',
+          performedBy: d.countedBy,
+          performedById: d.countedById,
+          witnessName: d.witnessName);
+    }
+    final updated = _stockDiscrepancies.toList();
+    updated[idx] = d.decided(approve: approve, by: _mockUserName ?? 'Pharmacy', note: why == null || why.isEmpty ? null : why);
+    _stockDiscrepancies.assignAll(updated);
+  }
+
+  @override
+  Future<void> releaseControlledProduct(String productId, {required String reason, required String witnessAttestationId}) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (reason.trim().isEmpty) throw StateError('Say why it is no longer controlled.');
+    final idx = _drugProducts.indexWhere((p) => p.id == productId);
+    if (idx == -1) throw StateError('Product $productId was not found.');
+    if (!_drugProducts[idx].isControlled) throw StateError('That product is not controlled.');
+    _consumeWitness(witnessAttestationId, productId, 'pharmacy');
+    _drugProducts[idx] = _drugProducts[idx].copyWith(isControlled: false);
   }
 
   @override

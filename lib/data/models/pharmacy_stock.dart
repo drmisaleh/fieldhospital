@@ -128,6 +128,101 @@ class StockItem {
       );
 }
 
+/// What a count that differs from the record says the difference is
+/// (adjust_stock's p_reason_code, 20261220200006).
+enum CountReason {
+  countingError('countingError', 'Counting error'),
+  documentationError('documentationError', 'Paperwork error'),
+  breakage('breakage', 'Breakage'),
+  expired('expired', 'Expired'),
+  suspectedLoss('suspectedLoss', 'Suspected loss or theft'),
+  found('found', 'Stock found'),
+  other('other', 'Something else');
+
+  final String dbValue;
+  final String label;
+
+  const CountReason(this.dbValue, this.label);
+
+  static CountReason? fromString(String? value) =>
+      CountReason.values.where((r) => r.dbValue == value || r.name == value).firstOrNull;
+}
+
+/// A controlled drug's count that differs from the record, waiting for a
+/// second person (stock_count_discrepancies, 20261220200006).
+class StockCountDiscrepancy {
+  final String id;
+  final String stockItemId;
+  final double onRecord;
+  final double counted;
+  final CountReason? reasonCode;
+  final String reason;
+  final String countedBy;
+  final String? countedById;
+  final DateTime countedAt;
+  final String? witnessName;
+  final String status;
+  final String? decidedBy;
+  final DateTime? decidedAt;
+  final String? decisionNote;
+
+  const StockCountDiscrepancy({
+    required this.id,
+    required this.stockItemId,
+    required this.onRecord,
+    required this.counted,
+    this.reasonCode,
+    required this.reason,
+    required this.countedBy,
+    this.countedById,
+    required this.countedAt,
+    this.witnessName,
+    this.status = 'pending',
+    this.decidedBy,
+    this.decidedAt,
+    this.decisionNote,
+  });
+
+  bool get isPending => status == 'pending';
+
+  /// The count less the record: what the balance would change by.
+  double get difference => counted - onRecord;
+
+  StockCountDiscrepancy decided({required bool approve, required String by, String? note}) => StockCountDiscrepancy(
+        id: id,
+        stockItemId: stockItemId,
+        onRecord: onRecord,
+        counted: counted,
+        reasonCode: reasonCode,
+        reason: reason,
+        countedBy: countedBy,
+        countedById: countedById,
+        countedAt: countedAt,
+        witnessName: witnessName,
+        status: approve ? 'approved' : 'rejected',
+        decidedBy: by,
+        decidedAt: DateTime.now(),
+        decisionNote: note,
+      );
+
+  factory StockCountDiscrepancy.fromMap(Map<String, dynamic> map, {String? docId}) => StockCountDiscrepancy(
+        id: docId ?? map['id']?.toString() ?? '',
+        stockItemId: map['stockItemId']?.toString() ?? '',
+        onRecord: (map['onRecord'] as num?)?.toDouble() ?? 0,
+        counted: (map['counted'] as num?)?.toDouble() ?? 0,
+        reasonCode: CountReason.fromString(map['reasonCode']?.toString()),
+        reason: map['reason']?.toString() ?? '',
+        countedBy: map['countedBy']?.toString() ?? '',
+        countedById: map['countedById']?.toString(),
+        countedAt: AppDateTimeUtils.parseToLocal(map['countedAt']) ?? DateTime.now(),
+        witnessName: map['witnessName']?.toString(),
+        status: map['status']?.toString() ?? 'pending',
+        decidedBy: map['decidedBy']?.toString(),
+        decidedAt: AppDateTimeUtils.parseToLocal(map['decidedAt']),
+        decisionNote: map['decisionNote']?.toString(),
+      );
+}
+
 /// One line of the ledger: a signed change to a batch and the balance it left.
 class StockMovement {
   final String id;
@@ -196,6 +291,9 @@ class ProductStock {
   /// The pharmacy batch to use first (earliest expiry, in date).
   final StockItem? nextToExpire;
 
+  /// Batches the record says are empty: counted when stock of one turns up.
+  final List<StockItem> emptyBatches;
+
   /// A batch with stock expires within [expiryWarning].
   final bool expiringSoon;
 
@@ -209,6 +307,7 @@ class ProductStock {
     this.expiredQuantity = 0,
     this.nextToExpire,
     this.expiringSoon = false,
+    this.emptyBatches = const [],
   });
 
   bool get belowReorder => product.reorderLevel != null && usable <= product.reorderLevel!;
@@ -227,8 +326,9 @@ class ProductStock {
     required DateTime today,
   }) {
     final byProduct = <String, List<StockItem>>{};
+    final emptyByProduct = <String, List<StockItem>>{};
     for (final i in items) {
-      if (i.quantityOnHand > 0) byProduct.putIfAbsent(i.drugProductId, () => []).add(i);
+      (i.quantityOnHand > 0 ? byProduct : emptyByProduct).putIfAbsent(i.drugProductId, () => []).add(i);
     }
     final result = <ProductStock>[];
     for (final p in [...products]..sort(DrugProduct.compare)) {
@@ -243,6 +343,7 @@ class ProductStock {
         expiredQuantity: batches.where((b) => b.isExpiredOn(today)).fold(0.0, (sum, b) => sum + b.quantityOnHand),
         nextToExpire: usableBatches.isEmpty ? null : usableBatches.first,
         expiringSoon: batches.any((b) => b.expiresWithin(today, expiryWarning)),
+        emptyBatches: [...?emptyByProduct[p.id]]..sort(StockItem.compare),
       ));
     }
     return result;

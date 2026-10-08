@@ -12,12 +12,8 @@ import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
-String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 String _day(DateTime d) => DateFormat('d MMM yyyy').format(d);
-
-const _amber = Color(0xFFD97706);
-const _red = Color(0xFFDC2626);
-const _grey = Color(0xFF64748B);
+final _at = DateFormat('d MMM HH:mm');
 
 /// The Stock view's filter chips.
 enum StockFilter {
@@ -33,8 +29,10 @@ enum StockFilter {
 
 /// The pharmacy portal's Stock view (docs/pharmacy-portal-design.md §4,
 /// phase 4): each product's stock in the pharmacy and elsewhere, by batch,
-/// with receipts, counts, write-offs, transfers, reorder levels, and each
-/// product's movements (for a controlled drug, its register).
+/// with receipts, counts, write-offs and transfers, and each product's
+/// movements (for a controlled drug, its register). A count is blind, and a
+/// controlled drug's count that differs waits for a second person
+/// (20261220200006).
 class PharmacyStockView extends StatefulWidget {
   /// Whether this user may change stock (manage_stock).
   final bool canManage;
@@ -92,7 +90,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
 
   Future<void> _receive(DrugProduct? product) async {
     final products = DrugFormulary.offered(_patients.drugProducts);
-    final request = await showDialog<ReceiveStockRequest>(
+    final request = await showAppDialog<ReceiveStockRequest>(
       context: context,
       builder: (_) => ReceiveStockDialog(
         products: products,
@@ -103,12 +101,12 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     if (request == null || !mounted) return;
     await _report(
       _ctrl.receive(request),
-      'Received ${_qty(request.quantity)} ${request.unit}, batch ${request.batchNumber}.',
+      'Received ${stockQty(request.quantity)} ${request.unit}, batch ${request.batchNumber}.',
     );
   }
 
   Future<void> _adjust(ProductStock s, StockItem item, StockMovementKind kind) async {
-    final request = await showDialog<AdjustStockRequest>(
+    final request = await showAppDialog<AdjustStockRequest>(
       context: context,
       builder: (_) => AdjustStockDialog(
         item: item,
@@ -118,14 +116,19 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
       ),
     );
     if (request == null || !mounted) return;
+    final waits = request.kind == StockMovementKind.adjustment && s.product.isControlled;
     await _report(
       _ctrl.adjust(item, request),
-      request.kind == StockMovementKind.adjustment ? 'Count recorded.' : 'Written off.',
+      request.kind != StockMovementKind.adjustment
+          ? 'Written off.'
+          : waits
+              ? 'Count recorded; it waits for a second person to approve.'
+              : 'Count recorded.',
     );
   }
 
   Future<void> _transfer(ProductStock s, StockItem item) async {
-    final request = await showDialog<TransferStockRequest>(
+    final request = await showAppDialog<TransferStockRequest>(
       context: context,
       builder: (_) => TransferStockDialog(
         item: item,
@@ -136,12 +139,12 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     if (request == null || !mounted) return;
     await _report(
       _ctrl.transfer(item, request),
-      'Moved ${_qty(request.quantity)} ${item.unit} to ${_ctrl.locationName(request.toLocation)}.',
+      'Moved ${stockQty(request.quantity)} ${item.unit} to ${_ctrl.locationName(request.toLocation)}.',
     );
   }
 
   Future<void> _reorder(DrugProduct product) async {
-    final choice = await showDialog<ReorderLevelChoice>(
+    final choice = await showAppDialog<ReorderLevelChoice>(
       context: context,
       builder: (_) => ReorderLevelDialog(product: product),
     );
@@ -154,7 +157,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
 
   void _history(DrugProduct product) {
     final items = _ctrl.stockItems.where((i) => i.drugProductId == product.id).toList();
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (_) => StockHistoryDialog(
         product: product,
@@ -165,34 +168,34 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     );
   }
 
-  Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-        decoration: BoxDecoration(
-          color: color.withAlpha(28),
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: color.withAlpha(70), width: 0.8),
-        ),
-        child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.3, color: color)),
+  Future<void> _decide(StockCountDiscrepancy d, bool approve) async {
+    String? note;
+    if (!approve) {
+      note = await showAppDialog<String>(
+        context: context,
+        builder: (_) => const _NoteDialog(title: 'Not approved', label: 'Why, and what happens next *'),
       );
+      if (note == null) return;
+    }
+    await _report(
+      _ctrl.resolveDiscrepancy(d, approve: approve, note: note),
+      approve ? 'Count approved; the balance is now the count.' : 'Count not approved; it is counted again.',
+    );
+  }
 
   Widget _mini(String label, Key key, VoidCallback onPressed) => TextButton(
         key: key,
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        ),
+        style: AppButtonStyles.dense(),
         onPressed: onPressed,
-        child: Text(label, style: const TextStyle(fontSize: 12)),
+        child: Text(label),
       );
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
     return Obx(() {
       final failed = _ctrl.stockError;
       if (failed != null) return AppErrorState(title: 'Stock could not be loaded', message: failed);
+      if (!_ctrl.stockLoaded.value) return const AppLoadingState();
       final today = widget.today ?? DateTime.now();
       final products = _patients.drugProducts.toList();
       final all = ProductStock.build(products: products, items: _ctrl.stockItems, today: today);
@@ -205,180 +208,219 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
                   (s.product.code?.toLowerCase().contains(q) ?? false) ||
                   s.batches.any((b) => b.batchNumber.toLowerCase().contains(q))))
           .toList();
+      final waiting = _ctrl.discrepancies.where((d) => d.isPending).toList();
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          if (waiting.isNotEmpty) ...[
+            _discrepancies(context, waiting, all),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final f in StockFilter.values)
-                      ChoiceChip(
-                        key: Key('stock-filter-${f.name}'),
-                        label: Text(
-                          '${f.label} (${all.where((s) => _passes(s, f)).length})',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: _filter == f ? FontWeight.w700 : FontWeight.w500,
-                            color: _filter == f
-                                ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8))
-                                : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569)),
-                          ),
-                        ),
-                        selected: _filter == f,
-                        color: AppChip.fill(context, selected: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
-                        side: BorderSide(
-                          color: _filter == f
-                              ? (isDark ? AppTheme.actionBright : AppTheme.action)
-                              : border,
-                        ),
-                        onSelected: (_) => setState(() => _filter = f),
-                      ),
-                  ],
-                ),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final f in StockFilter.values)
+                    ChoiceChip(
+                      key: Key('stock-filter-${f.name}'),
+                      label: Text('${f.label} (${all.where((s) => _passes(s, f)).length})'),
+                      selected: _filter == f,
+                      onSelected: (_) => setState(() => _filter = f),
+                    ),
+                ],
               ),
               if (widget.canManage)
                 FilledButton.icon(
                   key: const Key('stock-receive'),
-                  style: FilledButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                  icon: const Icon(LucideIcons.plus, size: 16),
+                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
                   label: const Text('Receive stock'),
                   onPressed: () => _receive(null),
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          TextField(
+          const SizedBox(height: AppSpacing.md),
+          AppSearchField(
             key: const Key('stock-search'),
             controller: _search,
+            hintText: 'Search by product, code or batch',
             onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: 'Search by product, code or batch...',
-              hintStyle: TextStyle(
-                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                fontSize: 13.5,
-              ),
-              prefixIcon: Icon(
-                LucideIcons.search,
-                size: 18,
-                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-              ),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
-                      onPressed: () => setState(_search.clear),
-                    ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF0284C7), width: 1.5),
-              ),
-            ),
           ),
-          const Divider(height: 32),
+          const SizedBox(height: AppSpacing.lg),
           if (products.isEmpty)
-            const Text('The drug formulary has not loaded.', style: TextStyle(color: Colors.grey))
+            const AppEmptyState(icon: LucideIcons.pill, title: 'The drug formulary has not loaded')
           else if (shown.isEmpty)
-            const Text('Nothing matches.', style: TextStyle(color: Colors.grey))
+            const AppEmptyState(icon: LucideIcons.searchX, title: 'Nothing matches', message: 'Try another filter or search.')
           else
-            for (final s in shown) _row(s, today, isDark, border),
+            for (final s in shown) _row(context, s, today),
         ],
       );
     });
   }
 
-  Widget _row(ProductStock s, DateTime today, bool isDark, Color border) {
-    final p = s.product;
-    final next = s.nextToExpire;
-    final summary = [
-      'In the pharmacy: ${s.usableLabel}',
-      if (p.reorderLevel != null) 'reorder at ${_qty(p.reorderLevel!)}',
-      if (next != null) 'next to expire ${_day(next.expiryDate)}',
-    ].join('  ·  ');
-    return Container(
-      key: ValueKey('stock-product-${p.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: s.belowReorder ? _amber : (s.hasExpired ? _red : border),
-          width: s.belowReorder || s.hasExpired ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(isDark ? 60 : 10),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  /// Controlled drugs' counts that differ from the record, waiting for
+  /// someone other than whoever counted to approve them.
+  Widget _discrepancies(BuildContext context, List<StockCountDiscrepancy> waiting, List<ProductStock> all) {
+    final colors = context.colors;
+    final items = {for (final i in _ctrl.stockItems) i.id: i};
+    final products = {for (final s in all) s.product.id: s.product};
+    final me = _ctrl.currentUserId;
+    return AppCard(
+      key: const Key('stock-discrepancies'),
+      borderColor: colors.danger,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
+          AppSectionHeader(
+            title: 'Counts waiting for approval',
+            icon: LucideIcons.scale,
+            color: colors.dangerStrong,
+            subtitle: "A controlled drug's count that differs from the record becomes the balance only when "
+                'someone other than whoever counted approves it.',
+            trailing: AppBadge(label: '${waiting.length}', color: colors.dangerStrong),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final d in waiting)
+            Padding(
+              key: ValueKey('stock-discrepancy-${d.id}'),
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: AppInset(
+                child: Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.sm,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(p.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    if (s.belowReorder) _badge('LOW STOCK', _amber),
-                    if (s.hasExpired) _badge('EXPIRED ${_qty(s.expiredQuantity)} ${s.unit}'.toUpperCase(), _red),
-                    if (s.expiringSoon) _badge('EXPIRING', _amber),
-                    if (p.isControlled) _badge('CONTROLLED', _red),
-                    if (!p.isActive) _badge('ARCHIVED', _grey),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${products[items[d.stockItemId]?.drugProductId]?.label ?? 'A product'}, '
+                          'batch ${items[d.stockItemId]?.batchNumber ?? '?'}',
+                          style: context.text.cardTitle,
+                        ),
+                        Text(
+                          'Counted ${stockQty(d.counted)}, the record says ${stockQty(d.onRecord)} '
+                          '(${d.difference > 0 ? '+' : ''}${stockQty(d.difference)})',
+                          style: context.text.clinicalValue.copyWith(color: colors.dangerStrong),
+                        ),
+                        Text(
+                          '${d.reasonCode?.label ?? 'Reason'}: ${d.reason} · by ${d.countedBy}'
+                          '${d.witnessName == null ? '' : ', witness ${d.witnessName}'} · ${_at.format(d.countedAt)}',
+                          style: context.text.caption,
+                        ),
+                      ],
+                    ),
+                    if (widget.canManage && d.countedById != me)
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          FilledButton(
+                            key: ValueKey('stock-discrepancy-approve-${d.id}'),
+                            onPressed: () => _decide(d, true),
+                            child: const Text('Approve'),
+                          ),
+                          OutlinedButton(
+                            key: ValueKey('stock-discrepancy-reject-${d.id}'),
+                            onPressed: () => _decide(d, false),
+                            child: const Text('Not approved'),
+                          ),
+                        ],
+                      )
+                    else
+                      Text('Waiting for someone else', style: context.text.caption),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  summary,
-                  key: ValueKey('stock-onhand-${p.id}'),
-                  style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey.shade700),
-                ),
-                for (final b in s.batches) _batchLine(s, b, today),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.canManage && p.isActive)
-                _mini('Receive', ValueKey('stock-receive-${p.id}'), () => _receive(p)),
-              if (widget.canManage) _mini('Reorder level', ValueKey('stock-reorder-${p.id}'), () => _reorder(p)),
-              _mini(p.isControlled ? 'Register' : 'History', ValueKey('stock-history-${p.id}'), () => _history(p)),
-            ],
-          ),
         ],
       ),
     );
   }
 
-  Widget _batchLine(ProductStock s, StockItem b, DateTime today) {
+  Widget _row(BuildContext context, ProductStock s, DateTime today) {
+    final colors = context.colors;
+    final p = s.product;
+    final next = s.nextToExpire;
+    final summary = [
+      'In the pharmacy: ${s.usableLabel}',
+      if (p.reorderLevel != null) 'reorder at ${stockQty(p.reorderLevel!)}',
+      if (next != null) 'next to expire ${_day(next.expiryDate)}',
+    ].join('  ·  ');
+    return Padding(
+      key: ValueKey('stock-product-${p.id}'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.smPlus),
+      child: AppCard(
+        borderColor: s.hasExpired ? colors.danger : (s.belowReorder ? colors.warning : null),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(p.label, style: context.text.cardTitle),
+                if (s.belowReorder) AppBadge(label: 'Low stock', color: colors.warningStrong, uppercase: true),
+                if (s.hasExpired)
+                  AppBadge(label: 'Expired ${stockQty(s.expiredQuantity)} ${s.unit}', color: colors.dangerStrong, uppercase: true),
+                if (s.expiringSoon) AppBadge(label: 'Expiring', color: colors.warningStrong, uppercase: true),
+                if (p.isControlled) AppBadge(label: 'Controlled', color: colors.dangerStrong, uppercase: true),
+                if (!p.isActive) AppBadge(label: 'Archived', color: colors.textMuted, uppercase: true),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(summary, key: ValueKey('stock-onhand-${p.id}'), style: context.text.bodySmall),
+            for (final b in s.batches) _batchLine(context, s, b, today),
+            if (widget.canManage && s.emptyBatches.isNotEmpty) _emptyBatches(context, s),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              alignment: WrapAlignment.end,
+              children: [
+                if (widget.canManage && p.isActive)
+                  _mini('Receive', ValueKey('stock-receive-${p.id}'), () => _receive(p)),
+                if (widget.canManage) _mini('Reorder level', ValueKey('stock-reorder-${p.id}'), () => _reorder(p)),
+                _mini(p.isControlled ? 'Register' : 'History', ValueKey('stock-history-${p.id}'), () => _history(p)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Batches the record says are empty, so stock found of one is counted
+  /// back rather than received as new.
+  Widget _emptyBatches(BuildContext context, ProductStock s) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xs),
+        child: Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Empty on record:', style: context.text.caption),
+            for (final b in s.emptyBatches)
+              _mini(
+                'Count ${b.batchNumber}${b.isPharmacy ? '' : ' (${_ctrl.locationName(b.location)})'}',
+                ValueKey('stock-count-${b.id}'),
+                () => _adjust(s, b, StockMovementKind.adjustment),
+              ),
+          ],
+        ),
+      );
+
+  Widget _batchLine(BuildContext context, ProductStock s, StockItem b, DateTime today) {
+    final colors = context.colors;
     final expired = b.isExpiredOn(today);
     final soon = b.expiresWithin(today, ProductStock.expiryWarning);
     final text = [
@@ -389,21 +431,30 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     ].join('  ·  ');
     return Padding(
       key: ValueKey('stock-batch-${b.id}'),
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      // The actions go under the batch when the card is too narrow for both.
+      child: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
         children: [
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: 12, color: expired ? _red : (soon ? _amber : null)),
+          Text(
+            text,
+            style: context.text.bodySmall.copyWith(
+              color: expired ? colors.dangerStrong : (soon ? colors.warningStrong : null),
             ),
           ),
-          if (widget.canManage) ...[
-            _mini('Count', ValueKey('stock-count-${b.id}'), () => _adjust(s, b, StockMovementKind.adjustment)),
-            _mini('Write off', ValueKey('stock-writeoff-${b.id}'),
-                () => _adjust(s, b, expired ? StockMovementKind.expired : StockMovementKind.damaged)),
-            _mini('Transfer', ValueKey('stock-transfer-${b.id}'), () => _transfer(s, b)),
-          ],
+          if (widget.canManage)
+            Wrap(
+              spacing: AppSpacing.xxs,
+              children: [
+                _mini('Count', ValueKey('stock-count-${b.id}'), () => _adjust(s, b, StockMovementKind.adjustment)),
+                _mini('Write off', ValueKey('stock-writeoff-${b.id}'),
+                    () => _adjust(s, b, expired ? StockMovementKind.expired : StockMovementKind.damaged)),
+                if (!expired) _mini('Transfer', ValueKey('stock-transfer-${b.id}'), () => _transfer(s, b)),
+              ],
+            ),
         ],
       ),
     );
@@ -418,32 +469,48 @@ Widget _field(
   Key? key,
   String? helper,
   bool number = false,
+  bool readOnly = false,
 }) =>
     TextField(
       key: key,
       controller: c,
+      readOnly: readOnly,
       keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : null,
       inputFormatters: number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: helper,
-        helperMaxLines: 2,
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
+      decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 3),
     );
 
-Widget _errorText(String? error) => error == null
-    ? const SizedBox.shrink()
-    : Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text(error, style: const TextStyle(color: _red, fontSize: 12)),
-      );
+/// The dialog's error, under its fields.
+class _ErrorText extends StatelessWidget {
+  final String? error;
+
+  const _ErrorText(this.error);
+
+  @override
+  Widget build(BuildContext context) => error == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.md),
+          child: Text(error!, key: const Key('stock-error'), style: context.text.error),
+        );
+}
 
 String? _text(TextEditingController c) {
   final s = c.text.trim();
   return s.isEmpty ? null : s;
 }
+
+/// Fields one after another, a gap between each.
+Widget _fields(List<Widget> children) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: AppSpacing.md),
+          children[i],
+        ],
+      ],
+    );
 
 /// Picks one of the registered stock locations. Stock may only be received
 /// into, or moved to, a place the registry knows (20260916100000): a ward's
@@ -467,14 +534,12 @@ class LocationField extends StatelessWidget {
   Widget build(BuildContext context) => InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          border: const OutlineInputBorder(),
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           helperText: locations.isEmpty ? 'No stock locations are set up.' : null,
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(
             isExpanded: true,
+            isDense: true,
             value: locations.any((l) => l.code == value) ? value : null,
             hint: const Text('Choose a location'),
             items: [for (final l in locations) DropdownMenuItem(value: l.code, child: Text(l.name))],
@@ -486,7 +551,9 @@ class LocationField extends StatelessWidget {
 
 // --- Dialogs ----------------------------------------------------------------
 
-/// Receives a delivery of one batch. Returns what to receive, or null.
+/// Receives a delivery of one batch. Returns what to receive, or null. It is
+/// counted in the product's dispensing unit, or entered as packs of its
+/// pack size: a batch in another unit added bottles to tablets.
 class ReceiveStockDialog extends StatefulWidget {
   final List<DrugProduct> products;
   final DrugProduct? initialProduct;
@@ -509,21 +576,22 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
   final _batch = TextEditingController();
   final _expiry = TextEditingController();
   final _quantity = TextEditingController();
-  late final TextEditingController _unit;
   final _reference = TextEditingController();
   String? _productId;
   String? _location;
+  bool _inPacks = false;
+
   /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
 
   DrugProduct? get _product => widget.products.firstWhereOrNull((p) => p.id == _productId);
+  int? get _packSize => (_product?.packSize ?? 0) > 1 ? _product!.packSize : null;
 
   @override
   void initState() {
     super.initState();
     _productId = widget.initialProduct?.id;
-    _unit = TextEditingController(text: widget.initialProduct?.dispensingUnit ?? '');
     // A delivery arrives at the pharmacy unless it is said to go elsewhere.
     final open = widget.locations.where((l) => l.isActive).toList();
     _location = open.any((l) => l.code == pharmacyLocation)
@@ -533,7 +601,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
 
   @override
   void dispose() {
-    for (final c in [_batch, _expiry, _quantity, _unit, _reference]) {
+    for (final c in [_batch, _expiry, _quantity, _reference]) {
       c.dispose();
     }
     super.dispose();
@@ -543,7 +611,8 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
     final product = _product;
     final expiryText = _expiry.text.trim();
     final expiry = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(expiryText) ? DateTime.tryParse(expiryText) : null;
-    final quantity = double.tryParse(_quantity.text.trim());
+    final entered = double.tryParse(_quantity.text.trim());
+    final quantity = entered == null ? null : (_inPacks && _packSize != null ? entered * _packSize! : entered);
     final now = DateTime.now();
     String? error;
     if (product == null) {
@@ -556,8 +625,6 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
       error = 'That batch has already expired.';
     } else if (quantity == null || quantity <= 0) {
       error = 'Enter a quantity above zero.';
-    } else if (_unit.text.trim().isEmpty) {
-      error = 'Enter the unit, e.g. tablet or vial.';
     } else if (_location == null) {
       error = 'Choose where the stock is going.';
     } else if (product.isControlled && _witnessId == null) {
@@ -572,7 +639,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
       batchNumber: _batch.text.trim(),
       expiryDate: expiry!,
       quantity: quantity!,
-      unit: _unit.text.trim(),
+      unit: product.dispensingUnit,
       location: _location!,
       reason: _text(_reference),
       witnessAttestationId: _witnessId,
@@ -582,85 +649,82 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
   @override
   Widget build(BuildContext context) {
     final product = _product;
-    Widget pair(Widget a, Widget b) => Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)],
-        );
-    return AlertDialog(
-      title: const Text('Receive stock'),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Product *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    key: const Key('stock-product'),
-                    isExpanded: true,
-                    value: _productId,
-                    hint: const Text('Choose a product'),
-                    items: [for (final p in widget.products) DropdownMenuItem(value: p.id, child: Text(p.label))],
-                    onChanged: (v) => setState(() {
-                      _productId = v;
-                      _unit.text = _product?.dispensingUnit ?? _unit.text;
-                      _witnessId = null;
-                    }),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              pair(
-                _field(_batch, 'Batch *', key: const Key('stock-batch')),
-                _field(_expiry, 'Expiry *', key: const Key('stock-expiry'), helper: 'YYYY-MM-DD'),
-              ),
-              const SizedBox(height: 12),
-              pair(
-                _field(_quantity, 'Quantity *', key: const Key('stock-quantity'), number: true),
-                _field(_unit, 'Unit *', key: const Key('stock-unit')),
-              ),
-              const SizedBox(height: 12),
-              LocationField(
-                key: const Key('stock-location'),
-                locations: widget.locations.where((l) => l.isActive).toList(),
-                value: _location,
-                onChanged: (v) => setState(() => _location = v),
-              ),
-              const SizedBox(height: 12),
-              _field(_reference, 'Supplier or delivery note', key: const Key('stock-reference')),
-              if (product?.isControlled ?? false) ...[
-                const SizedBox(height: 12),
-                WitnessBadgeCheck(
-                  // About this product or batch: a new product needs a new check.
-                  key: ValueKey('stock-witness-${product!.id}'),
-                  orderId: product.id,
-                  purpose: 'pharmacy',
-                  required: true,
-                  onChanged: (a) => setState(() => _witnessId = a?.id),
-                ),
-              ],
-              _errorText(_error),
-            ],
-          ),
-        ),
-      ),
+    final pack = _packSize;
+    return AppDialog(
+      title: 'Receive stock',
+      icon: LucideIcons.packagePlus,
+      maxWidth: AppDimensions.dialogLarge,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(key: const Key('stock-submit'), onPressed: _submit, child: const Text('Receive')),
       ],
+      child: _fields([
+        InputDecorator(
+          decoration: const InputDecoration(labelText: 'Product *'),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: const Key('stock-product'),
+              isExpanded: true,
+              isDense: true,
+              value: _productId,
+              hint: const Text('Choose a product'),
+              items: [for (final p in widget.products) DropdownMenuItem(value: p.id, child: Text(p.label))],
+              onChanged: (v) => setState(() {
+                _productId = v;
+                _inPacks = false;
+                _witnessId = null;
+              }),
+            ),
+          ),
+        ),
+        _field(_batch, 'Batch *', key: const Key('stock-batch')),
+        _field(_expiry, 'Expiry *', key: const Key('stock-expiry'), helper: 'YYYY-MM-DD'),
+        if (pack != null)
+          AppTabBar<bool>(
+            key: const Key('stock-in-packs'),
+            selectedValue: _inPacks,
+            items: [
+              AppTabItem(value: false, label: 'In ${product!.dispensingUnit}'),
+              AppTabItem(value: true, label: 'In packs of $pack'),
+            ],
+            onSelected: (v) => setState(() => _inPacks = v),
+          ),
+        _field(
+          _quantity,
+          _inPacks && pack != null ? 'Packs *' : 'Quantity *',
+          key: const Key('stock-quantity'),
+          number: true,
+          helper: product == null
+              ? null
+              : _inPacks && pack != null
+                  ? 'Counted in ${product.dispensingUnit}: each pack is $pack.'
+                  : 'Counted in ${product.dispensingUnit}, the unit the pharmacy dispenses.',
+        ),
+        LocationField(
+          key: const Key('stock-location'),
+          locations: widget.locations.where((l) => l.isActive).toList(),
+          value: _location,
+          onChanged: (v) => setState(() => _location = v),
+        ),
+        _field(_reference, 'Supplier or delivery note', key: const Key('stock-reference')),
+        if (product?.isControlled ?? false)
+          WitnessBadgeCheck(
+            // About this product: a new product needs a new check.
+            key: ValueKey('stock-witness-${product!.id}'),
+            orderId: product.id,
+            purpose: 'pharmacy',
+            required: true,
+            onChanged: (a) => setState(() => _witnessId = a?.id),
+          ),
+        _ErrorText(_error),
+      ]),
     );
   }
 }
 
-/// Counts a batch, or writes some of it off. Returns what to record, or null.
+/// A count or a write-off of one batch. A count is blind: the record is
+/// shown only once what is on the shelf has been entered, and a difference
+/// is said for what it is (CountReason).
 class AdjustStockDialog extends StatefulWidget {
   final StockItem item;
   final DrugProduct product;
@@ -685,6 +749,11 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
   final _quantity = TextEditingController();
   final _reason = TextEditingController();
   late StockMovementKind _kind;
+  CountReason? _reasonCode;
+
+  /// The count entered and checked against the record; null until then.
+  double? _checked;
+
   /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
@@ -704,16 +773,31 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  /// The count against the record, once it is entered.
+  void _check() {
     final quantity = double.tryParse(_quantity.text.trim());
+    if (quantity == null || quantity < 0) {
+      setState(() => _error = 'Enter the quantity counted as a number.');
+      return;
+    }
+    setState(() {
+      _checked = quantity;
+      _error = null;
+    });
+  }
+
+  void _submit() {
     final onHand = widget.item.quantityOnHand;
+    final quantity = _isCount ? _checked : double.tryParse(_quantity.text.trim());
     String? error;
     if (quantity == null) {
       error = 'Enter the quantity as a number.';
-    } else if (_isCount && quantity < 0) {
-      error = 'A count cannot be negative.';
     } else if (_isCount && quantity == onHand) {
-      error = 'The count matches the stock; there is nothing to adjust.';
+      Navigator.of(context).pop();
+      AppToast.info('Pharmacy Stock', 'The count matches the record.');
+      return;
+    } else if (_isCount && _reasonCode == null) {
+      error = 'Say what the difference is.';
     } else if (!_isCount && quantity <= 0) {
       error = 'Enter a quantity above zero.';
     } else if (!_isCount && quantity > onHand) {
@@ -731,6 +815,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
       kind: _kind,
       quantity: quantity!,
       reason: _reason.text.trim(),
+      reasonCode: _isCount ? _reasonCode : null,
       witnessAttestationId: _witnessId,
     ));
   }
@@ -738,68 +823,99 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    return AlertDialog(
-      title: Text('${widget.product.label}: batch ${item.batchNumber}'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AppTabBar<StockMovementKind>(
-                selectedValue: _kind,
-                items: const [
-                  AppTabItem(value: StockMovementKind.adjustment, label: 'Count'),
-                  AppTabItem(value: StockMovementKind.expired, label: 'Expired'),
-                  AppTabItem(value: StockMovementKind.damaged, label: 'Damaged'),
-                ],
-                onSelected: (s) => setState(() => _kind = s),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'On record: ${item.quantityLabel} · exp ${_day(item.expiryDate)}'
-                '${item.isPharmacy ? '' : ' · ${StockLocation.nameOf(widget.locations, item.location)}'}',
-                style: const TextStyle(fontSize: 13, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              _field(
-                _quantity,
-                _isCount ? 'Quantity counted *' : 'Quantity removed *',
-                key: const Key('stock-quantity'),
-                number: true,
-              ),
-              const SizedBox(height: 12),
-              _field(
-                _reason,
-                'Reason *',
-                key: const Key('stock-reason'),
-                helper: _isCount ? 'e.g. monthly count' : 'e.g. broken ampoule, past expiry',
-              ),
-              if (widget.product.isControlled) ...[
-                const SizedBox(height: 12),
-                WitnessBadgeCheck(
-                  // About this product or batch: a new product needs a new check.
-                  key: const Key('stock-witness'),
-                  orderId: widget.item.id,
-                  purpose: 'pharmacy',
-                  required: true,
-                  onChanged: (a) => setState(() => _witnessId = a?.id),
-                ),
-              ],
-              _errorText(_error),
-            ],
-          ),
-        ),
-      ),
+    final colors = context.colors;
+    final checked = _checked;
+    final difference = checked == null ? null : checked - item.quantityOnHand;
+    final where = item.isPharmacy ? '' : ' · ${StockLocation.nameOf(widget.locations, item.location)}';
+    final differs = difference != null && difference != 0;
+    return AppDialog(
+      title: '${widget.product.label}: batch ${item.batchNumber}',
+      subtitle: _isCount
+          ? 'Count what is on the shelf; the record is shown after.$where'
+          : 'On record: ${item.quantityLabel} · exp ${_day(item.expiryDate)}$where',
+      icon: _isCount ? LucideIcons.listChecks : LucideIcons.trash2,
+      maxWidth: AppDimensions.dialogLarge,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
-          key: const Key('stock-submit'),
-          onPressed: _submit,
-          child: Text(_isCount ? 'Record count' : 'Write off'),
-        ),
+        if (_isCount && checked == null)
+          FilledButton(key: const Key('stock-check'), onPressed: _check, child: const Text('Check against the record'))
+        else
+          FilledButton(
+            key: const Key('stock-submit'),
+            onPressed: _submit,
+            child: Text(_isCount ? (differs ? 'Record count' : 'Done') : 'Write off'),
+          ),
       ],
+      child: _fields([
+        AppTabBar<StockMovementKind>(
+          selectedValue: _kind,
+          items: const [
+            AppTabItem(value: StockMovementKind.adjustment, label: 'Count'),
+            AppTabItem(value: StockMovementKind.expired, label: 'Expired'),
+            AppTabItem(value: StockMovementKind.damaged, label: 'Damaged'),
+          ],
+          onSelected: (s) => setState(() {
+            _kind = s;
+            _checked = null;
+            _error = null;
+          }),
+        ),
+        _field(
+          _quantity,
+          _isCount ? 'Quantity counted (${item.unit}) *' : 'Quantity removed (${item.unit}) *',
+          key: const Key('stock-quantity'),
+          number: true,
+          readOnly: _isCount && checked != null,
+        ),
+        if (_isCount && checked != null)
+          AppInset(
+            key: const Key('stock-count-result'),
+            child: Text(
+              differs
+                  ? 'The record says ${item.quantityLabel}; you counted ${stockQty(checked)} '
+                      '(${difference > 0 ? '+' : ''}${stockQty(difference)}).'
+                  : 'The count matches the record: ${item.quantityLabel}.',
+              style: context.text.clinicalValue.copyWith(color: differs ? colors.dangerStrong : colors.successStrong),
+            ),
+          ),
+        if (_isCount && differs) ...[
+          Text('What is the difference? *', style: context.text.label),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final r in CountReason.values)
+                ChoiceChip(
+                  key: ValueKey('stock-reason-code-${r.name}'),
+                  label: Text(r.label),
+                  selected: _reasonCode == r,
+                  onSelected: (_) => setState(() => _reasonCode = r),
+                ),
+            ],
+          ),
+          if (widget.product.isControlled)
+            Text(
+              'A controlled drug: the count becomes the balance once someone else approves it.',
+              style: context.text.helper.copyWith(color: colors.dangerStrong),
+            ),
+        ],
+        if (!_isCount || differs)
+          _field(
+            _reason,
+            'Reason *',
+            key: const Key('stock-reason'),
+            helper: _isCount ? 'What was found, e.g. an ampoule broken in the box' : 'e.g. broken ampoule, past expiry',
+          ),
+        if (widget.product.isControlled && (!_isCount || differs))
+          WitnessBadgeCheck(
+            key: const Key('stock-witness'),
+            orderId: widget.item.id,
+            purpose: 'pharmacy',
+            required: true,
+            onChanged: (a) => setState(() => _witnessId = a?.id),
+          ),
+        _ErrorText(_error),
+      ]),
     );
   }
 }
@@ -828,6 +944,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
   final _quantity = TextEditingController();
   final _reason = TextEditingController();
   String? _to;
+
   /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
@@ -873,52 +990,35 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    return AlertDialog(
-      title: Text('Transfer ${widget.product.label}'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Batch ${item.batchNumber} · ${item.quantityLabel} in '
-                '${StockLocation.nameOf(widget.locations, item.location)}',
-                style: const TextStyle(fontSize: 13, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              LocationField(
-                key: const Key('stock-location'),
-                locations: _destinations,
-                value: _to,
-                label: 'To *',
-                onChanged: (v) => setState(() => _to = v),
-              ),
-              const SizedBox(height: 12),
-              _field(_quantity, 'Quantity *', key: const Key('stock-quantity'), number: true),
-              const SizedBox(height: 12),
-              _field(_reason, 'Reason', key: const Key('stock-reason')),
-              if (widget.product.isControlled) ...[
-                const SizedBox(height: 12),
-                WitnessBadgeCheck(
-                  // About this product or batch: a new product needs a new check.
-                  key: const Key('stock-witness'),
-                  orderId: widget.item.id,
-                  purpose: 'pharmacy',
-                  required: true,
-                  onChanged: (a) => setState(() => _witnessId = a?.id),
-                ),
-              ],
-              _errorText(_error),
-            ],
-          ),
-        ),
-      ),
+    return AppDialog(
+      title: 'Transfer ${widget.product.label}',
+      subtitle: 'Batch ${item.batchNumber} · ${item.quantityLabel} in '
+          '${StockLocation.nameOf(widget.locations, item.location)}',
+      icon: LucideIcons.arrowRightLeft,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(key: const Key('stock-submit'), onPressed: _submit, child: const Text('Transfer')),
       ],
+      child: _fields([
+        LocationField(
+          key: const Key('stock-location'),
+          locations: _destinations,
+          value: _to,
+          label: 'To *',
+          onChanged: (v) => setState(() => _to = v),
+        ),
+        _field(_quantity, 'Quantity (${item.unit}) *', key: const Key('stock-quantity'), number: true),
+        _field(_reason, 'Reason', key: const Key('stock-reason')),
+        if (widget.product.isControlled)
+          WitnessBadgeCheck(
+            key: const Key('stock-witness'),
+            orderId: widget.item.id,
+            purpose: 'pharmacy',
+            required: true,
+            onChanged: (a) => setState(() => _witnessId = a?.id),
+          ),
+        _ErrorText(_error),
+      ]),
     );
   }
 }
@@ -948,7 +1048,7 @@ class _ReorderLevelDialogState extends State<ReorderLevelDialog> {
   void initState() {
     super.initState();
     final current = widget.product.reorderLevel;
-    _level = TextEditingController(text: current == null ? '' : _qty(current));
+    _level = TextEditingController(text: current == null ? '' : stockQty(current));
   }
 
   @override
@@ -973,31 +1073,72 @@ class _ReorderLevelDialogState extends State<ReorderLevelDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Reorder level: ${widget.product.label}'),
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _field(
-              _level,
-              'Reorder at (${widget.product.dispensingUnit})',
-              key: const Key('stock-reorder-level'),
-              number: true,
-              helper: 'The pharmacy is told when in-date stock falls to this. Empty for none.',
-            ),
-            _errorText(_error),
-          ],
-        ),
-      ),
+    return AppDialog(
+      title: 'Reorder level: ${widget.product.label}',
+      icon: LucideIcons.bellRing,
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(key: const Key('stock-submit'), onPressed: _submit, child: const Text('Save')),
       ],
+      child: _fields([
+        _field(
+          _level,
+          'Reorder at (${widget.product.dispensingUnit})',
+          key: const Key('stock-reorder-level'),
+          number: true,
+          helper: 'The pharmacy is told when in-date stock falls to this. Empty for none.',
+        ),
+        _ErrorText(_error),
+      ]),
     );
   }
+}
+
+/// A note, or null when cancelled; a blank one is refused.
+class _NoteDialog extends StatefulWidget {
+  final String title;
+  final String label;
+
+  const _NoteDialog({required this.title, required this.label});
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _note = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _note.text.trim();
+    if (text.isEmpty) {
+      setState(() => _error = 'Enter a reason.');
+      return;
+    }
+    Navigator.pop(context, text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+        title: widget.title,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(key: const Key('stock-note-submit'), onPressed: _submit, child: const Text('Save')),
+        ],
+        child: TextField(
+          key: const Key('stock-note'),
+          controller: _note,
+          autofocus: true,
+          maxLines: null,
+          decoration: InputDecoration(labelText: widget.label, errorText: _error),
+        ),
+      );
 }
 
 /// Every movement of a product's batches, oldest first, with the balance
@@ -1034,50 +1175,42 @@ class StockHistoryDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = '${product.isControlled ? 'Controlled drug register' : 'Stock history'}: ${product.label}';
     final byId = {for (final i in items) i.id: i};
-    return AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 780,
-        height: 480,
-        child: StreamBuilder<List<StockMovement>>(
-          stream: movements,
-          builder: (context, snapshot) {
-            final list = snapshot.data;
-            if (list == null) return const Center(child: CircularProgressIndicator());
-            if (list.isEmpty) {
-              return const Center(child: Text('Nothing has been received yet.', style: TextStyle(color: Colors.grey)));
-            }
-            final lines = [for (final m in list) _line(m, byId[m.stockItemId])];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    key: const Key('stock-history-copy'),
-                    icon: const Icon(LucideIcons.copy, size: 16),
-                    label: const Text('Copy text'),
-                    onPressed: () => Clipboard.setData(ClipboardData(text: [title, ...lines].join('\n'))),
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    children: [
-                      for (var i = 0; i < list.length; i++)
-                        Padding(
-                          key: ValueKey('stock-movement-${list[i].id}'),
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Text(lines[i], style: const TextStyle(fontSize: 12)),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+    return AppDialog(
+      title: title,
+      icon: LucideIcons.history,
+      maxWidth: AppDimensions.dialogLarge,
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
+      child: StreamBuilder<List<StockMovement>>(
+        stream: movements,
+        builder: (context, snapshot) {
+          final list = snapshot.data;
+          if (list == null) return const AppLoadingState();
+          if (list.isEmpty) {
+            return const AppEmptyState(icon: LucideIcons.packageOpen, title: 'Nothing has been received yet');
+          }
+          final lines = [for (final m in list) _line(m, byId[m.stockItemId])];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  key: const Key('stock-history-copy'),
+                  icon: const Icon(LucideIcons.copy, size: AppDimensions.iconSm),
+                  label: const Text('Copy text'),
+                  onPressed: () => Clipboard.setData(ClipboardData(text: [title, ...lines].join('\n'))),
+                ),
+              ),
+              for (var i = 0; i < list.length; i++)
+                Padding(
+                  key: ValueKey('stock-movement-${list[i].id}'),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  child: Text(lines[i], style: context.text.bodySmall),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

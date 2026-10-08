@@ -1949,6 +1949,19 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Lifts [product]'s controlled status, with a reason and a witness's
+  /// badge-and-PIN check (release_controlled_product, 20261220200006).
+  /// Returns whether it was done.
+  Future<bool> releaseControlledProduct(DrugProduct product, {required String reason, required String witnessAttestationId}) async {
+    try {
+      await _patientRepo.db.releaseControlledProduct(product.id, reason: reason, witnessAttestationId: witnessAttestationId);
+      return true;
+    } catch (e) {
+      _showNotification('Error', '${product.label} is still controlled: ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
   /// Adds an entry to the allergen catalog. Returns whether it was saved.
   Future<bool> addAllergen(Allergen allergen) async {
     try {
