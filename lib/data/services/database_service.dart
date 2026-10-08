@@ -5705,6 +5705,11 @@ class MockDatabaseService implements DatabaseService {
     if (!product.isActive) throw StateError('${product.label} is archived; reactivate it before receiving stock.');
     final loc = _stockLocationCode(location.trim().isEmpty ? pharmacyLocation : location);
     final cleanUnit = unit == null || unit.trim().isEmpty ? product.dispensingUnit : unit.trim();
+    // receive_stock (20261220200008): one product, one unit.
+    if (cleanUnit.toLowerCase() != product.dispensingUnit.trim().toLowerCase()) {
+      throw StateError('${product.label} is counted in ${product.dispensingUnit}; '
+          'receive it in ${product.dispensingUnit}, or as packs of its pack size.');
+    }
     final witnessId = _consumeWitness(witnessAttestationId, drugProductId, 'pharmacy');
     final witnessName = _checkWitness(product.id, witnessId, performedById);
 

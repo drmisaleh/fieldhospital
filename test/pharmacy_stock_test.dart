@@ -341,6 +341,15 @@ void main() {
       );
     });
 
+    test('stock is received in the unit it is dispensed in (20261220200008)', () async {
+      final db = MockDatabaseService();
+      await expectLater(
+        db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-9', expiryDate: nextYear, quantity: 2, unit: 'box'),
+        throwsStateError,
+      );
+      await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-9', expiryDate: nextYear, quantity: 20, unit: 'Tablet');
+    });
+
     test('a location is matched whatever case it is given in', () async {
       final db = MockDatabaseService();
       final id = await db.receiveStock(

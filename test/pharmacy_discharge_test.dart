@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_reports.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -262,6 +263,44 @@ void main() {
       expect(csv[1], startsWith('Product,Unit,Received,Issued to wards'));
       expect(csv[2], 'Amoxicillin 500 mg capsule,capsule,100,30,5,25,14,6,-4,1.3,70,53');
       expect(csv.last, 'Artesunate,vial,0,6,0,6,0,0,0,0.2,,');
+    });
+  });
+
+  group('ConsumptionReport: stock onto ward shelves', () {
+    const amoxicillin = DrugProduct(
+        id: 'dp_amx', genericName: 'Amoxicillin', form: DrugForm.capsule, strength: '500 mg',
+        doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'capsule');
+    final from = DateTime(2026, 9, 1);
+    final to = DateTime(2026, 10, 1);
+    final items = [
+      StockItem(id: 'ph', drugProductId: 'dp_amx', batchNumber: 'A1', expiryDate: DateTime(2028), quantityOnHand: 50, unit: 'capsule'),
+      StockItem(id: 'w3', drugProductId: 'dp_amx', location: 'ward:w3', batchNumber: 'A1', expiryDate: DateTime(2028),
+          quantityOnHand: 15, unit: 'capsule'),
+    ];
+    StockMovement move(String id, String item, StockMovementKind kind, double q, String ref) => StockMovement(
+        id: id, stockItemId: item, kind: kind, quantity: q, balanceAfter: 0, performedBy: 'P',
+        performedAt: DateTime(2026, 9, 10), referenceId: ref);
+
+    test("a requisition delivered onto a ward's shelf is issued to that ward; stock sent back is returned", () {
+      final report = ConsumptionReport.build(
+        from: from,
+        to: to,
+        today: DateTime(2026, 9, 20),
+        products: const [amoxicillin],
+        items: items,
+        locations: const [StockLocation(code: 'ward:w3', name: 'Ward 3')],
+        movements: [
+          move('o1', 'ph', StockMovementKind.transferOut, -20, 'req1'),
+          move('i1', 'w3', StockMovementKind.transferIn, 20, 'req1'),
+          move('o2', 'w3', StockMovementKind.transferOut, -5, 'back1'),
+          move('i2', 'ph', StockMovementKind.transferIn, 5, 'back1'),
+        ],
+      );
+      final amx = report.rows.single;
+      expect(amx.issued, 20);
+      expect(amx.returned, 5);
+      expect(report.wards.single.ward, 'Ward 3');
+      expect(report.wards.single.deliveries, 1);
     });
   });
 
