@@ -32,7 +32,6 @@ void main() {
     'dashboard/views/dashboard_view.dart': 4, // admissions
     'dashboard/views/inpatient_portal_view.dart': 14, // admitted, male, scope, SBAR
     'dashboard/widgets/dashboard_home_widgets.dart': 1, // admissions
-    'dashboard/widgets/er_visit_card.dart': 2, // admitted
     'lib/ui/widgets/anthropometric_trend_chart.dart': 1, // weight
     'lib/ui/widgets/attachment_section.dart': 1, // gallery
     'lib/ui/widgets/vitals_trend_chart.dart': 1, // SpO2

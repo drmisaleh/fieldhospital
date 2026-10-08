@@ -1,32 +1,40 @@
 import 'package:flutter/material.dart';
-import '../../patient/widgets/encounter/disposition/encounter_discharge_card.dart' show confirmEncounterDischargeRevert;
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../controllers/dashboard_controller.dart';
-import '../../patient/controllers/patient_controller.dart';
-import '../../auth/controllers/auth_controller.dart';
-import '../../patient/widgets/discharge_encounter_dialog.dart';
-import '../../../../data/models/clinical_service.dart';
-import '../../../../data/models/app_permissions.dart';
-import '../../../../data/models/patient.dart';
 import '../../../../app/routes/app_links.dart';
-import 'care_unit_config_panels.dart';
-import '../../patient/widgets/maternity/maternity_views.dart';
-import '../../mci/widgets/merge_mci_patient_dialog.dart';
-import '../../../widgets/allergy_banner_chip.dart';
-import '../../../design_system/design_system.dart';
-import 'er_move_room_dialog.dart';
-import '../../../../data/models/clinical_value_interpretation.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
-import 'order_signals_chips.dart';
-import '../controllers/ward_order_signals_controller.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/clinical_value_interpretation.dart';
 import '../../../../data/models/er_board.dart';
+import '../../../../data/models/patient.dart';
+import '../../../design_system/design_system.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_triage_dialog.dart';
+import '../../auth/controllers/auth_controller.dart';
+import '../../mci/widgets/merge_mci_patient_dialog.dart';
+import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/discharge_encounter_dialog.dart';
+import '../../patient/widgets/encounter/disposition/encounter_discharge_card.dart'
+    show confirmEncounterDischargeRevert;
+import '../../patient/widgets/maternity/maternity_views.dart';
+import '../controllers/dashboard_controller.dart';
+import '../controllers/ward_order_signals_controller.dart';
+import 'care_unit_config_panels.dart';
+import 'er_move_room_dialog.dart';
+import 'order_signals_chips.dart';
 
+/// One ER visit on the board: who, how sick, why they came, how long they
+/// have been here and who has seen them; what waits on their orders and
+/// vitals; and the actions the signed-in user may take on it. A visit that
+/// has ended says how it ended.
+///
+/// Built from the design system, with everything in wrapping rows so the
+/// card holds at the largest text size: no line runs off a narrow card and
+/// no clinical value is cut short.
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
   final Patient? patient;
@@ -43,841 +51,360 @@ class ErVisitCard extends StatelessWidget {
     this.now,
   });
 
+  bool get _isUnidentified =>
+      patient?.isUnidentified == true || (visit.casualtyTag ?? '').trim().isNotEmpty;
+
+  void _open(BuildContext context) {
+    if (patient == null) return;
+    context.go(AppLinks.encounter(visit.id), extra: {'patient': patient, 'encounter': visit});
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    final dashCtrl = Get.find<DashboardController>();
-    final patientCtrl = Get.find<PatientController>();
-    final authCtrl = Get.find<AuthController>();
-
-    final isVisitActive = visit.isOpen;
+    final colors = context.colors;
+    final open = visit.isOpen;
     final clock = now ?? DateTime.now();
     final stay = ErBoard.stay(visit, clock);
-    final canEdit = authCtrl.can(AppPermissions.editEncounter);
+    final triage = visit.triageLevel;
+    final stripe = triage?.color ??
+        (open ? (_isUnidentified ? colors.warning : colors.danger) : colors.success);
 
-    final isUnidentified = patient?.isUnidentified == true ||
-        (visit.casualtyTag != null && visit.casualtyTag!.isNotEmpty);
-
-    final accentColor =
-        visit.triageLevel?.color ??
-        (isVisitActive
-            ? (isUnidentified
-                ? const Color(0xFFD97706)
-                : const Color(0xFFEF4444))
-            : const Color(0xFF10B981));
-
-    // Calculate disposition info for discharged/completed visits
-    String disposition = 'Discharged Home';
-    Color dispColor = const Color(0xFF10B981);
-    IconData dispIcon = LucideIcons.home;
-
-    if (visit.cancelledAt != null) {
-      // Closed as opened in error: the patient did not leave by any of the
-      // ways below, and was not discharged home.
-      disposition = 'Opened in error';
-      dispColor = context.colors.textMuted;
-      dispIcon = LucideIcons.fileX;
-    } else if (!isVisitActive) {
-      final followUp = dashCtrl.allEncounters.firstWhereOrNull(
-        (e) => e.parentEncounterId == visit.id,
-      );
-      final dt = visit.disposition;
-      if (dt != null) {
-        switch (dt) {
-          case EncounterDisposition.referToHospital:
-            disposition =
-                (visit.referredHospitalName != null &&
-                    visit.referredHospitalName!.isNotEmpty)
-                ? 'Referred to ${visit.referredHospitalName}'
-                : dt.displayName;
-            dispColor = const Color(0xFFD97706);
-            dispIcon = LucideIcons.landmark;
-            break;
-          case EncounterDisposition.scheduleOpd:
-            disposition = dt.displayName;
-            dispColor = const Color(0xFF0D9488);
-            dispIcon = LucideIcons.clipboardList;
-            break;
-          case EncounterDisposition.inpatientAdmission:
-            if (followUp?.isDaycare == true) {
-              disposition = followUp?.isAdmissionScheduled == true
-                  ? 'Daycare Admission Scheduled'
-                  : 'Daycare Admission';
-              dispColor = const Color(0xFF8B5CF6);
-              dispIcon = LucideIcons.scissors;
-            } else {
-              disposition = dt.displayName;
-              dispColor = const Color(0xFF3B82F6);
-              dispIcon = LucideIcons.hotel;
-            }
-            break;
-          case EncounterDisposition.internalTransfer:
-            disposition = 'Internal Transfer (${visit.wardNumber ?? "Inpatient"})';
-            dispColor = const Color(0xFF6366F1);
-            dispIcon = LucideIcons.arrowRightLeft;
-            break;
-          case EncounterDisposition.dischargeHome:
-            disposition = dt.displayName;
-            dispColor = const Color(0xFF10B981);
-            dispIcon = LucideIcons.home;
-            break;
-          case EncounterDisposition.leftAgainstMedicalAdvice:
-            disposition = dt.displayName;
-            dispColor = const Color(0xFFEA580C);
-            dispIcon = LucideIcons.alertOctagon;
-            break;
-          case EncounterDisposition.deceased:
-            disposition = dt.displayName;
-            dispColor = const Color(0xFF64748B);
-            dispIcon = LucideIcons.heartCrack;
-            break;
-        }
-      } else {
-        if (visit.referredHospitalName != null &&
-            visit.referredHospitalName!.isNotEmpty) {
-          disposition = 'Referred to ${visit.referredHospitalName}';
-          dispColor = const Color(0xFFD97706);
-          dispIcon = LucideIcons.landmark;
-        } else if (followUp?.type == ServiceType.opd) {
-          disposition = 'OPD Follow-up Booked';
-          dispColor = const Color(0xFF0D9488);
-          dispIcon = LucideIcons.clipboardList;
-        } else if (followUp?.type == ServiceType.admission) {
-          if (followUp?.isDaycare == true) {
-            disposition = 'Daycare Admission';
-            dispColor = const Color(0xFF8B5CF6);
-            dispIcon = LucideIcons.scissors;
-          } else {
-            disposition = 'Admitted to Hospital';
-            dispColor = const Color(0xFF3B82F6);
-            dispIcon = LucideIcons.hotel;
-          }
-        } else {
-          disposition = 'Discharged Home';
-          dispColor = const Color(0xFF10B981);
-          dispIcon = LucideIcons.home;
-        }
-      }
-    }
-
+    // A card with a coloured edge: the triage colour, or the visit's state
+    // when nobody has triaged it.
     return RepaintBoundary(
       key: ValueKey(visit.id),
-      child: Container(
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-          border: Border.all(
-            color: isVisitActive
-                ? const Color(0xFFEF4444).withValues(alpha: 0.35)
-                : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-            width: isVisitActive ? 1.5 : 1.0,
-          ),
+          color: colors.card,
+          borderRadius: AppRadius.cardAll,
+          border: Border.all(color: open ? AppColors.tintBorder(colors.danger) : colors.border),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(width: 6, color: accentColor),
-                Expanded(
-                  child: InkWell(
-                    onTap: () {
-                      if (patient != null) {
-                        context.go(
-                          AppLinks.encounter(visit.id),
-                          extra: {'patient': patient, 'encounter': visit},
-                        );
-                      }
-                    },
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(16),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.all(isMobile ? 14 : 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (isMobile) ...[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: accentColor.withValues(alpha: 0.12),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: accentColor.withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: isUnidentified
-                                        ? const Icon(
-                                            LucideIcons.userX,
-                                            color: Color(0xFFD97706),
-                                            size: 18,
-                                          )
-                                        : Text(
-                                            (patient?.name.isNotEmpty == true)
-                                                ? patient!.name[0].toUpperCase()
-                                                : 'P',
-                                            style: TextStyle(
-                                              color: accentColor,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 15,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    patient?.name ?? 'Unknown Patient',
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 15,
-                                        ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (visit.triageLevel != null) ...[
-                                  const SizedBox(width: 6),
-                                  _buildTriageBadge(context, visit),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                _buildStatusPill(isVisitActive),
-                                if (isUnidentified)
-                                  _buildUnidentifiedBadge(visit, patient),
-                                if (visit.erRoomId != null)
-                                  ErRoomChipById(id: visit.erRoomId!),
-                                CareTeamChip(encounter: visit),
-                                MaternityStatusChip(patientId: visit.patientId),
-                                if (visit.icrcId != null &&
-                                    visit.icrcId!.isNotEmpty)
-                                  _buildIcrcBadge(theme, visit.icrcId!),
-                                if (patient != null)
-                                  _buildAllergiesBadge(context, patient!),
-                              ],
-                            ),
-                          ] else ...[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: accentColor.withValues(alpha: 0.12),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: accentColor.withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: isUnidentified
-                                        ? const Icon(
-                                            LucideIcons.userX,
-                                            color: Color(0xFFD97706),
-                                            size: 20,
-                                          )
-                                        : Text(
-                                            (patient?.name.isNotEmpty == true)
-                                                ? patient!.name[0].toUpperCase()
-                                                : 'P',
-                                            style: TextStyle(
-                                              color: accentColor,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 16,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              patient?.name ??
-                                                  'Unknown Patient',
-                                              style: theme.textTheme.titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 16,
-                                                  ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          if (isUnidentified)
-                                            _buildUnidentifiedBadge(
-                                              visit,
-                                              patient,
-                                            ),
-                                          if (visit.icrcId != null &&
-                                              visit.icrcId!.isNotEmpty)
-                                            _buildIcrcBadge(
-                                              theme,
-                                              visit.icrcId!,
-                                            ),
-                                          if (patient != null)
-                                            _buildAllergiesBadge(
-                                              context,
-                                              patient!,
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Column(
-                                  children: [
-                                    if (visit.triageLevel != null)
-                                      _buildTriageBadge(context, visit),
-                                    const SizedBox(height: 4),
-                                    _buildStatusPill(isVisitActive),
-                                if (visit.erRoomId != null)
-                                  ErRoomChipById(id: visit.erRoomId!),
-                                CareTeamChip(encounter: visit),
-                                MaternityStatusChip(patientId: visit.patientId),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ],
-                          // Why the patient came, said before anything
-                          // else about the visit.
-                          if ((visit.chiefComplaint ?? '').trim().isNotEmpty) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              visit.chiefComplaint!.trim(),
-                              key: Key('er-complaint-${visit.id}'),
-                              style: context.text.body.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                          const SizedBox(height: 14),
-
-                          // How long the patient has been in the ER, on
-                          // the clock the board moves each minute; the
-                          // same bands as the canvas's pill.
-                          AppInset(
-                            child: Wrap(
-                              spacing: AppSpacing.md,
-                              runSpacing: AppSpacing.xs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                AppBadge(
-                                  key: Key('er-stay-${visit.id}'),
-                                  icon: LucideIcons.clock,
-                                  label: '${isVisitActive ? 'In the ER' : 'Stayed'} '
-                                      '${ErBoard.formatStay(stay)}',
-                                  color: isVisitActive
-                                      ? switch (ErBoard.stayBand(stay)) {
-                                          ErStayBand.overLimit => context.colors.danger,
-                                          ErStayBand.long => context.colors.warning,
-                                          ErStayBand.short => context.colors.success,
-                                        }
-                                      : context.colors.textMuted,
-                                ),
-                                Text(
-                                  'Arrived ${DateFormat(_sameDay(visit.timestamp, clock) ? 'HH:mm' : 'd MMM, HH:mm').format(visit.timestamp)}',
-                                  style: context.text.caption,
-                                ),
-                                Text(
-                                  'By ${authCtrl.getUserName(visit.createdBy)}',
-                                  style: context.text.caption,
-                                ),
-                                // Door to doctor: who saw the patient and
-                                // how long after arrival, or that nobody
-                                // has yet.
-                                if (visit.seenAt != null)
-                                  Text(
-                                    'Seen ${DateFormat('HH:mm').format(visit.seenAt!)}'
-                                    '${visit.seenByName == null ? '' : ' by ${visit.seenByName}'}'
-                                    ' · ${ErBoard.formatStay(ErBoard.doorToDoctor(visit)!)} after arrival',
-                                    key: Key('er-seen-line-${visit.id}'),
-                                    style: context.text.caption,
-                                  )
-                                else if (isVisitActive)
-                                  AppBadge(
-                                    key: Key('er-not-seen-${visit.id}'),
-                                    label: 'Not yet seen',
-                                    icon: LucideIcons.stethoscope,
-                                    color: context.colors.warning,
-                                    outlined: true,
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (isVisitActive) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            _ErCardSignals(visit: visit, now: clock),
-                          ],
-                          const SizedBox(height: 12),
-
-                          if (isVisitActive) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                TextButton.icon(
-                                  icon: const Icon(LucideIcons.eye, size: 14),
-                                  label: const Text(
-                                    'View Record',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  onPressed: () {
-                                    if (patient != null) {
-                                      context.go(
-                                        AppLinks.encounter(visit.id),
-                                        extra: {
-                                          'patient': patient,
-                                          'encounter': visit,
-                                        },
-                                      );
-                                    }
-                                  },
-                                ),
-                                // Each action for whoever the database lets
-                                // take it: ending the visit is not editing
-                                // it, so a nurse who may end one sees End
-                                // Visit without edit rights.
-                                Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: [
-                                      if (canEdit)
-                                      TextButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.pencil,
-                                          size: 14,
-                                        ),
-                                        label: const Text(
-                                          'Edit Clinical',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                        onPressed: () {
-                                          if (patient != null) {
-                                            context.push(
-                                              AppLinks.newEncounter(patient!.id),
-                                              extra: {
-                                                'patientId': patient!.id,
-                                                'type': visit.type,
-                                                'existingEncounter': visit,
-                                              },
-                                            );
-                                          }
-                                        },
-                                      ),
-                                      // The clinician who sees the patient
-                                      // says so: the door-to-doctor time.
-                                      if (visit.seenAt == null &&
-                                          authCtrl.can(AppPermissions.createClinicalPlan))
-                                        TextButton.icon(
-                                          key: Key('er-seen-${visit.id}'),
-                                          icon: const Icon(LucideIcons.stethoscope, size: 14),
-                                          label: const Text('Seen'),
-                                          onPressed: () => patientCtrl
-                                              .markErSeen(visit.id)
-                                              .catchError((Object _) {}),
-                                        ),
-                                      if (authCtrl.can(AppPermissions.triagePatient))
-                                        TextButton.icon(
-                                          key: Key('er-retriage-${visit.id}'),
-                                          icon: Icon(
-                                            visit.triageLevel?.icon ?? LucideIcons.circleHelp,
-                                            size: 14,
-                                          ),
-                                          label: Text(visit.triageLevel == null ? 'Triage' : 'Re-triage'),
-                                          onPressed: () => showEditTriageDialog(context, visit),
-                                        ),
-                                      if (canEdit)
-                                      TextButton.icon(
-                                        key: Key('er-move-room-${visit.id}'),
-                                        icon: const Icon(
-                                          LucideIcons.doorOpen,
-                                          size: 14,
-                                        ),
-                                        label: const Text('Move room'),
-                                        onPressed: () => showErMoveRoomDialog(context, visit),
-                                      ),
-                                      if (canEdit && patient?.isUnidentified == true)
-                                        OutlinedButton.icon(
-                                          icon: const Icon(
-                                            LucideIcons.userCheck,
-                                            size: 14,
-                                            color: Color(0xFFD97706),
-                                          ),
-                                          label: const Text(
-                                            'Identify Patient',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: Color(0xFFD97706),
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            side: const BorderSide(
-                                              color: Color(0xFFD97706),
-                                              width: 1.2,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 6,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                          ),
-                                          onPressed: () {
-                                            showMergeMciPatientDialog(
-                                              context,
-                                              patient!,
-                                              onMerged: () {
-                                                AppToast.show(
-                                                  title: 'Patient Identified',
-                                                  message:
-                                                      'Unidentified record merged successfully.',
-                                                  type: ToastType.success,
-                                                );
-                                              },
-                                            );
-                                          },
-                                        ),
-                                      // Ends the visit the one way there is:
-                                      // carry out its disposition order, or
-                                      // order it first.
-                                      if (authCtrl.can(AppPermissions.createClinicalPlan) ||
-                                          authCtrl.can(AppPermissions.nursingCarePlans) ||
-                                          authCtrl.can(AppPermissions.closeEncounter))
-                                      ElevatedButton.icon(
-                                        key: Key('er-end-visit-${visit.id}'),
-                                        icon: const Icon(
-                                          LucideIcons.doorOpen,
-                                          size: 14,
-                                        ),
-                                        label: const Text(
-                                          'End Visit',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppTheme.actionBright,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 8,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () =>
-                                            DischargeEncounterDialog.begin(
-                                          context,
-                                          encounter: visit,
-                                          patient: patient,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                          ] else if (!isVisitActive) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: dispColor.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: dispColor.withValues(alpha: 0.25),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        dispIcon,
-                                        size: 12,
-                                        color: dispColor,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        disposition,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: dispColor,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (patient?.isUnidentified == true)
-                                      Padding(
-                                        padding: const EdgeInsets.only(right: 8),
-                                        child: OutlinedButton.icon(
-                                          icon: const Icon(
-                                            LucideIcons.userCheck,
-                                            size: 13,
-                                            color: Color(0xFFD97706),
-                                          ),
-                                          label: const Text(
-                                            'Identify Patient',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: Color(0xFFD97706),
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            side: const BorderSide(
-                                              color: Color(0xFFD97706),
-                                              width: 1.2,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                          ),
-                                          onPressed: () {
-                                            showMergeMciPatientDialog(
-                                              context,
-                                              patient!,
-                                              onMerged: () {
-                                                AppToast.show(
-                                                  title: 'Patient Identified',
-                                                  message:
-                                                      'Unidentified record merged successfully.',
-                                                  type: ToastType.success,
-                                                );
-                                              },
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    if (authCtrl.can(AppPermissions.closeEncounter))
-                                      Tooltip(
-                                        message: 'Cancel Visit End (Admin)',
-                                        child: IconButton(
-                                          icon: const Icon(
-                                            LucideIcons.undo2,
-                                            size: 15,
-                                            color: Color(0xFFEF4444),
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                          constraints: const BoxConstraints(),
-                                          // The shared revert: asks for the reason the server
-                                          // now requires.
-                                          onPressed: () =>
-                                              confirmEncounterDischargeRevert(
-                                            context,
-                                            visit,
-                                            patientCtrl,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+          borderRadius: AppRadius.cardAll,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: stripe, width: AppSpacing.xs)),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => _open(context),
+                child: Padding(
+                  padding: EdgeInsets.all(isMobile ? AppSpacing.md : AppSpacing.lg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _header(context, open),
+                      if ((visit.chiefComplaint ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        // Why the patient came, said before anything else
+                        // about the visit.
+                        Text(
+                          visit.chiefComplaint!.trim(),
+                          key: Key('er-complaint-${visit.id}'),
+                          style: context.text.body.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      _times(context, open, stay, clock),
+                      if (open) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        _ErCardSignals(visit: visit, now: clock),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      open ? _openActions(context) : _ended(context),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  Widget _buildUnidentifiedBadge(ClinicalService visit, Patient? patient) {
-    final tag = (visit.casualtyTag != null && visit.casualtyTag!.isNotEmpty)
-        ? visit.casualtyTag!
-        : (patient?.nationalId ?? '');
-    final desc = patient?.unidentifiedLabel;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFD97706).withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: const Color(0xFFD97706).withValues(alpha: 0.35),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(LucideIcons.userX, size: 12, color: Color(0xFFD97706)),
-          const SizedBox(width: 4),
-          Text(
-            tag.isNotEmpty ? 'Unidentified • #$tag' : 'Unidentified',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFFD97706),
-            ),
-          ),
-          if (desc != null && desc.trim().isNotEmpty) ...[
-            const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160),
-              child: Text(
-                '($desc)',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontStyle: FontStyle.italic,
-                  color: const Color(0xFFD97706).withValues(alpha: 0.85),
-                ),
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
               ),
             ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The patient, and every badge about the visit, wrapping as it must.
+  Widget _header(BuildContext context, bool open) {
+    final colors = context.colors;
+    final triage = visit.triageLevel;
+    final name = patient?.name ?? 'Unknown patient';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppIconTile(
+          icon: _isUnidentified ? LucideIcons.userX : LucideIcons.user,
+          color: triage?.color ?? (_isUnidentified ? colors.warning : colors.accent),
+          size: isMobile ? AppIconTileSize.small : AppIconTileSize.medium,
+          circle: true,
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: context.text.cardTitle),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xsPlus,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (triage != null)
+                    AppBadge(label: triage.shortName, icon: triage.icon, color: triage.color),
+                  AppBadge(
+                    label: open ? 'In progress' : 'Ended',
+                    color: open ? colors.danger : colors.success,
+                    outlined: true,
+                  ),
+                  if (_isUnidentified) _unidentifiedBadge(context),
+                  if (visit.erRoomId != null) ErRoomChipById(id: visit.erRoomId!),
+                  CareTeamChip(encounter: visit),
+                  MaternityStatusChip(patientId: visit.patientId),
+                  if ((visit.icrcId ?? '').isNotEmpty)
+                    AppBadge(label: 'ICRC ${visit.icrcId}', color: colors.accent),
+                  // Every patient, not only those with an allergy: in the ER
+                  // "not asked yet" is the one to see before the first dose.
+                  if (patient != null) AllergyBannerChip(patient: patient!),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _unidentifiedBadge(BuildContext context) {
+    final tag = (visit.casualtyTag ?? '').trim().isNotEmpty
+        ? visit.casualtyTag!.trim()
+        : (patient?.nationalId ?? '');
+    final desc = patient?.unidentifiedLabel?.trim();
+    return AppBadge(
+      icon: LucideIcons.userX,
+      label: [
+        tag.isNotEmpty ? 'Unidentified · #$tag' : 'Unidentified',
+        if (desc != null && desc.isNotEmpty) '($desc)',
+      ].join(' '),
+      color: context.colors.warning,
+    );
+  }
+
+  /// How long the patient has been in the ER, on the board's minute clock
+  /// (the canvas's bands); when they came and who opened the visit; and
+  /// who saw them, or that nobody has yet.
+  Widget _times(BuildContext context, bool open, Duration stay, DateTime clock) {
+    final colors = context.colors;
+    final authCtrl = Get.find<AuthController>();
+    final arrivedToday = visit.timestamp.year == clock.year &&
+        visit.timestamp.month == clock.month &&
+        visit.timestamp.day == clock.day;
+    return AppInset(
+      child: Wrap(
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          AppBadge(
+            key: Key('er-stay-${visit.id}'),
+            icon: LucideIcons.clock,
+            label: '${open ? 'In the ER' : 'Stayed'} ${ErBoard.formatStay(stay)}',
+            color: open
+                ? switch (ErBoard.stayBand(stay)) {
+                    ErStayBand.overLimit => colors.danger,
+                    ErStayBand.long => colors.warning,
+                    ErStayBand.short => colors.success,
+                  }
+                : colors.textMuted,
+          ),
+          Text(
+            'Arrived ${DateFormat(arrivedToday ? 'HH:mm' : 'd MMM, HH:mm').format(visit.timestamp)}',
+            style: context.text.caption,
+          ),
+          Text('By ${authCtrl.getUserName(visit.createdBy)}', style: context.text.caption),
+          // Door to doctor: who saw the patient and how long after arrival.
+          if (visit.seenAt != null)
+            Text(
+              'Seen ${DateFormat('HH:mm').format(visit.seenAt!)}'
+              '${visit.seenByName == null ? '' : ' by ${visit.seenByName}'}'
+              ' · ${ErBoard.formatStay(ErBoard.doorToDoctor(visit)!)} after arrival',
+              key: Key('er-seen-line-${visit.id}'),
+              style: context.text.caption,
+            )
+          else if (open)
+            AppBadge(
+              key: Key('er-not-seen-${visit.id}'),
+              label: 'Not yet seen',
+              icon: LucideIcons.stethoscope,
+              color: colors.warning,
+              outlined: true,
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildTriageBadge(BuildContext context, ClinicalService visit) {
-    if (visit.triageLevel == null) return const SizedBox.shrink();
-    final triage = visit.triageLevel!;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: triage.color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: triage.color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(triage.icon, size: 12, color: triage.color),
-          const SizedBox(width: 4),
-          Text(
-            triage.shortName,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: triage.color,
+  /// Each action for whoever the database lets take it: ending the visit is
+  /// not editing it, so a nurse who may end one sees End Visit without edit
+  /// rights.
+  Widget _openActions(BuildContext context) {
+    final authCtrl = Get.find<AuthController>();
+    final patientCtrl = Get.find<PatientController>();
+    final canEdit = authCtrl.can(AppPermissions.editEncounter);
+    final mayEnd = authCtrl.can(AppPermissions.createClinicalPlan) ||
+        authCtrl.can(AppPermissions.nursingCarePlans) ||
+        authCtrl.can(AppPermissions.closeEncounter);
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          icon: const Icon(LucideIcons.eye, size: AppDimensions.iconXs),
+          label: const Text('View Record'),
+          onPressed: () => _open(context),
+        ),
+        // The clinician who sees the patient says so: the door-to-doctor
+        // time.
+        if (visit.seenAt == null && authCtrl.can(AppPermissions.createClinicalPlan))
+          TextButton.icon(
+            key: Key('er-seen-${visit.id}'),
+            icon: const Icon(LucideIcons.stethoscope, size: AppDimensions.iconXs),
+            label: const Text('Seen'),
+            onPressed: () => patientCtrl.markErSeen(visit.id).catchError((Object _) {}),
+          ),
+        if (authCtrl.can(AppPermissions.triagePatient))
+          TextButton.icon(
+            key: Key('er-retriage-${visit.id}'),
+            icon: Icon(visit.triageLevel?.icon ?? LucideIcons.circleHelp, size: AppDimensions.iconXs),
+            label: Text(visit.triageLevel == null ? 'Triage' : 'Re-triage'),
+            onPressed: () => showEditTriageDialog(context, visit),
+          ),
+        if (canEdit)
+          TextButton.icon(
+            icon: const Icon(LucideIcons.pencil, size: AppDimensions.iconXs),
+            label: const Text('Edit Clinical'),
+            onPressed: () {
+              if (patient == null) return;
+              context.push(
+                AppLinks.newEncounter(patient!.id),
+                extra: {'patientId': patient!.id, 'type': visit.type, 'existingEncounter': visit},
+              );
+            },
+          ),
+        if (canEdit)
+          TextButton.icon(
+            key: Key('er-move-room-${visit.id}'),
+            icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconXs),
+            label: const Text('Move room'),
+            onPressed: () => showErMoveRoomDialog(context, visit),
+          ),
+        if (canEdit && patient?.isUnidentified == true) _identifyButton(context),
+        // Ends the visit the one way there is: carry out its disposition
+        // order, or order it first.
+        if (mayEnd)
+          FilledButton.icon(
+            key: Key('er-end-visit-${visit.id}'),
+            icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconXs),
+            label: const Text('End Visit'),
+            onPressed: () => DischargeEncounterDialog.begin(context, encounter: visit, patient: patient),
+          ),
+      ],
+    );
+  }
+
+  Widget _identifyButton(BuildContext context) => OutlinedButton.icon(
+        icon: const Icon(LucideIcons.userCheck, size: AppDimensions.iconXs),
+        label: const Text('Identify Patient'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: context.colors.warning,
+          side: BorderSide(color: context.colors.warning),
+        ),
+        onPressed: () => showMergeMciPatientDialog(
+          context,
+          patient!,
+          onMerged: () => AppToast.success('Patient identified', 'Unidentified record merged.'),
+        ),
+      );
+
+  /// How a visit that has ended ended, and what may still be done to it.
+  Widget _ended(BuildContext context) {
+    final authCtrl = Get.find<AuthController>();
+    final (label, icon, color) = _departure(context);
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        AppBadge(key: Key('er-departure-${visit.id}'), label: label, icon: icon, color: color),
+        if (patient?.isUnidentified == true) _identifyButton(context),
+        if (authCtrl.can(AppPermissions.closeEncounter) && visit.cancelledAt == null)
+          IconButton(
+            tooltip: 'Cancel Visit End (Admin)',
+            icon: Icon(LucideIcons.undo2, size: AppDimensions.iconSm, color: context.colors.danger),
+            // The shared revert: asks for the reason the server requires.
+            onPressed: () => confirmEncounterDischargeRevert(
+              context,
+              visit,
+              Get.find<PatientController>(),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildStatusPill(bool isActive) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: isActive
-            ? const Color(0xFFEF4444).withValues(alpha: 0.1)
-            : const Color(0xFF10B981).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: isActive
-              ? const Color(0xFFEF4444).withValues(alpha: 0.3)
-              : const Color(0xFF10B981).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Text(
-        isActive ? 'In Progress' : 'Completed',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: isActive ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-        ),
-      ),
-    );
+  /// The way out, from the disposition carried out - or, for a visit closed
+  /// before dispositions were recorded, from its follow-up visit.
+  (String, IconData, Color) _departure(BuildContext context) {
+    final colors = context.colors;
+    if (visit.cancelledAt != null) {
+      // Closed as opened in error: the patient did not leave by any way.
+      return ('Opened in error', LucideIcons.fileX, colors.textMuted);
+    }
+    final followUp = Get.find<DashboardController>()
+        .allEncounters
+        .firstWhereOrNull((e) => e.parentEncounterId == visit.id);
+    switch (visit.disposition) {
+      case EncounterDisposition.referToHospital:
+        final where = visit.referredHospitalName;
+        return (
+          (where ?? '').isNotEmpty ? 'Referred to $where' : EncounterDisposition.referToHospital.displayName,
+          LucideIcons.landmark,
+          colors.warning,
+        );
+      case EncounterDisposition.scheduleOpd:
+        return (EncounterDisposition.scheduleOpd.displayName, LucideIcons.clipboardList, colors.accent);
+      case EncounterDisposition.inpatientAdmission:
+        if (followUp?.isDaycare == true) {
+          return (
+            followUp?.isAdmissionScheduled == true ? 'Daycare admission scheduled' : 'Daycare admission',
+            LucideIcons.scissors,
+            colors.info,
+          );
+        }
+        return (EncounterDisposition.inpatientAdmission.displayName, LucideIcons.hotel, colors.info);
+      case EncounterDisposition.internalTransfer:
+        return ('Internal transfer (${visit.wardNumber ?? 'inpatient'})', LucideIcons.arrowRightLeft, colors.info);
+      case EncounterDisposition.dischargeHome:
+        return (EncounterDisposition.dischargeHome.displayName, LucideIcons.house, colors.success);
+      case EncounterDisposition.leftAgainstMedicalAdvice:
+        return (EncounterDisposition.leftAgainstMedicalAdvice.displayName, LucideIcons.octagonAlert, colors.warning);
+      case EncounterDisposition.deceased:
+        return (EncounterDisposition.deceased.displayName, LucideIcons.heartCrack, colors.textMuted);
+      case null:
+        if (followUp?.type == ServiceType.opd) {
+          return ('OPD follow-up booked', LucideIcons.clipboardList, colors.accent);
+        }
+        if (followUp?.type == ServiceType.admission) {
+          return (
+            followUp?.isDaycare == true ? 'Daycare admission' : 'Admitted to hospital',
+            followUp?.isDaycare == true ? LucideIcons.scissors : LucideIcons.hotel,
+            colors.info,
+          );
+        }
+        return ('Discharged home', LucideIcons.house, colors.success);
+    }
   }
-
-  Widget _buildIcrcBadge(ThemeData theme, String icrcId) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Text(
-        'ICRC: $icrcId',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: theme.colorScheme.primary,
-        ),
-      ),
-    );
-  }
-
-  // Every patient, not only those with an allergy: in the ER "not asked
-  // yet" is the one to see before the first dose.
-  Widget _buildAllergiesBadge(BuildContext context, Patient patient) =>
-      AllergyBannerChip(patient: patient);
 }
 
 /// What waits on an open ER visit, from the board's live feeds: its orders'
@@ -910,6 +437,7 @@ class _ErCardSignals extends StatelessWidget {
         if (latest == null || v.timestamp.isAfter(latest.timestamp)) latest = v;
       }
       final critical = latest != null && VitalCriticality.isCritical(latest);
+      final age = latest == null ? null : now.difference(latest.timestamp);
       return Wrap(
         key: Key('er-signals-${visit.id}'),
         spacing: AppSpacing.sm,
@@ -930,7 +458,7 @@ class _ErCardSignals extends StatelessWidget {
               label: 'Critical vitals: ${VitalCriticality.summarise(latest) ?? ''}'.trim(),
               color: colors.danger,
             ),
-          if (latest == null)
+          if (age == null)
             AppBadge(
               key: Key('er-no-vitals-${visit.id}'),
               icon: LucideIcons.heartPulse,
@@ -940,7 +468,7 @@ class _ErCardSignals extends StatelessWidget {
             )
           else
             Text(
-              'Vitals ${ErBoard.formatStay(now.difference(latest.timestamp).isNegative ? Duration.zero : now.difference(latest.timestamp))} ago',
+              'Vitals ${ErBoard.formatStay(age.isNegative ? Duration.zero : age)} ago',
               style: context.text.caption,
             ),
           OrderSignalsChips(encounterId: visit.id),

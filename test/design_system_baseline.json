@@ -103,11 +103,6 @@
     "fontSizes": 40,
     "radii": 21
   },
-  "lib/ui/features/dashboard/views/er_portal_view.dart": {
-    "colours": 34,
-    "fontSizes": 7,
-    "radii": 10
-  },
   "lib/ui/features/dashboard/views/inpatient_portal_view.dart": {
     "colours": 160,
     "fontSizes": 69,
@@ -143,9 +138,9 @@
     "radii": 1
   },
   "lib/ui/features/dashboard/widgets/care_unit_config_panels.dart": {
-    "colours": 22,
-    "fontSizes": 21,
-    "radii": 6
+    "colours": 20,
+    "fontSizes": 19,
+    "radii": 4
   },
   "lib/ui/features/dashboard/widgets/care_unit_pickers.dart": {
     "colours": 9,
@@ -173,11 +168,6 @@
     "colours": 1,
     "fontSizes": 3
   },
-  "lib/ui/features/dashboard/widgets/er_visit_card.dart": {
-    "colours": 48,
-    "fontSizes": 18,
-    "radii": 12
-  },
   "lib/ui/features/dashboard/widgets/fluid_formulary_panel.dart": {
     "colours": 13,
     "fontSizes": 9,
@@ -197,7 +187,7 @@
     "radii": 1
   },
   "lib/ui/features/dashboard/widgets/schedule_visit_dialog.dart": {
-    "colours": 116,
+    "colours": 114,
     "fontSizes": 41,
     "radii": 29
   },
@@ -267,9 +257,9 @@
     "radii": 5
   },
   "lib/ui/features/mci/widgets/mci_encounter_orders_disposition_tab.dart": {
-    "colours": 42,
-    "fontSizes": 10,
-    "radii": 12
+    "colours": 35,
+    "fontSizes": 8,
+    "radii": 9
   },
   "lib/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart": {
     "colours": 46,
@@ -468,11 +458,6 @@
     "colours": 26,
     "fontSizes": 18,
     "radii": 4
-  },
-  "lib/ui/features/patient/widgets/er/er_fast_disposition_bar.dart": {
-    "colours": 17,
-    "fontSizes": 11,
-    "radii": 2
   },
   "lib/ui/features/patient/widgets/er/er_maternity_section.dart": {
     "colours": 33,

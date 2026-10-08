@@ -78,22 +78,13 @@ class ErRoomChipById extends StatelessWidget {
     return Obx(() {
       final room = Get.find<PatientController>().erRoomById(id);
       if (room == null) return const SizedBox.shrink();
-      final color = room.displayColor ?? const Color(0xFF64748B);
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color, width: 0.8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.doorOpen, size: 11, color: color),
-            const SizedBox(width: 4),
-            Text(room.name, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
-          ],
-        ),
+      // A badge, whose name wraps at a large text size rather than
+      // running off a narrow card.
+      return AppBadge(
+        icon: LucideIcons.doorOpen,
+        label: room.name,
+        color: room.displayColor ?? context.colors.textMuted,
+        outlined: true,
       );
     });
   }
@@ -112,27 +103,13 @@ class CareTeamChip extends StatelessWidget {
       final line = Get.find<PatientController>().serviceLineById(encounter.serviceLineId);
       if (line == null) return const SizedBox.shrink();
       if (!encounter.isOutlier) return ServiceLineChip(line: line);
-      final color = line.displayColor ?? const Color(0xFF0D9488);
       return Tooltip(
         message: '${line.name} patient on a ward outside ${line.name}',
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.amber.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: color, width: 0.8),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(LucideIcons.arrowRightLeft, size: 11, color: color),
-              const SizedBox(width: 4),
-              Text(
-                '${line.name} • outlier',
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
-              ),
-            ],
-          ),
+        child: AppBadge(
+          icon: LucideIcons.arrowRightLeft,
+          label: '${line.name} • outlier',
+          color: line.displayColor ?? context.colors.warning,
+          outlined: true,
         ),
       );
     });
