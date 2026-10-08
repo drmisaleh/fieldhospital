@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/medication_verification_badge.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/pharmacy/widgets/pharmacy_check_actions.dart';
 
 MedicationOrder order(
   String id, {
@@ -147,6 +148,95 @@ void main() {
         db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified),
         throwsStateError,
       );
+    });
+
+    // The soft gate (20261220200003): the dose may be given before the
+    // check; the pharmacy's supply waits for it.
+    test('a supply waits for the check; a return does not', () async {
+      final db = MockDatabaseService();
+      final id = await db.createMedicationOrder(order(''));
+      await expectLater(
+        db.dispenseMedication(orderId: id, kind: DispenseKind.initial, quantity: 4, unit: 'vial'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'Verify this order before supplying it.')),
+      );
+      await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.queried, note: 'Renal dose?', performedById: 'ph1');
+      await expectLater(
+        db.dispenseMedication(orderId: id, kind: DispenseKind.initial, quantity: 4, unit: 'vial'),
+        throwsStateError,
+        reason: 'a queried order waits for the answer',
+      );
+      await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'ph1');
+      await db.dispenseMedication(orderId: id, kind: DispenseKind.initial, quantity: 4, unit: 'vial');
+    });
+
+    test('an order changed in place is checked again', () async {
+      final db = MockDatabaseService();
+      final id = await db.createMedicationOrder(order(''));
+      await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'ph1');
+      final checked = (await db.getMedicationOrdersForEncounterOnce('e1')).firstWhere((o) => o.id == id);
+      await db.updateMedicationOrder(checked.copyWith(status: MedicationOrderStatus.onHold));
+      var now = (await db.getMedicationOrdersForEncounterOnce('e1')).firstWhere((o) => o.id == id);
+      expect(now.verificationStatus, VerificationStatus.verified, reason: 'a hold is not a new prescription');
+      await db.updateMedicationOrder(now.copyWith(dose: '1'));
+      now = (await db.getMedicationOrdersForEncounterOnce('e1')).firstWhere((o) => o.id == id);
+      expect(now.verificationStatus, VerificationStatus.pending);
+      expect(now.verifiedBy, isNull);
+    });
+
+    test('nobody checks their own prescription', () async {
+      final db = MockDatabaseService();
+      final id = await db.createMedicationOrder(order(''));
+      await expectLater(
+        db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'ph1'),
+        completes,
+      );
+      final mine = await db.createMedicationOrder(order(''));
+      // The mock's prescriber is whoever is signed in; here, nobody, so the
+      // check names the pharmacist as the prescriber.
+      db.debugSetPrescriber(mine, 'ph1');
+      await expectLater(
+        db.verifyMedicationOrder(orderId: mine, status: VerificationStatus.verified, performedById: 'ph1'),
+        throwsStateError,
+      );
+    });
+  });
+
+  group('PharmacyCheckActions', () {
+    Future<List<String>> pump(WidgetTester tester, VerificationStatus status, {bool canVerify = true}) async {
+      final pressed = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PharmacyCheckActions(
+            order: order('o1', verificationStatus: status),
+            canVerify: canVerify,
+            canDispense: true,
+            onVerify: () => pressed.add('verify'),
+            onQuery: () => pressed.add('query'),
+            onSupply: () => pressed.add('supply'),
+          ),
+        ),
+      ));
+      return pressed;
+    }
+
+    testWidgets('a prescription waiting for its check offers the check, not the supply', (tester) async {
+      final pressed = await pump(tester, VerificationStatus.pending);
+      expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('rx-supply-o1'))).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('rx-verify-o1')));
+      expect(pressed, ['verify']);
+    });
+
+    testWidgets('a checked one is supplied', (tester) async {
+      final pressed = await pump(tester, VerificationStatus.verified);
+      expect(find.byKey(const ValueKey('rx-verify-o1')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('rx-supply-o1')));
+      expect(pressed, ['supply']);
+    });
+
+    testWidgets('someone who may not verify sees why the supply waits', (tester) async {
+      await pump(tester, VerificationStatus.queried, canVerify: false);
+      expect(find.byKey(const ValueKey('rx-verify-o1')), findsNothing);
+      expect(find.byTooltip('Queried: supplied once it is answered and verified'), findsOneWidget);
     });
   });
 

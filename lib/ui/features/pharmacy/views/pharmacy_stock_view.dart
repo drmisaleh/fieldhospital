@@ -641,7 +641,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                 WitnessBadgeCheck(
                   // About this product or batch: a new product needs a new check.
                   key: ValueKey('stock-witness-${product!.id}'),
-                  orderId: product!.id,
+                  orderId: product.id,
                   purpose: 'pharmacy',
                   required: true,
                   onChanged: (a) => setState(() => _witnessId = a?.id),

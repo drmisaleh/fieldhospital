@@ -58,6 +58,17 @@ MedicationOrder order({String patientId = 'p1', String encounterId = 'e1', Strin
   );
 }
 
+
+/// An order the pharmacist has checked: a supply waits for the check
+/// (20261220200003).
+Future<String> checkedOrder(MockDatabaseService db, MedicationOrder o) async {
+  final id = await db.createMedicationOrder(o);
+  if (o.status == MedicationOrderStatus.active) {
+    await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'pharmacist');
+  }
+  return id;
+}
+
 void main() {
   setUp(Get.reset);
 
@@ -242,7 +253,7 @@ void main() {
       final db = MockDatabaseService();
       final stockId =
           await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-001', expiryDate: nextYear, quantity: 100);
-      final orderId = await db.createMedicationOrder(order());
+      final orderId = await checkedOrder(db, order());
       final eventId = await db.dispenseMedication(
           orderId: orderId, kind: DispenseKind.initial, quantity: 20, unit: 'ignored', stockItemId: stockId);
 
@@ -271,7 +282,7 @@ void main() {
       final db = MockDatabaseService();
       final stockId =
           await db.receiveStock(drugProductId: 'dp_5', batchNumber: 'TXA-1', expiryDate: nextYear, quantity: 10);
-      final orderId = await db.createMedicationOrder(order());
+      final orderId = await checkedOrder(db, order());
       await expectLater(
         db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 1, unit: 'x', stockItemId: stockId),
         throwsStateError,
@@ -510,7 +521,7 @@ void main() {
             batchNumber: 'PCM-SOON',
             expiryDate: DateTime.now().add(const Duration(days: 200)),
             quantity: 30);
-        orderId = await db.createMedicationOrder(order(patientId: patient.id, encounterId: encounterId));
+        orderId = await checkedOrder(db, order(patientId: patient.id, encounterId: encounterId));
       });
 
       Get.put(PatientController(PatientRepository(db)));

@@ -9,6 +9,7 @@ import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import '../widgets/pharmacy_check_actions.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 const _green = Color(0xFF16A34A);
@@ -26,10 +27,23 @@ class PharmacyDischargesView extends StatelessWidget {
   /// Supplies [order] to take home: the portal's dispense dialog.
   final Future<void> Function(MedicationOrder order, DrugProduct? product) onTakeHome;
 
+  /// Whether this user may verify and query; a supply waits for the check.
+  final bool canVerify;
+  final void Function(MedicationOrder order)? onVerify;
+  final void Function(MedicationOrder order)? onQuery;
+
   /// The time to judge "recent" by; now when null.
   final DateTime? now;
 
-  const PharmacyDischargesView({super.key, required this.canDispense, required this.onTakeHome, this.now});
+  const PharmacyDischargesView({
+    super.key,
+    required this.canDispense,
+    required this.onTakeHome,
+    this.canVerify = false,
+    this.onVerify,
+    this.onQuery,
+    this.now,
+  });
 
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
@@ -192,17 +206,16 @@ class PharmacyDischargesView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (canDispense && line.order.isLive)
-                      OutlinedButton.icon(
-                        key: ValueKey('takehome-${line.order.id}'),
-                        style: OutlinedButton.styleFrom(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        ),
-                        icon: const Icon(LucideIcons.package, size: 15),
-                        label: Text(line.isSupplied ? 'Supply more' : 'Supply'),
-                        onPressed: () => onTakeHome(line.order, line.product),
-                      ),
+                    PharmacyCheckActions(
+                      order: line.order,
+                      canVerify: canVerify && onVerify != null,
+                      canDispense: canDispense,
+                      supplied: line.isSupplied,
+                      supplyKey: ValueKey('takehome-${line.order.id}'),
+                      onVerify: () => onVerify?.call(line.order),
+                      onQuery: () => onQuery?.call(line.order),
+                      onSupply: () => onTakeHome(line.order, line.product),
+                    ),
                   ],
                 ),
               ),

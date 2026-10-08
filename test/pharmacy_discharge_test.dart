@@ -105,6 +105,17 @@ const amoxicillin = DrugProduct(
   routes: ['PO'], dispensingUnit: 'capsule',
 );
 
+
+/// An order the pharmacist has checked: a supply waits for the check
+/// (20261220200003).
+Future<String> checkedOrder(MockDatabaseService db, MedicationOrder o) async {
+  final id = await db.createMedicationOrder(o);
+  if (o.status == MedicationOrderStatus.active) {
+    await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'pharmacist');
+  }
+  return id;
+}
+
 void main() {
   setUp(Get.reset);
 
@@ -283,7 +294,7 @@ void main() {
           id: '', patientId: patient.id, type: ServiceType.admission, timestamp: DateTime(2026, 9, 10),
           wardNumber: '5',
         ));
-        orderId = await db.createMedicationOrder(order('',
+        orderId = await checkedOrder(db, order('',
             patientId: patient.id, encounterId: encounterId, name: 'Paracetamol 500 mg tablet', drugProductId: 'dp_2'));
         db.addClinicalActionForTest(disposition('home-1',
             patientId: patient.id,

@@ -12,6 +12,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 import '../../../../data/models/prescription_sheet.dart';
 import '../../patient/widgets/prescription_print.dart';
+import '../widgets/pharmacy_check_actions.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
@@ -30,10 +31,26 @@ class PharmacyPrescriptionsView extends StatelessWidget {
   /// Supplies [order] to take home: the portal's dispense dialog.
   final Future<void> Function(MedicationOrder order, DrugProduct? product) onSupply;
 
+  /// Whether this user may verify and query (verify_medication_order); a
+  /// prescription is checked before it is supplied.
+  final bool canVerify;
+
+  /// The pharmacist's check of [order], and a query to its prescriber.
+  final void Function(MedicationOrder order)? onVerify;
+  final void Function(MedicationOrder order)? onQuery;
+
   /// The time to judge "recent" by; now when null.
   final DateTime? now;
 
-  const PharmacyPrescriptionsView({super.key, required this.canDispense, required this.onSupply, this.now});
+  const PharmacyPrescriptionsView({
+    super.key,
+    required this.canDispense,
+    required this.onSupply,
+    this.canVerify = false,
+    this.onVerify,
+    this.onQuery,
+    this.now,
+  });
 
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
@@ -160,7 +177,11 @@ class PharmacyPrescriptionsView extends StatelessWidget {
     final estimate = PrescriptionQuantity.estimate(o, line.product);
     final status = line.isSupplied
         ? line.suppliedLabel
-        : (estimate != null ? 'Needs ${estimate.label}' : 'Not supplied');
+        : PharmacyCheckActions.awaitsCheck(o)
+            ? (o.verificationStatus == VerificationStatus.queried
+                ? 'Queried${o.verificationNote == null ? '' : ': ${o.verificationNote}'}'
+                : 'Needs verification')
+            : (estimate != null ? 'Needs ${estimate.label}' : 'Not supplied');
     return Container(
       key: ValueKey('rx-line-${o.id}'),
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -186,17 +207,15 @@ class PharmacyPrescriptionsView extends StatelessWidget {
               ],
             ),
           ),
-          if (canDispense && o.isLive)
-            OutlinedButton.icon(
-              key: ValueKey('rx-supply-${o.id}'),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              ),
-              icon: const Icon(LucideIcons.package, size: 15),
-              label: Text(line.isSupplied ? 'Supply more' : 'Supply'),
-              onPressed: () => onSupply(o, line.product),
-            ),
+          PharmacyCheckActions(
+            order: o,
+            canVerify: canVerify && onVerify != null,
+            canDispense: canDispense,
+            supplied: line.isSupplied,
+            onVerify: () => onVerify?.call(o),
+            onQuery: () => onQuery?.call(o),
+            onSupply: () => onSupply(o, line.product),
+          ),
         ],
       ),
     );

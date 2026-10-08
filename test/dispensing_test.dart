@@ -43,6 +43,17 @@ MedicationOrder order(
   );
 }
 
+
+/// An order the pharmacist has checked: a supply waits for the check
+/// (20261220200003).
+Future<String> checkedOrder(MockDatabaseService db, MedicationOrder o) async {
+  final id = await db.createMedicationOrder(o);
+  if (o.status == MedicationOrderStatus.active) {
+    await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'pharmacist');
+  }
+  return id;
+}
+
 void main() {
   setUp(Get.reset);
 
@@ -163,7 +174,7 @@ void main() {
     test('an issue sets the supply, logs DISPENSED, and appears in the day\'s events', () async {
       final db = MockDatabaseService();
       final since = DateTime.now().subtract(const Duration(minutes: 1));
-      final id = await db.createMedicationOrder(order(''));
+      final id = await checkedOrder(db, order(''));
       await db.dispenseMedication(
         orderId: id,
         kind: DispenseKind.initial,
@@ -189,8 +200,8 @@ void main() {
 
     test('refuses what the database refuses', () async {
       final db = MockDatabaseService();
-      final id = await db.createMedicationOrder(order(''));
-      final stopped = await db.createMedicationOrder(order('', status: MedicationOrderStatus.discontinued));
+      final id = await checkedOrder(db, order(''));
+      final stopped = await checkedOrder(db, order('', status: MedicationOrderStatus.discontinued));
       await expectLater(
         db.dispenseMedication(orderId: id, kind: DispenseKind.initial, quantity: 0, unit: 'capsule'),
         throwsStateError,
@@ -217,7 +228,7 @@ void main() {
 
     test('a stopped order stays in the pharmacy queue until its stock is settled', () async {
       final db = MockDatabaseService();
-      final id = await db.createMedicationOrder(order(''));
+      final id = await checkedOrder(db, order(''));
       await db.dispenseMedication(orderId: id, kind: DispenseKind.initial, quantity: 10, unit: 'capsule');
       final live = (await db.getActiveMedicationOrdersStream().first).firstWhere((o) => o.id == id);
       await db.updateMedicationOrder(live.copyWith(status: MedicationOrderStatus.discontinued));
@@ -236,10 +247,10 @@ void main() {
 
     test('a regimen change takes over the supply of the order it replaces', () async {
       final db = MockDatabaseService();
-      final parentId = await db.createMedicationOrder(order(''));
+      final parentId = await checkedOrder(db, order(''));
       await db.dispenseMedication(
           orderId: parentId, kind: DispenseKind.initial, quantity: 21, unit: 'capsule', daysSupply: 7);
-      final childId = await db.createMedicationOrder(order('', parentOrderId: parentId));
+      final childId = await checkedOrder(db, order('', parentOrderId: parentId));
       final queue = await db.getActiveMedicationOrdersStream().first;
       expect(queue.firstWhere((o) => o.id == childId).supply!.quantityOnWard, 21);
       expect(queue.firstWhere((o) => o.id == parentId).supply!.hasStock, isFalse);
@@ -321,7 +332,7 @@ void main() {
       final router = GoRouter(initialLocation: '/pharmacy-portal', routes: [
         GoRoute(
           path: '/pharmacy-portal',
-          builder: (context, state) => const Scaffold(body: PharmacyPortalTab(canDispense: true)),
+          builder: (context, state) => const Scaffold(body: PharmacyPortalTab(canDispense: true, canVerify: true)),
         ),
       ]);
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
@@ -329,9 +340,16 @@ void main() {
 
       expect(find.text('NO SUPPLY'), findsOneWidget);
 
-      await tester.tap(find.byKey(ValueKey('pharmacy-dispense-$id')));
+      // The soft gate: the supply waits for the check.
+      final dispense = find.byKey(ValueKey('pharmacy-dispense-$id'));
+      expect(tester.widget<OutlinedButton>(dispense).onPressed, isNull);
+      await tester.tap(find.byKey(ValueKey('pharmacy-verify-$id')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('dispense-unverified')), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(dispense).onPressed, isNotNull);
+
+      await tester.tap(dispense);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dispense-unverified')), findsNothing);
 
       await tester.tap(find.byKey(const Key('dispense-submit')));
       await tester.pumpAndSettle();

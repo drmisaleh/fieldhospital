@@ -411,6 +411,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
                     child: PharmacyPrescriptionsView(
                       canDispense: _canDispense,
                       onSupply: (order, product) => _takeHome(context, order, product),
+                      canVerify: _canVerify,
+                      onVerify: (order) => _record(order, VerificationStatus.verified),
+                      onQuery: (order) => _query(context, order),
                     ),
                   ),
                   SingleChildScrollView(
@@ -419,6 +422,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
                     child: PharmacyDischargesView(
                       canDispense: _canDispense,
                       onTakeHome: (order, product) => _takeHome(context, order, product),
+                      canVerify: _canVerify,
+                      onVerify: (order) => _record(order, VerificationStatus.verified),
+                      onQuery: (order) => _query(context, order),
                     ),
                   ),
                   SingleChildScrollView(
@@ -839,12 +845,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
           label: Text(item.isQueried ? 'Query again' : 'Query'),
         ),
       ],
+      // The soft gate: a supply waits for the check (20261220200003).
       if (_canDispense && o.isLive)
-        OutlinedButton.icon(
-          key: ValueKey('pharmacy-dispense-${o.id}'),
-          onPressed: busy ? null : () => _dispense(context, item, returning: false),
-          icon: const Icon(LucideIcons.package, size: AppDimensions.iconSm),
-          label: Text(o.supply?.lastDispensedAt == null ? 'Dispense' : 'Refill'),
+        Tooltip(
+          message: item.awaitsPharmacy ? (item.isQueried ? 'Queried: supplied once it is answered and verified' : 'Verify first') : '',
+          child: OutlinedButton.icon(
+            key: ValueKey('pharmacy-dispense-${o.id}'),
+            onPressed: busy || item.awaitsPharmacy ? null : () => _dispense(context, item, returning: false),
+            icon: const Icon(LucideIcons.package, size: AppDimensions.iconSm),
+            label: Text(o.supply?.lastDispensedAt == null ? 'Dispense' : 'Refill'),
+          ),
         ),
       if (_canDispense && (o.supply?.hasStock ?? false))
         OutlinedButton.icon(

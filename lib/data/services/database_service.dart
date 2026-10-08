@@ -5317,6 +5317,10 @@ class MockDatabaseService implements DatabaseService {
       throw StateError(
           'Only an active or held order can be checked; this one is ${order.status.displayName.toLowerCase()}.');
     }
+    final me = performedById ?? _mockUserId;
+    if (me != null && _prescriberOf[orderId] == me) {
+      throw StateError('You prescribed this order; another pharmacist checks it.');
+    }
     final now = DateTime.now();
     _medicationOrders[idx] = order.copyWith(
       verificationStatus: status,
@@ -5391,6 +5395,13 @@ class MockDatabaseService implements DatabaseService {
     if (!isReturn && !order.isLive) {
       throw StateError(
           'Only an active or held order can be dispensed; this one is ${order.status.displayName.toLowerCase()}.');
+    }
+    // The soft gate (20261220200003): a supply waits for the check.
+    if (!isReturn && order.verificationStatus == VerificationStatus.queried) {
+      throw StateError('This order is queried; it is supplied once the query is answered and it is verified.');
+    }
+    if (!isReturn && order.verificationStatus == VerificationStatus.pending) {
+      throw StateError('Verify this order before supplying it.');
     }
     if (isReturn && quantity > onWard) {
       throw StateError('Only ${order.supply?.quantityLabel ?? '0 $cleanUnit'} is on the ward to return.');
@@ -10050,6 +10061,7 @@ class MockDatabaseService implements DatabaseService {
         : order.id;
     final created = _asNewOrder(order.copyWith(id: id, planId: planId));
     _medicationOrders.add(created);
+    if (_mockUserId != null) _prescriberOf[id] = _mockUserId!;
 
     // Also bridge to _clinicalActions so Clinical Plan & Action Center displays it automatically
     final actIdx = _clinicalActions.indexWhere((a) => a.id == created.id);
@@ -10063,11 +10075,49 @@ class MockDatabaseService implements DatabaseService {
     return id;
   }
 
+  /// Who wrote each order, as medication_orders.prescribed_by_id: nobody
+  /// checks their own prescription.
+  final Map<String, String> _prescriberOf = {};
+
+  /// Names [userId] as who wrote [orderId], for a test with nobody signed in.
+  void debugSetPrescriber(String orderId, String userId) => _prescriberOf[orderId] = userId;
+
+  /// medication_orders_guard_verification: an update keeps the check and the
+  /// supply, which only their own functions change, and an order changed in
+  /// place goes back to be checked (20261220200003).
+  MedicationOrder _guardVerification(MedicationOrder old, MedicationOrder next) {
+    final changed = [
+      (old.medicationName, next.medicationName),
+      (old.genericName, next.genericName),
+      (old.dose, next.dose),
+      (old.unit, next.unit),
+      (old.route, next.route),
+      (old.drugProductId, next.drugProductId),
+      (old.formulation, next.formulation),
+      (old.instructions, next.instructions),
+      (old.diluentVolumeMl, next.diluentVolumeMl),
+      (old.therapyCategory, next.therapyCategory),
+    ].any((p) => p.$1 != p.$2) ||
+        old.schedule.toMap().toString() != next.schedule.toMap().toString() ||
+        old.course.toMap().toString() != next.course.toMap().toString();
+    final recheck = changed &&
+        (old.verificationStatus == VerificationStatus.verified || old.verificationStatus == VerificationStatus.queried);
+    return next.copyWith(
+      verificationStatus: recheck ? VerificationStatus.pending : old.verificationStatus,
+      verifiedBy: recheck ? null : old.verifiedBy,
+      verifiedById: recheck ? null : old.verifiedById,
+      verifiedAt: recheck ? null : old.verifiedAt,
+      verificationNote: recheck ? null : old.verificationNote,
+      supply: old.supply,
+    );
+  }
+
   @override
   Future<void> updateMedicationOrder(MedicationOrder order) async {
     await Future.delayed(const Duration(milliseconds: 100));
     final idx = _medicationOrders.indexWhere((m) => m.id == order.id);
     if (idx != -1) {
+      order = _guardVerification(_medicationOrders[idx], order);
       _medicationOrders[idx] = order;
       final actIdx = _clinicalActions.indexWhere((a) => a.id == order.id);
       if (actIdx != -1) {
