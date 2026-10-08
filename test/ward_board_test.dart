@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
+import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/ward_board.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
@@ -147,5 +148,40 @@ void main() {
         );
     expect(WardBoard.alertsFor(e, labs: [lab()]), [WardAlert.criticalResult]);
     expect(WardBoard.alertsFor(e, labs: [lab(critical: false)]), isEmpty);
+  });
+
+  group('vitals are owed by the vital-signs order, not four hours after the last set', () {
+    final now = DateTime(2026, 10, 8, 12);
+    ClinicalAction vitalsOrder(String frequency) => parseClinicalActionFromMap({
+          'id': 'obs',
+          'patientId': 'p1',
+          'encounterId': 'a',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.monitoring.name,
+          'createdAt': now.subtract(const Duration(days: 1)).toUtc().toIso8601String(),
+          'updatedAt': now.subtract(const Duration(days: 1)).toUtc().toIso8601String(),
+          'requestedBy': 'Dr. Haddad',
+          'parameter': 'Vital signs',
+          'frequency': frequency,
+        });
+    VitalEntry taken(Duration ago) =>
+        VitalEntry(id: 'v', patientId: 'p1', encounterId: 'a', timestamp: now.subtract(ago), heartRate: 80);
+
+    test('six-hourly vitals five hours after the last set are not overdue', () {
+      final due = WardBoard.vitalsDue(actions: [vitalsOrder('q6h')], latest: taken(const Duration(hours: 5)), now: now);
+      expect(due.state, DueState.upcoming);
+      expect(due.dueAt, now.add(const Duration(hours: 1)));
+    });
+
+    test('hourly vitals two hours after the last set are overdue', () {
+      final due = WardBoard.vitalsDue(actions: [vitalsOrder('q1h')], latest: taken(const Duration(hours: 2)), now: now);
+      expect(due.isOverdue, isTrue);
+    });
+
+    test('no vital-signs order: nothing is owed, and nobody is called overdue', () {
+      final due = WardBoard.vitalsDue(actions: const [], latest: null, now: now);
+      expect(due.isOrdered, isFalse);
+      expect(due.isOverdue, isFalse);
+    });
   });
 }

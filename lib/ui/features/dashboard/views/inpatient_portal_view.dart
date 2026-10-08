@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +11,7 @@ import '../../patient/widgets/encounter/consulting_teams.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/ward_board.dart';
+import '../../../../data/models/standing_order_schedule.dart' show DueState;
 import '../../../../data/models/clinical_value_interpretation.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -64,11 +67,31 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   String _searchQuery = '';
   bool _urlSynced = false;
 
+  /// The board's clock: what is due moves on each minute.
+  DateTime _now = DateTime.now();
+  Timer? _tick;
+
   @override
   void initState() {
     super.initState();
     // New results, new orders and overdue obs on each card.
     WardOrderSignalsController.retain();
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  /// When [adm]'s vitals are owed, by its vital-signs orders
+  /// (WardBoard.vitalsDue); nothing ordered when the feed is not open.
+  VitalsDue _vitalsDueOf(ClinicalService adm, Map<String, VitalEntry> latest) {
+    if (!Get.isRegistered<WardOrderSignalsController>()) return const VitalsDue();
+    final ctrl = Get.find<WardOrderSignalsController>();
+    return WardBoard.vitalsDue(
+      actions: ctrl.actionsFor(adm.id),
+      checks: ctrl.checksFor(adm.id),
+      latest: latest[adm.id],
+      now: _now,
+    );
   }
 
   @override
@@ -128,6 +151,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   @override
   void dispose() {
     WardOrderSignalsController.release();
+    _tick?.cancel();
     _searchCtrl.dispose();
     _shiftNotesCtrl.dispose();
     super.dispose();
@@ -844,19 +868,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     required List<ClinicalService> expected,
   }) {
     final count = WardCount(ward: ward, occupied: admissions.length);
-    // Calculate overdue vitals count across this ward's admissions
-    final now = DateTime.now();
-    int overdueVitalsCount = 0;
-    for (final adm in admissions) {
-      final vitals = patientCtrl.allVitals
-          .where((v) => v.encounterId == adm.id)
-          .toList()
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      final latest = vitals.firstOrNull;
-      if (latest == null || now.difference(latest.timestamp).inHours >= 4) {
-        overdueVitalsCount++;
-      }
-    }
+    // Vitals overdue by each patient's own vital-signs order.
+    final latestVitals = WardBoard.latestVitals(patientCtrl.allVitals);
+    final overdueVitalsCount =
+        admissions.where((a) => _vitalsDueOf(a, latestVitals).isOverdue).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1675,40 +1690,21 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     Ward ward,
     List<ClinicalService> admissions,
   ) {
-    final now = DateTime.now();
-
-    // 1. Group admissions by vitals due status
-    final overdueList = <Map<String, dynamic>>[];
-    final currentList = <Map<String, dynamic>>[];
-
-    for (final adm in admissions) {
-      final patient =
-          patientCtrl.patients.firstWhereOrNull((p) => p.id == adm.patientId);
-      final vitals = patientCtrl.allVitals
-          .where((v) => v.encounterId == adm.id)
-          .toList()
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      final latestVital = vitals.firstOrNull;
-
-      final hoursElapsed = latestVital != null
-          ? now.difference(latestVital.timestamp).inHours
-          : 999;
-      final isOverdue = latestVital == null || hoursElapsed >= 4;
-
-      final data = {
-        'admission': adm,
-        'patient': patient,
-        'latestVital': latestVital,
-        'hoursElapsed': hoursElapsed,
-        'isOverdue': isOverdue,
-      };
-
-      if (isOverdue) {
-        overdueList.add(data);
-      } else {
-        currentList.add(data);
-      }
-    }
+    // 1. When each patient's vitals are owed, by their own vital-signs
+    // order - overdue first, then due, then the rest by when they are next
+    // due; a patient with no obs ordered last.
+    final latestVitals = WardBoard.latestVitals(patientCtrl.allVitals);
+    final rows = [
+      for (final adm in admissions)
+        (adm: adm, due: _vitalsDueOf(adm, latestVitals), latest: latestVitals[adm.id]),
+    ]..sort((a, b) {
+        final rank = (b.due.state?.index ?? -1).compareTo(a.due.state?.index ?? -1);
+        if (rank != 0) return rank;
+        return (a.due.dueAt ?? DateTime(9999)).compareTo(b.due.dueAt ?? DateTime(9999));
+      });
+    final overdueList = rows.where((r) => r.due.isOverdue).toList();
+    final dueList = rows.where((r) => r.due.isDue).toList();
+    final unordered = rows.where((r) => !r.due.isOrdered).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1720,7 +1716,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               child: _buildTaskSummaryMiniCard(
                 title: 'Vitals Overdue',
                 value: '${overdueList.length}',
-                subtitle: '> 4h since last vital signs',
+                subtitle: 'Past their ordered time',
                 icon: LucideIcons.alertCircle,
                 color: overdueList.isNotEmpty ? Colors.red : const Color(0xFF10B981),
                 isDark: isDark,
@@ -1729,11 +1725,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             const SizedBox(width: 14),
             Expanded(
               child: _buildTaskSummaryMiniCard(
-                title: 'Vitals Current',
-                value: '${currentList.length}',
-                subtitle: 'Checked within last 4 hours',
-                icon: LucideIcons.checkCheck,
-                color: const Color(0xFF10B981),
+                title: 'Vitals Due Now',
+                value: '${dueList.length}',
+                subtitle: unordered > 0 ? '$unordered with no obs ordered' : 'Within their ordered time',
+                icon: LucideIcons.clock,
+                color: dueList.isNotEmpty ? context.colors.warning : context.colors.success,
                 isDark: isDark,
               ),
             ),
@@ -1832,7 +1828,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         ),
         const SizedBox(height: 12),
 
-        if (overdueList.isEmpty && currentList.isEmpty) ...[
+        if (rows.isEmpty) ...[
           _buildEmptyState(
             theme,
             isDark,
@@ -1856,7 +1852,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                       color: Colors.red, size: 18),
                   const SizedBox(width: 8),
                   Text(
-                    '${overdueList.length} Inpatient(s) require vital signs recording immediately.',
+                    '${overdueList.length} inpatient(s) past their ordered vitals.',
                     style: const TextStyle(
                       color: Colors.red,
                       fontWeight: FontWeight.bold,
@@ -1867,8 +1863,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               ),
             ),
           ],
-          ...overdueList.map((item) => _buildVitalTaskRow(theme, isDark, item, true)),
-          ...currentList.map((item) => _buildVitalTaskRow(theme, isDark, item, false)),
+          for (final r in rows)
+            _buildVitalTaskRow(theme, isDark, r.adm, patientCtrl.patientsById[r.adm.patientId], r.latest, r.due),
         ],
       ],
     );
@@ -1933,126 +1929,73 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   Widget _buildVitalTaskRow(
     ThemeData theme,
     bool isDark,
-    Map<String, dynamic> item,
-    bool isOverdue,
+    ClinicalService adm,
+    Patient? patient,
+    VitalEntry? latestVital,
+    VitalsDue due,
   ) {
-    final adm = item['admission'] as ClinicalService;
-    final patient = item['patient'] as Patient?;
-    final latestVital = item['latestVital'] as VitalEntry?;
-    final hoursElapsed = item['hoursElapsed'] as int;
+    final colors = context.colors;
+    final time = DateFormat('HH:mm');
+    // When the vitals are owed, by the order: not hours since the last set
+    // called "overdue".
+    final (label, color) = switch (due.state) {
+      null => ('No obs ordered', colors.textMuted),
+      DueState.overdue => ('Overdue · due ${time.format(due.dueAt!)}', colors.danger),
+      DueState.due => ('Due now', colors.warning),
+      DueState.upcoming => ('Next due ${time.format(due.dueAt!)}', colors.success),
+    };
+    final critical = latestVital != null && VitalCriticality.isCritical(latestVital);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isOverdue
-              ? Colors.red.withValues(alpha: 0.3)
-              : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-        ),
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
+      key: Key('ward-vitals-row-${adm.id}'),
+      borderColor: due.isOverdue ? AppColors.tintBorder(colors.danger) : null,
+      child: Wrap(
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: isOverdue
-                  ? Colors.red.withValues(alpha: 0.12)
-                  : const Color(0xFF10B981).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Center(
-              child: Text(
-                adm.bedNumber ?? 'B#',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: isOverdue ? Colors.red : const Color(0xFF10B981),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      patient?.name ?? 'Unknown Patient',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isOverdue
-                            ? Colors.red.withValues(alpha: 0.1)
-                            : const Color(0xFF10B981).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        isOverdue
-                            ? (hoursElapsed == 999
-                                ? 'NEVER RECORDED'
-                                : '${hoursElapsed}h OVERDUE')
-                            : '${hoursElapsed}h AGO',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color:
-                              isOverdue ? Colors.red : const Color(0xFF10B981),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  latestVital != null
-                      ? 'Last: BP ${latestVital.bloodPressure ?? "-"} • HR ${latestVital.heartRate ?? "-"} bpm • Temp ${latestVital.temperature ?? "-"}°C • SpO2 ${latestVital.spo2 ?? "-"}%'
-                      : 'No vital signs logged for this active admission.',
-                  style: const TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          ElevatedButton.icon(
-            onPressed: () {
-              context.go(
-                AppLinks.encounter(adm.id),
-                extra: {
-                  'patient': patient,
-                  'encounter': adm,
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AppBadge(
+                icon: LucideIcons.bed,
+                label: switch (WardBoard.normaliseBed(adm.bedNumber)) {
+                  null => 'No bed',
+                  WardBoard.overflow => 'Overflow',
+                  final bed => 'Bed $bed',
                 },
-              );
-            },
-            icon: const Icon(LucideIcons.activity, size: 14),
-            label: Text(isOverdue ? 'Record Vitals' : 'View Vitals'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isOverdue
-                  ? const Color(0xFFEF4444)
-                  : const Color(0xFF0D9488),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                color: color,
               ),
+              Text(patient?.name ?? 'Unknown patient', style: context.text.cardTitle),
+              AppBadge(label: label, color: color, outlined: true),
+              Text(
+                latestVital == null
+                    ? 'No vitals taken yet'
+                    : 'Last ${time.format(latestVital.timestamp)}: '
+                        'BP ${latestVital.bloodPressure ?? '-'} · HR ${latestVital.heartRate ?? '-'} · '
+                        'RR ${latestVital.respiratoryRate ?? '-'} · SpO2 ${latestVital.spo2 ?? '-'}% · '
+                        'T ${latestVital.temperature ?? '-'}°C',
+                style: context.text.bodySmall.copyWith(color: critical ? colors.danger : null),
+              ),
+            ],
+          ),
+          FilledButton.icon(
+            key: Key('ward-record-vitals-${adm.id}'),
+            // Straight to the chart's vitals, not its overview.
+            onPressed: () => context.go(
+              AppLinks.encounterVitals(adm.id),
+              extra: {'patient': patient, 'encounter': adm},
             ),
+            icon: const Icon(LucideIcons.activity, size: AppDimensions.iconXs),
+            label: Text(due.isOverdue || due.isDue ? 'Record Vitals' : 'View Vitals'),
           ),
         ],
+      ),
       ),
     );
   }

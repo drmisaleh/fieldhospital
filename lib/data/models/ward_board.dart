@@ -5,6 +5,7 @@ import 'clinical_action_models.dart';
 import 'clinical_service.dart';
 import 'clinical_value_interpretation.dart';
 import 'diagnosis_model.dart';
+import 'standing_order_schedule.dart';
 import 'patient.dart';
 import 'ward.dart';
 
@@ -31,6 +32,25 @@ enum WardAlert {
 
   const WardAlert(this.label);
   final String label;
+}
+
+/// When a ward patient's vitals are next owed, by the vital-signs order
+/// on their chart: the ward used to call everyone overdue four hours after
+/// their last set, whatever the order said, so the tasks tab and the
+/// order's own "overdue" chip disagreed on the same patient.
+class VitalsDue {
+  /// Where the most pressing vital-signs order stands; null when none is
+  /// ordered.
+  final DueState? state;
+
+  /// When it fell or falls due.
+  final DateTime? dueAt;
+
+  const VitalsDue({this.state, this.dueAt});
+
+  bool get isOrdered => state != null;
+  bool get isOverdue => state == DueState.overdue;
+  bool get isDue => state == DueState.due;
 }
 
 /// One ward's numbers, from the admissions in its beds.
@@ -149,6 +169,35 @@ class WardBoard {
       if (held == null || v.timestamp.isAfter(held.timestamp)) latest[v.encounterId] = v;
     }
     return latest;
+  }
+
+  /// When [e]'s vitals are owed, from its vital-signs orders, their checks
+  /// and the latest set taken (StandingSchedule): the most pressing one,
+  /// overdue before due before the next.
+  static VitalsDue vitalsDue({
+    required Iterable<ClinicalAction> actions,
+    Iterable<StandingOrderCheck> checks = const [],
+    VitalEntry? latest,
+    required DateTime now,
+  }) {
+    final schedule = StandingSchedule.of(
+      actions: actions,
+      checks: checks,
+      lastVitalsAt: latest?.timestamp,
+      now: now,
+    );
+    VitalsDue? worst;
+    for (final a in actions.where(isVitalSignsOrder)) {
+      final due = schedule.dueOf(a);
+      if (due == null) continue;
+      final state = due.stateAt(now);
+      if (worst == null ||
+          state.index > worst.state!.index ||
+          (state == worst.state && due.dueAt.isBefore(worst.dueAt!))) {
+        worst = VitalsDue(state: state, dueAt: due.dueAt);
+      }
+    }
+    return worst ?? const VitalsDue();
   }
 
   /// What needs eyes on [e] now: critical latest vitals, and a critical lab

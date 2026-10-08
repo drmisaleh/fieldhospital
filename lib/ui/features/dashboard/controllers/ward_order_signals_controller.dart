@@ -46,6 +46,11 @@ class WardOrderSignalsController extends GetxController {
   List<ClinicalAction> actionsFor(String encounterId) =>
       _actions.where((a) => a.encounterId == encounterId).toList();
 
+  /// One open visit's standing-order checks, for when its vitals are owed
+  /// (WardBoard.vitalsDue); read reactively inside an Obx.
+  List<StandingOrderCheck> checksFor(String encounterId) =>
+      _checks.where((c) => c.encounterId == encounterId).toList();
+
   /// One open visit's diagnoses, for its primary one on a ward card
   /// (WardBoard.primaryDiagnosis); read reactively inside an Obx.
   List<DiagnosisModel> diagnosesFor(String encounterId) =>
