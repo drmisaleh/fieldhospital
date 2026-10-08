@@ -11,6 +11,7 @@ import '../../patient/widgets/encounter/consulting_teams.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/ward_board.dart';
+import '../../../../data/services/database_service.dart';
 import '../../../../data/models/standing_order_schedule.dart' show DueState;
 import '../../../../data/models/clinical_value_interpretation.dart';
 import '../../../../data/models/patient.dart';
@@ -72,9 +73,23 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   DateTime _now = DateTime.now();
   Timer? _tick;
 
+  /// The hospital's UTC offset (hospital_settings.time_zone), for times
+  /// shown on its clock; until read, the device's stands in.
+  Duration? _offset;
+
+  Future<void> _loadClock() async {
+    try {
+      final zone = await Get.find<DatabaseService>().getFacilityTimeZone();
+      if (mounted) setState(() => _offset = facilityOffsetForZone(zone));
+    } catch (_) {
+      // The device's clock stands in; it keeps the hospital's.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadClock();
     // New results, new orders and overdue obs on each card.
     WardOrderSignalsController.retain();
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -1787,6 +1802,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             );
             return WardDrawsDueCard(
               rounds: rounds,
+              offset: _offset,
               patientOf: (d) =>
                   patientCtrl.patients.firstWhereOrNull((p) => p.id == d.patientId)?.name ??
                   'Unknown patient',
@@ -1825,6 +1841,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             padding: const EdgeInsets.only(bottom: AppSpacing.xl),
             child: WardPinCareDueCard(
               items: items,
+              offset: _offset,
               patientOf: (i) => nameOf(i.fixation.patientId),
               bedOf: (i) => byPatient[i.fixation.patientId]?.bedNumber,
               encounterOf: (i) => byPatient[i.fixation.patientId]?.id,

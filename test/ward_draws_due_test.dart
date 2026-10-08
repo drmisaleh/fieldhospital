@@ -109,6 +109,21 @@ void main() {
     expect(find.byKey(const Key('draw-mark-later')), findsNothing);
   });
 
+  testWidgets("a round's time is the hospital's clock, not the device's", (tester) async {
+    await signIn(tester, 'nurse');
+    // As the app holds them: on the device's clock.
+    final now = DateTime.utc(2030, 1, 1, 5).toLocal();
+    final round = DateTime.utc(2030, 1, 1, 6).toLocal();
+    await tester.pumpWidget(host(WardDrawsDueCard(
+      rounds: drawRounds([_lab('a1', 'amina', round)], now: now),
+      patientOf: (_) => 'Amina Yusuf',
+      bedOf: (_) => '4',
+      now: now,
+      offset: const Duration(hours: 3),
+    )));
+    expect(find.textContaining('09:00'), findsWidgets, reason: '06:00 UTC is 09:00 at UTC+3');
+  });
+
   testWidgets('it lays out at 200% text on a phone', (tester) async {
     await signIn(tester, 'nurse');
     tester.view.physicalSize = const Size(360, 1400);

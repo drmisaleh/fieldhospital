@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import '../../../../data/models/lab_draw_schedule.dart' show onHospitalClock;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
@@ -33,6 +34,10 @@ class WardPinCareDueCard extends StatelessWidget {
   /// When due is measured from. The clock, unless a test fixes it.
   final DateTime? now;
 
+  /// The hospital's UTC offset: a due time is shown on the hospital's
+  /// clock, not the device's. Null: the device's own.
+  final Duration? offset;
+
   const WardPinCareDueCard({
     super.key,
     required this.items,
@@ -41,6 +46,7 @@ class WardPinCareDueCard extends StatelessWidget {
     required this.encounterOf,
     this.onOpen,
     this.now,
+    this.offset,
   });
 
   static bool get _mayRecord {
@@ -124,7 +130,7 @@ class WardPinCareDueCard extends StatelessWidget {
     final state = item.stateAt(at);
     final when = switch (state) {
       DueState.upcoming => 'in ${_span(item.dueAt.difference(at))}',
-      DueState.due => 'due ${DateFormat('HH:mm').format(item.dueAt)}',
+      DueState.due => 'due ${DateFormat('HH:mm').format(onHospitalClock(item.dueAt, offset))}',
       DueState.overdue => 'overdue by ${_span(at.difference(item.dueAt))}',
     };
     final x = item.fixation;

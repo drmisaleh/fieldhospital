@@ -29,6 +29,11 @@ class WardDrawsDueCard extends StatelessWidget {
   /// When due is measured from. The clock, unless a test fixes it.
   final DateTime? now;
 
+  /// The hospital's UTC offset (hospital_settings.time_zone): a round's
+  /// time is shown on the hospital's clock, not the device's. Null: the
+  /// device's own.
+  final Duration? offset;
+
   const WardDrawsDueCard({
     super.key,
     required this.rounds,
@@ -36,6 +41,7 @@ class WardDrawsDueCard extends StatelessWidget {
     required this.bedOf,
     this.onOpen,
     this.now,
+    this.offset,
   });
 
   static bool get _mayDraw {
@@ -108,8 +114,10 @@ class WardDrawsDueCard extends StatelessWidget {
 
   Widget _round(BuildContext context, DrawRound round, DateTime at, bool mayDraw) {
     final state = round.stateAt(at);
-    final sameDay = round.at.year == at.year && round.at.month == at.month && round.at.day == at.day;
-    final time = DateFormat(sameDay ? 'HH:mm' : 'EEE d MMM HH:mm').format(round.at);
+    final roundAt = onHospitalClock(round.at, offset);
+    final today = onHospitalClock(at, offset);
+    final sameDay = roundAt.year == today.year && roundAt.month == today.month && roundAt.day == today.day;
+    final time = DateFormat(sameDay ? 'HH:mm' : 'EEE d MMM HH:mm').format(roundAt);
     final when = switch (state) {
       DueState.upcoming => 'in ${_span(round.at.difference(at))}',
       DueState.due => 'due now',
