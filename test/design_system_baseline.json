@@ -206,11 +206,6 @@
     "fontSizes": 11,
     "radii": 7
   },
-  "lib/ui/features/dashboard/widgets/ward_stock_card.dart": {
-    "colours": 18,
-    "fontSizes": 7,
-    "radii": 4
-  },
   "lib/ui/features/lab/views/lab_form_view.dart": {
     "colours": 1
   },

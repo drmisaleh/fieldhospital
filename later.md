@@ -29,3 +29,10 @@ Things to change in the app later. Tick an item when it's done.
   - [ ] Findings: an open wound or a dressing order suggests the Wound assessment form.
   - [ ] Results: a positive pregnancy test suggests the Maternity booking.
   - [ ] A suggestion can be dismissed per encounter and isn't shown again.
+
+## Inpatient wards
+
+- [ ] **NEWS2 early-warning score on the ward**: the ward board flags critical vitals one by one today. NEWS2 would score each set (respiratory rate, SpO2 on scale 1 or 2, supplemental oxygen, systolic BP, pulse, consciousness, temperature) and drive the escalation.
+  - [ ] Score shown on each bed tile and in the patient list, with the set it came from.
+  - [ ] Bands (0-4, 5-6, 7+, or 3 in any single parameter) set how often vitals are due, in place of the order's fixed interval.
+  - [ ] A score of 5 or more, or 7 or more, prompts the response the hospital sets (review by the clinician, or the emergency team).

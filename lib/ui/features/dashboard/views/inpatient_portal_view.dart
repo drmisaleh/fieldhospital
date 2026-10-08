@@ -2058,52 +2058,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   // -------------------------------------------------------------
   // TAB 3: WARD STOCK (Dedicated Requisition & Inventory Card)
   // -------------------------------------------------------------
-  Widget _buildWardStockTab(ThemeData theme, bool isDark, Ward ward) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          margin: const EdgeInsets.only(bottom: 20),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D9488).withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: const Color(0xFF0D9488).withValues(alpha: 0.25),
-            ),
-          ),
-          child: Row(
-            children: [
-              const Icon(LucideIcons.package,
-                  color: Color(0xFF0D9488), size: 22),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Dedicated Ward Stock: ${ward.name}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: Color(0xFF0D9488),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      'Manage emergency cupboard par levels, review available medications, and submit pharmacy stock replenishment requisitions.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        WardStockCard(ward: ward),
-      ],
-    );
-  }
+  // The card says what the shelf is for; the banner over it used to promise
+  // par levels, which the ward's stock does not have.
+  Widget _buildWardStockTab(ThemeData theme, bool isDark, Ward ward) => WardStockCard(ward: ward);
 
   // -------------------------------------------------------------
   // TAB 4: SHIFT HANDOVER (SBAR Table & Shift Notes)
