@@ -484,7 +484,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             isNoShow: false,
             parentEncounterId: parentEncounterId,
             wardNumber: wardCtrl.text.isNotEmpty ? wardCtrl.text.trim() : null,
-            bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
+            bedNumber: bedCtrl.text.trim().isNotEmpty ? bedCtrl.text.trim() : null,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
             referringFacility: referringFacilityVal,
@@ -505,7 +505,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             isNoShow: false,
             parentEncounterId: parentEncounterId,
             wardNumber: wardCtrl.text.isNotEmpty ? wardCtrl.text.trim() : null,
-            bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
+            bedNumber: bedCtrl.text.trim().isNotEmpty ? bedCtrl.text.trim() : null,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
             referringFacility: referringFacilityVal,
@@ -552,7 +552,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             type: activeType,
             isDaycare: isDaycare,
             wardNumber: wardCtrl.text.isNotEmpty ? wardCtrl.text.trim() : null,
-            bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
+            bedNumber: bedCtrl.text.trim().isNotEmpty ? bedCtrl.text.trim() : null,
             timestamp: selectedDateTime,
             admissionDateTime: isAdmission ? selectedDateTime : null,
             isAdmissionScheduled: false,
@@ -586,7 +586,8 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             isAdmissionScheduled: false,
             isNoShow: false,
             wardNumber: wardCtrl.text.isNotEmpty ? wardCtrl.text.trim() : null,
-            bedNumber: wardCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
+            // The bed field, not the ward's: an empty bed was saved as ''.
+            bedNumber: bedCtrl.text.trim().isNotEmpty ? bedCtrl.text.trim() : null,
             createdBy: activeUser?.uid,
             parentEncounterId: parentEncounterId,
             icrcId: icrcId,
@@ -1292,7 +1293,10 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 child: TextFormField(
                   controller: bedCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Bed (e.g. Bed 12)',
+                    // A bed is its number on the ward, or Overflow when
+                    // every bed is taken (encounters_take_bed).
+                    labelText: 'Bed number, or Overflow',
+                    hintText: 'e.g. 12',
                     border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                     prefixIcon: Icon(LucideIcons.bed, size: 18),
                   ),

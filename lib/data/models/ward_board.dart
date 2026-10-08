@@ -97,6 +97,26 @@ class WardBoard {
     return WardCensus(wards: counts, unplaced: unplaced);
   }
 
+  /// A bed as the database keeps it (normalise_bed, 20261224200000): a
+  /// ward's beds are numbered 1 to its capacity, so "Bed 12", "#12" and
+  /// "12" are bed 12; a trolley or corridor place is Overflow, which holds
+  /// no bed. Anything else is returned as given, and refused on saving.
+  static String? normaliseBed(String? bed) {
+    final b = bed?.trim() ?? '';
+    if (b.isEmpty) return null;
+    if (const {'overflow', 'corridor', 'trolley'}.contains(b.toLowerCase())) return overflow;
+    final digits = b.toLowerCase().replaceFirst(RegExp(r'^(bed|#)\s*#?\s*'), '');
+    final n = int.tryParse(digits);
+    return n != null && RegExp(r'^[0-9]+$').hasMatch(digits) ? '$n' : b;
+  }
+
+  /// The place for a patient when every bed is taken; it holds no bed.
+  static const overflow = 'Overflow';
+
+  /// The number of the bed [e] holds, or null for none, Overflow or a bed
+  /// that is not a number.
+  static int? bedOf(ClinicalService e) => int.tryParse(normaliseBed(e.bedNumber) ?? '');
+
   /// Whether [e] answers the board's search: the patient's name, the ICRC
   /// ID, or the bed. The search narrows what is listed; it never changes
   /// what is counted.

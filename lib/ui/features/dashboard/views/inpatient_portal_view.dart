@@ -1315,9 +1315,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     final unassigned = <ClinicalService>[];
 
     for (final adm in admissions) {
-      final bedStr = adm.bedNumber ?? '';
-      final match = RegExp(r'\d+').firstMatch(bedStr);
-      final slotNum = match != null ? int.tryParse(match.group(0)!) : null;
+      // The bed as the database keeps it: "A3" is no bed 3.
+      final slotNum = WardBoard.bedOf(adm);
       if (slotNum != null &&
           slotNum >= 1 &&
           slotNum <= capacity &&

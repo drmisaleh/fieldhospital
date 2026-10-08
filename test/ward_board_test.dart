@@ -7,6 +7,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/models/ward_board.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
 final _t = DateTime(2026, 10, 8, 9);
 
@@ -85,5 +86,40 @@ void main() {
     expect(WardBoard.matches(e, p, '12'), isTrue);
     expect(WardBoard.matches(e, p, 'halima'), isFalse);
     expect(WardBoard.matches(e, p, ''), isTrue);
+  });
+
+  test('a bed is its number on the ward, or Overflow (normalise_bed)', () {
+    expect(WardBoard.normaliseBed('Bed 12'), '12');
+    expect(WardBoard.normaliseBed('#07'), '7');
+    expect(WardBoard.normaliseBed(' corridor '), WardBoard.overflow);
+    expect(WardBoard.normaliseBed('A3'), 'A3');
+    expect(WardBoard.normaliseBed('  '), isNull);
+    expect(WardBoard.bedOf(_adm('a', 'w1', bed: 'A3')), isNull, reason: 'A3 is not bed 3');
+  });
+
+  group('the mock refuses a bed as encounters_take_bed does', () {
+    late MockDatabaseService db;
+    late Ward ward;
+    setUp(() async {
+      db = MockDatabaseService();
+      ward = (await db.getWardsStream().first).first;
+    });
+
+    test('a second patient in a held bed, a bed past the ward, and a bed that is no number', () async {
+      await db.addEncounter(_adm('', ward.id, bed: 'Bed 3'));
+      await expectLater(db.addEncounter(_adm('', ward.id, patientId: 'p2', bed: '3')), throwsStateError);
+      await expectLater(
+        db.addEncounter(_adm('', ward.id, patientId: 'p2', bed: '${ward.capacity + 1}')),
+        throwsStateError,
+      );
+      await expectLater(db.addEncounter(_adm('', ward.id, patientId: 'p2', bed: 'A3')), throwsStateError);
+    });
+
+    test('Overflow is never refused, and a booking may name a held bed', () async {
+      await db.addEncounter(_adm('', ward.id, bed: '3'));
+      await db.addEncounter(_adm('', ward.id, patientId: 'p2', bed: 'corridor'));
+      await db.addEncounter(_adm('', ward.id, patientId: 'p3', bed: 'overflow'));
+      await db.addEncounter(_adm('', ward.id, patientId: 'p4', bed: '3').copyWith(isAdmissionScheduled: true));
+    });
   });
 }

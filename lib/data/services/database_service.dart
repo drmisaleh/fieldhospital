@@ -7,6 +7,7 @@ import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
+import '../models/ward_board.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/opd_quick_order.dart';
 import '../models/service_line.dart';
@@ -2905,6 +2906,7 @@ class MockDatabaseService implements DatabaseService {
     if (icrcId != null && icrcId.isNotEmpty) {
       _requireIcrcIdIsTheirs(icrcId, encounter.patientId);
     }
+    encounter = _takeBed(encounter);
     final encounterWithId = ClinicalService.fromMap({
       ...encounter.toMap(),
       // The database's own (encounters_keep_er_milestones).
@@ -3317,10 +3319,11 @@ class MockDatabaseService implements DatabaseService {
     changes.forEach((key, value) {
       if (!_encounterServerKeys.contains(key)) merged[key] = value;
     });
-    _encounters[idx] = ClinicalService.fromMap({
+    final patched = ClinicalService.fromMap({
       ...merged,
       'moduleReasons': stored.moduleReasons,
     }, docId: encounterId);
+    _encounters[idx] = _takeBed(patched);
 
     final patIdx = _patients.indexWhere((p) => p.id == stored.patientId);
     if (patIdx != -1) {
@@ -3328,6 +3331,31 @@ class MockDatabaseService implements DatabaseService {
       _patients.refresh();
     }
     _encounters.refresh();
+  }
+
+  /// encounters_take_bed (20261224200000): an admission's bed is a number
+  /// within its ward, or Overflow; one an arrived, open admission already
+  /// holds is refused.
+  ClinicalService _takeBed(ClinicalService e) {
+    if (e.type != ServiceType.admission) return e;
+    final bed = WardBoard.normaliseBed(e.bedNumber);
+    final placed = ClinicalService.fromMap({...e.toMap(), 'bedNumber': bed}, docId: e.id)
+        .copyWith(moduleReasons: e.moduleReasons);
+    if (bed == null || bed == WardBoard.overflow) return placed;
+    final n = int.tryParse(bed);
+    if (n == null) {
+      throw StateError('Bed "$bed" is not a bed: give the bed\'s number, or Overflow.');
+    }
+    final ward = _wards.firstWhereOrNull(e.isOnWard);
+    if (ward == null) return placed;
+    if (ward.capacity > 0 && n > ward.capacity) {
+      throw StateError('The ward has ${ward.capacity} beds; there is no bed $n.');
+    }
+    if (WardBoard.inBed(placed) &&
+        _encounters.any((o) => o.id != e.id && WardBoard.inBed(o) && o.isOnWard(ward) && o.bedNumber == bed)) {
+      throw StateError('Bed $n is taken.');
+    }
+    return placed;
   }
 
   @override
