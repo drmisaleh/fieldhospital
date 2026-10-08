@@ -457,6 +457,13 @@ abstract class DatabaseService {
   /// The admission's bed moves, oldest first.
   Stream<List<BedMove>> getBedMovesStream(String encounterId);
 
+  /// Keeps a note handed over on a ward (add_ward_handover,
+  /// 20261224200003), with who wrote it and when.
+  Future<String> addWardHandover({required String wardId, required String note});
+
+  /// A ward's handover notes, newest first.
+  Stream<List<WardHandover>> getWardHandoversStream(String wardId);
+
   /// Marks a booked admission arrived, now by the database's clock, into
   /// [wardId] and [bed] or those it was booked with (check_in_admission,
   /// 20261224200002). A patient already in a bed is refused.
@@ -1877,6 +1884,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
   final RxList<ErRoomMove> _erRoomMoves = <ErRoomMove>[].obs;
   final RxList<BedMove> _bedMoves = <BedMove>[].obs;
+  final RxList<WardHandover> _wardHandovers = <WardHandover>[].obs;
   final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
   final RxList<LabourRecord> _labourRecords = <LabourRecord>[].obs;
   final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
@@ -7312,6 +7320,33 @@ class MockDatabaseService implements DatabaseService {
       'bedNumber': WardBoard.normaliseBed(bed) ?? enc.bedNumber,
     }, docId: encounterId).copyWith(moduleReasons: enc.moduleReasons));
     _encounters.refresh();
+  }
+
+  @override
+  Future<String> addWardHandover({required String wardId, required String note}) async {
+    // As add_ward_handover (20261224200003).
+    if (!_mockCan('nursing_care_plans') && !_mockCan('create_clinical_plan')) {
+      throw StateError('Handing over a ward is for its nurses and clinicians.');
+    }
+    if (!_wards.any((w) => w.id == wardId && w.isActive)) throw StateError('That ward is not in use.');
+    if (note.trim().isEmpty) throw StateError('Write the handover first.');
+    final id = 'handover_${_wardHandovers.length + 1}';
+    _wardHandovers.add(WardHandover(
+      id: id,
+      wardId: wardId,
+      note: note.trim(),
+      writtenAt: DateTime.now(),
+      writtenByName: _mockUserName ?? 'Staff',
+    ));
+    return id;
+  }
+
+  @override
+  Stream<List<WardHandover>> getWardHandoversStream(String wardId) async* {
+    List<WardHandover> of() => _wardHandovers.where((h) => h.wardId == wardId).toList()
+      ..sort((a, b) => b.writtenAt.compareTo(a.writtenAt));
+    yield of();
+    yield* _wardHandovers.stream.map((_) => of());
   }
 
   @override

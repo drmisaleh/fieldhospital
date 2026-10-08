@@ -21,6 +21,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/inpatient_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/ward_handover_print.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 const _longDx = 'Open fracture of the left tibia and fibula with a contaminated wound, '
@@ -186,5 +187,74 @@ void main() {
     expect(find.byKey(const Key('ward-doses-due')), findsOneWidget);
     expect(find.textContaining('Ceftriaxone 1'), findsWidgets);
     expect(find.text('Give'), findsWidgets);
+  });
+
+  test("a patient's handover is built from the chart, nothing invented", () {
+    final now = DateTime(2026, 10, 8, 12);
+    final adm = ClinicalService(
+      id: 'a',
+      patientId: 'p1',
+      type: ServiceType.admission,
+      timestamp: now.subtract(const Duration(days: 3)),
+      admissionDateTime: now.subtract(const Duration(days: 3)),
+      bedNumber: '7',
+    );
+    final sbar = WardBoard.sbar(
+      admission: adm,
+      diagnosis: 'Sepsis, source unclear',
+      attending: 'Dr Omar',
+      latest: VitalEntry(id: 'v', patientId: 'p1', encounterId: 'a', timestamp: now.subtract(const Duration(hours: 1)), spo2: 82),
+      dosesDue: 2,
+      now: now,
+      time: (t) => '${t.hour.toString().padLeft(2, '0')}:00',
+    );
+    expect(sbar.situation, startsWith('Bed 7 · Unknown patient.'));
+    expect(sbar.background, contains('Sepsis, source unclear'));
+    expect(sbar.background, contains('3 days'));
+    expect(sbar.background, contains('Attending: Dr Omar'));
+    expect(sbar.assessment, contains('Vitals at 11:00'));
+    expect(sbar.assessment, contains('Critical'));
+    expect(sbar.recommendation, contains('No obs ordered'));
+    expect(sbar.recommendation, contains('2 doses due'));
+    expect('${sbar.situation}${sbar.recommendation}', isNot(contains('Monitoring plan active')));
+  });
+
+  test('a handover note is kept with who wrote it, and an empty one is refused', () async {
+    final db = MockDatabaseService();
+    final ward = (await db.getWardsStream().first).firstWhere((w) => w.isActive);
+    await db.addWardHandover(wardId: ward.id, note: '  Bed 4 febrile overnight  ');
+    await expectLater(db.addWardHandover(wardId: ward.id, note: '   '), throwsStateError);
+    final notes = await db.getWardHandoversStream(ward.id).first;
+    expect(notes.single.note, 'Bed 4 febrile overnight');
+  });
+
+  test('the handover sheet is a document, not a message about printing', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final bytes = await wardHandoverPdf(
+      ward: 'Medical Ward',
+      entries: [
+        (
+          patient: 'Amina Yusuf',
+          sbar: const WardSbar(situation: 'S', background: 'B', assessment: 'A', recommendation: 'R'),
+        ),
+      ],
+      printedAt: DateTime(2026, 10, 8, 7),
+    );
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+  });
+
+  testWidgets('the handover tab keeps a note and shows each patient by SBAR', (tester) async {
+    await pumpWard(tester);
+    await tester.tap(find.textContaining('Shift Handover'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(Key('ward-sbar-$admissionId')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('ward-handover-note')), 'Quiet night; bed 30 needs cultures.');
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('ward-handover-save')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Quiet night; bed 30 needs cultures.'), findsOneWidget);
   });
 }

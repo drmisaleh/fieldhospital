@@ -782,6 +782,28 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> addWardHandover({required String wardId, required String note}) async {
+    try {
+      final id = await _db.rpc('add_ward_handover', params: {'p_ward_id': wardId, 'p_note': note});
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<WardHandover>> getWardHandoversStream(String wardId) {
+    // Notes are never updated, so a realtime filter cannot go stale.
+    return _db
+        .from('ward_handovers')
+        .stream(primaryKey: ['id'])
+        .eq('ward_id', wardId)
+        .map((rows) => [
+              for (final r in rows) WardHandover.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => b.writtenAt.compareTo(a.writtenAt)));
+  }
+
+  @override
   Stream<List<BedMove>> getBedMovesStream(String encounterId) {
     // Moves are never updated, so a realtime filter cannot go stale.
     return _db

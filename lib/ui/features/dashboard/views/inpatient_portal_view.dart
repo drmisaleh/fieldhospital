@@ -22,6 +22,8 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/ward_stock_card.dart';
 import '../widgets/move_bed_dialog.dart';
+import '../../../../data/models/order_signals.dart';
+import '../widgets/ward_handover_print.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
@@ -65,7 +67,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   bool isBedGridView = true;
   WardStationTab _currentWardTab = WardStationTab.bedMatrix;
   final TextEditingController _searchCtrl = TextEditingController();
-  final TextEditingController _shiftNotesCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
 
@@ -176,7 +177,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     WardOrderSignalsController.release();
     _tick?.cancel();
     _searchCtrl.dispose();
-    _shiftNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -2118,276 +2118,78 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     Ward ward,
     List<ClinicalService> admissions,
   ) {
+    final entries = _handoverEntries(admissions);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Shift Handover Header & Actions
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text('Ward Shift Handover (SBAR)', style: context.text.sectionTitle),
                 Text(
-                  'Ward Shift Handover (SBAR Protocol)',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Standardized Situation, Background, Assessment & Recommendation handover.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  "Situation, Background, Assessment and Recommendation, from each patient's chart.",
+                  style: context.text.caption,
                 ),
               ],
             ),
-            OutlinedButton.icon(
-              onPressed: () {
-                Get.snackbar(
-                  'Print Handover',
-                  'Generating SBAR census sheet for ${ward.name}...',
-                  snackPosition: SnackPosition.BOTTOM,
-                  backgroundColor: const Color(0xFF0D9488),
-                  colorText: Colors.white,
-                );
-              },
-              icon: const Icon(LucideIcons.printer, size: 15),
-              label: const Text('Print Handover Sheet'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF0D9488),
-                side: const BorderSide(color: Color(0xFF0D9488)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
+            _HandoverPrintButton(ward: ward, entries: entries),
           ],
         ),
-
-        const SizedBox(height: 20),
-
-        // Ward Shift Log / Charge Nurse Observations
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        const SizedBox(height: AppSpacing.lg),
+        _WardHandoverNotes(ward: ward),
+        const SizedBox(height: AppSpacing.xl),
+        Text('Handover by patient (${entries.length})', style: context.text.cardTitle),
+        const SizedBox(height: AppSpacing.md),
+        if (entries.isEmpty)
+          const AppEmptyState.card(icon: LucideIcons.bedDouble, title: 'No patients on this ward')
+        else
+          for (final e in entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: _SbarCard(admission: e.adm, patient: e.patient, sbar: e.sbar),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(LucideIcons.clipboardEdit,
-                      size: 16, color: Color(0xFF0D9488)),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Shift Supervisor Observations & General Notes',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _shiftNotesCtrl,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  hintText:
-                      'Enter general ward handover notes (e.g. 14 patients admitted, Bed 04 spiked fever at 02:00, Bed 08 scheduled for OR at 08:00, 2 blood units requested)...',
-                  hintStyle: const TextStyle(fontSize: 12, color: Colors.grey),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 24),
-
-        // Patient SBAR Handover Cards
-        Text(
-          'Inpatient Handover Census (${admissions.length} Patients)',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        if (admissions.isEmpty) ...[
-          _buildEmptyState(
-            theme,
-            isDark,
-            icon: LucideIcons.userMinus,
-            title: 'No Admitted Patients',
-            subtitle: 'No patients to hand over in this ward.',
-          ),
-        ] else ...[
-          ...admissions.map((adm) {
-            final patient = patientCtrl.patients
-                .firstWhereOrNull((p) => p.id == adm.patientId);
-            final latestVital = patientCtrl.allVitals
-                .where((v) => v.encounterId == adm.id)
-                .toList()
-              ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-            final vital = latestVital.firstOrNull;
-
-            // Nursing plan handover note
-            final handoverNote = (adm.referringFacility ?? '').isNotEmpty
-                ? 'Admitted from: ${adm.referringFacility}. Monitoring plan active.'
-                : 'Routine nursing care and vital signs monitoring.';
-
-            final displayDx = _diagnosisOf(adm);
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // S (Situation)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0D9488)
-                                  .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              adm.bedNumber != null &&
-                                      adm.bedNumber!.isNotEmpty
-                                  ? 'Bed ${adm.bedNumber}'
-                                  : 'Bed Unassigned',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11,
-                                color: Color(0xFF0D9488),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            patient?.name ?? 'Unknown',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '(${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""})',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        'ICRC: ${patient?.nationalId ?? adm.icrcId ?? "N/A"}',
-                        style:
-                            const TextStyle(fontSize: 11, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 18),
-                  // B (Background)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'B (Background): ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: Color(0xFF3B82F6),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Dx: $displayDx',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  // A (Assessment)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'A (Assessment): ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: Color(0xFFF59E0B),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          vital != null
-                              ? 'BP: ${vital.bloodPressure ?? "-"} • HR: ${vital.heartRate ?? "-"} • Temp: ${vital.temperature ?? "-"}°C • SpO2: ${vital.spo2 != null ? "${vital.spo2}%" : "-"}'
-                              : 'No vital signs charted yet.',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  // R (Recommendation)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'R (Shift Plan): ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: Color(0xFF10B981),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          handoverNote,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
       ],
     );
+  }
+
+  /// Each patient's handover, in bed order, from what their chart holds
+  /// (WardBoard.sbar).
+  List<({ClinicalService adm, Patient? patient, WardSbar sbar})> _handoverEntries(
+    List<ClinicalService> admissions,
+  ) {
+    final ctrl = Get.isRegistered<WardOrderSignalsController>() ? Get.find<WardOrderSignalsController>() : null;
+    final latest = WardBoard.latestVitals(patientCtrl.allVitals);
+    final labs = dashCtrl.allLabRequests.toList();
+    final sorted = [...admissions]
+      ..sort((a, b) => (WardBoard.bedOf(a) ?? 1 << 20).compareTo(WardBoard.bedOf(b) ?? 1 << 20));
+    return [
+      for (final adm in sorted)
+        (
+          adm: adm,
+          patient: patientCtrl.patientsById[adm.patientId],
+          sbar: WardBoard.sbar(
+            admission: adm,
+            patient: patientCtrl.patientsById[adm.patientId],
+            diagnosis: ctrl == null ? null : WardBoard.primaryDiagnosis(ctrl.diagnosesFor(adm.id))?.diagnosisName,
+            attending: (adm.attendingId ?? '').isEmpty
+                ? null
+                : authCtrl.getUserName(adm.attendingId, fallback: 'Unknown clinician'),
+            latest: latest[adm.id],
+            vitals: _vitalsDueOf(adm, latest),
+            alerts: WardBoard.alertsFor(adm, latestVitals: latest[adm.id], labs: labs),
+            dosesDue: ctrl?.dueDoses(adm.id).length ?? 0,
+            signals: ctrl?.signalsFor(adm.id) ?? EncounterOrderSignals.none,
+            now: _now,
+            time: (t) => DateFormat('HH:mm').format(onHospitalClock(t, _offset)),
+          ),
+        ),
+    ];
   }
 
   Widget _buildPatientListView(
@@ -3286,6 +3088,185 @@ class _WardDosesDue extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Prints the ward's handover sheet, with the latest note handed over.
+class _HandoverPrintButton extends StatelessWidget {
+  final Ward ward;
+  final List<({ClinicalService adm, Patient? patient, WardSbar sbar})> entries;
+
+  const _HandoverPrintButton({required this.ward, required this.entries});
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        key: const Key('ward-handover-print'),
+        icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+        label: const Text('Print handover sheet'),
+        onPressed: () async {
+          final notes = await Get.find<DatabaseService>().getWardHandoversStream(ward.id).first;
+          await printWardHandover(
+            ward: ward.name,
+            entries: [
+              for (final e in entries) (patient: e.patient?.name ?? 'Unknown patient', sbar: e.sbar),
+            ],
+            printedAt: DateTime.now(),
+            latestNote: notes.firstOrNull,
+          );
+        },
+      );
+}
+
+/// The notes a ward's staff hand over, kept with who wrote them and when
+/// (ward_handovers); the latest first, and a new one added below. The note
+/// used to be a box nothing saved.
+class _WardHandoverNotes extends StatefulWidget {
+  final Ward ward;
+
+  const _WardHandoverNotes({required this.ward});
+
+  @override
+  State<_WardHandoverNotes> createState() => _WardHandoverNotesState();
+}
+
+class _WardHandoverNotesState extends State<_WardHandoverNotes> {
+  late Stream<List<WardHandover>> _notes = Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id);
+  final TextEditingController _note = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _WardHandoverNotes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ward.id != widget.ward.id) {
+      _notes = Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id);
+    }
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await Get.find<DatabaseService>().addWardHandover(wardId: widget.ward.id, note: _note.text);
+      _note.clear();
+      AppToast.success('Handed over', 'The note is kept with your name and the time.');
+    } catch (e) {
+      AppToast.error('Not saved', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Get.find<AuthController>();
+    final mayWrite = auth.can(AppPermissions.nursingCarePlans) || auth.can(AppPermissions.createClinicalPlan);
+    return AppCard(
+      key: const Key('ward-handover-notes'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Handover notes', style: context.text.cardTitle),
+          const SizedBox(height: AppSpacing.sm),
+          StreamBuilder<List<WardHandover>>(
+            stream: _notes,
+            builder: (context, snap) {
+              final notes = (snap.data ?? const <WardHandover>[]).take(5).toList();
+              if (notes.isEmpty) {
+                return Text('No handover kept for this ward yet.', style: context.text.caption);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final n in notes)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: AppInset(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${DateFormat('d MMM, HH:mm').format(n.writtenAt)} · ${n.writtenByName}',
+                              style: context.text.label,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(n.note, style: context.text.body),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          if (mayWrite) ...[
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              key: const Key('ward-handover-note'),
+              controller: _note,
+              maxLines: null,
+              minLines: 2,
+              decoration: const InputDecoration(labelText: 'Hand over to the next shift'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                key: const Key('ward-handover-save'),
+                onPressed: _saving ? null : _save,
+                icon: const Icon(LucideIcons.save, size: AppDimensions.iconSm),
+                label: const Text('Keep handover'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One patient's handover: Situation, Background, Assessment,
+/// Recommendation, with their code status, isolation and allergies beside.
+class _SbarCard extends StatelessWidget {
+  final ClinicalService admission;
+  final Patient? patient;
+  final WardSbar sbar;
+
+  const _SbarCard({required this.admission, required this.patient, required this.sbar});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(String letter, String text) => Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xs),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: '$letter  ', style: context.text.label.copyWith(fontWeight: FontWeight.w700)),
+            TextSpan(text: text, style: context.text.body),
+          ])),
+        );
+    return AppCard(
+      key: Key('ward-sbar-${admission.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              if (patient != null) AllergyBannerChip(patient: patient!),
+              WardCareChips(encounterId: admission.id),
+            ],
+          ),
+          line('S', sbar.situation),
+          line('B', sbar.background),
+          line('A', sbar.assessment),
+          line('R', sbar.recommendation),
         ],
       ),
     );

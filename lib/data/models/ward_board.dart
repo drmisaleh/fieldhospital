@@ -1,10 +1,14 @@
 import 'package:collection/collection.dart';
 
+import 'package:intl/intl.dart';
+
 import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'clinical_service.dart';
 import 'clinical_value_interpretation.dart';
 import 'diagnosis_model.dart';
+import 'order_signals.dart';
+import 'patient_allergy.dart';
 import 'standing_order_schedule.dart';
 import 'patient.dart';
 import 'ward.dart';
@@ -51,6 +55,49 @@ class VitalsDue {
   bool get isOrdered => state != null;
   bool get isOverdue => state == DueState.overdue;
   bool get isDue => state == DueState.due;
+}
+
+/// A ward patient's handover, Situation - Background - Assessment -
+/// Recommendation, built from what the chart holds. It used to be the
+/// patient's name, a diagnosis guessed from a surgery or a clinic, vitals
+/// without a time, and an invented plan ("Monitoring plan active").
+class WardSbar {
+  final String situation;
+  final String background;
+  final String assessment;
+  final String recommendation;
+
+  const WardSbar({
+    required this.situation,
+    required this.background,
+    required this.assessment,
+    required this.recommendation,
+  });
+}
+
+/// A note a ward's staff handed over (ward_handovers, 20261224200003).
+class WardHandover {
+  final String id;
+  final String wardId;
+  final String note;
+  final DateTime writtenAt;
+  final String writtenByName;
+
+  const WardHandover({
+    required this.id,
+    required this.wardId,
+    required this.note,
+    required this.writtenAt,
+    this.writtenByName = 'Staff',
+  });
+
+  factory WardHandover.fromMap(Map<String, dynamic> map, {String? docId}) => WardHandover(
+        id: docId ?? map['id'] as String,
+        wardId: map['wardId'] as String,
+        note: map['note'] as String,
+        writtenAt: AppDateTimeUtils.parseToLocalRequired(map['writtenAt']),
+        writtenByName: (map['writtenByName'] as String?) ?? 'Staff',
+      );
 }
 
 /// One ward's numbers, from the admissions in its beds.
@@ -224,6 +271,73 @@ class WardBoard {
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return current.firstWhereOrNull((d) => d.isPrimary) ?? current.firstOrNull;
+  }
+
+  /// The handover for [admission], from what the chart holds. [time]
+  /// formats a moment on the hospital's clock.
+  static WardSbar sbar({
+    required ClinicalService admission,
+    Patient? patient,
+    String? diagnosis,
+    String? attending,
+    VitalEntry? latest,
+    VitalsDue vitals = const VitalsDue(),
+    List<WardAlert> alerts = const [],
+    int dosesDue = 0,
+    EncounterOrderSignals signals = EncounterOrderSignals.none,
+    required DateTime now,
+    String Function(DateTime)? time,
+  }) {
+    final at = time ?? DateFormat('HH:mm').format;
+    final bed = switch (normaliseBed(admission.bedNumber)) {
+      null => 'No bed',
+      overflow => 'Overflow',
+      final b => 'Bed $b',
+    };
+    final who = patient == null
+        ? 'Unknown patient'
+        : '${patient.name}, ${patient.age}y ${patient.gender.name}';
+    final allergies = switch (patient?.allergyStatus) {
+      PatientAllergyStatus.hasAllergies => 'Allergies: ${patient?.allergies ?? 'recorded'}',
+      PatientAllergyStatus.nkda => 'No known drug allergies',
+      _ => 'Allergies not recorded',
+    };
+    final since = admission.admissionDateTime ?? admission.timestamp;
+    final days = now.difference(since).inDays;
+    final vitalsText = latest == null
+        ? 'No vitals taken yet.'
+        : 'Vitals at ${at(latest.timestamp)}: '
+            '${[
+              if ((latest.bloodPressure ?? '').isNotEmpty) 'BP ${latest.bloodPressure}',
+              if (latest.heartRate != null) 'HR ${latest.heartRate}',
+              if (latest.respiratoryRate != null) 'RR ${latest.respiratoryRate}',
+              if (latest.spo2 != null) 'SpO2 ${latest.spo2}%',
+              if (latest.temperature != null) 'T ${latest.temperature}°C',
+            ].join(', ')}.'
+            '${VitalCriticality.isCritical(latest) ? ' Critical: ${VitalCriticality.summarise(latest) ?? ''}.' : ''}';
+    final outstanding = [
+      switch (vitals.state) {
+        null => 'no obs ordered',
+        DueState.overdue => 'vitals overdue since ${at(vitals.dueAt!)}',
+        DueState.due => 'vitals due now',
+        DueState.upcoming => 'next vitals ${at(vitals.dueAt!)}',
+      },
+      if (dosesDue > 0) '$dosesDue dose${dosesDue == 1 ? '' : 's'} due',
+      if (signals.newResults > 0) '${signals.newResults} new result${signals.newResults == 1 ? '' : 's'} to read',
+      if (signals.unacknowledged > 0) '${signals.unacknowledged} new order${signals.unacknowledged == 1 ? '' : 's'}',
+      if (signals.overdue > 0) '${signals.overdue} overdue order${signals.overdue == 1 ? '' : 's'}',
+      if (signals.drawsDue > 0) '${signals.drawsDue} draw${signals.drawsDue == 1 ? '' : 's'} due',
+    ];
+    return WardSbar(
+      situation: '$bed · $who. '
+          '${alerts.isEmpty ? 'No alert' : alerts.map((a) => a.label).join(', ')}. $allergies.',
+      background: '${diagnosis ?? 'No diagnosis recorded'}. '
+          'In since ${DateFormat('d MMM').format(since)} (${days == 0 ? 'today' : '$days day${days == 1 ? '' : 's'}'}). '
+          'Attending: ${attending ?? 'not recorded'}.',
+      assessment: vitalsText,
+      recommendation: '${outstanding.first[0].toUpperCase()}${outstanding.first.substring(1)}'
+          '${outstanding.length > 1 ? '; ${outstanding.skip(1).join('; ')}' : ''}.',
+    );
   }
 
   /// Whether [e] answers the board's search: the patient's name, the ICRC
