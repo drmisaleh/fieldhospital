@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 import 'medication_models.dart';
+import 'patient.dart';
 
 // The prescription sheet a patient takes away, in English and Arabic: each
 // medicine, how to take it in words, for how long, and where it comes from.
@@ -240,6 +241,14 @@ class PrescriptionSheet {
     final amount = m == null ? supplied : '${m.group(1)} ${_unitWordsAr[m.group(2)] ?? m.group(2)}';
     return 'صرفت من صيدلية المستشفى: $amount';
   }
+
+  /// The line under the patient's name: the record number first - the one
+  /// the wristband and the chart carry, which a pharmacy elsewhere can
+  /// quote back - then age. A patient whose number has not reached this
+  /// device prints without one; no patient, no line.
+  static String patientDetailsOf(Patient? patient) => patient == null
+      ? ''
+      : [if (patient.mrn != null) patient.mrnLabel, 'Age ${patient.ageString}'].join(' · ');
 
   /// The sheet for [prescriptions] (anything else is left off), by drug
   /// name. [supplied] maps an order's id to what the pharmacy gave for it.

@@ -165,6 +165,9 @@ class PharmacyDischargesView extends StatelessWidget {
                   label: const Text('Print for patient'),
                   onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
                     patientName: d.patientName,
+                    patientDetails: PrescriptionSheet.patientDetailsOf(Get.find<PatientController>()
+                        .patients
+                        .firstWhereOrNull((p) => p.id == d.disposition.patientId)),
                     visit: [o.disposition.displayName, if (d.location.isNotEmpty) d.location].join(' · '),
                     prescriptions: [for (final l in d.lines) l.order],
                     supplied: {for (final l in d.lines) if (l.hasSupply) l.order.id: '${stockQty(l.quantity)} ${l.unit}'},

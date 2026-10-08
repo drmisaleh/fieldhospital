@@ -312,7 +312,7 @@ class PrescriptionListWidget extends StatelessWidget {
     return printPrescriptionSheet(
       PrescriptionSheet.build(
         patientName: patient?.name ?? 'Patient',
-        patientDetails: patient == null ? '' : 'Age ${patient.ageString}',
+        patientDetails: PrescriptionSheet.patientDetailsOf(patient),
         visit: encounter?.type.displayName ?? '',
         printedBy: user?.name,
         prescriptions: prescriptions,

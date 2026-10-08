@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_prescriptions.dart';
 import 'package:icrc_fieldhospital/data/models/prescription_sheet.dart';
@@ -578,6 +579,27 @@ void main() {
   });
 
   group("The patient's prescription sheet", () {
+    test('heads the line under the name with the record number', () {
+      final p = Patient(
+        id: 'p1',
+        mrn: '10000011',
+        name: 'Amina',
+        dateOfBirth: DateTime(1990, 1, 1),
+        nationalId: 'N1',
+        gender: Gender.female,
+        phoneNumbers: const [],
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      expect(PrescriptionSheet.patientDetailsOf(p), 'MRN 10000011 · Age ${p.ageString}');
+      // Not yet on this device: no placeholder on the patient's paper.
+      expect(
+        PrescriptionSheet.patientDetailsOf(Patient.fromMap(p.toMap()..remove('mrn'))),
+        'Age ${p.ageString}',
+      );
+      expect(PrescriptionSheet.patientDetailsOf(null), isEmpty);
+    });
+
     final at = DateTime(2026, 9, 14, 12);
 
     test(
