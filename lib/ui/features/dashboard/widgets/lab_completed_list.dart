@@ -82,10 +82,10 @@ class _LabCompletedListState extends State<LabCompletedList> {
     return [
       InkWell(
         key: Key('lab-completed-${g.name}'),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: () => setState(() => _toggled[g] = !expanded),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.smPlus, horizontal: AppSpacing.xs),
           child: Row(
             children: [
               Icon(
@@ -93,17 +93,14 @@ class _LabCompletedListState extends State<LabCompletedList> {
                 size: 16,
                 color: surfaces.mutedText,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               Text(
                 g.label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: AppTypography.tableCell.copyWith(fontWeight: FontWeight.w600),
               ),
               Text(
                 ' · ${items.length}',
-                style: TextStyle(fontSize: 13, color: surfaces.mutedText),
+                style: AppTypography.tableCell.copyWith(color: surfaces.mutedText),
               ),
             ],
           ),
@@ -115,7 +112,7 @@ class _LabCompletedListState extends State<LabCompletedList> {
           // when others come and go above it.
           Padding(
             key: ValueKey(item.request.id),
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: widget.cardBuilder(item),
           ),
         if (items.length > shown)
@@ -128,7 +125,7 @@ class _LabCompletedListState extends State<LabCompletedList> {
               child: Text('Show more (${items.length - shown} left)'),
             ),
           ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpacing.xs),
       ],
     ];
   }

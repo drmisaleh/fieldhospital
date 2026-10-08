@@ -7,6 +7,7 @@ import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import 'lab_specimen_print.dart';
 
 /// Entering a run of results at once: pick the test the bench just ran, and
@@ -185,102 +186,85 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.colors;
     final byTest = LabBatch.pendingByTest(widget.items);
     final test = _test != null && byTest.containsKey(_test) ? _test : null;
     final rows = test == null ? const <LabBatchRow>[] : byTest[test]!;
     final parameterTest = test == null ? null : LabBatch.parameterTestFor(test, _catalog);
+    final muted = context.text.bodySmall.copyWith(color: colors.textMuted);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Batch entry',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        const Text(
+        Text('Batch entry', style: context.text.sectionTitle),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
           'Pick the test the bench just ran and type down the column. A '
           'request is only closed once every test it asked for has a result.',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          style: muted,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         if (byTest.isEmpty)
-          Container(
-            key: const Key('lab-batch-empty'),
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0)),
-            ),
-            child: const Column(children: [
-              Icon(LucideIcons.beaker, size: 32, color: Colors.grey),
-              SizedBox(height: 10),
-              Text('Nothing outstanding',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-              SizedBox(height: 4),
-              Text('Every request in view has its results.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13)),
-            ]),
+          const AppEmptyState.card(
+            key: Key('lab-batch-empty'),
+            icon: LucideIcons.beaker,
+            title: 'Nothing outstanding',
+            message: 'Every request in view has its results.',
           )
         else ...[
           DropdownButtonFormField<String>(
             key: const Key('lab-batch-test'),
             initialValue: test,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Test',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
+            // Not dense: a dense button is one line high, and a test's
+            // name wraps at a large text size rather than being cut.
+            isDense: false,
+            decoration: const InputDecoration(labelText: 'Test', isDense: true),
             items: [
               for (final e in byTest.entries)
                 DropdownMenuItem(
                   value: e.key,
-                  child: Text(
-                      '${LabTest.labelFor(e.key, _catalog)} — ${e.value.length} awaiting',
-                      overflow: TextOverflow.ellipsis),
+                  child: Text('${LabTest.labelFor(e.key, _catalog)} — ${e.value.length} awaiting'),
                 ),
             ],
             onChanged: (v) => setState(() => _test = v),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           if (test == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('Choose a test to start.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: Text('Choose a test to start.', style: muted),
             )
           else if (!_catalogLoaded)
             const Padding(
-              padding: EdgeInsets.all(16),
+              padding: EdgeInsets.all(AppSpacing.lg),
               child: Center(
-                child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                child: SizedBox(
+                  width: AppDimensions.iconXl,
+                  height: AppDimensions.iconXl,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               ),
             )
           else ...[
             if (parameterTest != null)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: Text(
                   '${parameterTest.name}: ${parameterTest.components.length} parameters per patient. '
                   'A patient with nothing entered is left as they were.',
                   key: const Key('lab-batch-parameters'),
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: muted,
                 ),
               ),
-            for (final row in rows) _row(isDark, row, parameterTest),
-            const SizedBox(height: 12),
+            for (final row in rows) _row(context, row, parameterTest),
+            const SizedBox(height: AppSpacing.md),
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.icon(
                 key: const Key('lab-batch-save'),
                 onPressed: _saving ? null : () => _save(rows, parameterTest),
-                icon: const Icon(LucideIcons.check, size: 16),
+                icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
                 label: Text(_saving
                     ? 'Saving…'
                     : 'Save ${rows.length} result(s)'),
@@ -292,25 +276,25 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
     );
   }
 
-  Widget _row(bool isDark, LabBatchRow row, LabTest? parameterTest) {
+  Widget _row(BuildContext context, LabBatchRow row, LabTest? parameterTest) {
     final priority = row.item.priorityLabel;
     final patient = widget.patientsById[row.item.request.patientId];
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          // The whole name, never cut: with the second identifier below it,
-          // what a value is matched to the right patient by.
-          Text(row.patientName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (priority != null) ...[
-            Text(priority,
-                style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: row.item.request.priority.color)),
+        Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            // The whole name, never cut: with the second identifier below it,
+            // what a value is matched to the right patient by.
+            Text(row.patientName, style: context.text.cardTitle),
+            if (priority != null)
+              AppBadge(label: priority, color: row.item.request.priority.color),
           ],
-        ]),
-        const SizedBox(height: 2),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
         Text(
           // The stage is shown and never enforced: a bench that does
           // not use the steps must still be able to type a result.
@@ -320,82 +304,98 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
             row.stage.label,
             row.item.waitedLabel,
           ].join(' · '),
-          style: const TextStyle(fontSize: 11, color: Colors.grey),
+          style: context.text.caption,
         ),
       ],
     );
 
-    return Container(
-      key: Key('lab-batch-row-${row.item.request.id}'),
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-            color:
-                isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
-      child: parameterTest == null
-          ? Row(
-              children: [
-                Expanded(flex: 3, child: header),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    key: Key('lab-batch-value-${row.item.request.id}'),
-                    controller: _controllerFor(row),
-                    decoration: InputDecoration(
-                      labelText: LabTest.labelFor(row.test, _catalog),
-                      hintText: row.existing == null ? null : 'was ${row.existing}',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
+        key: Key('lab-batch-row-${row.item.request.id}'),
+        padding: AppInsets.cardDense,
+        radius: AppRadius.inset,
+        child: parameterTest == null
+            ? LayoutBuilder(builder: (context, constraints) {
+                final field = TextField(
+                  key: Key('lab-batch-value-${row.item.request.id}'),
+                  controller: _controllerFor(row),
+                  decoration: InputDecoration(
+                    labelText: LabTest.labelFor(row.test, _catalog),
+                    hintText: row.existing == null ? null : 'was ${row.existing}',
+                    isDense: true,
                   ),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                header,
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+                );
+                // Side by side while the name and the field both have room;
+                // stacked when the text is large for the width.
+                final stacked = constraints.maxWidth / AppDimensions.textFactor(context) <
+                    AppBreakpoints.compact;
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [header, const SizedBox(height: AppSpacing.smPlus), field],
+                  );
+                }
+                return Row(
                   children: [
-                    for (final c in parameterTest.components)
-                      _parameterField(row, parameterTest, c, patient),
+                    Expanded(flex: 3, child: header),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(flex: 2, child: field),
                   ],
-                ),
-              ],
-            ),
+                );
+              })
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  header,
+                  const SizedBox(height: AppSpacing.smPlus),
+                  Wrap(
+                    spacing: AppSpacing.smPlus,
+                    runSpacing: AppSpacing.smPlus,
+                    children: [
+                      for (final c in parameterTest.components)
+                        _parameterField(context, row, parameterTest, c, patient),
+                    ],
+                  ),
+                ],
+              ),
+      ),
     );
   }
 
   /// One parameter's field on one row: a number with its unit and the
-  /// range for this patient, a choice, or free text.
-  Widget _parameterField(LabBatchRow row, LabTest test, LabTestComponent c, Patient? patient) {
+  /// range for this patient, a choice, or free text. Each is as wide as it
+  /// was at 100% text, grown with the text size (and never wider than the
+  /// row); its value, options and range wrap rather than being cut.
+  Widget _parameterField(
+    BuildContext context,
+    LabBatchRow row,
+    LabTest test,
+    LabTestComponent c,
+    Patient? patient,
+  ) {
     final ctrl = _parameterControllerFor(row, test, c);
     final key = Key('lab-batch-value-${row.item.request.id}-${c.code}');
     if (c.resultType == LabResultTypes.select && c.options.isNotEmpty) {
       final current = c.options.contains(ctrl.text) ? ctrl.text : null;
       return SizedBox(
-        width: 200,
+        width: AppDimensions.scaled(context, 200),
         child: DropdownButtonFormField<String>(
           key: key,
           isExpanded: true,
+          isDense: false,
           initialValue: current,
           decoration: InputDecoration(
             labelText: c.name,
-            border: const OutlineInputBorder(),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            contentPadding: AppInsets.field,
           ),
           items: [
-            const DropdownMenuItem<String>(value: null, child: Text('—', style: TextStyle(color: Colors.grey))),
-            for (final o in c.options) DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis)),
+            DropdownMenuItem<String>(
+              value: null,
+              child: Text('—', style: TextStyle(color: context.colors.textFaint)),
+            ),
+            for (final o in c.options) DropdownMenuItem(value: o, child: Text(o)),
           ],
           onChanged: (v) => ctrl.text = v ?? '',
         ),
@@ -413,7 +413,7 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
       helper = null;
     }
     return SizedBox(
-      width: numeric ? 150 : 260,
+      width: AppDimensions.scaled(context, numeric ? 150 : 260),
       child: TextField(
         key: key,
         controller: ctrl,
@@ -424,10 +424,11 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
           labelText: LabTest.shortName(c.name),
           suffixText: c.unit,
           helperText: helper,
-          helperStyle: const TextStyle(fontSize: 9, color: Colors.grey),
-          border: const OutlineInputBorder(),
+          helperStyle: context.text.caption,
+          // The range is a clinical value: it wraps, never cut short.
+          helperMaxLines: 4,
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          contentPadding: AppInsets.field,
         ),
       ),
     );

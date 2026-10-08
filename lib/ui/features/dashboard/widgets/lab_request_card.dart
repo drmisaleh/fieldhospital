@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import 'lab_critical_callback_dialog.dart';
 import 'lab_specimen_print.dart';
+import '../../../design_system/design_system.dart';
 
 /// One laboratory request on the portal's worklist.
 ///
@@ -87,16 +87,15 @@ class LabRequestCard extends StatelessWidget {
   final VoidCallback? onOpenPatient;
   final VoidCallback? onOpenEncounter;
 
-  /// "Running" has a colour of its own: not the action blue, which means
-  /// "press me" across the app.
-  static const _running = Color(0xFF6366F1);
-
   static final _primaryButton = FilledButton.styleFrom(
     backgroundColor: AppTheme.action,
     foregroundColor: Colors.white,
     visualDensity: VisualDensity.compact,
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.mdPlus,
+      vertical: AppSpacing.smPlus,
+    ),
+    textStyle: AppTypography.tableCell.copyWith(fontWeight: FontWeight.w600),
   );
 
   /// The one colour that says how this order stands.
@@ -107,7 +106,9 @@ class LabRequestCard extends StatelessWidget {
     final r = item.request;
     if (r.hasPreliminaryResults || r.isPartiallyResulted)
       return LabResultFlag.high.color;
-    if (r.isRunning) return _running;
+    // "Running" has a colour of its own: not the action blue, which means
+    // "press me" across the app.
+    if (r.isRunning) return surfaces.infoStrong;
     return surfaces.secondaryText;
   }
 
@@ -156,20 +157,21 @@ class LabRequestCard extends StatelessWidget {
     ];
     // The order says so itself (criticalResult); the latest results say so
     // too, before the order's change has arrived.
-    final callbackPending = r.criticalCallbackPending ||
+    final callbackPending =
+        r.criticalCallbackPending ||
         (critical.isNotEmpty && r.criticalCallbackAt == null);
     final alertColor = LabResultFlag.criticalHigh.color;
 
     return Material(
       color: surfaces.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         side: BorderSide(
           color: item.isRejected || callbackPending
               ? alertColor.withValues(alpha: 0.5)
               : (item.isCompleted
-                  ? statusTone.withValues(alpha: 0.35)
-                  : surfaces.border),
+                    ? statusTone.withValues(alpha: 0.35)
+                    : surfaces.border),
           width: item.isRejected || callbackPending ? 1.5 : 1.0,
         ),
       ),
@@ -187,31 +189,38 @@ class LabRequestCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: statusTone,
                   borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(12),
-                    bottomLeft: Radius.circular(12),
+                    topLeft: Radius.circular(AppRadius.xl),
+                    bottomLeft: Radius.circular(AppRadius.xl),
                   ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.mdPlus,
+                AppSpacing.mdPlus,
+                AppSpacing.mdPlus,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _header(context, surfaces, statusTone),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.smPlus),
                   _tests(surfaces, byTest),
                   if (_note != null) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.xsPlus),
                     Text(
                       _note!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                      style: AppTypography.bodySmall.copyWith(
+                        color: surfaces.mutedText,
+                      ),
                     ),
                   ],
                   if (!item.isCompleted) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: AppSpacing.smPlus),
                     _stepper(surfaces, statusTone),
                   ],
                   ..._results(surfaces, latest, byTest),
@@ -220,8 +229,10 @@ class LabRequestCard extends StatelessWidget {
                       surfaces,
                       color: LabResultFlag.high.color,
                       icon: LucideIcons.clock,
-                      title: 'Results Published · Awaiting Clinician Review & Sign-Off',
-                      body: 'Bench analysis complete. Findings require clinical review and cosign.',
+                      title:
+                          'Results Published · Awaiting Clinician Review & Sign-Off',
+                      body:
+                          'Bench analysis complete. Findings require clinical review and cosign.',
                     ),
                   if (r.secondCheckDue)
                     _banner(
@@ -274,24 +285,26 @@ class LabRequestCard extends StatelessWidget {
                       trailing: !canEnterResults
                           ? null
                           : TextButton(
-                        key: Key('lab-critical-call-${r.id}'),
-                        style: TextButton.styleFrom(foregroundColor: alertColor),
-                        onPressed: () => showDialog<bool>(
-                          context: context,
-                          builder: (_) => LabCriticalCallbackDialog(
-                            order: item,
-                            criticalSummary: critical
-                                .map(
-                                  (x) =>
-                                      '${x.componentName}: ${x.textValue} ${x.unit ?? ''}',
-                                )
-                                .join(' · '),
-                          ),
-                        ),
-                        child: const Text('Log call-back'),
-                      ),
+                              key: Key('lab-critical-call-${r.id}'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: alertColor,
+                              ),
+                              onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) => LabCriticalCallbackDialog(
+                                  order: item,
+                                  criticalSummary: critical
+                                      .map(
+                                        (x) =>
+                                            '${x.componentName}: ${x.textValue} ${x.unit ?? ''}',
+                                      )
+                                      .join(' · '),
+                                ),
+                              ),
+                              child: const Text('Log call-back'),
+                            ),
                     ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                   _footer(context, surfaces),
                 ],
               ),
@@ -324,19 +337,20 @@ class LabRequestCard extends StatelessWidget {
             children: [
               Text(
                 item.patientName,
-                style: const TextStyle(
-                  fontSize: 14,
+                style: AppTypography.cardTitle.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
               Text(
                 identity,
-                style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                style: AppTypography.bodySmall.copyWith(
+                  color: surfaces.mutedText,
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.sm),
         // A loose Flexible leaves its unused share empty, which parked the
         // chips and the menu mid-card; Align fills the share and pins them to
         // the end.
@@ -415,7 +429,8 @@ class LabRequestCard extends StatelessWidget {
         canViewPatientChart && onOpenPatient != null && patient != null;
     final allowEncounter = canViewPatientChart && onOpenEncounter != null;
     // Panels and blood groups go through the lab form.
-    final quick = open &&
+    final quick =
+        open &&
         canEnterResults &&
         item.request.tests.any((t) => LabTest.takesOneValue(t, catalog));
     // As reject_lab_specimen and record_blood_group allow.
@@ -423,8 +438,10 @@ class LabRequestCard extends StatelessWidget {
     final group = item.isBloodBank && (canEnterResults || canBloodBank);
 
     // A numbered specimen's tube label, for whoever handles the tube.
-    final label = item.request.accessionNumber != null && (canCollect || canEnterResults);
-    final hasAnyAction = quick || reject || group || label || allowPatient || allowEncounter;
+    final label =
+        item.request.accessionNumber != null && (canCollect || canEnterResults);
+    final hasAnyAction =
+        quick || reject || group || label || allowPatient || allowEncounter;
     if (!hasAnyAction) return const SizedBox.shrink();
 
     return PopupMenuButton<VoidCallback>(
@@ -508,7 +525,10 @@ class LabRequestCard extends StatelessWidget {
     return Tooltip(
       message: sendOut ? 'Send-out' : tube.label,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 9,
+          vertical: AppSpacing.xs,
+        ),
         decoration: ShapeDecoration(
           color: surfaces.inset,
           shape: StadiumBorder(side: BorderSide(color: surfaces.border)),
@@ -527,24 +547,27 @@ class LabRequestCard extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
               ),
-            const SizedBox(width: 6),
-            Text(
-              catalogTest?.name ?? test,
-              style: TextStyle(fontSize: 12, color: surfaces.insetText),
+            const SizedBox(width: AppSpacing.xsPlus),
+            Flexible(
+              child: Text(
+                catalogTest?.name ?? test,
+                style: AppTypography.bodySmall.copyWith(
+                  color: surfaces.insetText,
+                ),
+              ),
             ),
             if (prelim) ...[
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               Text(
                 'Prelim',
-                style: TextStyle(
-                  fontSize: 11,
+                style: AppTypography.caption.copyWith(
                   fontWeight: FontWeight.w600,
                   color: LabResultFlag.high.color,
                 ),
               ),
             ],
             if (critical) ...[
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.xsPlus),
               Icon(
                 LucideIcons.triangleAlert,
                 size: 12,
@@ -582,8 +605,9 @@ class LabRequestCard extends StatelessWidget {
           (test, LabTest.labelFor(test, catalog), r.testResults[test]!.trim()),
       for (final entry in r.testResults.entries)
         if (!r.tests.contains(entry.key) &&
-            !latest.any((x) =>
-                x.componentCode.toLowerCase() == entry.key.toLowerCase()) &&
+            !latest.any(
+              (x) => x.componentCode.toLowerCase() == entry.key.toLowerCase(),
+            ) &&
             entry.value.trim().isNotEmpty)
           (entry.key, LabTest.labelFor(entry.key, catalog), entry.value.trim()),
     ];
@@ -595,45 +619,58 @@ class LabRequestCard extends StatelessWidget {
       ..sort((a, b) => rank(a.flag).compareTo(rank(b.flag)));
 
     return [
-      const SizedBox(height: 12),
+      const SizedBox(height: AppSpacing.md),
       Container(
         key: Key('lab-flags-${r.id}'),
         decoration: BoxDecoration(
           color: surfaces.inset,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: surfaces.border),
         ),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            // Wraps at a large text size rather than pushing the time off
+            // the card.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xxs,
               children: [
-                Icon(
-                  LucideIcons.flaskConical,
-                  size: 14,
-                  color: surfaces.secondaryText,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      LucideIcons.flaskConical,
+                      size: 14,
+                      color: surfaces.secondaryText,
+                    ),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Flexible(
+                      child: Text(
+                        item.isCompleted ? 'Lab Results' : 'Interim Findings',
+                        style: AppTypography.bodySmall.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: surfaces.secondaryText,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  item.isCompleted ? 'Lab Results' : 'Interim Findings',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: surfaces.secondaryText,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                const Spacer(),
                 if (item.isCompleted && item.completedAt != null)
                   Text(
                     'Finalized ${DateFormat('d MMM, HH:mm').format(item.completedAt!)}',
-                    style: TextStyle(fontSize: 11, color: surfaces.mutedText),
+                    style: AppTypography.caption.copyWith(
+                      color: surfaces.mutedText,
+                    ),
                   ),
               ],
             ),
             if (sorted.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.smPlus),
               Wrap(
                 key: Key('lab-flags-wrap-${r.id}'),
                 spacing: 8,
@@ -642,41 +679,33 @@ class LabRequestCard extends StatelessWidget {
               ),
             ],
             if (textOnly.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               for (final (_, label, value) in textOnly)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2.5),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '$label: ',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: surfaces.insetText,
+                  // One run of text, so a long label wraps with its value
+                  // instead of pushing it off the card.
+                  child: Text.rich(
+                    TextSpan(
+                      style: AppTypography.bodySmall.copyWith(color: surfaces.insetText),
+                      children: [
+                        TextSpan(
+                          text: '$label: ',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          value,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: surfaces.insetText,
-                          ),
-                        ),
-                      ),
-                    ],
+                        TextSpan(text: value),
+                      ],
+                    ),
                   ),
                 ),
             ],
             if (findings.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(AppSpacing.sm),
                 decoration: BoxDecoration(
                   color: surfaces.card,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(color: surfaces.border),
                 ),
                 child: Row(
@@ -687,12 +716,11 @@ class LabRequestCard extends StatelessWidget {
                       size: 13,
                       color: surfaces.mutedText,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.xsPlus),
                     Expanded(
                       child: Text(
                         'Findings: $findings',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: AppTypography.bodySmall.copyWith(
                           color: surfaces.insetText,
                           fontStyle: FontStyle.italic,
                         ),
@@ -713,24 +741,28 @@ class LabRequestCard extends StatelessWidget {
         ? ''
         : ' ${x.unit}';
     final color = x.flag.isAbnormal ? x.flag.color : surfaces.insetText;
-    final hasRefRange = (x.refRangeText?.trim().isNotEmpty ?? false) ||
+    final hasRefRange =
+        (x.refRangeText?.trim().isNotEmpty ?? false) ||
         (x.refRangeLow != null && x.refRangeHigh != null);
     final refRange = x.refRangeText?.trim().isNotEmpty ?? false
         ? x.refRangeText!.trim()
         : (x.refRangeLow != null && x.refRangeHigh != null
-            ? '${x.refRangeLow}–${x.refRangeHigh}'
-            : (x.refRangeLow != null
-                ? '≥ ${x.refRangeLow}'
-                : (x.refRangeHigh != null ? '≤ ${x.refRangeHigh}' : '')));
+              ? '${x.refRangeLow}–${x.refRangeHigh}'
+              : (x.refRangeLow != null
+                    ? '≥ ${x.refRangeLow}'
+                    : (x.refRangeHigh != null ? '≤ ${x.refRangeHigh}' : '')));
 
     return Container(
       key: Key('lab-flag-${item.request.id}-${x.componentCode}'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.smPlus,
+        vertical: 4.5,
+      ),
       decoration: BoxDecoration(
         color: x.flag.isAbnormal
             ? x.flag.color.withValues(alpha: 0.10)
             : surfaces.card,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(
           color: x.flag.isAbnormal
               ? x.flag.color.withValues(alpha: 0.45)
@@ -746,58 +778,60 @@ class LabRequestCard extends StatelessWidget {
             const SizedBox(width: 5),
           ] else if (x.flag == LabResultFlag.high) ...[
             Icon(LucideIcons.arrowUp, size: 12, color: x.flag.color),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppSpacing.xs),
           ] else if (x.flag == LabResultFlag.low) ...[
             Icon(LucideIcons.arrowDown, size: 12, color: x.flag.color),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppSpacing.xs),
           ],
-          Text.rich(
-            TextSpan(
-              style: TextStyle(fontSize: 12, color: color),
-              children: [
-                TextSpan(
-                  text: '${x.componentName}: ',
-                  style: TextStyle(
-                    fontWeight:
-                        x.flag.isAbnormal ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                TextSpan(
-                  text: '${x.textValue}$unit',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color:
-                        x.flag.isAbnormal ? x.flag.color : surfaces.insetText,
-                  ),
-                ),
-                if (hasRefRange && refRange.isNotEmpty)
+          // A clinical value wraps; it is never cut off.
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                style: AppTypography.bodySmall.copyWith(color: color),
+                children: [
                   TextSpan(
-                    text: ' (Ref: $refRange)',
+                    text: '${x.componentName}: ',
                     style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w400,
-                      color: surfaces.mutedText,
+                      fontWeight: x.flag.isAbnormal
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                   ),
-                if (x.flag.isAbnormal)
                   TextSpan(
-                    text: ' · ${x.flagLabel}',
+                    text: '${x.textValue}$unit',
                     style: TextStyle(
-                      fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: x.flag.color,
+                      color: x.flag.isAbnormal
+                          ? x.flag.color
+                          : surfaces.insetText,
                     ),
                   ),
-                if (x.isPreliminary)
-                  TextSpan(
-                    text: ' · Prelim',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: LabResultFlag.high.color,
+                  if (hasRefRange && refRange.isNotEmpty)
+                    TextSpan(
+                      text: ' (Ref: $refRange)',
+                      style: AppTypography.caption.copyWith(
+                        fontWeight: FontWeight.w400,
+                        color: surfaces.mutedText,
+                      ),
                     ),
-                  ),
-              ],
+                  if (x.flag.isAbnormal)
+                    TextSpan(
+                      text: ' · ${x.flagLabel}',
+                      style: AppTypography.caption.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: x.flag.color,
+                      ),
+                    ),
+                  if (x.isPreliminary)
+                    TextSpan(
+                      text: ' · Prelim',
+                      style: AppTypography.caption.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: LabResultFlag.high.color,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -826,7 +860,7 @@ class LabRequestCard extends StatelessWidget {
               Container(
                 width: 20,
                 height: 2,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
+                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                 color: i <= current ? reached : surfaces.border,
               ),
             Container(
@@ -848,11 +882,10 @@ class LabRequestCard extends StatelessWidget {
                         ? Icon(LucideIcons.ban, size: 9, color: reached)
                         : null),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppSpacing.xs),
             Text(
               stages[i].$2,
-              style: TextStyle(
-                fontSize: 11,
+              style: AppTypography.caption.copyWith(
                 fontWeight: i == current ? FontWeight.w600 : FontWeight.w400,
                 color: i == current ? surfaces.insetText : surfaces.mutedText,
               ),
@@ -867,7 +900,7 @@ class LabRequestCard extends StatelessWidget {
 
   Widget _footer(BuildContext context, AppSurfaces surfaces) {
     final r = item.request;
-    final muted = TextStyle(fontSize: 12, color: surfaces.mutedText);
+    final muted = AppTypography.bodySmall.copyWith(color: surfaces.mutedText);
     final requested = r.timestamp;
     final sameDay =
         requested.year == now.year &&
@@ -948,11 +981,10 @@ class LabRequestCard extends StatelessWidget {
                 side: BorderSide(color: action.withValues(alpha: 0.4)),
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 12,
+                textStyle: AppTypography.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -969,11 +1001,10 @@ class LabRequestCard extends StatelessWidget {
                 foregroundColor: action,
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+                  horizontal: AppSpacing.smPlus,
+                  vertical: AppSpacing.sm,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 12,
+                textStyle: AppTypography.bodySmall.copyWith(
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -1045,11 +1076,10 @@ class LabRequestCard extends StatelessWidget {
                 side: BorderSide(color: action.withValues(alpha: 0.5)),
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+                  horizontal: AppSpacing.mdPlus,
+                  vertical: AppSpacing.smPlus,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 13,
+                textStyle: AppTypography.tableCell.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1063,26 +1093,8 @@ class LabRequestCard extends StatelessWidget {
 
   // --- small parts -----------------------------------------------------------
 
-  static Widget _pill(String text, Color color, {Key? key}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: ShapeDecoration(
-        color: color.withValues(alpha: 0.12),
-        shape: StadiumBorder(
-          side: BorderSide(color: color.withValues(alpha: 0.35)),
-        ),
-      ),
-      child: Text(
-        text,
-        key: key,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
-  }
+  static Widget _pill(String text, Color color, {Key? key}) =>
+      AppBadge(key: key, label: text, color: color, outlined: true);
 
   Widget _banner(
     AppSurfaces surfaces, {
@@ -1093,41 +1105,53 @@ class LabRequestCard extends StatelessWidget {
     Widget? trailing,
   }) {
     return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      margin: const EdgeInsets.only(top: AppSpacing.smPlus),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.smPlus,
+        AppSpacing.sm,
+        AppSpacing.xsPlus,
+        AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: 15, color: color),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: AppTypography.bodySmall.copyWith(
                     fontWeight: FontWeight.w600,
                     color: color,
                   ),
                 ),
                 if (body.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: AppSpacing.xxs),
                   Text(
                     body,
-                    style: TextStyle(fontSize: 12, color: surfaces.insetText),
+                    style: AppTypography.bodySmall.copyWith(
+                      color: surfaces.insetText,
+                    ),
                   ),
                 ],
+                // The action under the words, not beside them: beside them
+                // it pushed the banner off the card at a large text size.
+                if (trailing != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: trailing,
+                  ),
               ],
             ),
           ),
-          ?trailing,
         ],
       ),
     );
@@ -1145,12 +1169,12 @@ class _MenuRow extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Icon(icon, size: 16),
-      const SizedBox(width: 10),
+      const SizedBox(width: AppSpacing.smPlus),
       Flexible(
         child: Text(
           label,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13),
+          style: AppTypography.tableCell,
         ),
       ),
     ],

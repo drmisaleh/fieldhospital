@@ -20,6 +20,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_quick_result_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_request_card.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
@@ -910,7 +911,7 @@ void main() {
       expect(params(router)['view'], 'completed');
 
       expect(find.byKey(ValueKey(doneId)), findsOneWidget);
-      final review = tester.widget<Text>(find.byKey(Key('lab-review-$doneId')));
+      final review = tester.widget<Text>(find.descendant(of: find.byKey(Key('lab-review-$doneId')), matching: find.byType(Text)));
       expect(review.data, 'Awaiting review');
       expect(find.byKey(const Key('lab-filter-overdue')), findsNothing,
           reason: 'triage is for open work');
@@ -1085,7 +1086,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('lab-quick-result-$mixedId')));
       await tester.pumpAndSettle();
-      final dialog = find.byType(AlertDialog);
+      final dialog = find.byType(LabQuickResultDialog);
       expect(
         find.descendant(of: dialog, matching: find.byType(TextField)),
         findsNWidgets(2), // the glucose, and the overall interpretation

@@ -4,15 +4,26 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
-import '../../common/widgets/app_tab_bar.dart';
+
+/// Below this many logical pixels per text-size step, two form fields stop
+/// sharing a row and stack: each keeps room for about 180px of label.
+const double _pairMinWidth = 360;
 
 /// Settings panel for the Laboratory Test & Diagnostic Catalog.
 /// Allows staff to view orderable tests, subcategories, active/send-out routing,
 /// and parameters with their normal ranges and units. Adding and editing tests
 /// needs `manage_lab_catalog`, the same permission the table policies check,
 /// so the button appears exactly when the server would accept the write.
+///
+/// The list is the site's own catalogue. Until it has loaded the panel says
+/// so, rather than showing the built-in list in its place; and when the
+/// database could only serve the built-in list
+/// ([DatabaseService.labCatalogFallbackReason]), a banner says so and nothing
+/// can be edited, since an edit would be made to a list the site does not run.
 class LabCatalogPanel extends StatefulWidget {
   const LabCatalogPanel({super.key});
 
@@ -64,195 +75,187 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
     return false;
   }
 
+  /// Why the database served the built-in list instead of the site's, or
+  /// null when the list is the site's own.
+  static String? _fallbackReason() => Get.isRegistered<DatabaseService>()
+      ? Get.find<DatabaseService>().labCatalogFallbackReason
+      : null;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
-    final canEdit = Get.isRegistered<AuthController>() &&
+    final mayManage = Get.isRegistered<AuthController>() &&
         Get.find<AuthController>().can(AppPermissions.manageLabCatalog);
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(LucideIcons.flaskConical, size: 22, color: Color(0xFF0D9488)),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Laboratory Test & Diagnostic Catalog',
-                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'The orderable tests, panels, and parameters available in-house or referred outside. '
-                      'Displays normal ranges, units, and panic thresholds.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-              if (canEdit)
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.plus, size: 16),
-                  label: const Text('Add Lab Test', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D9488),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                  onPressed: () => _showEditDialog(context, null),
-                ),
-            ],
-          ),
-          const Divider(height: 32),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth / AppDimensions.textFactor(context) < AppBreakpoints.compact;
+        return AppCard(
+          padding: compact ? AppInsets.pageCompact : AppInsets.page,
+          child: Obx(() {
+            // The catalog stream's first value is the database's answer;
+            // until it arrives the list is empty and still loading.
+            final catalog = patientCtrl.labCatalog.toList();
+            final loading = catalog.isEmpty;
+            final fallback = loading ? null : _fallbackReason();
+            final canEdit = mayManage && fallback == null;
 
-          // Search & Filter Toolbar
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 240,
-                child: TextField(
-                  controller: _searchCtrl,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(LucideIcons.search, size: 16),
-                    hintText: 'Search test, analyte (Hb, WBC…)',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              Obx(() {
-                final categories = LabTestCategories.withExtras(
-                  patientCtrl.labCatalog.map((t) => t.category),
-                );
-                return DropdownButton<String>(
-                  key: const Key('lab-catalog-category-filter'),
-                  value: _categoryFilter,
-                  underline: const SizedBox(),
-                  isDense: true,
-                  items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All Categories')),
-                    for (final c in categories)
-                      DropdownMenuItem(value: c.toLowerCase(), child: Text(c)),
-                  ],
-                  onChanged: (v) => setState(() => _categoryFilter = v ?? 'all'),
-                );
-              }),
-              DropdownButton<String>(
-                value: _locationFilter,
-                underline: const SizedBox(),
-                isDense: true,
-                items: const [
-                  DropdownMenuItem(value: 'all', child: Text('All Locations')),
-                  DropdownMenuItem(value: 'in_house', child: Text('In-House Only')),
-                  DropdownMenuItem(value: 'send_out', child: Text('Send-Out Only')),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, compact: compact, canEdit: canEdit),
+                const Divider(height: AppSpacing.xxl),
+                if (fallback != null) ...[
+                  _CatalogFallbackBanner(reason: fallback),
+                  const SizedBox(height: AppSpacing.lg),
                 ],
-                onChanged: (v) => setState(() => _locationFilter = v ?? 'all'),
-              ),
-              InkWell(
-                onTap: () => setState(() => _showInactive = !_showInactive),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: _showInactive,
-                        onChanged: (v) => setState(() => _showInactive = v ?? false),
-                        visualDensity: VisualDensity.compact,
-                        activeColor: const Color(0xFF0D9488),
-                      ),
-                      const Text('Show inactive', style: TextStyle(fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Main Catalog Listing
-          Obx(() {
-            // Source from patientCtrl.labCatalog or fallback to BuiltInLabCatalog.standard
-            final source = patientCtrl.labCatalog.isNotEmpty
-                ? patientCtrl.labCatalog
-                : BuiltInLabCatalog.standard;
-
-            final query = _searchCtrl.text.trim();
-            final filtered = source.where((t) => _matches(t, query)).toList()
-              ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-
-            if (filtered.isEmpty) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Column(
-                    children: [
-                      Icon(LucideIcons.flaskConical, size: 36, color: Colors.grey.shade400),
-                      const SizedBox(height: 8),
-                      Text(
-                        query.isEmpty ? 'No lab tests found.' : 'No tests matching "$query".',
-                        style: const TextStyle(color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            return ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 16),
-              itemBuilder: (context, idx) {
-                final test = filtered[idx];
-                return _buildTestCard(context, test, isDark, canEdit);
-              },
+                _toolbar(context, catalog, compact: compact),
+                const SizedBox(height: AppSpacing.lg),
+                if (loading)
+                  const AppLoadingState(message: 'Loading the laboratory catalog…')
+                else
+                  _list(context, catalog, canEdit: canEdit),
+              ],
             );
           }),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildTestCard(BuildContext context, LabTest test, bool isDark, bool canEdit) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+  Widget _header(BuildContext context, {required bool compact, required bool canEdit}) {
+    const title = 'Laboratory Test & Diagnostic Catalog';
+    const subtitle = 'The orderable tests, panels, and parameters available in-house or referred outside. '
+        'Displays normal ranges, units, and panic thresholds.';
+    final add = canEdit
+        ? FilledButton.icon(
+            icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+            label: const Text('Add Lab Test'),
+            onPressed: () => _showEditDialog(context, null),
+          )
+        : null;
+    // Beside the title when there is room; under it on a narrow view or at
+    // a large text size, so the title is not squeezed.
+    if (add == null || !compact) {
+      return AppSectionHeader(
+        title: title,
+        subtitle: subtitle,
+        icon: LucideIcons.flaskConical,
+        tintTitle: false,
+        trailing: add,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AppSectionHeader(
+          title: title,
+          subtitle: subtitle,
+          icon: LucideIcons.flaskConical,
+          tintTitle: false,
         ),
-      ),
-      padding: const EdgeInsets.all(16),
+        const SizedBox(height: AppSpacing.md),
+        add,
+      ],
+    );
+  }
+
+  Widget _toolbar(BuildContext context, List<LabTest> catalog, {required bool compact}) {
+    final categories = LabTestCategories.withExtras(catalog.map((t) => t.category));
+    // On a narrow view, or at a large text size, each filter takes the full
+    // width, so a long category name does not push it off the edge.
+    Widget filter(DropdownButton<String> button) =>
+        compact ? SizedBox(width: double.infinity, child: button) : button;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSearchField(
+          controller: _searchCtrl,
+          hintText: 'Search test, analyte (Hb, WBC…)',
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            filter(DropdownButton<String>(
+              key: const Key('lab-catalog-category-filter'),
+              value: _categoryFilter,
+              underline: const SizedBox(),
+              isDense: true,
+              isExpanded: compact,
+              items: [
+                const DropdownMenuItem(value: 'all', child: Text('All Categories')),
+                for (final c in categories) DropdownMenuItem(value: c.toLowerCase(), child: Text(c)),
+              ],
+              onChanged: (v) => setState(() => _categoryFilter = v ?? 'all'),
+            )),
+            filter(DropdownButton<String>(
+              value: _locationFilter,
+              underline: const SizedBox(),
+              isDense: true,
+              isExpanded: compact,
+              items: const [
+                DropdownMenuItem(value: 'all', child: Text('All Locations')),
+                DropdownMenuItem(value: 'in_house', child: Text('In-House Only')),
+                DropdownMenuItem(value: 'send_out', child: Text('Send-Out Only')),
+              ],
+              onChanged: (v) => setState(() => _locationFilter = v ?? 'all'),
+            )),
+            InkWell(
+              onTap: () => setState(() => _showInactive = !_showInactive),
+              borderRadius: AppRadius.buttonAll,
+              child: Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.sm),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _showInactive,
+                      onChanged: (v) => setState(() => _showInactive = v ?? false),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    Flexible(child: Text('Show inactive', style: context.text.bodySmall)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _list(BuildContext context, List<LabTest> catalog, {required bool canEdit}) {
+    final query = _searchCtrl.text.trim();
+    final filtered = catalog.where((t) => _matches(t, query)).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    if (filtered.isEmpty) {
+      return AppEmptyState(
+        icon: LucideIcons.flaskConical,
+        title: query.isEmpty ? 'No lab tests found.' : 'No tests matching "$query".',
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filtered.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.lg),
+      itemBuilder: (context, idx) => _buildTestCard(context, filtered[idx], canEdit),
+    );
+  }
+
+  Widget _buildTestCard(BuildContext context, LabTest test, bool canEdit) {
+    final colors = context.colors;
+    return AppInset(
+      padding: AppInsets.card,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header: Name, Code, Badges, Routing
           Row(
@@ -260,301 +263,83 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
             children: [
               Expanded(
                 child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xsPlus,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      test.name,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0D9488).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        test.code,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0D9488),
-                        ),
-                      ),
-                    ),
+                    Text(test.name, style: context.text.cardTitle),
+                    AppBadge(label: test.code, color: colors.accent),
                     // Location Badge
                     if (test.isSendOut)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD97706).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.5)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706)),
-                            const SizedBox(width: 4),
-                            Text(
-                              test.sendOutFacility != null && test.sendOutFacility!.isNotEmpty
-                                  ? 'Send-Out (${test.sendOutFacility})'
-                                  : 'Send-Out (External Lab)',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFFD97706),
-                              ),
-                            ),
-                          ],
-                        ),
+                      AppBadge(
+                        icon: LucideIcons.truck,
+                        label: test.sendOutFacility != null && test.sendOutFacility!.isNotEmpty
+                            ? 'Send-Out (${test.sendOutFacility})'
+                            : 'Send-Out (External Lab)',
+                        color: colors.warningStrong,
+                        outlined: true,
                       )
                     else
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.building, size: 12, color: Color(0xFF10B981)),
-                            SizedBox(width: 4),
-                            Text(
-                              'In-House',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF10B981),
-                              ),
-                            ),
-                          ],
-                        ),
+                      AppBadge(
+                        icon: LucideIcons.building,
+                        label: 'In-House',
+                        color: colors.success,
+                        outlined: true,
                       ),
                     // Status Badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: test.isActive
-                            ? Colors.green.withValues(alpha: 0.1)
-                            : Colors.grey.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        test.isActive ? 'Active' : 'Inactive',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: test.isActive ? Colors.green : Colors.grey,
-                        ),
-                      ),
-                    ),
+                    if (test.isActive)
+                      AppBadge(label: 'Active', color: colors.success)
+                    else
+                      AppBadge.neutral(context, 'Inactive'),
                   ],
                 ),
               ),
               if (canEdit)
                 IconButton(
-                  icon: const Icon(LucideIcons.edit, size: 16),
+                  icon: const Icon(LucideIcons.edit, size: AppDimensions.iconSm),
                   tooltip: 'Edit Test',
                   onPressed: () => _showEditDialog(context, test),
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
 
           // Metadata line: Category, Subcategory, Specimen, Turnaround
           Wrap(
-            spacing: 16,
-            runSpacing: 6,
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.xsPlus,
             children: [
-              _metadataItem(LucideIcons.folder, '${test.category}${test.subcategory != null ? " › ${test.subcategory}" : ""}'),
-              _metadataItem(LucideIcons.testTube, test.specimenType),
-              _metadataItem(LucideIcons.clock, 'Turnaround: ${test.turnaroundHours}h'),
+              _metadataItem(
+                context,
+                LucideIcons.folder,
+                '${test.category}${test.subcategory != null ? " › ${test.subcategory}" : ""}',
+              ),
+              _metadataItem(context, LucideIcons.testTube, test.specimenType),
+              _metadataItem(context, LucideIcons.clock, 'Turnaround: ${test.turnaroundHours}h'),
               if (test.instructions != null && test.instructions!.isNotEmpty)
-                _metadataItem(LucideIcons.info, test.instructions!),
+                _metadataItem(context, LucideIcons.info, test.instructions!),
             ],
           ),
 
-          // Components Table
           if (test.components.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Table(
-                  columnWidths: const {
-                    0: FlexColumnWidth(2.2), // Analyte Name
-                    1: FlexColumnWidth(1.2), // Unit
-                    2: FlexColumnWidth(2.5), // Normal Range
-                    3: FlexColumnWidth(2.0), // Panic Limits
-                  },
-                  defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                  children: [
-                    TableRow(
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF334155).withValues(alpha: 0.5)
-                            : const Color(0xFFF1F5F9),
-                      ),
-                      children: const [
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          child: Text(
-                            'Parameter / Analyte',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                          child: Text(
-                            'Unit',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                          child: Text(
-                            'Normal Range',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                          child: Text(
-                            'Critical Limits',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                    ...test.components.map((comp) {
-                      return TableRow(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: BorderSide(
-                              color: isDark
-                                  ? const Color(0xFF334155).withValues(alpha: 0.5)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                        ),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            child: Text.rich(
-                              TextSpan(
-                                text: comp.name,
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                                children: [
-                                  const TextSpan(text: ' '),
-                                  TextSpan(
-                                    text: '(${comp.code})',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.grey,
-                                      fontWeight: FontWeight.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            child: Text(
-                              comp.unit ?? '-',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  comp.displayRefRange,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                if (comp.refMaleLow != null || comp.refFemaleLow != null)
-                                  Text(
-                                    '♂ ${comp.refMaleLow ?? "-"}-${comp.refMaleHigh ?? "-"} | ♀ ${comp.refFemaleLow ?? "-"}-${comp.refFemaleHigh ?? "-"}',
-                                    style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                  ),
-                                if (comp.ranges.isNotEmpty)
-                                  Text(
-                                    '${comp.ranges.length} age band${comp.ranges.length == 1 ? '' : 's'}: '
-                                    '${comp.ranges.map((r) => '${r.label} ${r.displayRange}').join('; ')}',
-                                    style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            child: (comp.criticalLow != null || comp.criticalHigh != null)
-                                ? Wrap(
-                                    spacing: 4,
-                                    children: [
-                                      if (comp.criticalLow != null)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: Colors.red.withValues(alpha: 0.1),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '< ${comp.criticalLow} ${comp.unit ?? ""}',
-                                            style: const TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                      if (comp.criticalHigh != null)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: Colors.red.withValues(alpha: 0.1),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '> ${comp.criticalHigh} ${comp.unit ?? ""}',
-                                            style: const TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                    ],
-                                  )
-                                : const Text('-', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                          ),
-                        ],
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ),
+            const SizedBox(height: AppSpacing.md),
+            _ComponentsTable(test: test),
           ],
         ],
       ),
     );
   }
 
-  Widget _metadataItem(IconData icon, String label) {
+  Widget _metadataItem(BuildContext context, IconData icon, String label) {
+    final colors = context.colors;
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 13, color: Colors.grey),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        Icon(icon, size: AppDimensions.iconXs, color: colors.textMuted),
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text(label, style: context.text.bodySmall.copyWith(color: colors.textMuted)),
         ),
       ],
     );
@@ -562,7 +347,7 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
 
   Future<void> _showEditDialog(BuildContext context, LabTest? existing) async {
     final patientCtrl = Get.find<PatientController>();
-    final result = await showDialog<LabTest>(
+    final result = await showAppDialog<LabTest>(
       context: context,
       builder: (_) => LabTestEditDialog(
         existing: existing,
@@ -574,6 +359,313 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
     );
     if (result == null) return;
     await patientCtrl.saveLabTest(result);
+  }
+}
+
+/// Says the list below is the built-in one, because the site's catalogue
+/// could not be read, and why.
+class _CatalogFallbackBanner extends StatelessWidget {
+  const _CatalogFallbackBanner({required this.reason});
+
+  final String reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      key: const Key('lab-catalog-fallback-banner'),
+      padding: AppInsets.cardDense,
+      decoration: BoxDecoration(
+        color: AppColors.tint(colors.warning),
+        borderRadius: AppRadius.insetAll,
+        border: Border.all(color: AppColors.tintBorder(colors.warning)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(LucideIcons.triangleAlert, size: AppDimensions.iconMd, color: colors.warningStrong),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("This site's laboratory catalogue could not be read", style: context.text.cardTitle),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'The built-in test list is shown for reference only. It is not the '
+                  'list this laboratory runs, and it cannot be edited here.',
+                  style: context.text.body,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(reason, style: context.text.caption),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A test's parameters with their units, ranges and critical limits: a table
+/// where there is room for its four columns at the user's text size, and one
+/// block per parameter where there is not.
+class _ComponentsTable extends StatelessWidget {
+  const _ComponentsTable({required this.test});
+
+  final LabTest test;
+
+  static const _cellPadding = EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.sm);
+  static const _firstCellPadding = EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm);
+  static const _radius = BorderRadius.all(Radius.circular(AppRadius.md));
+
+  Widget _name(BuildContext context, LabTestComponent comp) => Text.rich(
+        TextSpan(
+          text: comp.name,
+          style: context.text.tableCell.copyWith(
+            fontWeight: FontWeight.w600,
+            color: context.colors.textPrimary,
+          ),
+          children: [
+            const TextSpan(text: ' '),
+            TextSpan(text: '(${comp.code})', style: context.text.clinicalMeta),
+          ],
+        ),
+      );
+
+  Widget _unit(BuildContext context, LabTestComponent comp) =>
+      Text(comp.unit ?? '-', style: context.text.tableCell);
+
+  Widget _range(BuildContext context, LabTestComponent comp) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(comp.displayRefRange, style: context.text.tableCell),
+          if (comp.refMaleLow != null || comp.refFemaleLow != null)
+            Text(
+              '♂ ${comp.refMaleLow ?? "-"}-${comp.refMaleHigh ?? "-"} | ♀ ${comp.refFemaleLow ?? "-"}-${comp.refFemaleHigh ?? "-"}',
+              style: context.text.clinicalMeta,
+            ),
+          if (comp.ranges.isNotEmpty)
+            Text(
+              '${comp.ranges.length} age band${comp.ranges.length == 1 ? '' : 's'}: '
+              '${comp.ranges.map((r) => '${r.label} ${r.displayRange}').join('; ')}',
+              style: context.text.clinicalMeta,
+            ),
+        ],
+      );
+
+  Widget _critical(BuildContext context, LabTestComponent comp) {
+    final colors = context.colors;
+    if (comp.criticalLow == null && comp.criticalHigh == null) {
+      return Text('-', style: context.text.tableCell.copyWith(color: colors.textFaint));
+    }
+    return Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: [
+        if (comp.criticalLow != null)
+          AppBadge(label: '< ${comp.criticalLow} ${comp.unit ?? ""}', color: colors.dangerStrong),
+        if (comp.criticalHigh != null)
+          AppBadge(label: '> ${comp.criticalHigh} ${comp.unit ?? ""}', color: colors.dangerStrong),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth / AppDimensions.textFactor(context) < AppBreakpoints.compact;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: _radius,
+            border: Border.all(color: colors.border),
+          ),
+          child: ClipRRect(
+            borderRadius: _radius,
+            child: stacked ? _blocks(context) : _table(context),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _blocks(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < test.components.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: colors.border),
+          Padding(
+            padding: AppInsets.cardDense,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _name(context, test.components[i]),
+                const SizedBox(height: AppSpacing.xs),
+                AppDetailRow.custom(label: 'Unit', valueWidget: _unit(context, test.components[i])),
+                const SizedBox(height: AppSpacing.xxs),
+                AppDetailRow.custom(label: 'Normal Range', valueWidget: _range(context, test.components[i])),
+                const SizedBox(height: AppSpacing.xxs),
+                AppDetailRow.custom(
+                  label: 'Critical Limits',
+                  valueWidget: _critical(context, test.components[i]),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _table(BuildContext context) {
+    final colors = context.colors;
+    Widget header(String text, {bool first = false}) => Padding(
+          padding: first ? _firstCellPadding : _cellPadding,
+          child: Text(text, style: context.text.tableHeader),
+        );
+    return Table(
+      columnWidths: const {
+        0: FlexColumnWidth(2.2), // Analyte Name
+        1: FlexColumnWidth(1.2), // Unit
+        2: FlexColumnWidth(2.5), // Normal Range
+        3: FlexColumnWidth(2.0), // Panic Limits
+      },
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: [
+        TableRow(
+          decoration: BoxDecoration(color: colors.fill),
+          children: [
+            header('Parameter / Analyte', first: true),
+            header('Unit'),
+            header('Normal Range'),
+            header('Critical Limits'),
+          ],
+        ),
+        for (final comp in test.components)
+          TableRow(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: colors.border)),
+            ),
+            children: [
+              Padding(padding: _firstCellPadding, child: _name(context, comp)),
+              Padding(padding: _cellPadding, child: _unit(context, comp)),
+              Padding(padding: _cellPadding, child: _range(context, comp)),
+              Padding(padding: _cellPadding, child: _critical(context, comp)),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// Two form fields side by side, or one above the other when the dialog is
+/// too narrow for both at the user's text size.
+class _FieldPair extends StatelessWidget {
+  const _FieldPair({
+    required this.first,
+    required this.second,
+    this.firstFlex = 1,
+    this.secondFlex = 1,
+  });
+
+  final Widget first;
+  final Widget second;
+  final int firstFlex;
+  final int secondFlex;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth / AppDimensions.textFactor(context) < _pairMinWidth) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, const SizedBox(height: AppSpacing.field), second],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: firstFlex, child: first),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(flex: secondFlex, child: second),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One entry of an editor's list (a parameter, an age band): its title, a
+/// line of detail that wraps and is never cut, and its buttons - beside it
+/// when there is room, under it when there is not.
+class _EntryRow extends StatelessWidget {
+  const _EntryRow({super.key, required this.title, required this.detail, required this.actions});
+
+  final String title;
+  final String detail;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, style: context.text.cardTitle),
+        const SizedBox(height: AppSpacing.xxs),
+        Text(detail, style: context.text.clinicalMeta),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth / AppDimensions.textFactor(context) < AppDimensions.dialogSmall) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                text,
+                Wrap(alignment: WrapAlignment.end, children: actions),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: text),
+              ...actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A sub-heading inside an editor, with an optional button at its end.
+class _EditorSectionLabel extends StatelessWidget {
+  const _EditorSectionLabel(this.text, {this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(text, style: context.text.label.copyWith(color: context.colors.textPrimary));
+    if (action == null) return label;
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      children: [label, action!],
+    );
   }
 }
 
@@ -630,7 +722,7 @@ class _LabTestEditDialogState extends State<LabTestEditDialog> {
   }
 
   Future<void> _editComponent(LabTestComponent? existing, int? index) async {
-    final result = await showDialog<LabTestComponent>(
+    final result = await showAppDialog<LabTestComponent>(
       context: context,
       builder: (_) => LabComponentEditDialog(
         existing: existing,
@@ -696,186 +788,149 @@ class _LabTestEditDialogState extends State<LabTestEditDialog> {
   InputDecoration _dec(String label, {String? hint}) => InputDecoration(
         labelText: label,
         hintText: hint,
-        border: const OutlineInputBorder(),
         isDense: true,
       );
 
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    const accent = Color(0xFF0D9488);
-    return AlertDialog(
-      title: Text(existing == null ? 'Add Laboratory Test' : 'Edit ${existing.name}'),
-      content: SizedBox(
-        width: 620,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const Key('lt-name'),
-                      controller: _name,
-                      decoration: _dec('Test / Panel Name *', hint: 'e.g. Complete Blood Count'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('lt-code'),
-                      controller: _code,
-                      decoration: _dec('Code *', hint: 'e.g. CBC'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('lt-category'),
-                      isExpanded: true,
-                      initialValue: _category,
-                      decoration: _dec('Category *'),
-                      items: [
-                        for (final c in widget.categories)
-                          DropdownMenuItem(value: c, child: Text(c)),
-                      ],
-                      onChanged: (v) => setState(() => _category = v ?? _category),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _subcategory,
-                      decoration: _dec('Subcategory', hint: 'CBC, Liver…'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _specimen,
-                      decoration: _dec('Specimen Type', hint: 'EDTA Blood, Serum…'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _turnaround,
-                      keyboardType: TextInputType.number,
-                      decoration: _dec('Turnaround (Hours)'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Processing Location & Routing',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              AppTabBar<LabProcessingType>(
-                selectedValue: _location,
-                items: const [
-                  AppTabItem(
-                    value: LabProcessingType.inHouse,
-                    label: 'In-House',
-                    icon: LucideIcons.building,
-                  ),
-                  AppTabItem(
-                    value: LabProcessingType.sendOut,
-                    label: 'Send-Out',
-                    icon: LucideIcons.truck,
-                  ),
-                  AppTabItem(
-                    value: LabProcessingType.pointOfCare,
-                    label: 'Point of Care',
-                    icon: LucideIcons.activity,
-                  ),
-                ],
-                onSelected: (val) => setState(() => _location = val),
-              ),
-              if (_location.isSendOut) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _facility,
-                  decoration: _dec(
-                    'Destination Facility / Reference Lab',
-                    hint: 'e.g. Regional Reference Hospital',
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              TextField(
-                controller: _instructions,
-                decoration: _dec('Clinical Instructions', hint: 'e.g. Fasting 8h, Keep on ice'),
-              ),
-              const SizedBox(height: 14),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Active (offered in ordering menus)'),
-                value: _isActive,
-                activeThumbColor: accent,
-                onChanged: (val) => setState(() => _isActive = val),
-              ),
-              const Divider(height: 24),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Parameters / Analytes',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: const Key('lt-add-parameter'),
-                    icon: const Icon(LucideIcons.plus, size: 14),
-                    label: const Text('Add parameter'),
-                    onPressed: () => _editComponent(null, null),
-                  ),
-                ],
-              ),
-              if (_components.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'No parameters yet. A test with none takes a single free-text '
-                    'result; add one per value the laboratory reports.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                )
-              else
-                for (var i = 0; i < _components.length; i++)
-                  _componentRow(i, _components[i]),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return AppDialog(
+      title: existing == null ? 'Add Laboratory Test' : 'Edit ${existing.name}',
+      icon: LucideIcons.flaskConical,
+      maxWidth: AppDimensions.dialogLarge,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        ElevatedButton(
+        FilledButton(
           key: const Key('lt-save'),
-          style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
           onPressed: _save,
           child: const Text('Save Test'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _FieldPair(
+            firstFlex: 2,
+            first: TextField(
+              key: const Key('lt-name'),
+              controller: _name,
+              decoration: _dec('Test / Panel Name *', hint: 'e.g. Complete Blood Count'),
+            ),
+            second: TextField(
+              key: const Key('lt-code'),
+              controller: _code,
+              decoration: _dec('Code *', hint: 'e.g. CBC'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _FieldPair(
+            first: DropdownButtonFormField<String>(
+              key: const Key('lt-category'),
+              isExpanded: true,
+              initialValue: _category,
+              decoration: _dec('Category *'),
+              items: [
+                for (final c in widget.categories) DropdownMenuItem(value: c, child: Text(c)),
+              ],
+              onChanged: (v) => setState(() => _category = v ?? _category),
+            ),
+            second: TextField(
+              controller: _subcategory,
+              decoration: _dec('Subcategory', hint: 'CBC, Liver…'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _FieldPair(
+            first: TextField(
+              controller: _specimen,
+              decoration: _dec('Specimen Type', hint: 'EDTA Blood, Serum…'),
+            ),
+            second: TextField(
+              controller: _turnaround,
+              keyboardType: TextInputType.number,
+              decoration: _dec('Turnaround (Hours)'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          const _EditorSectionLabel('Processing Location & Routing'),
+          const SizedBox(height: AppSpacing.xsPlus),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AppTabBar<LabProcessingType>(
+              selectedValue: _location,
+              items: const [
+                AppTabItem(
+                  value: LabProcessingType.inHouse,
+                  label: 'In-House',
+                  icon: LucideIcons.building,
+                ),
+                AppTabItem(
+                  value: LabProcessingType.sendOut,
+                  label: 'Send-Out',
+                  icon: LucideIcons.truck,
+                ),
+                AppTabItem(
+                  value: LabProcessingType.pointOfCare,
+                  label: 'Point of Care',
+                  icon: LucideIcons.activity,
+                ),
+              ],
+              onSelected: (val) => setState(() => _location = val),
+            ),
+          ),
+          if (_location.isSendOut) ...[
+            const SizedBox(height: AppSpacing.field),
+            TextField(
+              controller: _facility,
+              decoration: _dec(
+                'Destination Facility / Reference Lab',
+                hint: 'e.g. Regional Reference Hospital',
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.field),
+          TextField(
+            controller: _instructions,
+            decoration: _dec('Clinical Instructions', hint: 'e.g. Fasting 8h, Keep on ice'),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Active (offered in ordering menus)'),
+            value: _isActive,
+            onChanged: (val) => setState(() => _isActive = val),
+          ),
+          const Divider(height: AppSpacing.xl),
+          _EditorSectionLabel(
+            'Parameters / Analytes',
+            action: TextButton.icon(
+              key: const Key('lt-add-parameter'),
+              icon: const Icon(LucideIcons.plus, size: AppDimensions.iconXs),
+              label: const Text('Add parameter'),
+              onPressed: () => _editComponent(null, null),
+            ),
+          ),
+          if (_components.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Text(
+                'No parameters yet. A test with none takes a single free-text '
+                'result; add one per value the laboratory reports.',
+                style: context.text.helper,
+              ),
+            )
+          else
+            for (var i = 0; i < _components.length; i++) _componentRow(i, _components[i]),
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_error!, style: context.text.error),
+          ],
+        ],
+      ),
     );
   }
 
@@ -889,45 +944,36 @@ class _LabTestEditDialogState extends State<LabTestEditDialog> {
       if (c.criticalLow != null) '< ${c.criticalLow}',
       if (c.criticalHigh != null) '> ${c.criticalHigh}',
     ].join(', ');
-    return ListTile(
+    return _EntryRow(
       key: Key('lt-parameter-${c.code}'),
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Text('${c.name}  (${c.code})',
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      subtitle: Text(
-        [
-          if (c.unit != null && c.unit!.isNotEmpty) c.unit!,
-          range,
-          if (critical.isNotEmpty) 'critical $critical',
-        ].join(' · '),
-        style: const TextStyle(fontSize: 11),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: const Icon(LucideIcons.chevronUp, size: 16),
-            tooltip: 'Move up',
-            onPressed: i == 0 ? null : () => _move(i, -1),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.chevronDown, size: 16),
-            tooltip: 'Move down',
-            onPressed: i == _components.length - 1 ? null : () => _move(i, 1),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.edit, size: 16),
-            tooltip: 'Edit parameter',
-            onPressed: () => _editComponent(c, i),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.trash2, size: 16),
-            tooltip: 'Remove parameter',
-            onPressed: () => setState(() => _components.removeAt(i)),
-          ),
-        ],
-      ),
+      title: '${c.name}  (${c.code})',
+      detail: [
+        if (c.unit != null && c.unit!.isNotEmpty) c.unit!,
+        range,
+        if (critical.isNotEmpty) 'critical $critical',
+      ].join(' · '),
+      actions: [
+        IconButton(
+          icon: const Icon(LucideIcons.chevronUp, size: AppDimensions.iconSm),
+          tooltip: 'Move up',
+          onPressed: i == 0 ? null : () => _move(i, -1),
+        ),
+        IconButton(
+          icon: const Icon(LucideIcons.chevronDown, size: AppDimensions.iconSm),
+          tooltip: 'Move down',
+          onPressed: i == _components.length - 1 ? null : () => _move(i, 1),
+        ),
+        IconButton(
+          icon: const Icon(LucideIcons.edit, size: AppDimensions.iconSm),
+          tooltip: 'Edit parameter',
+          onPressed: () => _editComponent(c, i),
+        ),
+        IconButton(
+          icon: const Icon(LucideIcons.trash2, size: AppDimensions.iconSm),
+          tooltip: 'Remove parameter',
+          onPressed: () => setState(() => _components.removeAt(i)),
+        ),
+      ],
     );
   }
 }
@@ -998,7 +1044,7 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
   }
 
   Future<void> _editRange(LabReferenceRange? existing, int? index) async {
-    final result = await showDialog<LabReferenceRange>(
+    final result = await showAppDialog<LabReferenceRange>(
       context: context,
       builder: (_) => LabRangeEditDialog(existing: existing, unit: _unit.text.trim()),
     );
@@ -1111,236 +1157,184 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
   InputDecoration _dec(String label, {String? hint}) => InputDecoration(
         labelText: label,
         hintText: hint,
-        border: const OutlineInputBorder(),
         isDense: true,
       );
 
-  Widget _pair(TextEditingController low, TextEditingController high, String label) => Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: low,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: _dec('$label low'),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: high,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: _dec('$label high'),
-            ),
-          ),
-        ],
+  Widget _pair(TextEditingController low, TextEditingController high, String label) => _FieldPair(
+        first: TextField(
+          controller: low,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: _dec('$label low'),
+        ),
+        second: TextField(
+          controller: high,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: _dec('$label high'),
+        ),
       );
+
+  String _bandDetail(LabReferenceRange r) =>
+      '${LabReferenceRange.describeAgeDays(r.minAgeDays)} to '
+      '${r.maxAgeDays == null ? 'any age' : LabReferenceRange.describeAgeDays(r.maxAgeDays!)}'
+      ' · ${r.displayRange}'
+      '${r.criticalLow == null && r.criticalHigh == null ? '' : ' · critical ${[if (r.criticalLow != null) '< ${r.criticalLow}', if (r.criticalHigh != null) '> ${r.criticalHigh}'].join(', ')}'}';
 
   @override
   Widget build(BuildContext context) {
     final numeric = _resultType == LabResultTypes.numeric;
-    return AlertDialog(
-      title: Text(widget.existing == null ? 'Add Parameter' : 'Edit ${widget.existing!.name}'),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const Key('lc-name'),
-                      controller: _name,
-                      decoration: _dec('Parameter Name *', hint: 'e.g. Hemoglobin (Hb)'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('lc-code'),
-                      controller: _code,
-                      decoration: _dec('Code *', hint: 'e.g. hb'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: const Key('lc-result-type'),
-                      isExpanded: true,
-                      initialValue: _resultType,
-                      decoration: _dec('Entered as'),
-                      items: const [
-                        DropdownMenuItem(value: LabResultTypes.numeric, child: Text('Number')),
-                        DropdownMenuItem(value: LabResultTypes.text, child: Text('Free text')),
-                        DropdownMenuItem(value: LabResultTypes.select, child: Text('One of a list')),
-                      ],
-                      onChanged: (v) => setState(() => _resultType = v ?? _resultType),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _unit,
-                      decoration: _dec('Unit', hint: 'g/dL, mmol/L…'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (numeric) ...[
-                _pair(_low, _high, 'Normal'),
-                const SizedBox(height: 14),
-                _pair(_maleLow, _maleHigh, '♂ Male'),
-                const SizedBox(height: 14),
-                _pair(_femaleLow, _femaleHigh, '♀ Female'),
-                const SizedBox(height: 14),
-                _pair(_criticalLow, _criticalHigh, 'Critical'),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _decimals,
-                        keyboardType: TextInputType.number,
-                        decoration: _dec('Decimal places'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _refText,
-                        decoration: _dec('Range shown as', hint: 'overrides the numbers'),
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 24),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Age bands',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('lc-add-band'),
-                      icon: const Icon(LucideIcons.plus, size: 14),
-                      label: const Text('Add band'),
-                      onPressed: () => _editRange(null, null),
-                    ),
-                  ],
-                ),
-                if (_ranges.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4),
-                    child: Text(
-                      'The ranges above are adult ranges. A band gives a different '
-                      'range for an age (and, if needed, a sex); the most specific '
-                      'band that fits the patient is used.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  )
-                else
-                  for (var i = 0; i < _ranges.length; i++)
-                    ListTile(
-                      key: Key('lc-band-$i'),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '${_ranges[i].label}${_ranges[i].sex == null ? '' : ' · ${_ranges[i].sex}'}',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        '${LabReferenceRange.describeAgeDays(_ranges[i].minAgeDays)} to '
-                        '${_ranges[i].maxAgeDays == null ? 'any age' : LabReferenceRange.describeAgeDays(_ranges[i].maxAgeDays!)}'
-                        ' · ${_ranges[i].displayRange}'
-                        '${_ranges[i].criticalLow == null && _ranges[i].criticalHigh == null ? '' : ' · critical ${[if (_ranges[i].criticalLow != null) '< ${_ranges[i].criticalLow}', if (_ranges[i].criticalHigh != null) '> ${_ranges[i].criticalHigh}'].join(', ')}'}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(LucideIcons.edit, size: 16),
-                            tooltip: 'Edit band',
-                            onPressed: () => _editRange(_ranges[i], i),
-                          ),
-                          IconButton(
-                            icon: const Icon(LucideIcons.trash2, size: 16),
-                            tooltip: 'Remove band',
-                            onPressed: () => setState(() => _ranges.removeAt(i)),
-                          ),
-                        ],
-                      ),
-                    ),
-              ] else ...[
-                if (_resultType == LabResultTypes.select) ...[
-                  TextField(
-                    key: const Key('lc-options'),
-                    controller: _options,
-                    decoration: _dec('Options (comma separated)', hint: 'Negative, Positive'),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    key: const Key('lc-abnormal-options'),
-                    controller: _abnormal,
-                    decoration: _dec('Abnormal answers (comma separated)', hint: 'e.g. Reactive'),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    key: const Key('lc-critical-options'),
-                    controller: _critical,
-                    decoration: _dec(
-                      'Critical answers (comma separated)',
-                      hint: 'e.g. P. falciparum - raises the critical-result alert',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                TextField(
-                  controller: _refText,
-                  decoration: _dec('Expected result', hint: 'e.g. Negative'),
-                ),
-              ],
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Required to report the test'),
-                value: _required,
-                activeThumbColor: const Color(0xFF0D9488),
-                onChanged: (v) => setState(() => _required = v),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return AppDialog(
+      title: widget.existing == null ? 'Add Parameter' : 'Edit ${widget.existing!.name}',
+      icon: LucideIcons.testTube,
+      maxWidth: AppDimensions.dialogLarge,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        ElevatedButton(
+        FilledButton(
           key: const Key('lc-save'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0D9488),
-            foregroundColor: Colors.white,
-          ),
           onPressed: _save,
           child: const Text('Save Parameter'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _FieldPair(
+            firstFlex: 2,
+            first: TextField(
+              key: const Key('lc-name'),
+              controller: _name,
+              decoration: _dec('Parameter Name *', hint: 'e.g. Hemoglobin (Hb)'),
+            ),
+            second: TextField(
+              key: const Key('lc-code'),
+              controller: _code,
+              decoration: _dec('Code *', hint: 'e.g. hb'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _FieldPair(
+            first: DropdownButtonFormField<String>(
+              key: const Key('lc-result-type'),
+              isExpanded: true,
+              initialValue: _resultType,
+              decoration: _dec('Entered as'),
+              items: const [
+                DropdownMenuItem(value: LabResultTypes.numeric, child: Text('Number')),
+                DropdownMenuItem(value: LabResultTypes.text, child: Text('Free text')),
+                DropdownMenuItem(value: LabResultTypes.select, child: Text('One of a list')),
+              ],
+              onChanged: (v) => setState(() => _resultType = v ?? _resultType),
+            ),
+            second: TextField(
+              controller: _unit,
+              decoration: _dec('Unit', hint: 'g/dL, mmol/L…'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          if (numeric) ...[
+            _pair(_low, _high, 'Normal'),
+            const SizedBox(height: AppSpacing.field),
+            _pair(_maleLow, _maleHigh, '♂ Male'),
+            const SizedBox(height: AppSpacing.field),
+            _pair(_femaleLow, _femaleHigh, '♀ Female'),
+            const SizedBox(height: AppSpacing.field),
+            _pair(_criticalLow, _criticalHigh, 'Critical'),
+            const SizedBox(height: AppSpacing.field),
+            _FieldPair(
+              first: TextField(
+                controller: _decimals,
+                keyboardType: TextInputType.number,
+                decoration: _dec('Decimal places'),
+              ),
+              second: TextField(
+                controller: _refText,
+                decoration: _dec('Range shown as', hint: 'overrides the numbers'),
+              ),
+            ),
+            const Divider(height: AppSpacing.xl),
+            _EditorSectionLabel(
+              'Age bands',
+              action: TextButton.icon(
+                key: const Key('lc-add-band'),
+                icon: const Icon(LucideIcons.plus, size: AppDimensions.iconXs),
+                label: const Text('Add band'),
+                onPressed: () => _editRange(null, null),
+              ),
+            ),
+            if (_ranges.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Text(
+                  'The ranges above are adult ranges. A band gives a different '
+                  'range for an age (and, if needed, a sex); the most specific '
+                  'band that fits the patient is used.',
+                  style: context.text.helper,
+                ),
+              )
+            else
+              for (var i = 0; i < _ranges.length; i++)
+                _EntryRow(
+                  key: Key('lc-band-$i'),
+                  title: '${_ranges[i].label}${_ranges[i].sex == null ? '' : ' · ${_ranges[i].sex}'}',
+                  detail: _bandDetail(_ranges[i]),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(LucideIcons.edit, size: AppDimensions.iconSm),
+                      tooltip: 'Edit band',
+                      onPressed: () => _editRange(_ranges[i], i),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.trash2, size: AppDimensions.iconSm),
+                      tooltip: 'Remove band',
+                      onPressed: () => setState(() => _ranges.removeAt(i)),
+                    ),
+                  ],
+                ),
+          ] else ...[
+            if (_resultType == LabResultTypes.select) ...[
+              TextField(
+                key: const Key('lc-options'),
+                controller: _options,
+                decoration: _dec('Options (comma separated)', hint: 'Negative, Positive'),
+              ),
+              const SizedBox(height: AppSpacing.field),
+              TextField(
+                key: const Key('lc-abnormal-options'),
+                controller: _abnormal,
+                decoration: _dec('Abnormal answers (comma separated)', hint: 'e.g. Reactive'),
+              ),
+              const SizedBox(height: AppSpacing.field),
+              TextField(
+                key: const Key('lc-critical-options'),
+                controller: _critical,
+                decoration: _dec(
+                  'Critical answers (comma separated)',
+                  hint: 'e.g. P. falciparum - raises the critical-result alert',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.field),
+            ],
+            TextField(
+              controller: _refText,
+              decoration: _dec('Expected result', hint: 'e.g. Negative'),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Required to report the test'),
+            value: _required,
+            onChanged: (v) => setState(() => _required = v),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_error!, style: context.text.error),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1476,132 +1470,104 @@ class _LabRangeEditDialogState extends State<LabRangeEditDialog> {
         labelText: label,
         hintText: hint,
         suffixText: suffix,
-        border: const OutlineInputBorder(),
         isDense: true,
       );
 
-  Widget _age(String label, TextEditingController c, String unit, void Function(String) onUnit) => Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: c,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: _dec(label),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 110,
-            child: DropdownButtonFormField<String>(
-              initialValue: unit,
-              isExpanded: true,
-              decoration: _dec(''),
-              items: [for (final u in _units.keys) DropdownMenuItem(value: u, child: Text(u))],
-              onChanged: (v) => onUnit(v ?? unit),
-            ),
-          ),
-        ],
+  Widget _age(String label, TextEditingController c, String unit, void Function(String) onUnit) => _FieldPair(
+        firstFlex: 3,
+        secondFlex: 2,
+        first: TextField(
+          controller: c,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: _dec(label),
+        ),
+        second: DropdownButtonFormField<String>(
+          initialValue: unit,
+          isExpanded: true,
+          decoration: const InputDecoration(isDense: true),
+          items: [for (final u in _units.keys) DropdownMenuItem(value: u, child: Text(u))],
+          onChanged: (v) => onUnit(v ?? unit),
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final unit = widget.unit.isEmpty ? null : widget.unit;
-    return AlertDialog(
-      title: Text(widget.existing == null ? 'Add Age Band' : 'Edit ${widget.existing!.label}'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('lr-label'),
-                controller: _label,
-                decoration: _dec('Band name *', hint: 'e.g. Child (1–12 y)'),
-              ),
-              const SizedBox(height: 14),
-              _age('From age', _from, _fromUnit, (u) => setState(() => _fromUnit = u)),
-              const SizedBox(height: 14),
-              _age('To age (exclusive, blank for none)', _to, _toUnit, (u) => setState(() => _toUnit = u)),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String?>(
-                key: const Key('lr-sex'),
-                initialValue: _sex,
-                isExpanded: true,
-                decoration: _dec('Applies to'),
-                items: const [
-                  DropdownMenuItem(value: null, child: Text('Either sex')),
-                  DropdownMenuItem(value: 'male', child: Text('Male only')),
-                  DropdownMenuItem(value: 'female', child: Text('Female only')),
-                ],
-                onChanged: (v) => setState(() => _sex = v),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('lr-low'),
-                      controller: _low,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: _dec('Normal low', suffix: unit),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('lr-high'),
-                      controller: _high,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: _dec('Normal high', suffix: unit),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _criticalLow,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: _dec('Critical low', hint: "parameter's if blank"),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _criticalHigh,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: _dec('Critical high', hint: "parameter's if blank"),
-                    ),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return AppDialog(
+      title: widget.existing == null ? 'Add Age Band' : 'Edit ${widget.existing!.label}',
+      icon: LucideIcons.calendarRange,
+      maxWidth: AppDimensions.dialogMedium,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        ElevatedButton(
+        FilledButton(
           key: const Key('lr-save'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0D9488),
-            foregroundColor: Colors.white,
-          ),
           onPressed: _save,
           child: const Text('Save Band'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('lr-label'),
+            controller: _label,
+            decoration: _dec('Band name *', hint: 'e.g. Child (1–12 y)'),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _age('From age', _from, _fromUnit, (u) => setState(() => _fromUnit = u)),
+          const SizedBox(height: AppSpacing.field),
+          _age('To age (exclusive, blank for none)', _to, _toUnit, (u) => setState(() => _toUnit = u)),
+          const SizedBox(height: AppSpacing.field),
+          DropdownButtonFormField<String?>(
+            key: const Key('lr-sex'),
+            initialValue: _sex,
+            isExpanded: true,
+            decoration: _dec('Applies to'),
+            items: const [
+              DropdownMenuItem(value: null, child: Text('Either sex')),
+              DropdownMenuItem(value: 'male', child: Text('Male only')),
+              DropdownMenuItem(value: 'female', child: Text('Female only')),
+            ],
+            onChanged: (v) => setState(() => _sex = v),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _FieldPair(
+            first: TextField(
+              key: const Key('lr-low'),
+              controller: _low,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('Normal low', suffix: unit),
+            ),
+            second: TextField(
+              key: const Key('lr-high'),
+              controller: _high,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('Normal high', suffix: unit),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.field),
+          _FieldPair(
+            first: TextField(
+              controller: _criticalLow,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('Critical low', hint: "parameter's if blank"),
+            ),
+            second: TextField(
+              controller: _criticalHigh,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('Critical high', hint: "parameter's if blank"),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_error!, style: context.text.error),
+          ],
+        ],
+      ),
     );
   }
 }

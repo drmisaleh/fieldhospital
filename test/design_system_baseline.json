@@ -113,10 +113,6 @@
     "fontSizes": 69,
     "radii": 50
   },
-  "lib/ui/features/dashboard/views/lab_portal_view.dart": {
-    "fontSizes": 3,
-    "radii": 2
-  },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
     "colours": 18,
     "fontSizes": 9,
@@ -187,48 +183,6 @@
     "fontSizes": 9,
     "radii": 1
   },
-  "lib/ui/features/dashboard/widgets/lab_batch_entry.dart": {
-    "colours": 14,
-    "fontSizes": 8,
-    "radii": 2
-  },
-  "lib/ui/features/dashboard/widgets/lab_bench_sheet_dialog.dart": {
-    "colours": 8,
-    "fontSizes": 6,
-    "radii": 2
-  },
-  "lib/ui/features/dashboard/widgets/lab_catalog_panel.dart": {
-    "colours": 44,
-    "fontSizes": 34,
-    "radii": 12
-  },
-  "lib/ui/features/dashboard/widgets/lab_completed_list.dart": {
-    "fontSizes": 2,
-    "radii": 1
-  },
-  "lib/ui/features/dashboard/widgets/lab_critical_callback_dialog.dart": {
-    "colours": 12,
-    "fontSizes": 10,
-    "radii": 4
-  },
-  "lib/ui/features/dashboard/widgets/lab_quick_result_dialog.dart": {
-    "colours": 15,
-    "fontSizes": 11,
-    "radii": 6
-  },
-  "lib/ui/features/dashboard/widgets/lab_reject_specimen_dialog.dart": {
-    "colours": 11,
-    "fontSizes": 8,
-    "radii": 4
-  },
-  "lib/ui/features/dashboard/widgets/lab_request_card.dart": {
-    "colours": 1,
-    "fontSizes": 24,
-    "radii": 7
-  },
-  "lib/ui/features/dashboard/widgets/lab_requests_toolbar.dart": {
-    "fontSizes": 4
-  },
   "lib/ui/features/dashboard/widgets/master_data_audit_dialog.dart": {
     "colours": 12,
     "fontSizes": 8,
@@ -268,9 +222,7 @@
     "radii": 4
   },
   "lib/ui/features/lab/views/lab_form_view.dart": {
-    "colours": 91,
-    "fontSizes": 56,
-    "radii": 23
+    "colours": 1
   },
   "lib/ui/features/mci/views/mci_portal_view.dart": {
     "colours": 100,
@@ -703,35 +655,6 @@
     "colours": 36,
     "fontSizes": 13,
     "radii": 9
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_discharges_view.dart": {
-    "colours": 16,
-    "fontSizes": 7,
-    "radii": 5
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_portal_view.dart": {
-    "colours": 33,
-    "fontSizes": 9,
-    "radii": 9
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_prescriptions_view.dart": {
-    "colours": 14,
-    "fontSizes": 5,
-    "radii": 4
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_reports_view.dart": {
-    "colours": 4,
-    "fontSizes": 7
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_requisitions_view.dart": {
-    "colours": 22,
-    "fontSizes": 8,
-    "radii": 5
-  },
-  "lib/ui/features/pharmacy/views/pharmacy_stock_view.dart": {
-    "colours": 27,
-    "fontSizes": 11,
-    "radii": 6
   },
   "lib/ui/features/radiology/views/radiology_form_view.dart": {
     "colours": 10,

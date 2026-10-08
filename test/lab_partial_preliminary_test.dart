@@ -558,7 +558,7 @@ void main() {
       expect((await current(id)).isRunning, isTrue);
       expect(find.byKey(Key('lab-start-run-$id')), findsNothing);
       expect(find.textContaining('Run started'), findsOneWidget);
-      final badge = tester.widget<Text>(find.byKey(Key('lab-progress-$id')));
+      final badge = tester.widget<Text>(find.descendant(of: find.byKey(Key('lab-progress-$id')), matching: find.byType(Text)));
       expect(badge.data, startsWith('Running'));
     });
   });

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -111,8 +113,6 @@ class LabFormView extends StatefulWidget {
 }
 
 class _LabFormViewState extends State<LabFormView> {
-  static const _accent = Color(0xFF0D9488);
-
   late final Patient patient;
   late final ClinicalService encounter;
   /// The order as the form last saw it. Not final: a draft save keeps the
@@ -151,6 +151,74 @@ class _LabFormViewState extends State<LabFormView> {
   String? _pendingRequestId;
   bool _lookupTimedOut = false;
   Timer? _lookupTimer;
+
+  /// Watch the lists a pending request is looked up in, and open the form
+  /// once it is found. Workers, not the build: a builder only reads.
+  List<Worker> _lookupWorkers = const [];
+
+  /// Fills the specimen from the selected tests until it is edited by hand.
+  late final Worker _specimenWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    _specimenWorker = ever<List<String>>(selectedTests, (_) => _suggestSpecimen());
+  }
+
+  /// The specimen follows the tests until it is edited by hand.
+  void _suggestSpecimen() {
+    if (!mounted || !isInitialized || !isRequestingMode || _specimenEdited) return;
+    final suggested = labSpecimenFor(selectedTests, _catalog);
+    if (suggested != null && specimenSourceCtrl.text != suggested) {
+      specimenSourceCtrl.text = suggested;
+    }
+  }
+
+  /// Opens the form on the pending request once the lists hold it.
+  void _resolvePendingRequest() {
+    final id = _pendingRequestId;
+    if (id == null || isInitialized || !mounted) return;
+    final found = _lookup(id);
+    if (found == null) return;
+    _disposeLookupWorkers();
+    void open() {
+      if (!mounted || isInitialized) return;
+      setState(() => _initialise(
+            patient: found.patient,
+            encounter: found.encounter,
+            request: found.request,
+            requesting: false,
+          ));
+    }
+
+    // A list may change while a frame is being built; open after it.
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => open());
+    } else {
+      open();
+    }
+  }
+
+  void _watchPendingRequest() {
+    if (!Get.isRegistered<DashboardController>() || !Get.isRegistered<PatientController>()) {
+      return;
+    }
+    final dashCtrl = Get.find<DashboardController>();
+    final patientCtrl = Get.find<PatientController>();
+    void changed(_) => _resolvePendingRequest();
+    _lookupWorkers = [
+      ever(dashCtrl.allLabRequests, changed),
+      ever(dashCtrl.allEncounters, changed),
+      ever(patientCtrl.patients, changed),
+    ];
+  }
+
+  void _disposeLookupWorkers() {
+    for (final w in _lookupWorkers) {
+      w.dispose();
+    }
+    _lookupWorkers = const [];
+  }
 
   /// The registered database, or the provider's when nothing is registered.
   DatabaseService get _db =>
@@ -378,9 +446,10 @@ class _LabFormViewState extends State<LabFormView> {
         );
         return;
       }
-      // Wait for the lists rather than open a form for nobody. The build
-      // watches them; the timer says when to stop hoping.
+      // Wait for the lists rather than open a form for nobody. Workers
+      // watch them; the timer says when to stop hoping.
       _pendingRequestId = requestId;
+      _watchPendingRequest();
       _lookupTimer = Timer(const Duration(seconds: 8), () {
         if (mounted && !isInitialized) setState(() => _lookupTimedOut = true);
       });
@@ -457,7 +526,9 @@ class _LabFormViewState extends State<LabFormView> {
 
     _pendingRequestId = null;
     _lookupTimer?.cancel();
+    _disposeLookupWorkers();
     isInitialized = true;
+    _suggestSpecimen();
     _loadCatalog();
     if (existingRequest != null) {
       _loadExistingResults(existingRequest!.id);
@@ -471,53 +542,24 @@ class _LabFormViewState extends State<LabFormView> {
     final id = _pendingRequestId!;
     return Scaffold(
       appBar: AppBar(title: const Text('Lab Result'), centerTitle: false),
-      body: Obx(() {
-        final found = _lookup(id);
-        if (found != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || isInitialized) return;
-            setState(() => _initialise(
-                  patient: found.patient,
-                  encounter: found.encounter,
-                  request: found.request,
-                  requesting: false,
-                ));
-          });
-        }
-        if (_lookupTimedOut) {
-          return Center(
-            key: const Key('lab-request-not-found'),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(LucideIcons.searchX, size: 40, color: Colors.grey),
-                const SizedBox(height: 12),
-                const Text('This laboratory request could not be found.',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text('Request $id', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
+      body: _lookupTimedOut
+          ? SingleChildScrollView(
+              child: AppEmptyState(
+                key: const Key('lab-request-not-found'),
+                icon: LucideIcons.searchX,
+                title: 'This laboratory request could not be found.',
+                message: 'Request $id',
+                action: OutlinedButton.icon(
                   onPressed: () => context.go(Routes.LAB_PORTAL),
-                  icon: const Icon(LucideIcons.arrowLeft, size: 14),
+                  icon: const Icon(LucideIcons.arrowLeft, size: AppDimensions.iconXs),
                   label: const Text('Back to the laboratory portal'),
                 ),
-              ],
+              ),
+            )
+          : const AppLoadingState(
+              key: Key('lab-request-loading'),
+              message: 'Opening the request…',
             ),
-          );
-        }
-        return const Center(
-          key: Key('lab-request-loading'),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2)),
-              SizedBox(height: 12),
-              Text('Opening the request…', style: TextStyle(color: Colors.grey)),
-            ],
-          ),
-        );
-      }),
     );
   }
 
@@ -531,6 +573,7 @@ class _LabFormViewState extends State<LabFormView> {
           _isLoadingCatalog = false;
           _loadLegacySummaries();
         });
+        _suggestSpecimen();
         if (fallbackReason != null) {
           AppToast.warning(
             'Built-in test list',
@@ -587,6 +630,8 @@ class _LabFormViewState extends State<LabFormView> {
   @override
   void dispose() {
     _lookupTimer?.cancel();
+    _disposeLookupWorkers();
+    _specimenWorker.dispose();
     pickerQueryCtrl.dispose();
     customTestCtrl.dispose();
     clinicalNotesCtrl.dispose();
@@ -599,24 +644,27 @@ class _LabFormViewState extends State<LabFormView> {
     super.dispose();
   }
 
+  /// The colour of the tube [specimen] is drawn into: a meaning hue, the
+  /// cap the person drawing reaches for.
   Color _specimenColor(String? specimen) {
     final s = (specimen ?? '').toLowerCase();
     if (s.contains('edta') || s.contains('whole blood') || s.contains('lavender') || s.contains('purple')) {
-      return const Color(0xFF8B5CF6);
+      return AppPalette.violet500;
     }
     if (s.contains('citrate') || s.contains('coag') || s.contains('blue')) {
-      return const Color(0xFF0284C7);
+      return AppPalette.sky600;
     }
     if (s.contains('serum') || s.contains('sst') || s.contains('gold') || s.contains('clot') || s.contains('red')) {
-      return const Color(0xFFD97706);
+      return AppPalette.amber600;
     }
     if (s.contains('heparin') || s.contains('green')) {
-      return const Color(0xFF10B981);
+      return AppPalette.emerald500;
     }
     if (s.contains('urine') || s.contains('stool') || s.contains('fluid')) {
+      // Yellow-500: a urine or stool pot's lid. No palette shade is this hue.
       return const Color(0xFFEAB308);
     }
-    return _accent;
+    return context.colors.accent;
   }
 
   String _elapsedTat(DateTime timestamp) {
@@ -1001,95 +1049,44 @@ class _LabFormViewState extends State<LabFormView> {
   @override
   Widget build(BuildContext context) {
     if (!isInitialized) return _buildLookup();
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final width = MediaQuery.sizeOf(context).width;
+    // Large text makes the bar as good as narrower: two labelled buttons no
+    // longer fit beside the title on a phone.
+    final narrow = width / AppDimensions.textFactor(context) < AppBreakpoints.compact;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(isRequestingMode ? 'Request Laboratory Tests' : 'Lab Result'),
         centerTitle: false,
+        toolbarHeight: AppDimensions.forText(context, kToolbarHeight),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16.0),
-            child: isRequestingMode
-                ? ElevatedButton.icon(
-                    key: const Key('lab-form-submit'),
-                    onPressed: _isSaving ? null : _submitForm,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(LucideIcons.check, size: 16),
-                    label: const Text('Submit Order'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const Key('lab-form-draft-save'),
-                        onPressed: _isSaving || _isRejectedRequest ? null : _saveDraft,
-                        icon: const Icon(LucideIcons.fileClock, size: 15),
-                        label: const Text('Save Draft'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF6366F1),
-                          side: const BorderSide(color: Color(0xFF818CF8)),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        key: const Key('lab-form-submit'),
-                        onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
-                        icon: _isSaving
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: 16),
-                        label: Text(_willComplete ? 'Save Results' : 'Save partial results'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _willComplete ? const Color(0xFF059669) : _accent,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
+          // A narrow order form submits from the bottom bar instead.
+          if (!isRequestingMode || !narrow)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.lg),
+              child: _buildAppBarActions(narrow: narrow),
+            ),
         ],
       ),
-      bottomNavigationBar: isRequestingMode || !isInitialized ? null : _buildBottomActionBar(isDark),
+      bottomNavigationBar: isRequestingMode
+          ? (narrow ? _buildBottomBar(SizedBox(width: double.infinity, child: _submitOrderButton())) : null)
+          : _buildBottomActionBar(),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: AppInsets.pageFor(width),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 850),
+              constraints: const BoxConstraints(maxWidth: AppDimensions.formMaxWidth),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildPatientHeader(),
-                  const SizedBox(height: 24),
-                  if (isRequestingMode) _buildRequestCard(isDark) else _buildResultsCard(isDark),
-                  const SizedBox(height: 20),
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(
-                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
+                  const SizedBox(height: AppSpacing.section),
+                  if (isRequestingMode) _buildRequestCard() else _buildResultsCard(),
+                  const SizedBox(height: AppSpacing.lgPlus),
+                  SizedBox(
+                    width: double.infinity,
+                    child: AppCard(
                       child: AttachmentSection(
                         attachments: attachments,
                         title: 'Lab PDF Reports & Scanned Documents',
@@ -1101,7 +1098,7 @@ class _LabFormViewState extends State<LabFormView> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: AppSpacing.xxl),
                 ],
               ),
             ),
@@ -1111,98 +1108,165 @@ class _LabFormViewState extends State<LabFormView> {
     );
   }
 
-  Widget _buildBottomActionBar(bool isDark) {
+  /// Whether a save can be started now: not while one runs, and never on a
+  /// refused specimen or a withdrawn request.
+  bool get _saveLocked => _isSaving || _isRejectedRequest;
+
+  /// The hue of the button that saves the results: success when the save
+  /// completes the order, the accent otherwise.
+  Color get _saveHue => _willComplete ? context.colors.successStrong : context.colors.accent;
+
+  Widget _savingIndicator() => SizedBox(
+        width: AppDimensions.iconSm,
+        height: AppDimensions.iconSm,
+        child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.onAccent),
+      );
+
+  ButtonStyle _draftButtonStyle() => OutlinedButton.styleFrom(
+        foregroundColor: context.colors.info,
+        side: BorderSide(color: context.colors.info),
+        padding: AppInsets.buttonDense,
+      );
+
+  ButtonStyle _saveButtonStyle(Color hue) => ElevatedButton.styleFrom(
+        backgroundColor: hue,
+        foregroundColor: context.colors.onAccent,
+        padding: AppInsets.button,
+      );
+
+  Widget _submitOrderButton() => ElevatedButton.icon(
+        key: const Key('lab-form-submit'),
+        onPressed: _isSaving ? null : _submitForm,
+        icon: _isSaving ? _savingIndicator() : const Icon(LucideIcons.check, size: AppDimensions.iconSm),
+        label: const Text('Submit Order'),
+        style: _saveButtonStyle(context.colors.accent),
+      );
+
+  /// The app bar's actions. Ordering: the one Submit button (in the bottom
+  /// bar when the bar is narrow). Results: Save Draft beside Save; on a
+  /// narrow bar (a phone, or large text) the two collapse into a menu, as
+  /// the bottom bar carries them in full.
+  Widget _buildAppBarActions({required bool narrow}) {
+    if (isRequestingMode) return _submitOrderButton();
+    final saveLabel = _willComplete ? 'Save Results' : 'Save partial results';
+    if (narrow) {
+      return PopupMenuButton<VoidCallback>(
+        key: const Key('lab-form-actions-menu'),
+        tooltip: 'Save',
+        enabled: !_saveLocked,
+        icon: const Icon(LucideIcons.ellipsisVertical),
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          PopupMenuItem(value: _saveDraft, child: const Text('Save Draft')),
+          PopupMenuItem(value: _submitForm, child: Text(saveLabel)),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('lab-form-draft-save'),
+          onPressed: _saveLocked ? null : _saveDraft,
+          icon: const Icon(LucideIcons.fileClock, size: AppDimensions.iconSm),
+          label: const Text('Save Draft'),
+          style: _draftButtonStyle(),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        ElevatedButton.icon(
+          key: const Key('lab-form-submit'),
+          onPressed: _saveLocked ? null : _submitForm,
+          icon: _isSaving
+              ? _savingIndicator()
+              : Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: AppDimensions.iconSm),
+          label: Text(saveLabel),
+          style: _saveButtonStyle(_saveHue),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomActionBar() {
+    final colors = context.colors;
     final tests = existingRequest!.tests;
     final resulted = tests.where(_isResulted).length;
     final total = tests.length;
     final hasCrit = _hasCriticalValue;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        border: Border(
-          top: BorderSide(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-            width: 1,
-          ),
+    final status = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Icon(
+          hasCrit ? LucideIcons.alertTriangle : LucideIcons.activity,
+          size: AppDimensions.iconSm,
+          color: hasCrit ? colors.dangerStrong : colors.accent,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
-            offset: const Offset(0, -2),
-            blurRadius: 6,
-          ),
-        ],
+        Text(
+          '$resulted of $total tests resulted',
+          style: context.text.label.copyWith(color: colors.textSecondary),
+        ),
+        if (hasCrit) AppBadge(label: 'Critical alert', color: colors.dangerStrong, uppercase: true),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: AppSpacing.smPlus,
+      runSpacing: AppSpacing.sm,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('lab-form-bottom-draft-save'),
+          onPressed: _saveLocked ? null : _saveDraft,
+          icon: const Icon(LucideIcons.fileClock, size: AppDimensions.iconSm),
+          label: const Text('Save Draft'),
+          style: _draftButtonStyle(),
+        ),
+        ElevatedButton.icon(
+          key: const Key('lab-form-bottom-final-save'),
+          onPressed: _saveLocked ? null : _submitForm,
+          icon: Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: AppDimensions.iconSm),
+          label: Text(_willComplete ? 'Finalize Order' : 'Save Partial'),
+          style: _saveButtonStyle(_saveHue),
+        ),
+      ],
+    );
+
+    return _buildBottomBar(
+      SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          children: [status, actions],
+        ),
+      ),
+    );
+  }
+
+  /// The bar along the bottom of the form, on the card surface.
+  Widget _buildBottomBar(Widget child) {
+    final colors = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border(top: BorderSide(color: colors.border)),
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Icon(
-                    hasCrit ? LucideIcons.alertTriangle : LucideIcons.activity,
-                    size: 16,
-                    color: hasCrit ? const Color(0xFFDC2626) : _accent,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '$resulted of $total tests resulted',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white70 : const Color(0xFF475569),
-                    ),
-                  ),
-                  if (hasCrit) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDC2626).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text(
-                        'CRITICAL ALERT',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            OutlinedButton.icon(
-              key: const Key('lab-form-bottom-draft-save'),
-              onPressed: _isSaving || _isRejectedRequest ? null : _saveDraft,
-              icon: const Icon(LucideIcons.fileClock, size: 15),
-              label: const Text('Save Draft'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF6366F1),
-                side: const BorderSide(color: Color(0xFF818CF8)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
-            const SizedBox(width: 10),
-            ElevatedButton.icon(
-              key: const Key('lab-form-bottom-final-save'),
-              onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
-              icon: Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: 16),
-              label: Text(_willComplete ? 'Finalize Order' : 'Save Partial'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _willComplete ? const Color(0xFF059669) : _accent,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              ),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lgPlus, vertical: AppSpacing.md),
+          child: child,
         ),
       ),
     );
   }
 
   Widget _buildPatientHeader() {
+    final colors = context.colors;
+    final meta = context.text.bodySmall.copyWith(color: colors.textMuted);
     final ageLabel = patient.id == 'unknown'
         ? null
         : (_ageDays < 365 ? '${(_ageDays / 30).floor()} m' : '${(_ageDays / 365).floor()} y');
@@ -1210,209 +1274,145 @@ class _LabFormViewState extends State<LabFormView> {
     final specimenType = req?.specimenSource ?? (isRequestingMode ? null : labSpecimenFor(req?.tests ?? [], _catalog));
     final tubeColor = _specimenColor(specimenType);
 
-    return Container(
+    final Widget? statusBadge = req == null
+        ? null
+        : req.isRejected
+            ? AppBadge(label: 'Rejected', color: colors.dangerStrong, uppercase: true)
+            : AppBadge(
+                label: req.isCompleted ? 'Completed' : 'Pending',
+                color: req.isCompleted ? colors.successStrong : colors.warningStrong,
+                uppercase: true,
+              );
+
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: _accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _accent.withValues(alpha: 0.22)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: _accent,
-                foregroundColor: Colors.white,
-                radius: 22,
-                child: Icon(isRequestingMode ? LucideIcons.clipboardPlus : LucideIcons.flaskConical, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          patient.name,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                        ),
-                        if (ageLabel != null)
-                          Text(
-                            '$ageLabel · ${patient.gender.name}',
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                        if (patient.bloodGroup != null && patient.bloodGroup!.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(LucideIcons.droplet, size: 11, color: Color(0xFFEF4444)),
-                                const SizedBox(width: 3),
-                                Text(
-                                  'Reported group: ${patient.bloodGroup} · not confirmed',
-                                  style: const TextStyle(
-                                    color: Color(0xFFEF4444),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      children: [
-                        // The specimen's number and a second identifier, to
-                        // match the tube to the patient before a value goes in.
-                        if (req?.accessionNumber != null)
-                          Text(
-                            req!.accessionNumber!,
-                            key: const Key('lab-form-accession'),
-                            style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        Text(
-                          'ICRC ID: ${encounter.icrcId ?? "N/A"}',
-                          style: const TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                        Text(
-                          labPatientIdentifier(patient),
-                          key: const Key('lab-form-identifier'),
-                          style: context.text.bodySmall,
-                        ),
-                        Text(
-                          '•  ${encounter.type.name.toUpperCase()}',
-                          style: const TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                        if (req?.requestedBy != null)
-                          Text(
-                            '•  Dr. ${req!.requestedBy}',
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (req != null) ...[
-                if (req.isRejected)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDC2626),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'REJECTED',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: req.isCompleted ? const Color(0xFF10B981) : Colors.orange,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      req.isCompleted ? 'COMPLETED' : 'PENDING',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                  ),
-              ],
-            ],
-          ),
-          if (req != null && !isRequestingMode) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
+      child: AppCard(
+        borderColor: AppColors.tintBorder(colors.accent),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (specimenType != null && specimenType.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: tubeColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: tubeColor.withValues(alpha: 0.35)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: tubeColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Specimen: $specimenType',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tubeColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                AppIconTile(
+                  icon: isRequestingMode ? LucideIcons.clipboardPlus : LucideIcons.flaskConical,
+                  size: AppIconTileSize.large,
+                  circle: true,
+                ),
+                const SizedBox(width: AppSpacing.mdPlus),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(LucideIcons.clock, size: 12, color: Colors.grey),
-                      const SizedBox(width: 4),
-                      Text(
-                        _elapsedTat(req.timestamp),
-                        style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(patient.name, style: context.text.sectionTitle),
+                          if (ageLabel != null) Text('$ageLabel · ${patient.gender.name}', style: meta),
+                          if (patient.bloodGroup != null && patient.bloodGroup!.isNotEmpty)
+                            AppBadge(
+                              label: 'Reported group: ${patient.bloodGroup} · not confirmed',
+                              color: colors.danger,
+                              icon: LucideIcons.droplet,
+                              outlined: true,
+                            ),
+                          ?statusBadge,
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xxs),
+                      Wrap(
+                        spacing: AppSpacing.md,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          // The specimen's number and a second identifier, to
+                          // match the tube to the patient before a value goes in.
+                          if (req?.accessionNumber != null)
+                            Text(
+                              req!.accessionNumber!,
+                              key: const Key('lab-form-accession'),
+                              style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          Text('ICRC ID: ${encounter.icrcId ?? "N/A"}', style: meta),
+                          Text(
+                            labPatientIdentifier(patient),
+                            key: const Key('lab-form-identifier'),
+                            style: context.text.bodySmall,
+                          ),
+                          Text('•  ${encounter.type.name.toUpperCase()}', style: meta),
+                          if (req?.requestedBy != null) Text('•  Dr. ${req!.requestedBy}', style: meta),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                if (req.priority != ActionPriority.routine)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: req.priority.color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: req.priority.color.withValues(alpha: 0.4)),
-                    ),
-                    child: Text(
-                      req.priority.displayName.toUpperCase(),
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: req.priority.color),
-                    ),
-                  ),
-                Text(
-                  'Order #${req.id.replaceAll('lab_', '')}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
-                ),
               ],
             ),
+            if (req != null && !isRequestingMode) ...[
+              const SizedBox(height: AppSpacing.md),
+              const Divider(height: 1),
+              const SizedBox(height: AppSpacing.smPlus),
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.xsPlus,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (specimenType != null && specimenType.isNotEmpty)
+                    AppBadge(
+                      label: 'Specimen: $specimenType',
+                      color: tubeColor,
+                      icon: LucideIcons.testTube,
+                      outlined: true,
+                    ),
+                  AppBadge.neutral(context, _elapsedTat(req.timestamp), icon: LucideIcons.clock),
+                  if (req.priority != ActionPriority.routine)
+                    AppBadge(
+                      label: req.priority.displayName,
+                      color: req.priority.color,
+                      uppercase: true,
+                      outlined: true,
+                    ),
+                  Text('Order #${req.id.replaceAll('lab_', '')}', style: context.text.caption),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
+      ),
+    );
+  }
+
+  /// A tinted note under the results card's header: a draft, what a save
+  /// will do, a refused specimen, the clinician's note, a critical value.
+  Widget _banner({
+    required Key key,
+    required Color hue,
+    IconData? icon,
+    double iconSize = AppDimensions.iconSm,
+    required Widget child,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: SizedBox(
+        width: double.infinity,
+        child: AppCard(
+          key: key,
+          color: AppColors.tint(hue),
+          borderColor: AppColors.tintBorder(hue),
+          radius: AppRadius.inset,
+          padding: AppInsets.cardDense,
+          child: icon == null
+              ? child
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(icon, size: iconSize, color: hue),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(child: child),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -1421,113 +1421,90 @@ class _LabFormViewState extends State<LabFormView> {
   // Requesting
   // ---------------------------------------------------------------------------
 
-  Widget _buildRequestCard(bool isDark) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
+  Widget _buildRequestCard() {
+    final colors = context.colors;
+    return SizedBox(
+      width: double.infinity,
+      child: AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Select Laboratory Tests to Order',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _accent),
-            ),
-            const Divider(height: 24),
+            const AppSectionHeader(title: 'Select Laboratory Tests to Order'),
+            const Divider(height: AppSpacing.xl),
             if (!_isLoadingCatalog && _catalog.isNotEmpty) ...[
               TextField(
                 key: const Key('lab-picker-search'),
                 controller: pickerQueryCtrl,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(LucideIcons.search, size: 16),
+                  prefixIcon: const Icon(LucideIcons.search, size: AppDimensions.iconSm),
                   hintText: 'Find a test or parameter (LFT, potassium, malaria…)',
                   isDense: true,
-                  border: const OutlineInputBorder(),
                   suffixIcon: pickerQueryCtrl.text.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(LucideIcons.x, size: 14),
+                          icon: const Icon(LucideIcons.x, size: AppDimensions.iconXs),
                           onPressed: () => setState(pickerQueryCtrl.clear),
                         ),
                 ),
               ),
               Obx(() {
-                if (selectedTests.isEmpty) return const SizedBox(height: 8);
+                if (selectedTests.isEmpty) return const SizedBox(height: AppSpacing.sm);
                 return Padding(
-                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  padding: const EdgeInsets.only(top: AppSpacing.smPlus, bottom: AppSpacing.xs),
                   child: Text(
                     'Selected: ${selectedTests.map((t) => LabTest.labelFor(t, _catalog)).join(', ')}',
-                    style: const TextStyle(fontSize: 12, color: _accent),
+                    style: context.text.bodySmall.copyWith(color: colors.accent),
                   ),
                 );
               }),
             ],
             if (_isLoadingCatalog)
-              const Padding(
-                padding: EdgeInsets.all(16.0),
-                child: Center(
-                  child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
-                ),
-              )
+              const AppLoadingState()
             else if (_catalog.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
                 child: Text(
                   'No tests are in the catalog. Order what is needed as free text below; '
                   'the laboratory maintains the catalog from its portal.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                  style: context.text.body.copyWith(color: colors.textMuted),
                 ),
               )
             else
               ..._buildPickerGroups(),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             _buildPriorityRow(),
-            const SizedBox(height: 14),
-            Obx(() {
-              // The specimen follows the tests until it is edited by hand.
-              final suggested = labSpecimenFor(selectedTests, _catalog);
-              if (!_specimenEdited && suggested != null && specimenSourceCtrl.text != suggested) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && !_specimenEdited) specimenSourceCtrl.text = suggested;
-                });
-              }
-              return TextField(
-                key: const Key('lab-specimen-source'),
-                controller: specimenSourceCtrl,
-                onChanged: (_) => _specimenEdited = true,
-                decoration: const InputDecoration(
-                  labelText: 'Specimen',
-                  hintText: 'Filled from the selected tests; change it if the sample differs',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              );
-            }),
-            const SizedBox(height: 14),
+            const SizedBox(height: AppSpacing.mdPlus),
+            // The specimen follows the tests until it is edited by hand
+            // (_suggestSpecimen, run by a worker on the selection).
+            TextField(
+              key: const Key('lab-specimen-source'),
+              controller: specimenSourceCtrl,
+              onChanged: (_) => _specimenEdited = true,
+              decoration: const InputDecoration(
+                labelText: 'Specimen',
+                hintText: 'Filled from the selected tests; change it if the sample differs',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.mdPlus),
             TextField(
               key: const Key('lab-custom-tests'),
               controller: customTestCtrl,
               decoration: const InputDecoration(
                 labelText: 'Other tests not in the catalog',
                 hintText: 'One per line or comma, e.g. Ferritin, Vitamin D',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
               maxLines: 2,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: AppSpacing.mdPlus),
             TextField(
               key: const Key('lab-clinical-notes'),
               controller: clinicalNotesCtrl,
               decoration: const InputDecoration(
                 labelText: 'Clinical notes for the laboratory',
                 hintText: 'e.g. on warfarin; suspected malaria, day 3 of fever',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
               maxLines: 2,
@@ -1539,6 +1516,7 @@ class _LabFormViewState extends State<LabFormView> {
   }
 
   List<Widget> _buildPickerGroups() {
+    final colors = context.colors;
     final grouped = <String, List<LabTest>>{};
     final q = pickerQueryCtrl.text.trim().toLowerCase();
     for (final t in _catalog) {
@@ -1548,10 +1526,10 @@ class _LabFormViewState extends State<LabFormView> {
     if (grouped.isEmpty) {
       return [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
           child: Text(
             'No test matches "$q". Order it as free text below.',
-            style: const TextStyle(color: Colors.grey, fontSize: 13),
+            style: context.text.body.copyWith(color: colors.textMuted),
           ),
         ),
       ];
@@ -1562,52 +1540,43 @@ class _LabFormViewState extends State<LabFormView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 6),
+              padding: const EdgeInsets.only(top: AppSpacing.md, bottom: AppSpacing.xsPlus),
               child: Text(
                 entry.key,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _accent),
+                style: context.text.cardTitle.copyWith(color: colors.accent),
               ),
             ),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: [for (final test in entry.value) _buildTestChip(test)],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
           ],
         ),
     ];
   }
 
   Widget _buildTestChip(LabTest test) {
+    final colors = context.colors;
     return Obx(() {
       final isChecked = selectedTests.contains(test.code) || selectedTests.contains(test.name);
       return FilterChip(
-        avatar: test.isSendOut ? const Icon(LucideIcons.truck, size: 13, color: Color(0xFFD97706)) : null,
-        label: Row(
-          mainAxisSize: MainAxisSize.min,
+        avatar: test.isSendOut
+            ? Icon(LucideIcons.truck, size: AppDimensions.iconXs, color: colors.warningStrong)
+            : null,
+        label: Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xxs,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(test.name, style: const TextStyle(fontSize: 12)),
-            if (test.isSendOut) ...[
-              const SizedBox(width: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD97706).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.4)),
-                ),
-                child: const Text(
-                  'Send-Out',
-                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
-                ),
-              ),
-            ],
+            Text(test.name, style: AppTypography.bodySmall),
+            if (test.isSendOut) AppBadge(label: 'Send-Out', color: colors.warningStrong, outlined: true),
           ],
         ),
         selected: isChecked,
-        color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
-        checkmarkColor: _accent,
+        color: AppChip.fill(context, selected: colors.selected),
+        checkmarkColor: colors.accent,
         onSelected: (val) {
           if (val) {
             selectedTests.add(test.code);
@@ -1623,24 +1592,31 @@ class _LabFormViewState extends State<LabFormView> {
   /// How soon the bench should get to it: the worklist leads with STAT and
   /// emergency orders, so the priority is chosen here, where the order is.
   Widget _buildPriorityRow() {
+    final colors = context.colors;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const Text('Priority:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-        const SizedBox(width: 10),
+        Text('Priority:', style: context.text.label),
+        const SizedBox(width: AppSpacing.smPlus),
         Expanded(
           child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppSpacing.xsPlus,
+            runSpacing: AppSpacing.xsPlus,
             children: [
               for (final p in ActionPriority.values)
                 ChoiceChip(
                   key: Key('lab-priority-${p.name}'),
-                  label: Text(p.displayName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  label: Text(p.displayName),
                   selected: priority == p,
-                  color: AppChip.fill(context, selected: p.color.withValues(alpha: 0.2)),
-                  side: BorderSide(color: priority == p ? p.color : Colors.grey.shade300),
-                  labelStyle: TextStyle(color: priority == p ? p.color : null),
+                  color: AppChip.fill(
+                    context,
+                    selected: AppColors.tint(p.color, alpha: AppOpacity.tintStrong),
+                  ),
+                  side: BorderSide(color: priority == p ? p.color : colors.borderStrong),
+                  labelStyle: AppTypography.label.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: priority == p ? p.color : null,
+                  ),
                   onSelected: (_) => setState(() => priority = p),
                 ),
             ],
@@ -1654,158 +1630,129 @@ class _LabFormViewState extends State<LabFormView> {
   // Results
   // ---------------------------------------------------------------------------
 
-  Widget _buildResultsCard(bool isDark) {
+  Widget _buildResultsCard() {
+    final colors = context.colors;
+    final meta = context.text.bodySmall.copyWith(color: colors.textMuted);
     final request = existingRequest!;
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
+    return SizedBox(
+      width: double.infinity,
+      child: AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Test Values & Structured Results',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _accent),
-                ),
-                TextButton.icon(
-                  key: const Key('lab-mark-not-run'),
-                  onPressed: () => _markNotRun([
-                    for (final test in request.tests)
-                      if ((testValueCtrls[test]?.text.trim() ?? '').isEmpty) test,
-                  ]),
-                  icon: const Icon(LucideIcons.ban, size: 14),
-                  label: const Text('Mark Unset as N/A', style: TextStyle(fontSize: 12)),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  Text(
+                    'Test Values & Structured Results',
+                    style: context.text.sectionTitle.copyWith(color: colors.accent),
+                  ),
+                  TextButton.icon(
+                    key: const Key('lab-mark-not-run'),
+                    onPressed: () => _markNotRun([
+                      for (final test in request.tests)
+                        if ((testValueCtrls[test]?.text.trim() ?? '').isEmpty) test,
+                    ]),
+                    icon: const Icon(LucideIcons.ban, size: AppDimensions.iconXs),
+                    label: const Text('Mark Unset as N/A', style: AppTypography.bodySmall),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
             Wrap(
-              spacing: 16,
-              runSpacing: 4,
+              spacing: AppSpacing.lg,
+              runSpacing: AppSpacing.xs,
               children: [
                 Text(
                   'Requested: ${DateFormat('yyyy-MM-dd HH:mm').format(request.timestamp)}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: meta,
                 ),
                 if (request.priority != ActionPriority.routine)
                   Text(
                     request.priority.displayName.toUpperCase(),
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: request.priority.color),
+                    style: context.text.label.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: request.priority.color,
+                    ),
                   ),
                 if (request.specimenSource != null && request.specimenSource!.isNotEmpty)
-                  Text('Specimen: ${request.specimenSource}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Specimen: ${request.specimenSource}', style: meta),
               ],
             ),
             if (request.draft != null) _buildDraftNote(request.draft!),
             if (!request.isCompleted && !request.isRejected) _buildCompletionNote(request),
-            if (request.isRejected) ...[
-              const SizedBox(height: 8),
-              Container(
+            if (request.isRejected)
+              _banner(
                 key: const Key('lab-request-rejected'),
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(LucideIcons.ban, size: 16, color: Color(0xFFDC2626)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Specimen rejected: ${LabRejectionReason.labelOf(request.rejectionReason)}'
-                        '${request.rejectionNotes == null || request.rejectionNotes!.isEmpty ? '' : ' — ${request.rejectionNotes}'}'
-                        '. No result can be entered until it is marked redrawn from the portal.',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B), fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
+                hue: colors.dangerStrong,
+                icon: LucideIcons.ban,
+                child: Text(
+                  'Specimen rejected: ${LabRejectionReason.labelOf(request.rejectionReason)}'
+                  '${request.rejectionNotes == null || request.rejectionNotes!.isEmpty ? '' : ' — ${request.rejectionNotes}'}'
+                  '. No result can be entered until it is marked redrawn from the portal.',
+                  style: context.text.bodySmall.copyWith(
+                    color: colors.dangerStrong,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ],
-            if (request.clinicalNotes != null && request.clinicalNotes!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
+            if (request.clinicalNotes != null && request.clinicalNotes!.isNotEmpty)
+              _banner(
                 key: const Key('lab-request-clinical-notes'),
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
-                ),
+                hue: colors.warning,
                 child: Text(
                   'Clinician: ${request.clinicalNotes}',
-                  style: const TextStyle(fontSize: 12),
+                  style: context.text.bodySmall.copyWith(color: colors.textBody),
                 ),
               ),
-            ],
-            if (_hasCriticalValue) ...[
-              const SizedBox(height: 8),
-              Container(
+            if (_hasCriticalValue)
+              _banner(
                 key: const Key('lab-critical-alert-banner'),
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.09),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.5), width: 1.5),
-                ),
-                child: Row(
+                hue: colors.dangerStrong,
+                icon: LucideIcons.alertTriangle,
+                iconSize: AppDimensions.iconMd,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(LucideIcons.alertTriangle, size: 18, color: Color(0xFFDC2626)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text(
-                            'CRITICAL VALUE DETECTED — IMMEDIATE NOTIFICATION REQUIRED',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF991B1B)),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'One or more entered values breach panic/critical thresholds. Ensure prompt verbal notification to the clinician.',
-                            style: TextStyle(fontSize: 11, color: Color(0xFF7F1D1D)),
-                          ),
-                        ],
+                    Text(
+                      'CRITICAL VALUE DETECTED — IMMEDIATE NOTIFICATION REQUIRED',
+                      style: context.text.label.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colors.dangerStrong,
                       ),
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      'One or more entered values breach panic/critical thresholds. Ensure prompt verbal notification to the clinician.',
+                      style: context.text.caption.copyWith(color: colors.dangerStrong),
                     ),
                   ],
                 ),
               ),
-            ],
-            const Divider(height: 24),
-            for (final test in request.tests) _buildTestEntry(test, isDark),
-            const SizedBox(height: 8),
+            const Divider(height: AppSpacing.xl),
+            for (final test in request.tests) _buildTestEntry(test),
+            const SizedBox(height: AppSpacing.sm),
             TextField(
               controller: resultSummaryCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
                 labelText: 'General Clinical Findings / Summary',
                 hintText: 'Enter general laboratory findings or summary remarks...',
-                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             TextField(
               controller: techNotesCtrl,
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Technician Notes (Optional)',
                 hintText: 'e.g. sample repeated, hemolyzed sample...',
-                border: OutlineInputBorder(),
               ),
             ),
           ],
@@ -1814,31 +1761,25 @@ class _LabFormViewState extends State<LabFormView> {
     );
   }
 
-  /// What a save will do to the order: close it, or leave it open with
-  /// what is in so far, and why.
   /// Says the form holds a draft, so nobody takes it for what is published.
   Widget _buildDraftNote(LabResultDraft draft) {
-    const color = Color(0xFF6366F1);
+    final colors = context.colors;
     final by = draft.savedBy == null ? '' : ' by ${draft.savedBy}';
-    return Container(
+    return _banner(
       key: const Key('lab-draft-note'),
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
+      hue: colors.info,
       child: Text(
         'Draft saved$by at ${DateFormat('dd MMM HH:mm').format(draft.savedAt)}. '
         'It is not on the chart until the results are saved.',
-        style: const TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+        style: context.text.bodySmall.copyWith(color: colors.infoStrong, fontWeight: FontWeight.w600),
       ),
     );
   }
 
+  /// What a save will do to the order: close it, or leave it open with
+  /// what is in so far, and why.
   Widget _buildCompletionNote(LabActionOrder request) {
+    final colors = context.colors;
     final tests = request.tests;
     final resulted = tests.where(_isResulted).length;
     final prelim = [for (final t in tests) if (_preliminary.contains(t) && _hasValue(t)) t];
@@ -1847,7 +1788,7 @@ class _LabFormViewState extends State<LabFormView> {
         if (_missingFor(t).isNotEmpty) t: _missingFor(t),
     };
     final complete = _willComplete;
-    final color = complete ? const Color(0xFF059669) : const Color(0xFF7C3AED);
+    final color = complete ? colors.successStrong : colors.warningStrong;
     final why = [
       if (resulted < tests.length) '$resulted of ${tests.length} tests have a value',
       for (final e in unfinished.entries)
@@ -1861,118 +1802,124 @@ class _LabFormViewState extends State<LabFormView> {
         ? 'Every test has a final value. Saving completes the order.'
         : '$why. Saving shows what is in on the chart now and keeps the order open '
             'until every test has a final value or is marked N/A.';
-    return Container(
+    return _banner(
       key: const Key('lab-completion-status'),
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+      hue: color,
+      child: Text(
+        text,
+        style: context.text.bodySmall.copyWith(color: color, fontWeight: FontWeight.w600),
       ),
-      child: Text(text, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)),
     );
   }
 
-  Widget _buildTestEntry(String test, bool isDark) {
+  Widget _buildTestEntry(String test) {
+    final colors = context.colors;
     final ctrl = _testCtrl(test);
     final isBloodGroupTest = _isBloodGroupTest(test);
     final match = LabTest.forOrderedTest(test, _catalog);
     final usesComponents = _usesComponentForm(test, match);
     final isNa = ctrl.text == 'N/A' || ctrl.text == 'NA';
 
-    return Container(
-      key: Key('lab-test-entry-$test'),
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.black12 : Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      match?.name ?? test,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    if (match != null)
-                      Text(
-                        [
-                          match.code,
-                          match.specimenType,
-                          if (match.isSendOut)
-                            'send-out${match.sendOutFacility == null || match.sendOutFacility!.isEmpty ? '' : ' to ${match.sendOutFacility}'}',
-                        ].join(' · '),
-                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: AppInset(
+        key: Key('lab-test-entry-$test'),
+        padding: const EdgeInsets.all(AppSpacing.mdPlus),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(match?.name ?? test, style: context.text.cardTitle),
+                      if (match != null)
+                        Text(
+                          [
+                            match.code,
+                            match.specimenType,
+                            if (match.isSendOut)
+                              'send-out${match.sendOutFacility == null || match.sendOutFacility!.isEmpty ? '' : ' to ${match.sendOutFacility}'}',
+                          ].join(' · '),
+                          style: context.text.caption,
+                        ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: AppSpacing.xsPlus,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (!existingRequest!.isCompleted)
+                        FilterChip(
+                          key: Key('lab-preliminary-$test'),
+                          label: const Text('Preliminary', style: AppTypography.caption),
+                          tooltip: 'The value may still change, such as a culture before identification',
+                          selected: _preliminary.contains(test),
+                          showCheckmark: true,
+                          visualDensity: VisualDensity.compact,
+                          color: AppChip.fill(
+                            context,
+                            selected: AppColors.tint(colors.warningStrong, alpha: AppOpacity.tintStrong),
+                          ),
+                          checkmarkColor: colors.warningStrong,
+                          onSelected: (on) => setState(() => on ? _preliminary.add(test) : _preliminary.remove(test)),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: () => isNa ? setState(() => ctrl.text = '') : _markNotRun([test]),
+                        icon: const Icon(LucideIcons.ban, size: AppDimensions.iconXs),
+                        label: Text(isNa ? 'Remove N/A' : 'Tag N/A', style: AppTypography.bodySmall),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus, vertical: AppSpacing.xs),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
-              if (!existingRequest!.isCompleted) ...[
-                FilterChip(
-                  key: Key('lab-preliminary-$test'),
-                  label: const Text('Preliminary', style: TextStyle(fontSize: 11)),
-                  tooltip: 'The value may still change, such as a culture before identification',
-                  selected: _preliminary.contains(test),
-                  showCheckmark: true,
-                  visualDensity: VisualDensity.compact,
-                  color: AppChip.fill(context, selected: const Color(0xFF7C3AED).withValues(alpha: 0.15)),
-                  checkmarkColor: const Color(0xFF7C3AED),
-                  onSelected: (on) => setState(() => on ? _preliminary.add(test) : _preliminary.remove(test)),
-                ),
-                const SizedBox(width: 6),
-              ],
-              OutlinedButton.icon(
-                onPressed: () => isNa ? setState(() => ctrl.text = '') : _markNotRun([test]),
-                icon: const Icon(LucideIcons.ban, size: 13),
-                label: Text(isNa ? 'Remove N/A' : 'Tag N/A', style: const TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (isBloodGroupTest) ...[
-            _buildBloodGroupSelector(test, isDark),
-            const SizedBox(height: 8),
-          ],
-          if (usesComponents) ...[
-            _buildComponentForm(test, match!, isDark),
-            const SizedBox(height: 8),
-          ],
-          TextField(
-            controller: ctrl,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: 'Result / Summary for ${match?.name ?? test}',
-              hintText: isBloodGroupTest
-                  ? 'e.g. A, Rh +ve or O+'
-                  : (usesComponents ? 'Auto-generated from fields above or custom text...' : 'Enter numerical value or findings...'),
-              border: const OutlineInputBorder(),
-              isDense: true,
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.sm),
+            if (isBloodGroupTest) ...[
+              _buildBloodGroupSelector(test),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            if (usesComponents) ...[
+              _buildComponentForm(test, match!),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            TextField(
+              controller: ctrl,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Result / Summary for ${match?.name ?? test}',
+                hintText: isBloodGroupTest
+                    ? 'e.g. A, Rh +ve or O+'
+                    : (usesComponents ? 'Auto-generated from fields above or custom text...' : 'Enter numerical value or findings...'),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildBloodGroupSelector(String testName, bool isDark) {
+  Widget _buildBloodGroupSelector(String testName) {
+    final colors = context.colors;
     final ctrl = testValueCtrls[testName];
     final currentText = ctrl?.text ?? '';
+    final chipLabel = AppTypography.label.copyWith(fontWeight: FontWeight.bold);
+    final rowLabel = context.text.label.copyWith(fontWeight: FontWeight.bold);
 
     final onRecord = patient.bloodGroup?.trim() ?? '';
     return Column(
@@ -1987,97 +1934,101 @@ class _LabFormViewState extends State<LabFormView> {
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
-        const Text(
+        Text(
           'Blood Group & Rh Type Quick Selector:',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent),
+          style: rowLabel.copyWith(color: colors.accent),
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            const Text('ABO Group:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-            const SizedBox(width: 8),
-            Wrap(
-              spacing: 6,
-              children: ['A', 'B', 'AB', 'O'].map((abo) {
-                final isSelected = currentText.startsWith(abo) &&
-                    (currentText.length == abo.length || currentText[abo.length] == ',' || currentText[abo.length] == ' ');
-                return ChoiceChip(
-                  label: Text(abo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  selected: isSelected,
-                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
-                  onSelected: (val) {
-                    setState(() {
-                      if (ctrl != null) {
-                        String currentRh = '';
-                        if (currentText.contains('Rh +ve')) {
-                          currentRh = 'Rh +ve';
-                        } else if (currentText.contains('Rh -ve')) {
-                          currentRh = 'Rh -ve';
-                        }
-                        if (val) {
-                          ctrl.text = currentRh.isNotEmpty ? '$abo, $currentRh' : abo;
-                        } else {
-                          ctrl.text = currentRh;
-                        }
-                      }
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            const Text('Rh Factor: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-            const SizedBox(width: 8),
-            Wrap(
-              spacing: 6,
-              children: ['Rh +ve', 'Rh -ve'].map((rh) {
-                final isSelected = currentText.contains(rh);
-                return ChoiceChip(
-                  label: Text(rh, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  selected: isSelected,
-                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
-                  onSelected: (val) {
-                    setState(() {
-                      if (ctrl != null) {
-                        String currentAbo = '';
-                        for (final a in ['AB', 'A', 'B', 'O']) {
-                          if (currentText.startsWith(a) &&
-                              (currentText.length == a.length || currentText[a.length] == ',' || currentText[a.length] == ' ')) {
-                            currentAbo = a;
-                            break;
-                          }
-                        }
-                        if (val) {
-                          ctrl.text = currentAbo.isNotEmpty ? '$currentAbo, $rh' : rh;
-                        } else {
-                          ctrl.text = currentAbo;
-                        }
-                      }
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xsPlus,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text('Presets: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xxs),
+              child: Text('ABO Group:', style: rowLabel),
+            ),
+            ...['A', 'B', 'AB', 'O'].map((abo) {
+              final isSelected = currentText.startsWith(abo) &&
+                  (currentText.length == abo.length || currentText[abo.length] == ',' || currentText[abo.length] == ' ');
+              return ChoiceChip(
+                label: Text(abo, style: chipLabel),
+                selected: isSelected,
+                color: AppChip.fill(context, selected: colors.selected),
+                onSelected: (val) {
+                  setState(() {
+                    if (ctrl != null) {
+                      String currentRh = '';
+                      if (currentText.contains('Rh +ve')) {
+                        currentRh = 'Rh +ve';
+                      } else if (currentText.contains('Rh -ve')) {
+                        currentRh = 'Rh -ve';
+                      }
+                      if (val) {
+                        ctrl.text = currentRh.isNotEmpty ? '$abo, $currentRh' : abo;
+                      } else {
+                        ctrl.text = currentRh;
+                      }
+                    }
+                  });
+                },
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xsPlus,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xxs),
+              child: Text('Rh Factor:', style: rowLabel),
+            ),
+            ...['Rh +ve', 'Rh -ve'].map((rh) {
+              final isSelected = currentText.contains(rh);
+              return ChoiceChip(
+                label: Text(rh, style: chipLabel),
+                selected: isSelected,
+                color: AppChip.fill(context, selected: colors.selected),
+                onSelected: (val) {
+                  setState(() {
+                    if (ctrl != null) {
+                      String currentAbo = '';
+                      for (final a in ['AB', 'A', 'B', 'O']) {
+                        if (currentText.startsWith(a) &&
+                            (currentText.length == a.length || currentText[a.length] == ',' || currentText[a.length] == ' ')) {
+                          currentAbo = a;
+                          break;
+                        }
+                      }
+                      if (val) {
+                        ctrl.text = currentAbo.isNotEmpty ? '$currentAbo, $rh' : rh;
+                      } else {
+                        ctrl.text = currentAbo;
+                      }
+                    }
+                  });
+                },
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.xsPlus,
+          runSpacing: AppSpacing.xsPlus,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Presets:', style: context.text.caption.copyWith(fontWeight: FontWeight.bold)),
             ...['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'N/A'].map((preset) {
               final isSelected = currentText.trim() == preset ||
                   (preset == 'N/A' && (currentText.trim() == 'N/A' || currentText.trim() == 'NA'));
               return ActionChip(
-                label: Text(preset, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                backgroundColor: isSelected ? _accent.withValues(alpha: 0.2) : null,
-                side: isSelected ? const BorderSide(color: _accent, width: 1.5) : null,
+                label: Text(preset, style: AppTypography.badge),
+                color: AppChip.fill(context, unselected: isSelected ? colors.selected : null),
+                side: isSelected ? BorderSide(color: colors.accent, width: 1.5) : null,
                 onPressed: () {
                   setState(() {
                     if (ctrl != null) {
@@ -2099,90 +2050,119 @@ class _LabFormViewState extends State<LabFormView> {
     );
   }
 
+  /// The width a parameter's field asks for at 100% text, grown with the
+  /// user's text size and never wider than the box it sits in: a number with
+  /// its unit, a choice, or a line of text.
+  static const double _numberFieldWidth = 210;
+  static const double _choiceFieldWidth = 220;
+  static const double _textFieldWidth = 300;
+
   /// One field per catalog parameter: a number with its unit and the range
   /// that applies to this patient, a choice from the parameter's options, or
   /// free text.
-  Widget _buildComponentForm(String testName, LabTest test, bool isDark) {
-    return Container(
-      key: Key('lab-components-$testName'),
-      margin: const EdgeInsets.only(top: 8, bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.teal.shade50.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _accent.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildComponentForm(String testName, LabTest test) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: SizedBox(
+        width: double.infinity,
+        child: AppCard(
+          key: Key('lab-components-$testName'),
+          borderColor: AppColors.tintBorder(colors.accent),
+          radius: AppRadius.inset,
+          padding: AppInsets.cardDense,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(LucideIcons.binary, size: 14, color: _accent),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${test.components.length} parameter${test.components.length == 1 ? '' : 's'}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent),
+                  Icon(LucideIcons.binary, size: AppDimensions.iconXs, color: colors.accent),
+                  const SizedBox(width: AppSpacing.xsPlus),
+                  Expanded(
+                    child: Text(
+                      '${test.components.length} parameter${test.components.length == 1 ? '' : 's'}',
+                      style: context.text.label.copyWith(fontWeight: FontWeight.bold, color: colors.accent),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        for (final c in test.components) {
+                          _componentCtrl(testName, c.code).clear();
+                        }
+                        testValueCtrls[testName]?.clear();
+                      });
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.textMuted,
+                      textStyle: AppTypography.caption,
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xxs),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Clear'),
                   ),
                 ],
               ),
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    for (final c in test.components) {
-                      _componentCtrl(testName, c.code).clear();
-                    }
-                    testValueCtrls[testName]?.clear();
-                  });
-                },
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              const SizedBox(height: AppSpacing.md),
+              LayoutBuilder(
+                builder: (context, constraints) => Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.md,
+                  children: [
+                    for (final c in test.components) _buildComponentField(testName, test, c, constraints.maxWidth),
+                  ],
                 ),
-                child: const Text('Clear', style: TextStyle(fontSize: 11, color: Colors.grey)),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final c in test.components) _buildComponentField(testName, test, c),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildComponentField(String testName, LabTest test, LabTestComponent c) {
+  /// The flag beside a number as it is typed: its hue is the flag's own.
+  Widget _flagBadge(LabResultFlag flag) {
+    final label = switch (flag) {
+      LabResultFlag.criticalHigh => 'CRIT ▲',
+      LabResultFlag.criticalLow => 'CRIT ▼',
+      LabResultFlag.high => 'HIGH ▲',
+      LabResultFlag.low => 'LOW ▼',
+      _ => 'NORMAL',
+    };
+    final shown = label == 'NORMAL' ? LabResultFlag.normal : flag;
+    return AppBadge(label: label, color: shown.color, outlined: shown != LabResultFlag.normal);
+  }
+
+  Widget _buildComponentField(String testName, LabTest test, LabTestComponent c, double maxWidth) {
+    final colors = context.colors;
     final ctrl = _componentCtrl(testName, c.code);
     final key = Key('lab-component-${testName}_${c.code}');
     void changed() => setState(() => _syncComponentSummary(testName, test));
+    double widthFor(double logical) => math.min(maxWidth, AppDimensions.scaled(context, logical));
 
     if (c.resultType == LabResultTypes.select && c.options.isNotEmpty) {
       final current = c.options.contains(ctrl.text) ? ctrl.text : null;
       return SizedBox(
-        width: 220,
+        width: widthFor(_choiceFieldWidth),
         child: DropdownButtonFormField<String>(
           key: key,
           isExpanded: true,
+          // Options wrap rather than lose their ending; each item takes the
+          // height its text needs.
+          itemHeight: null,
           initialValue: current,
           decoration: InputDecoration(
             labelText: c.name,
             helperText: c.refRangeText == null ? null : 'Expected: ${c.refRangeText}',
-            helperStyle: const TextStyle(fontSize: 9, color: Colors.grey),
-            border: const OutlineInputBorder(),
+            helperStyle: context.text.clinicalMeta,
+            helperMaxLines: 3,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            contentPadding: AppInsets.field,
           ),
           items: [
-            const DropdownMenuItem<String>(value: null, child: Text('—', style: TextStyle(color: Colors.grey))),
-            for (final o in c.options) DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis)),
+            DropdownMenuItem<String>(value: null, child: Text('—', style: TextStyle(color: colors.textFaint))),
+            for (final o in c.options) DropdownMenuItem(value: o, child: Text(o)),
           ],
           onChanged: (v) {
             ctrl.text = v ?? '';
@@ -2204,69 +2184,14 @@ class _LabFormViewState extends State<LabFormView> {
       final val = ctrl.text.trim();
       final numVal = LabNumber.parse(val);
       if (numVal != null && val.isNotEmpty && !LabNumber.isNotRun(val)) {
-        final flag = c.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays);
-        if (flag == LabResultFlag.criticalHigh || flag == LabResultFlag.criticalLow) {
-          flagBadge = Container(
-            margin: const EdgeInsets.only(right: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDC2626).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFFDC2626)),
-            ),
-            child: Text(
-              flag == LabResultFlag.criticalHigh ? 'CRIT ▲' : 'CRIT ▼',
-              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
-            ),
-          );
-        } else if (flag == LabResultFlag.high) {
-          flagBadge = Container(
-            margin: const EdgeInsets.only(right: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD97706).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFFD97706)),
-            ),
-            child: const Text(
-              'HIGH ▲',
-              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
-            ),
-          );
-        } else if (flag == LabResultFlag.low) {
-          flagBadge = Container(
-            margin: const EdgeInsets.only(right: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD97706).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFFD97706)),
-            ),
-            child: const Text(
-              'LOW ▼',
-              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
-            ),
-          );
-        } else {
-          flagBadge = Container(
-            margin: const EdgeInsets.only(right: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFF059669).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Text(
-              'NORMAL',
-              style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
-            ),
-          );
-        }
+        flagBadge = _flagBadge(c.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays));
       }
     } else {
       helper = c.refRangeText == null ? null : 'Expected: ${c.refRangeText}';
     }
+    final unit = c.unit != null && c.unit!.isNotEmpty ? c.unit : null;
     return SizedBox(
-      width: numeric ? 210 : 300,
+      width: widthFor(numeric ? _numberFieldWidth : _textFieldWidth),
       child: TextField(
         key: key,
         controller: ctrl,
@@ -2276,18 +2201,16 @@ class _LabFormViewState extends State<LabFormView> {
         onChanged: (_) => changed(),
         decoration: InputDecoration(
           labelText: c.name,
-          suffix: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ?flagBadge,
-              if (c.unit != null && c.unit!.isNotEmpty) Text(c.unit!, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            ],
-          ),
+          // The unit stays in the field; the flag sits under it, beside the
+          // range, so neither squeezes the value at a large text size.
+          suffixText: unit,
+          suffixStyle: context.text.clinicalMeta,
+          counter: flagBadge,
           helperText: helper,
-          helperStyle: const TextStyle(fontSize: 9, color: Colors.grey),
-          border: const OutlineInputBorder(),
+          helperStyle: context.text.clinicalMeta,
+          helperMaxLines: 3,
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          contentPadding: AppInsets.field,
         ),
       ),
     );

@@ -9,7 +9,6 @@ import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/lab_draw_schedule.dart';
 import '../../../../data/models/lab_models.dart';
@@ -18,7 +17,6 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import '../widgets/lab_batch_entry.dart';
 import '../widgets/lab_bench_sheet_dialog.dart';
 import '../widgets/lab_catalog_panel.dart';
@@ -298,7 +296,7 @@ class _LabPortalTabState extends State<LabPortalTab>
       final requests = currentMode == LabPortalMode.requests;
       final top = <Widget>[
         _header(context, items, now),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.lg),
         AppTabBar<LabPortalMode>(
           tabKey: const Key('lab-mode'),
           selectedValue: currentMode,
@@ -327,7 +325,7 @@ class _LabPortalTabState extends State<LabPortalTab>
             _updateUrl();
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.lg),
         if (currentMode != LabPortalMode.catalog) ...[
           LabRequestsToolbar(
             query: _q,
@@ -355,7 +353,7 @@ class _LabPortalTabState extends State<LabPortalTab>
                   )
                 : null,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
         ],
       ];
 
@@ -405,7 +403,7 @@ class _LabPortalTabState extends State<LabPortalTab>
                 itemCount: shownOpen.length,
                 itemBuilder: (_, i) => Padding(
                   key: ValueKey(shownOpen[i].request.id),
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: card(shownOpen[i]),
                 ),
               );
@@ -429,11 +427,11 @@ class _LabPortalTabState extends State<LabPortalTab>
         controller: rememberedScroll('page'),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, 0),
             sliver: SliverList.list(children: top),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl),
             sliver: body,
           ),
         ],
@@ -449,73 +447,45 @@ class _LabPortalTabState extends State<LabPortalTab>
     List<LabWorklistItem> items,
     DateTime now,
   ) {
-    final theme = Theme.of(context);
     final surfaces = AppSurfaces.of(context);
     final openCount = items.where((i) => !i.isCompleted).length;
     final overdue = items.where((i) => i.isOverdue).length;
     final doneToday = LabWorklist.completedOn(items, now, offset: _offset);
     final median = LabWorklist.medianTurnaround(items, now, offset: _offset);
     final warn = LabResultFlag.abnormal.color;
-    final muted = TextStyle(fontSize: 12, color: surfaces.mutedText);
+    final muted = AppTypography.bodySmall.copyWith(color: surfaces.mutedText);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: AppTheme.accentTeal.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Icon(
-            LucideIcons.flaskConical,
-            size: 22,
-            color: AppTheme.accentTeal,
-          ),
+        AppPageHeader(
+          title: 'Laboratory Portal',
+          subtitle: currentMode == LabPortalMode.catalog
+              ? 'The test catalog: tests, reference ranges and send-out routing.'
+              : 'Laboratory requests across the hospital, open and completed.',
+          icon: LucideIcons.flaskConical,
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Laboratory Portal', style: theme.textTheme.headlineMedium),
-              const SizedBox(height: 4),
-              Text(
-                currentMode == LabPortalMode.catalog
-                    ? 'The test catalog: tests, reference ranges and send-out routing.'
-                    : 'Laboratory requests across the hospital, open and completed.',
-                style: TextStyle(fontSize: 13, color: surfaces.mutedText),
-              ),
-              if (currentMode != LabPortalMode.catalog) ...[
-                const SizedBox(height: 6),
-                Text.rich(
-                  key: const Key('lab-summary'),
-                  TextSpan(
-                    style: muted,
-                    children: [
-                      TextSpan(text: '$openCount open · '),
-                      TextSpan(
-                        text: '$overdue waiting too long',
-                        style: overdue > 0
-                            ? TextStyle(
-                                color: warn,
-                                fontWeight: FontWeight.w600,
-                              )
-                            : null,
-                      ),
-                      TextSpan(text: ' · $doneToday completed today'),
-                      if (median != null)
-                        TextSpan(
-                          text:
-                              ' · median turnaround today ${LabWorklistItem.formatWaited(median)}',
-                        ),
-                    ],
-                  ),
+        if (currentMode != LabPortalMode.catalog) ...[
+          const SizedBox(height: AppSpacing.xsPlus),
+          Text.rich(
+            key: const Key('lab-summary'),
+            TextSpan(
+              style: muted,
+              children: [
+                TextSpan(text: '$openCount open · '),
+                TextSpan(
+                  text: '$overdue waiting too long',
+                  style: overdue > 0 ? TextStyle(color: warn, fontWeight: FontWeight.w600) : null,
                 ),
+                TextSpan(text: ' · $doneToday completed today'),
+                if (median != null)
+                  TextSpan(
+                    text: ' · median turnaround today ${LabWorklistItem.formatWaited(median)}',
+                  ),
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -524,35 +494,18 @@ class _LabPortalTabState extends State<LabPortalTab>
     BuildContext context,
     String message, {
     required bool narrowed,
-  }) {
-    final surfaces = AppSurfaces.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      decoration: BoxDecoration(
-        color: surfaces.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: surfaces.border),
-      ),
-      child: Column(
-        children: [
-          Icon(LucideIcons.flaskConical, size: 32, color: surfaces.faintIcon),
-          const SizedBox(height: 10),
-          Text(
-            message,
-            style: TextStyle(fontSize: 14, color: surfaces.mutedText),
-          ),
-          if (narrowed) ...[
-            const SizedBox(height: 8),
-            TextButton(
-              key: const Key('lab-clear-filters'),
-              onPressed: _clearFilters,
-              child: const Text('Clear filters'),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  }) =>
+      AppEmptyState.card(
+        icon: LucideIcons.flaskConical,
+        title: message,
+        action: narrowed
+            ? TextButton(
+                key: const Key('lab-clear-filters'),
+                onPressed: _clearFilters,
+                child: const Text('Clear filters'),
+              )
+            : null,
+      );
 
   Future<void> _startRun(LabWorklistItem order) async {
     try {

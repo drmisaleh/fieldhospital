@@ -113,8 +113,7 @@ class LabRequestsToolbar extends StatelessWidget {
               side: BorderSide(color: surfaces.border),
               shape: const StadiumBorder(),
               visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(
-                fontSize: 13,
+              textStyle: AppTypography.tableCell.copyWith(
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -161,13 +160,19 @@ class LabRequestsToolbar extends StatelessWidget {
           children: controls,
         ),
         if (triageCounts != null) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               for (final f in LabWorklistFilter.triage)
-                _triageChip(context, f, triageCounts![f] ?? 0, surfaces, action),
+                _triageChip(
+                  context,
+                  f,
+                  triageCounts![f] ?? 0,
+                  surfaces,
+                  action,
+                ),
             ],
           ),
         ],
@@ -192,12 +197,15 @@ class LabRequestsToolbar extends StatelessWidget {
       onSelected: (_) => onChanged(
         query.copyWith(filter: selected ? LabWorklistFilter.all : f),
       ),
-      labelStyle: TextStyle(
-        fontSize: 12,
+      labelStyle: AppTypography.bodySmall.copyWith(
         fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
         color: selected ? action : surfaces.insetText,
       ),
-      color: AppChip.fill(context, selected: action.withValues(alpha: 0.12), unselected: surfaces.card),
+      color: AppChip.fill(
+        context,
+        selected: action.withValues(alpha: 0.12),
+        unselected: surfaces.card,
+      ),
       side: BorderSide(color: selected ? action : surfaces.border),
       shape: const StadiumBorder(),
       visualDensity: VisualDensity.compact,
@@ -239,7 +247,7 @@ class LabRequestsToolbar extends StatelessWidget {
                   child: Text(
                     text(v),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
+                    style: AppTypography.tableCell,
                   ),
                 ),
               ],
@@ -247,7 +255,10 @@ class LabRequestsToolbar extends StatelessWidget {
           ),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         decoration: ShapeDecoration(
           color: isDefault ? surfaces.card : action.withValues(alpha: 0.08),
           shape: StadiumBorder(
@@ -257,15 +268,16 @@ class LabRequestsToolbar extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              isDefault ? text(selected) : '$label: ${text(selected)}',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: color,
+            Flexible(
+              child: Text(
+                isDefault ? text(selected) : '$label: ${text(selected)}',
+                style: AppTypography.tableCell.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AppSpacing.xs),
             Icon(LucideIcons.chevronDown, size: 14, color: color),
           ],
         ),
