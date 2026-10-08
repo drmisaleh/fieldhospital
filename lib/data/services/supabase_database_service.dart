@@ -3253,6 +3253,21 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> closeStockRequisition({required String id, required String note}) async {
+    await _pharmacyRpc('close_stock_requisition', {'p_requisition_id': id, 'p_note': note});
+  }
+
+  @override
+  Future<void> cancelStockRequisition({required String id, required String reason}) async {
+    await _pharmacyRpc('cancel_stock_requisition', {'p_requisition_id': id, 'p_reason': reason});
+  }
+
+  @override
+  Future<void> confirmRequisitionReceipt({required String id, String? note}) async {
+    await _pharmacyRpc('confirm_requisition_receipt', {'p_requisition_id': id, 'p_note': note});
+  }
+
+  @override
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,

@@ -1382,6 +1382,18 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.decideStockRequisition(id: id, approve: approve, note: note);
 
   @override
+  Future<void> closeStockRequisition({required String id, required String note}) =>
+      _sp.db.closeStockRequisition(id: id, note: note);
+
+  @override
+  Future<void> cancelStockRequisition({required String id, required String reason}) =>
+      _sp.db.cancelStockRequisition(id: id, reason: reason);
+
+  @override
+  Future<void> confirmRequisitionReceipt({required String id, String? note}) =>
+      _sp.db.confirmRequisitionReceipt(id: id, note: note);
+
+  @override
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,

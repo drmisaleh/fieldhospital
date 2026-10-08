@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
@@ -13,6 +14,7 @@ import '../../../../data/models/ward.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// One product on the ward's shelf: its in-date quantity and whether any
 /// of it expires soon.
@@ -52,6 +54,11 @@ class _WardStockCardState extends State<WardStockCard> {
 
   final RxList<StockItem> _items = <StockItem>[].obs;
   StreamSubscription<List<StockItem>>? _sub;
+
+  /// This ward's asks still open, or delivered and not yet confirmed
+  /// (20261220200005).
+  final RxList<StockRequisition> _requisitions = <StockRequisition>[].obs;
+  StreamSubscription<List<StockRequisition>>? _reqSub;
   String _query = '';
   final _searchCtrl = TextEditingController();
 
@@ -59,11 +66,19 @@ class _WardStockCardState extends State<WardStockCard> {
   void initState() {
     super.initState();
     _sub = _db.getStockItemsStream().listen(_items.assignAll, onError: (Object _) {});
+    final here = wardLocation(widget.ward.id).toLowerCase();
+    _reqSub = _db.getStockRequisitionsStream().listen(
+          (all) => _requisitions.assignAll(all.where(
+            (r) => r.location.trim().toLowerCase() == here && (r.status.isOpen || r.awaitsReceipt),
+          )),
+          onError: (Object _) {},
+        );
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _reqSub?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -185,10 +200,115 @@ class _WardStockCardState extends State<WardStockCard> {
               )
             else
               ...shelf.map((s) => _productRow(context, isDark, s)),
+            ..._requisitionSection(context),
           ],
         ),
       );
     });
+  }
+
+  static final _at = DateFormat('d MMM HH:mm');
+
+  String get _me => Get.isRegistered<AuthController>() ? (Get.find<AuthController>().user.value?.uid ?? '') : '';
+
+  /// The ward's asks on their way: what is waiting on the pharmacy, and
+  /// what arrived and is to be confirmed.
+  List<Widget> _requisitionSection(BuildContext context) {
+    final list = _requisitions.toList()..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+    if (list.isEmpty) return const [];
+    final colors = context.colors;
+    String product(String id) => _patients.drugProducts.firstWhereOrNull((p) => p.id == id)?.label ?? 'Unknown product';
+    return [
+      const SizedBox(height: AppSpacing.lg),
+      Text('Requisitions', style: context.text.sectionTitle),
+      const SizedBox(height: AppSpacing.sm),
+      for (final r in list)
+        Padding(
+          key: ValueKey('ward-requisition-${r.id}'),
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: AppInset(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppBadge(
+                      label: r.awaitsReceipt ? 'Delivered: confirm receipt' : r.status.label,
+                      color: r.awaitsReceipt ? colors.successStrong : colors.infoStrong,
+                      outlined: true,
+                    ),
+                    if (r.isUrgent) AppBadge(label: 'Urgent', color: colors.dangerStrong, uppercase: true),
+                    Text('asked ${_at.format(r.requestedAt)}', style: context.text.caption),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                for (final l in r.lines) Text('${product(l.drugProductId)}: ${l.label}', style: context.text.bodySmall),
+                if (_canRequest && (r.awaitsReceipt || (r.canBeWithdrawn && r.requestedById == _me))) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      if (r.awaitsReceipt)
+                        FilledButton.icon(
+                          key: ValueKey('ward-requisition-received-${r.id}'),
+                          icon: const Icon(LucideIcons.packageCheck, size: AppDimensions.iconSm),
+                          label: const Text('Confirm received'),
+                          onPressed: () => _confirmReceived(r),
+                        ),
+                      if (r.canBeWithdrawn && r.requestedById == _me)
+                        OutlinedButton.icon(
+                          key: ValueKey('ward-requisition-withdraw-${r.id}'),
+                          icon: const Icon(LucideIcons.x, size: AppDimensions.iconSm),
+                          label: const Text('Withdraw'),
+                          onPressed: () => _withdraw(r),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Future<void> _confirmReceived(StockRequisition r) async {
+    final note = await showAppDialog<String>(
+      context: context,
+      builder: (_) => const _NoteDialog(
+        title: 'Confirm received',
+        label: 'Anything missing or damaged',
+        action: 'Confirm received',
+        required: false,
+      ),
+    );
+    if (note == null) return;
+    await _attempt(
+      () => _db.confirmRequisitionReceipt(id: r.id, note: note.isEmpty ? null : note),
+      'Receipt confirmed.',
+    );
+  }
+
+  Future<void> _withdraw(StockRequisition r) async {
+    final reason = await showAppDialog<String>(
+      context: context,
+      builder: (_) => const _NoteDialog(title: 'Withdraw requisition', label: 'Why *', action: 'Withdraw'),
+    );
+    if (reason == null) return;
+    await _attempt(() => _db.cancelStockRequisition(id: r.id, reason: reason), 'Requisition withdrawn.');
+  }
+
+  Future<void> _attempt(Future<void> Function() action, String done) async {
+    try {
+      await action();
+      if (mounted) AppToast.info('Ward stock', done);
+    } on StateError catch (e) {
+      if (mounted) AppToast.error('Ward stock', e.message);
+    }
   }
 
   Widget _productRow(BuildContext context, bool isDark, _WardProductStock s) {
@@ -431,4 +551,52 @@ class _RequestDialogState extends State<_RequestDialog> {
       note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
     ));
   }
+}
+/// A note, or null when cancelled; [required] refuses a blank one.
+class _NoteDialog extends StatefulWidget {
+  final String title;
+  final String label;
+  final String action;
+  final bool required;
+
+  const _NoteDialog({required this.title, required this.label, required this.action, this.required = true});
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _note = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _note.text.trim();
+    if (widget.required && text.isEmpty) {
+      setState(() => _error = 'Enter a reason.');
+      return;
+    }
+    Navigator.pop(context, text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+        title: widget.title,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(key: const Key('ward-note-submit'), onPressed: _submit, child: Text(widget.action)),
+        ],
+        child: TextField(
+          key: const Key('ward-note'),
+          controller: _note,
+          autofocus: true,
+          maxLines: null,
+          decoration: InputDecoration(labelText: widget.label, errorText: _error),
+        ),
+      );
 }

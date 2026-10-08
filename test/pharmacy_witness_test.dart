@@ -36,6 +36,7 @@ void main() {
       location: wardLocation('ward_1'),
       lines: const [StockRequisitionLineDraft(drugProductId: 'dp_4', quantity: 2, unit: 'ampoule')],
     );
+    await mock.decideStockRequisition(id: id, approve: true);
     final line = (await mock.getStockRequisitionsStream().first).firstWhere((r) => r.id == id).lines.single;
     final deliveries = [StockRequisitionDelivery(lineId: line.id, quantity: 2)];
 

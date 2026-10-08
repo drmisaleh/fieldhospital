@@ -364,6 +364,10 @@ class PharmacyController extends GetxController {
         () => _db.decideStockRequisition(id: r.id, approve: approve, note: note),
       );
 
+  /// Closes an approved requisition short, with why the rest is not coming.
+  Future<String?> closeShort(StockRequisition r, String note) =>
+      _attempt(() => _db.closeStockRequisition(id: r.id, note: note));
+
   /// Delivers [deliveries] of a requisition's lines to its ward, each from a
   /// named batch or the pharmacy's in-date stock first to expire.
   Future<String?> deliver(StockRequisition r, List<StockRequisitionDelivery> deliveries,

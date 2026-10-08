@@ -3,7 +3,9 @@ import '../../app/utils/app_datetime_utils.dart';
 // Requisitions (20260915100000): a ward's ask for stock from the pharmacy.
 // requested -> approved or rejected (the pharmacy) -> delivered, batch by
 // batch, each delivery a pair of transfer movements that name the
-// requisition. Pure data, written only by the database functions, so the
+// requisition; a line not coming is skipped with a reason, what is left can
+// be closed short, the ask withdrawn before anything arrives, and the ward
+// confirms what it received (20261220200005). Pure data, written only by the database functions, so the
 // model is read-only shape plus the labels the two portals show.
 
 /// What a requisition is waiting on. [dbValue] is
@@ -13,7 +15,8 @@ enum RequisitionStatus {
   approved('approved', 'Approved'),
   rejected('rejected', 'Rejected'),
   delivered('delivered', 'Delivered'),
-  cancelled('cancelled', 'Cancelled');
+  closed('closed', 'Closed short'),
+  cancelled('cancelled', 'Withdrawn');
 
   final String dbValue;
   final String label;
@@ -53,6 +56,9 @@ class StockRequisitionLine {
   final double deliveredQuantity;
   final String? note;
 
+  /// Why the pharmacy did not deliver it, when it was skipped.
+  final String? skipReason;
+
   const StockRequisitionLine({
     required this.id,
     required this.requisitionId,
@@ -62,16 +68,33 @@ class StockRequisitionLine {
     this.status = 'pending',
     this.deliveredQuantity = 0,
     this.note,
+    this.skipReason,
   });
 
   double get remaining => quantity - deliveredQuantity;
 
   bool get isPending => status == 'pending' && remaining > 0;
 
-  /// "20 tablet, 12 arrived".
+  bool get isSkipped => status == 'skipped';
+
+  StockRequisitionLine copyWith({String? status, double? deliveredQuantity, String? skipReason}) =>
+      StockRequisitionLine(
+        id: id,
+        requisitionId: requisitionId,
+        drugProductId: drugProductId,
+        quantity: quantity,
+        unit: unit,
+        status: status ?? this.status,
+        deliveredQuantity: deliveredQuantity ?? this.deliveredQuantity,
+        note: note,
+        skipReason: skipReason ?? this.skipReason,
+      );
+
+  /// "20 tablet, 12 arrived", or "20 tablet, not delivered: none in stock".
   String get label {
     final qty = '${_fmtQty(quantity)} ${unit.trim()}'.trim();
-    return deliveredQuantity <= 0 ? qty : '$qty, ${_fmtQty(deliveredQuantity)} arrived';
+    final arrived = deliveredQuantity <= 0 ? qty : '$qty, ${_fmtQty(deliveredQuantity)} arrived';
+    return isSkipped ? '$arrived, not delivered${skipReason == null ? '' : ': $skipReason'}' : arrived;
   }
 
   factory StockRequisitionLine.fromMap(Map<String, dynamic> map, {String? docId}) => StockRequisitionLine(
@@ -83,6 +106,7 @@ class StockRequisitionLine {
         status: map['status']?.toString() ?? 'pending',
         deliveredQuantity: (map['deliveredQuantity'] as num?)?.toDouble() ?? 0,
         note: map['note']?.toString(),
+        skipReason: map['skipReason']?.toString(),
       );
 }
 
@@ -100,6 +124,17 @@ class StockRequisition {
   final DateTime? decidedAt;
   final String? decisionNote;
   final DateTime? deliveredAt;
+  final String? deliveredBy;
+
+  /// Why it was closed short, or withdrawn.
+  final String? closedNote;
+  final String? cancelledBy;
+  final DateTime? cancelledAt;
+
+  /// The ward's word that it arrived, and anything that did not.
+  final String? receivedBy;
+  final DateTime? receivedAt;
+  final String? receiptNote;
   final List<StockRequisitionLine> lines;
 
   const StockRequisition({
@@ -115,6 +150,13 @@ class StockRequisition {
     this.decidedAt,
     this.decisionNote,
     this.deliveredAt,
+    this.deliveredBy,
+    this.closedNote,
+    this.cancelledBy,
+    this.cancelledAt,
+    this.receivedBy,
+    this.receivedAt,
+    this.receiptNote,
     this.lines = const [],
   });
 
@@ -122,19 +164,48 @@ class StockRequisition {
 
   bool get hasPendingLines => lines.any((l) => l.isPending);
 
-  StockRequisition copyWith({List<StockRequisitionLine>? lines}) => StockRequisition(
+  /// Something has been delivered since the ward last said it arrived.
+  bool get awaitsReceipt =>
+      deliveredAt != null && (receivedAt == null || receivedAt!.isBefore(deliveredAt!));
+
+  /// Nothing has arrived yet, so it can still be withdrawn.
+  bool get canBeWithdrawn => status.isOpen && lines.every((l) => l.deliveredQuantity <= 0);
+
+  StockRequisition copyWith({
+    RequisitionStatus? status,
+    String? decidedBy,
+    DateTime? decidedAt,
+    String? decisionNote,
+    DateTime? deliveredAt,
+    String? deliveredBy,
+    String? closedNote,
+    String? cancelledBy,
+    DateTime? cancelledAt,
+    String? receivedBy,
+    DateTime? receivedAt,
+    String? receiptNote,
+    List<StockRequisitionLine>? lines,
+  }) =>
+      StockRequisition(
         id: id,
         location: location,
-        status: status,
+        status: status ?? this.status,
         priority: priority,
         note: note,
         requestedBy: requestedBy,
         requestedById: requestedById,
         requestedAt: requestedAt,
-        decidedBy: decidedBy,
-        decidedAt: decidedAt,
-        decisionNote: decisionNote,
-        deliveredAt: deliveredAt,
+        decidedBy: decidedBy ?? this.decidedBy,
+        decidedAt: decidedAt ?? this.decidedAt,
+        decisionNote: decisionNote ?? this.decisionNote,
+        deliveredAt: deliveredAt ?? this.deliveredAt,
+        deliveredBy: deliveredBy ?? this.deliveredBy,
+        closedNote: closedNote ?? this.closedNote,
+        cancelledBy: cancelledBy ?? this.cancelledBy,
+        cancelledAt: cancelledAt ?? this.cancelledAt,
+        receivedBy: receivedBy ?? this.receivedBy,
+        receivedAt: receivedAt ?? this.receivedAt,
+        receiptNote: receiptNote ?? this.receiptNote,
         lines: lines ?? this.lines,
       );
 
@@ -165,6 +236,13 @@ class StockRequisition {
         decidedAt: AppDateTimeUtils.parseToLocal(map['decidedAt']),
         decisionNote: map['decisionNote']?.toString(),
         deliveredAt: AppDateTimeUtils.parseToLocal(map['deliveredAt']),
+        deliveredBy: map['deliveredBy']?.toString(),
+        closedNote: map['closedNote']?.toString(),
+        cancelledBy: map['cancelledBy']?.toString(),
+        cancelledAt: AppDateTimeUtils.parseToLocal(map['cancelledAt']),
+        receivedBy: map['receivedBy']?.toString(),
+        receivedAt: AppDateTimeUtils.parseToLocal(map['receivedAt']),
+        receiptNote: map['receiptNote']?.toString(),
       );
 }
 
@@ -191,19 +269,35 @@ class StockRequisitionLineDraft {
 }
 
 /// One line of a delivery: [quantity] of the line, from [stockItemId] when
-/// named, else the pharmacy's in-date stock first to expire.
+/// named, else the pharmacy's in-date stock first to expire; or the line
+/// [skip]ped, with [reason].
 class StockRequisitionDelivery {
   final String lineId;
   final double? quantity;
   final String? stockItemId;
+  final bool skip;
+  final String? reason;
 
-  const StockRequisitionDelivery({required this.lineId, this.quantity, this.stockItemId});
+  const StockRequisitionDelivery({
+    required this.lineId,
+    this.quantity,
+    this.stockItemId,
+    this.skip = false,
+    this.reason,
+  });
 
-  Map<String, dynamic> toMap() => {
-        'lineId': lineId,
-        'quantity': quantity,
-        'stockItemId': stockItemId,
-      };
+  const StockRequisitionDelivery.skipped({required this.lineId, required String this.reason})
+      : quantity = null,
+        stockItemId = null,
+        skip = true;
+
+  Map<String, dynamic> toMap() => skip
+      ? {'lineId': lineId, 'skip': true, 'reason': reason}
+      : {
+          'lineId': lineId,
+          'quantity': quantity,
+          'stockItemId': stockItemId,
+        };
 }
 
 /// A place stock can be (stock_locations): the pharmacy, a ward, later the

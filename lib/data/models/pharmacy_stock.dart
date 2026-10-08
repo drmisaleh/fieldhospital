@@ -6,7 +6,14 @@ import 'drug_product.dart';
 // keep them (stock_movements), whose running balance is the controlled drug
 // register. Written only by database functions (20260912300000).
 
-String _fmtQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+/// A stock quantity as people read it: "12", "2.5", never the float noise
+/// of a sum ("0.30000000000000004").
+String stockQty(double v) {
+  final r = double.parse(v.toStringAsFixed(3));
+  return r == r.roundToDouble() ? r.toInt().toString() : r.toString();
+}
+
+String _fmtQty(double v) => stockQty(v);
 
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 

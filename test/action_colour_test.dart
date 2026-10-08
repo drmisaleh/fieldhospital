@@ -22,7 +22,6 @@ void main() {
     'patient/widgets/smart_tools/clinical_note_help_dialog.dart': 3, // help cards
     'patient/widgets/structured_note_body.dart': 1, // examination section
     'pharmacy/views/pharmacy_portal_view.dart': 1, // dispensing log: returned
-    'pharmacy/views/pharmacy_requisitions_view.dart': 1, // approved
     'surgery/views/surgery_calendar_view.dart': 4, // called, male
   };
 

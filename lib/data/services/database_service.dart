@@ -953,13 +953,24 @@ abstract class DatabaseService {
     String? note,
   });
 
-  /// Delivers lines of a requisition to its ward, taking each from the
-  /// pharmacy (a named batch, or first to expire first).
+  /// Delivers lines of an approved requisition to its ward, taking each
+  /// from the pharmacy (a named batch, or first to expire first), or skips
+  /// a line with a reason.
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,
     String? witnessAttestationId,
   });
+
+  /// Closes an approved requisition short: what is left is not coming.
+  Future<void> closeStockRequisition({required String id, required String note});
+
+  /// Withdraws a requisition nothing has arrived for, by the ward that
+  /// asked or the pharmacy.
+  Future<void> cancelStockRequisition({required String id, required String reason});
+
+  /// The ward's word that the delivery arrived.
+  Future<void> confirmRequisitionReceipt({required String id, String? note});
 
   // --- Discharges and reports (docs/pharmacy-portal-design.md §5, phase 5)
 
@@ -5745,6 +5756,9 @@ class MockDatabaseService implements DatabaseService {
     if (item.location.trim().toLowerCase() == to.toLowerCase()) {
       throw StateError('The stock is already in ${item.location}.');
     }
+    if (item.isExpiredOn(DateTime.now())) {
+      throw StateError('Batch ${item.batchNumber} expired on ${stockDate(item.expiryDate)}; write it off rather than move it.');
+    }
     if (quantity > item.quantityOnHand) {
       throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
     }
@@ -5838,6 +5852,9 @@ class MockDatabaseService implements DatabaseService {
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
     if (location.trim().isEmpty) throw StateError('Enter the ward the stock is for.');
+    // From the registry, and not the pharmacy itself (20261220200005).
+    final code = _stockLocationCode(location);
+    if (code == pharmacyLocation) throw StateError('The pharmacy does not ask itself for stock; choose a ward.');
     if (lines.isEmpty) throw StateError('A requisition needs at least one product.');
     final id = 'sr_${DateTime.now().microsecondsSinceEpoch}';
     // Every line is checked and built before anything is kept, so a bad one
@@ -5867,14 +5884,35 @@ class MockDatabaseService implements DatabaseService {
     _stockRequisitionLines.addAll(built);
     _stockRequisitions.add(StockRequisition(
       id: id,
-      location: location.trim(),
+      location: code,
       priority: priority,
       note: note == null || note.trim().isEmpty ? null : note.trim(),
-      requestedBy: 'Ward',
+      requestedBy: _mockUserName ?? 'Ward',
+      requestedById: _mockUserId,
       requestedAt: DateTime.now(),
       lines: const [],
     ));
     return id;
+  }
+
+  /// The requisition [id] and where it is, or a refusal.
+  (int, StockRequisition) _requisition(String id) {
+    final idx = _stockRequisitions.indexWhere((r) => r.id == id);
+    if (idx == -1) throw StateError('Requisition $id was not found.');
+    return (idx, _stockRequisitions[idx]);
+  }
+
+  // Copy-on-write so RxList.stream always emits for _createMockStream.
+  void _putRequisition(int idx, StockRequisition r) {
+    final updated = _stockRequisitions.toList();
+    updated[idx] = r;
+    _stockRequisitions.assignAll(updated);
+  }
+
+  void _updateLines(String requisitionId, StockRequisitionLine Function(StockRequisitionLine l) change) {
+    _stockRequisitionLines.assignAll([
+      for (final l in _stockRequisitionLines) l.requisitionId == requisitionId ? change(l) : l,
+    ]);
   }
 
   @override
@@ -5884,55 +5922,20 @@ class MockDatabaseService implements DatabaseService {
     String? note,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
-    final idx = _stockRequisitions.indexWhere((r) => r.id == id);
-    if (idx == -1) throw StateError('Requisition $id was not found.');
-    final req = _stockRequisitions[idx];
+    final (idx, req) = _requisition(id);
     if (req.status != RequisitionStatus.requested) {
       throw StateError('That requisition is already ${req.status.label.toLowerCase()}.');
     }
-    // Copy-on-write so RxList.stream always emits for _createMockStream.
-    final updatedReqs = _stockRequisitions.toList();
-    updatedReqs[idx] = StockRequisition(
-      id: req.id,
-      location: req.location,
-      status: approve ? RequisitionStatus.approved : RequisitionStatus.rejected,
-      priority: req.priority,
-      note: req.note,
-      requestedBy: req.requestedBy,
-      requestedById: req.requestedById,
-      requestedAt: req.requestedAt,
-      decidedBy: 'Pharmacy',
-      decidedAt: DateTime.now(),
-      decisionNote: note == null || note.trim().isEmpty ? null : note.trim(),
-      lines: req.lines,
+    _putRequisition(
+      idx,
+      req.copyWith(
+        status: approve ? RequisitionStatus.approved : RequisitionStatus.rejected,
+        decidedBy: _mockUserName ?? 'Pharmacy',
+        decidedAt: DateTime.now(),
+        decisionNote: note == null || note.trim().isEmpty ? null : note.trim(),
+      ),
     );
-    _stockRequisitions.assignAll(updatedReqs);
-    if (!approve) {
-      // Collect indices first, then batch-replace so RxList emits once.
-      final toReject = <int>[];
-      for (var i = 0; i < _stockRequisitionLines.length; i++) {
-        final l = _stockRequisitionLines[i];
-        if (l.requisitionId == id && l.status == 'pending') toReject.add(i);
-      }
-      // Copy-on-write so RxList.stream always emits for _createMockStream.
-      if (toReject.isNotEmpty) {
-        final updatedLines = _stockRequisitionLines.toList();
-        for (final i in toReject) {
-          final l = updatedLines[i];
-          updatedLines[i] = StockRequisitionLine(
-            id: l.id,
-            requisitionId: l.requisitionId,
-            drugProductId: l.drugProductId,
-            quantity: l.quantity,
-            unit: l.unit,
-            status: 'rejected',
-            deliveredQuantity: l.deliveredQuantity,
-            note: l.note,
-          );
-        }
-        _stockRequisitionLines.assignAll(updatedLines);
-      }
-    }
+    if (!approve) _updateLines(id, (l) => l.status == 'pending' ? l.copyWith(status: 'rejected') : l);
   }
 
   @override
@@ -5942,114 +5945,165 @@ class MockDatabaseService implements DatabaseService {
     String? witnessAttestationId,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
-    final rIdx = _stockRequisitions.indexWhere((r) => r.id == id);
-    if (rIdx == -1) throw StateError('Requisition $id was not found.');
-    final req = _stockRequisitions[rIdx];
-    if (req.status != RequisitionStatus.requested && req.status != RequisitionStatus.approved) {
+    final (rIdx, req) = _requisition(id);
+    if (req.status == RequisitionStatus.requested) {
+      throw StateError('Approve the requisition before delivering it.');
+    }
+    if (req.status != RequisitionStatus.approved) {
       throw StateError('That requisition is ${req.status.label.toLowerCase()}; it cannot be delivered.');
     }
     if (deliveries.isEmpty) throw StateError('Nothing to deliver.');
     final to = req.location;
-    final witnessId = _consumeWitness(witnessAttestationId, id, 'pharmacy');
+    final now = DateTime.now();
 
+    // The database function is atomic: everything is checked before any
+    // stock moves, so a refusal leaves nothing half done.
+    final plan = <(StockRequisitionLine, StockRequisitionDelivery, double)>[];
+    final available = <String, double>{};
     for (final d in deliveries) {
-      final lIdx = _stockRequisitionLines.indexWhere((l) => l.id == d.lineId && l.requisitionId == id);
-      if (lIdx == -1) throw StateError('Line ${d.lineId} is not part of requisition $id.');
-      final line = _stockRequisitionLines[lIdx];
-      if (line.status == 'rejected') throw StateError('That line was rejected.');
+      final line = _stockRequisitionLines.firstWhereOrNull((l) => l.id == d.lineId && l.requisitionId == id);
+      if (line == null) throw StateError('Line ${d.lineId} is not part of requisition $id.');
+      if (line.status != 'pending') throw StateError('That line is already ${line.status}.');
+      if (d.skip) {
+        if ((d.reason ?? '').trim().isEmpty) throw StateError('Say why that line is not delivered.');
+        plan.add((line, d, 0));
+        continue;
+      }
       final qty = d.quantity ?? line.remaining;
       if (qty <= 0) throw StateError('Enter a quantity above zero to deliver.');
       if (line.deliveredQuantity + qty > line.quantity) {
         throw StateError('That line asked for ${line.quantity}; delivering more would take it past that.');
       }
+      if (d.stockItemId != null && d.stockItemId!.isNotEmpty) {
+        final source = _stockItems.firstWhereOrNull((i) => i.id == d.stockItemId);
+        if (source == null) throw StateError('Stock batch ${d.stockItemId} was not found.');
+        if (source.drugProductId != line.drugProductId) {
+          throw StateError('That batch is a different product from the one asked for.');
+        }
+        if (!source.isPharmacy) throw StateError('Batch ${source.batchNumber} is on ${source.location}, not in the pharmacy.');
+        if (source.isExpiredOn(now)) {
+          throw StateError('Batch ${source.batchNumber} expired on ${stockDate(source.expiryDate)}.');
+        }
+        final left = available[source.id] ?? source.quantityOnHand;
+        if (left < qty) {
+          throw StateError('Only ${stockQty(left)} of batch ${source.batchNumber} was in stock; ${stockQty(qty - left)} short.');
+        }
+        available[source.id] = left - qty;
+      } else {
+        final inDate = ProductStock.dispensable(_stockItems, line.drugProductId, now)
+            .fold<double>(0, (sum, i) => sum + (available[i.id] ?? i.quantityOnHand));
+        if (inDate < qty) {
+          throw StateError('The pharmacy has no in-date batch of that product left; ${stockQty(qty - inDate)} short.');
+        }
+      }
+      plan.add((line, d, qty));
+    }
+    final witnessId = _consumeWitness(witnessAttestationId, id, 'pharmacy');
+    for (final (line, _, qty) in plan) {
+      if (qty > 0) _checkWitness(line.drugProductId, witnessId, _mockUserId);
+    }
 
+    var any = false;
+    for (final (line, d, qty) in plan) {
+      if (d.skip) {
+        _updateLines(id, (l) => l.id == line.id ? l.copyWith(status: 'skipped', skipReason: d.reason!.trim()) : l);
+        continue;
+      }
       final witnessName = _checkWitness(line.drugProductId, witnessId, _mockUserId);
       var left = qty;
       while (left > 0) {
-        StockItem source;
-        if (d.stockItemId != null && d.stockItemId!.isNotEmpty) {
-          final sIdx = _stockItems.indexWhere((i) => i.id == d.stockItemId);
-          if (sIdx == -1) throw StateError('Stock batch ${d.stockItemId} was not found.');
-          source = _stockItems[sIdx];
-          if (source.drugProductId != line.drugProductId) {
-            throw StateError('That batch is a different product from the one asked for.');
-          }
-          // The database function is atomic: a short named batch delivers
-          // nothing. Fail before any movement so the mock matches that.
-          if (source.quantityOnHand < qty) {
-            throw StateError(
-                'Only ${source.quantityOnHand} of batch ${source.batchNumber} was in stock; ${qty - source.quantityOnHand} short.');
-          }
-        } else {
-          final now = DateTime.now();
-          final candidates = _stockItems
-              .where((i) =>
-                  i.drugProductId == line.drugProductId &&
-                  i.isPharmacy &&
-                  i.quantityOnHand > 0 &&
-                  !i.isExpiredOn(now))
-              .toList()
-            ..sort(StockItem.compare);
-          if (candidates.isEmpty) {
-            throw StateError('The pharmacy has no in-date batch of that product left; $left short.');
-          }
-          source = candidates.first;
-        }
+        final source = d.stockItemId != null && d.stockItemId!.isNotEmpty
+            ? _stockItems.firstWhere((i) => i.id == d.stockItemId)
+            : ProductStock.dispensable(_stockItems, line.drugProductId, now).first;
         final take = left < source.quantityOnHand ? left : source.quantityOnHand;
         final target = _batchAt(source.drugProductId, to, source.batchNumber, source.expiryDate, source.unit);
         _moveStock(source.id, StockMovementKind.transferOut, -take,
             referenceId: id,
             reason: 'Requisition: to $to',
+            performedBy: _mockUserName,
+            performedById: _mockUserId,
             witnessId: witnessName == null ? null : witnessId,
             witnessName: witnessName);
         _moveStock(target.id, StockMovementKind.transferIn, take,
             referenceId: id,
             reason: 'Requisition: from the pharmacy',
+            performedBy: _mockUserName,
+            performedById: _mockUserId,
             witnessId: witnessName == null ? null : witnessId,
             witnessName: witnessName);
         left -= take;
-        if (d.stockItemId != null && d.stockItemId!.isNotEmpty && left > 0) {
-          throw StateError('Only ${source.quantityOnHand} of batch ${source.batchNumber} was in stock.');
-        }
       }
-
-      // Copy-on-write so RxList.stream always emits for _createMockStream.
-      final updatedLines = _stockRequisitionLines.toList();
-      updatedLines[lIdx] = StockRequisitionLine(
-        id: line.id,
-        requisitionId: line.requisitionId,
-        drugProductId: line.drugProductId,
-        quantity: line.quantity,
-        unit: line.unit,
-        status: line.deliveredQuantity + qty >= line.quantity ? 'delivered' : line.status,
-        deliveredQuantity: line.deliveredQuantity + qty,
-        note: line.note,
+      any = true;
+      _updateLines(
+        id,
+        (l) => l.id == line.id
+            ? l.copyWith(
+                status: l.deliveredQuantity + qty >= l.quantity ? 'delivered' : l.status,
+                deliveredQuantity: l.deliveredQuantity + qty,
+              )
+            : l,
       );
-      _stockRequisitionLines.assignAll(updatedLines);
     }
 
-    final anyPending = _stockRequisitionLines.any((l) => l.requisitionId == id && l.isPending);
-    if (!anyPending) {
-      final updated = _stockRequisitions[rIdx];
-      // Copy-on-write so RxList.stream always emits for _createMockStream.
-      final updatedReqs = _stockRequisitions.toList();
-      updatedReqs[rIdx] = StockRequisition(
-        id: updated.id,
-        location: updated.location,
-        status: RequisitionStatus.delivered,
-        priority: updated.priority,
-        note: updated.note,
-        requestedBy: updated.requestedBy,
-        requestedById: updated.requestedById,
-        requestedAt: updated.requestedAt,
-        decidedBy: updated.decidedBy,
-        decidedAt: updated.decidedAt,
-        decisionNote: updated.decisionNote,
-        deliveredAt: DateTime.now(),
-        lines: updated.lines,
+    var updated = _stockRequisitions[rIdx];
+    if (any) updated = updated.copyWith(deliveredAt: DateTime.now(), deliveredBy: _mockUserName ?? 'Pharmacy');
+    final lines = _stockRequisitionLines.where((l) => l.requisitionId == id).toList();
+    if (!lines.any((l) => l.isPending)) {
+      updated = updated.copyWith(
+        status: lines.any((l) => l.deliveredQuantity > 0) ? RequisitionStatus.delivered : RequisitionStatus.closed,
       );
-      _stockRequisitions.assignAll(updatedReqs);
     }
+    _putRequisition(rIdx, updated);
+  }
+
+  @override
+  Future<void> closeStockRequisition({required String id, required String note}) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final why = note.trim();
+    if (why.isEmpty) throw StateError('Say why the rest is not coming.');
+    final (idx, req) = _requisition(id);
+    if (req.status != RequisitionStatus.approved) {
+      throw StateError('Only an approved requisition is closed short; this one is ${req.status.label.toLowerCase()}.');
+    }
+    _updateLines(id, (l) => l.status == 'pending' ? l.copyWith(status: 'skipped', skipReason: why) : l);
+    _putRequisition(idx, req.copyWith(status: RequisitionStatus.closed, closedNote: why));
+  }
+
+  @override
+  Future<void> cancelStockRequisition({required String id, required String reason}) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final why = reason.trim();
+    final (idx, req) = _requisition(id);
+    if (why.isEmpty) throw StateError('Say why it is withdrawn.');
+    final lines = _stockRequisitionLines.where((l) => l.requisitionId == id);
+    if (!req.status.isOpen || lines.any((l) => l.deliveredQuantity > 0)) {
+      throw StateError('Something has been delivered; close it short instead.');
+    }
+    _putRequisition(
+      idx,
+      req.copyWith(
+        status: RequisitionStatus.cancelled,
+        closedNote: why,
+        cancelledBy: _mockUserName ?? 'Ward',
+        cancelledAt: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> confirmRequisitionReceipt({required String id, String? note}) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final (idx, req) = _requisition(id);
+    if (req.deliveredAt == null) throw StateError('Nothing has been delivered yet.');
+    if (!req.awaitsReceipt) throw StateError('That delivery has been received already.');
+    _putRequisition(
+      idx,
+      req.copyWith(
+        receivedBy: _mockUserName ?? 'Ward',
+        receivedAt: DateTime.now(),
+        receiptNote: note == null || note.trim().isEmpty ? null : note.trim(),
+      ),
+    );
   }
 
   @override
