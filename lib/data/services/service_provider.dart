@@ -1081,6 +1081,12 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> setLabRoundTimes(LabRoundTimes times) => _sp.db.setLabRoundTimes(times);
 
   @override
+  Future<String> getFacilityTimeZone() => _sp.db.getFacilityTimeZone();
+
+  @override
+  Future<void> setFacilityTimeZone(String timeZone) => _sp.db.setFacilityTimeZone(timeZone);
+
+  @override
   Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);
 
   @override

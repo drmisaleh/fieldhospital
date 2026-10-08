@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -135,9 +137,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
         _navigate(_location(next), replace: false);
       }
     });
-    _ctrl = Get.isRegistered<PharmacyController>()
-        ? Get.find<PharmacyController>()
-        : Get.put(PharmacyController());
+    // The portal's own controller goes with it: its live reads stayed open
+    // for the rest of the session after the portal closed.
+    _ownsController = !Get.isRegistered<PharmacyController>();
+    _ctrl = _ownsController ? Get.put(PharmacyController()) : Get.find<PharmacyController>();
+    _scheduleMidnight();
     _patients = Get.find<PatientController>();
   }
 
@@ -187,10 +191,26 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     replace ? context.replace(target) : context.go(target);
   }
 
+  bool _ownsController = false;
+  Timer? _midnight;
+
+  /// At midnight the day's log, the report period and the recent window
+  /// move on: they were fixed when the portal opened.
+  void _scheduleMidnight() {
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      _ctrl.rollDay();
+      _scheduleMidnight();
+    });
+  }
+
   @override
   void dispose() {
+    _midnight?.cancel();
     _tabCtrl.dispose();
     _search.dispose();
+    if (_ownsController) Get.delete<PharmacyController>();
     super.dispose();
   }
 
@@ -407,14 +427,18 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
               child: TabBarView(
                 controller: _tabCtrl,
                 children: [
-                  SingleChildScrollView(
-                    controller: rememberedScroll('queue'),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _queue(context, allItems, counts, patients),
-                    ),
-                  ),
+                  // Built as it scrolls: the whole hospital's queue was laid
+                  // out at once.
+                  Builder(builder: (context) {
+                    final rows = _queue(context, allItems, counts, patients);
+                    return ListView.builder(
+                      key: const Key('pharmacy-queue-list'),
+                      controller: rememberedScroll('queue'),
+                      padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xl),
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) => rows[i](context),
+                    );
+                  }),
                   SingleChildScrollView(
                     controller: rememberedScroll('prescriptions'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
@@ -503,7 +527,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     });
   }
 
-  List<Widget> _queue(
+  /// The queue's rows, each built only when it scrolls into view: the
+  /// filters and search, then each place's header and, unless it is folded,
+  /// one row per patient.
+  List<WidgetBuilder> _queue(
     BuildContext context,
     List<PharmacyQueueItem> items,
     Map<PharmacyQueueFilter, int> counts,
@@ -517,44 +544,53 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
       everything: items,
     );
     return [
-      Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: [
-          for (final f in PharmacyQueueFilter.values)
-            ChoiceChip(
-              key: Key('pharmacy-filter-${f.name}'),
-              label: Text('${f.label} (${counts[f]})'),
-              selected: _filter == f,
-              onSelected: (_) => _setFilter(f),
+      (context) => Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final f in PharmacyQueueFilter.values)
+                  ChoiceChip(
+                    key: Key('pharmacy-filter-${f.name}'),
+                    label: Text('${f.label} (${counts[f]})'),
+                    selected: _filter == f,
+                    onSelected: (_) => _setFilter(f),
+                  ),
+              ],
             ),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.md),
-      AppSearchField(
-        key: const Key('pharmacy-search'),
-        controller: _search,
-        hintText: 'Search by drug, patient, ward or ICRC ID',
-        onChanged: (value) {
-          portalMemory.search = value;
-          setState(() {});
-        },
-      ),
-      const SizedBox(height: AppSpacing.lg),
+          ),
+      (context) => Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+            child: AppSearchField(
+              key: const Key('pharmacy-search'),
+              controller: _search,
+              hintText: 'Search by drug, patient, ward or ICRC ID',
+              onChanged: (value) {
+                portalMemory.search = value;
+                setState(() {});
+              },
+            ),
+          ),
       if (!_ctrl.loaded.value)
-        const AppLoadingState()
+        (context) => const AppLoadingState()
       else if (_ctrl.error.value != null)
-        AppErrorState(title: 'Prescriptions could not be loaded', message: _ctrl.error.value)
+        (context) => AppErrorState(title: 'Prescriptions could not be loaded', message: _ctrl.error.value)
       else if (groups.isEmpty)
-        AppEmptyState(
-          icon: LucideIcons.pill,
-          title: items.isEmpty ? 'No active prescriptions' : 'Nothing matches',
-          message: items.isEmpty
-              ? 'Prescriptions appear here as soon as they are written.'
-              : 'Try another filter or search.',
-        )
+        (context) => AppEmptyState(
+              icon: LucideIcons.pill,
+              title: items.isEmpty ? 'No active prescriptions' : 'Nothing matches',
+              message: items.isEmpty
+                  ? 'Prescriptions appear here as soon as they are written.'
+                  : 'Try another filter or search.',
+            )
       else
-        for (final g in groups) _placeSection(context, g, patients),
+        for (final g in groups) ...[
+          (context) => _placeHeader(context, g),
+          if (!_collapsedPlaces.contains(g.place.key))
+            for (final p in g.patients) (context) => _patientCard(context, p, patients[p.patientId]),
+          (context) => const SizedBox(height: AppSpacing.lg),
+        ],
     ];
   }
 
@@ -580,16 +616,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     ];
   }
 
-  /// A place: its name and what it is waiting for, then its patients. It
-  /// folds away when its header is pressed.
-  Widget _placeSection(BuildContext context, PharmacyPlaceGroup g, Map<String, Patient> patients) {
+  /// A place: its name and what it is waiting for; its patients follow it
+  /// in the list. It folds away when its header is pressed.
+  Widget _placeHeader(BuildContext context, PharmacyPlaceGroup g) {
     final colors = context.colors;
     final key = g.place.key;
     final collapsed = _collapsedPlaces.contains(key);
     final badges = _tallyBadges(context, g.tally);
     return Padding(
       key: ValueKey('pharmacy-place-$key'),
-      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -622,10 +658,6 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Wrap(spacing: AppSpacing.xsPlus, runSpacing: AppSpacing.xsPlus, children: badges),
             ),
-          if (!collapsed) ...[
-            const SizedBox(height: AppSpacing.md),
-            for (final p in g.patients) _patientCard(context, p, patients[p.patientId]),
-          ],
         ],
       ),
     );

@@ -323,6 +323,36 @@ void main() {
   });
 
   group('PharmacyPortalTab', () {
+    testWidgets("the portal's own controller closes with it, and the queue is built as it scrolls", (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      await tester.runAsync(() async {
+        final patient = (await db.getPatientsOnce()).first;
+        for (var i = 0; i < 30; i++) {
+          final encounterId = await db.addEncounter(ClinicalService(
+            id: '', patientId: patient.id, type: ServiceType.admission,
+            timestamp: DateTime(2026, 9, 12), wardNumber: '5', bedNumber: '$i',
+          ));
+          await db.createMedicationOrder(order('', patientId: patient.id, encounterId: encounterId));
+        }
+      });
+      Get.put(PatientController(PatientRepository(db)));
+      expect(Get.isRegistered<PharmacyController>(), isFalse);
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: PharmacyPortalTab(canDispense: true))));
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<PharmacyController>(), isTrue);
+      final built = find.byWidgetPredicate(
+          (w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('pharmacy-patient-'));
+      expect(built.evaluate().length, lessThan(30), reason: 'only the rows on screen are built');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(Get.isRegistered<PharmacyController>(), isFalse, reason: 'its live reads close with the portal');
+    });
+
     testWidgets('lists live orders, filters them, and opens the medication chart', (tester) async {
       tester.view.physicalSize = const Size(1400, 1600);
       tester.view.devicePixelRatio = 1;

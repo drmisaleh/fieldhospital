@@ -1444,6 +1444,11 @@ abstract class DatabaseService {
   /// Sets the round times, for whoever configures the facility.
   Future<void> setLabRoundTimes(LabRoundTimes times);
 
+  /// The hospital's time zone (hospital_settings.time_zone): the clock its
+  /// days, and so expiry, are judged by (20261220200007).
+  Future<String> getFacilityTimeZone();
+  Future<void> setFacilityTimeZone(String timeZone);
+
   /// Discontinues standing order [actionId] with [reason] and writes
   /// [replacement] into its plan, in one step (replace_order). Returns the
   /// replacement's id.
@@ -7314,6 +7319,17 @@ class MockDatabaseService implements DatabaseService {
 
   @override
   Future<void> setLabRoundTimes(LabRoundTimes times) async => _labRoundTimes = times;
+
+  String _facilityTimeZone = 'UTC';
+
+  @override
+  Future<String> getFacilityTimeZone() async => _facilityTimeZone;
+
+  @override
+  Future<void> setFacilityTimeZone(String timeZone) async {
+    if (timeZone.trim().isEmpty) throw StateError('There is no time zone called "".');
+    _facilityTimeZone = timeZone.trim();
+  }
 
   @override
   Future<void> completeFollowUp(String actionId, {String? note}) =>

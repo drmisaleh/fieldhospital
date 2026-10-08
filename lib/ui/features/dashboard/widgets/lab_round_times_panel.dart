@@ -20,6 +20,7 @@ class LabRoundTimesPanel extends StatefulWidget {
 
 class _LabRoundTimesPanelState extends State<LabRoundTimesPanel> {
   LabRoundTimes? _times;
+  String? _timeZone;
   bool _saving = false;
 
   @override
@@ -30,8 +31,15 @@ class _LabRoundTimesPanelState extends State<LabRoundTimesPanel> {
 
   Future<void> _load() async {
     try {
-      final times = await Get.find<DatabaseService>().getLabRoundTimes();
-      if (mounted) setState(() => _times = times);
+      final db = Get.find<DatabaseService>();
+      final times = await db.getLabRoundTimes();
+      final zone = await db.getFacilityTimeZone();
+      if (mounted) {
+        setState(() {
+          _times = times;
+          _timeZone = zone;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _times = LabRoundTimes.defaults);
     }
@@ -58,6 +66,29 @@ class _LabRoundTimesPanelState extends State<LabRoundTimesPanel> {
       AppToast.success('Round times saved', 'Morning ${next.morning}, evening ${next.evening}.');
     } catch (e) {
       AppToast.error('Round times not saved', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  static String _offsetLabel(Duration offset) {
+    final m = offset.inMinutes;
+    final sign = m < 0 ? '-' : '+';
+    final h = (m.abs() ~/ 60).toString();
+    final mm = (m.abs() % 60).toString().padLeft(2, '0');
+    return 'UTC$sign$h${mm == '00' ? '' : ':$mm'}';
+  }
+
+  Future<void> _matchDevice() async {
+    final offset = DateTime.now().timeZoneOffset;
+    final zone = facilityZoneForOffset(offset);
+    setState(() => _saving = true);
+    try {
+      await Get.find<DatabaseService>().setFacilityTimeZone(zone);
+      if (mounted) setState(() => _timeZone = zone);
+      AppToast.success('Time zone saved', 'The hospital keeps ${_offsetLabel(offset)}.');
+    } catch (e) {
+      AppToast.error('Time zone not saved', '$e'.replaceFirst('Bad state: ', ''));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -107,6 +138,26 @@ class _LabRoundTimesPanelState extends State<LabRoundTimesPanel> {
             row('Morning round', times.morning, morning: true),
             const SizedBox(height: AppSpacing.sm),
             row('Evening round', times.evening, morning: false),
+            const SizedBox(height: AppSpacing.sm),
+            // The hospital's clock: what "today" is for expiry and the day's
+            // lists (20261220200007).
+            AppDetailRow.custom(
+              label: 'Time zone',
+              valueWidget: Wrap(
+                spacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(_timeZone ?? 'UTC', key: const Key('facility-time-zone'), style: context.text.clinicalValue),
+                  if (mayChange && _timeZone != facilityZoneForOffset(DateTime.now().timeZoneOffset))
+                    TextButton(
+                      key: const Key('facility-time-zone-match'),
+                      style: AppButtonStyles.dense(),
+                      onPressed: _saving ? null : _matchDevice,
+                      child: Text('Use this device\'s (${_offsetLabel(DateTime.now().timeZoneOffset)})'),
+                    ),
+                ],
+              ),
+            ),
           ],
         ],
       ),

@@ -184,3 +184,14 @@ List<DrawRound> drawRounds(
     ..sort((a, b) => a.at.compareTo(b.at));
   return rounds;
 }
+
+/// A device's UTC offset as a time zone Postgres knows, for the hospital's
+/// clock (hospital_settings.time_zone, 20261220200007): UTC+3 is Etc/GMT-3,
+/// the sign the other way round in those names. A field hospital's devices
+/// keep its clock, and it has no summer time; an offset that is not whole
+/// hours has no such name, and stays UTC.
+String facilityZoneForOffset(Duration offset) {
+  if (offset.inMinutes % 60 != 0 || offset.inHours == 0) return 'UTC';
+  final hours = offset.inHours;
+  return 'Etc/GMT${hours > 0 ? '-' : '+'}${hours.abs()}';
+}

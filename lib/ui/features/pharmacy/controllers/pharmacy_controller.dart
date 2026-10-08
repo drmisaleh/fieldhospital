@@ -252,9 +252,27 @@ class PharmacyController extends GetxController {
   /// An error handler that records why a feed failed in [error].
   static void Function(Object) _failed(RxnString error) => (e) => error.value = '$e';
 
+  /// Whether the log shows today, and so moves on to tomorrow at midnight.
+  bool _logIsToday = true;
+
+  /// At midnight: a log showing today shows the new day, the report period
+  /// ends today again, and the take-home window moves on.
+  void rollDay() {
+    final today = _dayOf(DateTime.now());
+    if (_logIsToday && logDay.value != today) showLogFor(today);
+    if (reportTo.value != today.add(const Duration(days: 1)) && _reportEventsSub != null) {
+      setReportPeriod(reportDays.value);
+    }
+    _recentSub?.cancel();
+    _recentSub = _db
+        .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
+        .listen(_into(recentEvents, _recentError), onError: _failed(_recentError));
+  }
+
   /// Points the dispensing log at [day].
   void showLogFor(DateTime day) {
     final start = _dayOf(day);
+    _logIsToday = start == _dayOf(DateTime.now());
     final end = start.add(const Duration(days: 1));
     logDay.value = start;
     dayEvents.clear();

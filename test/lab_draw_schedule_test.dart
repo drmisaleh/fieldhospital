@@ -40,6 +40,13 @@ LabActionOrder _lab(
     );
 
 void main() {
+  test("a device's offset names the hospital's time zone", () {
+    expect(facilityZoneForOffset(const Duration(hours: 3)), 'Etc/GMT-3');
+    expect(facilityZoneForOffset(const Duration(hours: -5)), 'Etc/GMT+5');
+    expect(facilityZoneForOffset(Duration.zero), 'UTC');
+    expect(facilityZoneForOffset(const Duration(hours: 5, minutes: 30)), 'UTC', reason: 'no Etc name for half hours');
+  });
+
   group('round times', () {
     test('read from the setting, with the defaults when it is missing', () {
       expect(LabRoundTimes.fromMap({'morning_round': '07:00:00', 'evening_round': '19:30'}).evening, '19:30');

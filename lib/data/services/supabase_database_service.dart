@@ -2194,22 +2194,14 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() {
-    // Filtered here, not with .inFilter('status', ...): a realtime filter is
-    // matched against the row after an update, so an order moving from
-    // active to discontinued would never be delivered and would sit in the
-    // queue as active. Streaming the table, as the app already does for
-    // encounters and vitals, sees the change.
-    return _db.from('medication_orders').stream(primaryKey: ['id']).map((rows) {
-      // Live orders, and stopped ones still holding stock on the ward.
-      final list = [
+    // Live orders, and stopped ones still holding stock on the ward,
+    // filtered by the database (pharmacy_live_orders) and read in pages.
+    return _liveQuery(['medication_orders'], () async {
+      final rows = await _allPages((from, to) async => await _db.rpc('pharmacy_live_orders').range(from, to) as List);
+      return [
         for (final r in rows)
-          MedicationOrder.fromMap(
-            _toModelMap(r, overrides: _medOrderToModel),
-            docId: r['id'] as String,
-          ),
-      ].where((o) => o.isLive || (o.supply?.hasStock ?? false)).toList();
-      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return list;
+          MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+      ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     });
   }
 
@@ -2292,19 +2284,94 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since) {
-    return _db
-        .from('dispense_events')
-        .stream(primaryKey: ['id'])
-        .gte('dispensed_at', since.toUtc().toIso8601String())
-        .map(
-          (rows) => [
-            for (final r in rows)
-              DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
-          ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)),
-        );
+    final from = since.toUtc().toIso8601String();
+    return _liveQuery(['dispense_events'], () async {
+      final rows = await _allPages(
+        (a, b) => _db.from('dispense_events').select().gte('dispensed_at', from).order('id').range(a, b),
+      );
+      return [
+        for (final r in rows) DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
+      ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt));
+    });
   }
 
   // --- Pharmacy stock (20260912300000): read by stream, written by RPC ---
+
+  /// The most rows one read returns (supabase/config.toml max_rows): a
+  /// longer list is read page by page.
+  static const _pageSize = 1000;
+
+  /// Every row [page] gives, a page at a time, in a stable order.
+  static Future<List<Map<String, dynamic>>> _allPages(
+    Future<List<dynamic>> Function(int from, int to) page,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var from = 0;; from += _pageSize) {
+      final chunk = await page(from, from + _pageSize - 1);
+      rows.addAll(chunk.whereType<Map>().map((r) => Map<String, dynamic>.from(r)));
+      if (chunk.length < _pageSize) return rows;
+    }
+  }
+
+  /// [fetch] now, and again a moment after any change to [tables]: a
+  /// filtered read that is never cut short, kept up to date without
+  /// streaming whole tables (20261220200007). A table stream returns at
+  /// most [_pageSize] rows and filters on the device, so the rows past that
+  /// silently went missing.
+  Stream<List<T>> _liveQuery<T>(List<String> tables, Future<List<T>> Function() fetch) {
+    late final StreamController<List<T>> out;
+    RealtimeChannel? channel;
+    Timer? soon;
+    var loading = false;
+    var again = false;
+
+    Future<void> load() async {
+      if (loading) {
+        again = true;
+        return;
+      }
+      loading = true;
+      try {
+        final rows = await fetch();
+        if (!out.isClosed) out.add(rows);
+      } catch (e, s) {
+        if (!out.isClosed) out.addError(e, s);
+      } finally {
+        loading = false;
+        if (again && !out.isClosed) {
+          again = false;
+          unawaited(load());
+        }
+      }
+    }
+
+    out = StreamController<List<T>>(
+      onListen: () {
+        var ch = _db.channel('live:${tables.join('+')}:${_newRequestId()}');
+        for (final t in tables) {
+          ch = ch.onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: t,
+            callback: (_) {
+              soon?.cancel();
+              soon = Timer(const Duration(milliseconds: 300), load);
+            },
+          );
+        }
+        channel = ch.subscribe();
+        unawaited(load());
+      },
+      onCancel: () async {
+        soon?.cancel();
+        final ch = channel;
+        channel = null;
+        if (ch != null) await _db.removeChannel(ch);
+        await out.close();
+      },
+    );
+    return out.stream;
+  }
 
   Future<dynamic> _pharmacyRpc(
     String function,
@@ -2344,15 +2411,12 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<StockItem>> getStockItemsStream() {
-    return _db
-        .from('stock_items')
-        .stream(primaryKey: ['id'])
-        .map(
-          (rows) => [
-            for (final r in rows)
-              StockItem.fromMap(_toModelMap(r), docId: r['id'] as String),
-          ]..sort(StockItem.compare),
-        );
+    return _liveQuery(['stock_items'], () async {
+      final rows = await _allPages((a, b) => _db.from('stock_items').select().order('id').range(a, b));
+      return [
+        for (final r in rows) StockItem.fromMap(_toModelMap(r), docId: r['id'] as String),
+      ]..sort(StockItem.compare);
+    });
   }
 
   @override
@@ -2689,6 +2753,21 @@ class SupabaseDatabaseService implements DatabaseService {
         .select('morning_round, evening_round')
         .maybeSingle();
     return LabRoundTimes.fromMap(row);
+  }
+
+  @override
+  Future<String> getFacilityTimeZone() async {
+    final row = await _db.from('hospital_settings').select('time_zone').maybeSingle();
+    return row?['time_zone']?.toString() ?? 'UTC';
+  }
+
+  @override
+  Future<void> setFacilityTimeZone(String timeZone) async {
+    try {
+      await _db.rpc('set_facility_time_zone', params: {'p_time_zone': timeZone});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
   }
 
   @override
@@ -3222,31 +3301,20 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<StockRequisition>> getStockRequisitionsStream() =>
-      _combineLatest2(
-        _db.from('stock_requisitions').stream(primaryKey: ['id']),
-        _db.from('stock_requisition_lines').stream(primaryKey: ['id']),
-        (
-          List<Map<String, dynamic>> reqRows,
-          List<Map<String, dynamic>> lineRows,
-        ) => StockRequisition.withLines(
-          [
-            for (final r in reqRows)
-              StockRequisition.fromMap(
-                _toModelMap(r),
-                docId: r['id'] as String,
-              ),
-          ],
-          [
-            for (final r in lineRows)
-              StockRequisitionLine.fromMap(
-                _toModelMap(r),
-                docId: r['id'] as String,
-              ),
-          ],
-        ),
-        defaultA: const <Map<String, dynamic>>[],
-        defaultB: const <Map<String, dynamic>>[],
-      );
+      // Open ones, the last 90 days', and deliveries still to be received
+      // (pharmacy_recent_requisitions), with their lines.
+      _liveQuery(['stock_requisitions', 'stock_requisition_lines'], () async {
+        final requisitions = await _allPages(
+          (a, b) async => await _db.rpc('pharmacy_recent_requisitions').range(a, b) as List,
+        );
+        final lines = await _allPages(
+          (a, b) async => await _db.rpc('pharmacy_recent_requisition_lines').range(a, b) as List,
+        );
+        return StockRequisition.withLines(
+          [for (final r in requisitions) StockRequisition.fromMap(_toModelMap(r), docId: r['id'] as String)],
+          [for (final r in lines) StockRequisitionLine.fromMap(_toModelMap(r), docId: r['id'] as String)],
+        );
+      });
 
   @override
   Future<String> createStockRequisition({
@@ -3307,31 +3375,35 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DispositionActionOrder>> getDispositionOrdersStream() {
-    // An action's category never changes, so filtering on it cannot go stale.
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('category', 'disposition')
-        .map(
-          (rows) => rows
-              .map(_actionFromRow)
-              .whereType<DispositionActionOrder>()
-              .toList(),
-        );
+    // Every disposition order the pharmacy can still act on: those of the
+    // last 30 days, read in pages. All of them, ever, was a table that only
+    // grows.
+    return _liveQuery(['actions'], () async {
+      final since = DateTime.now().subtract(const Duration(days: 30)).toUtc().toIso8601String();
+      final rows = await _allPages(
+        (a, b) => _db
+            .from('actions')
+            .select()
+            .eq('category', 'disposition')
+            .gte('updated_at', since)
+            .order('id')
+            .range(a, b),
+      );
+      return rows.map(_actionFromRow).whereType<DispositionActionOrder>().toList();
+    });
   }
 
   @override
   Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since) {
-    return _db
-        .from('stock_movements')
-        .stream(primaryKey: ['id'])
-        .gte('performed_at', since.toUtc().toIso8601String())
-        .map(
-          (rows) => [
-            for (final r in rows)
-              StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
-          ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)),
-        );
+    final from = since.toUtc().toIso8601String();
+    return _liveQuery(['stock_movements'], () async {
+      final rows = await _allPages(
+        (a, b) => _db.from('stock_movements').select().gte('performed_at', from).order('id').range(a, b),
+      );
+      return [
+        for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
+      ]..sort((a, b) => a.performedAt.compareTo(b.performedAt));
+    });
   }
 
   // ===========================================================================
