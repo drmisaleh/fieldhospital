@@ -792,6 +792,12 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<String>> getMyCurrentWardIds() async {
+    final rows = await _db.rpc('my_current_ward_ids');
+    return [for (final r in rows as List) '$r'];
+  }
+
+  @override
   Stream<List<WardHandover>> getWardHandoversStream(String wardId) {
     // Notes are never updated, so a realtime filter cannot go stale.
     return _db

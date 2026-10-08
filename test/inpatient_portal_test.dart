@@ -77,6 +77,7 @@ void main() {
     double scale = 1.0,
     Size size = const Size(1200, 2400),
     String as = 'admin@icrc-hospital.org',
+    bool onShift = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -94,6 +95,8 @@ void main() {
       await authController.loadRolesCache();
       final ward = (await db.getWardsStream().first).firstWhere((w) => w.isActive);
       wardId = ward.id;
+      // The roster has the user on this ward's shift now.
+      if (onShift) db.myCurrentWardIds = [ward.id];
       final patients = await db.getPatientsOnce();
       final id = await db.addEncounter(ClinicalService(
         id: '',
@@ -151,6 +154,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 600));
   }
+
+  testWidgets('a nurse off shift, with no ward on their profile, sees no ward', (tester) async {
+    await pumpWard(tester, as: 'nurse@icrc-hospital.org');
+    expect(tester.takeException(), isNull);
+    expect(find.text('No Ward Assigned'), findsOneWidget);
+    expect(find.text('Dx: $_longDx'), findsNothing);
+  });
+
+  testWidgets("a nurse on a ward's shift now sees that ward", (tester) async {
+    await pumpWard(tester, as: 'nurse@icrc-hospital.org', onShift: true);
+    expect(tester.takeException(), isNull);
+    expect(find.text('No Ward Assigned'), findsNothing);
+    expect(find.text('Dx: $_longDx'), findsOneWidget);
+  });
 
   testWidgets('a bed names its primary diagnosis in full', (tester) async {
     await pumpWard(tester);

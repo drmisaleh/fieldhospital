@@ -28,7 +28,6 @@ import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
-import '../../roster/controllers/roster_controller.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/order_signals_chips.dart';
@@ -91,10 +90,14 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
   void initState() {
     super.initState();
     _loadClock();
+    _loadShiftWards();
     // New results, new orders and overdue obs on each card.
     WardOrderSignalsController.retain();
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
+      // A shift changes every few hours; its wards are read again on the
+      // quarter hour.
+      if (_now.minute % 15 == 0) _loadShiftWards();
     });
   }
 
@@ -180,34 +183,26 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     super.dispose();
   }
 
+  /// The wards of the user's shifts covering now (my_current_ward_ids):
+  /// read from the database, not from whichever shift the roster screen
+  /// last showed, nor from past and future shifts alike.
+  Set<String> _shiftWardIds = const {};
+
+  Future<void> _loadShiftWards() async {
+    try {
+      final ids = await Get.find<DatabaseService>().getMyCurrentWardIds();
+      if (mounted) setState(() => _shiftWardIds = ids.toSet());
+    } catch (_) {
+      // The wards on the user's profile stand.
+    }
+  }
+
   List<Ward> _getAccessibleWards(List<Ward> allWards, bool canViewAll) {
     if (canViewAll) {
       return allWards;
     }
     final user = authCtrl.user.value;
-    final assignedIds = <String>{...?user?.assignedWardIds};
-
-    // Option C: Check active roster assignments for the current user
-    if (Get.isRegistered<RosterController>() && user?.uid != null) {
-      final rosterCtrl = Get.find<RosterController>();
-      final myAssignments = rosterCtrl.myAssignments;
-      for (final a in myAssignments) {
-        final shiftDept = rosterCtrl.selectedShiftDepartments.firstWhereOrNull(
-          (sd) => sd.id == a.shiftDepartmentId,
-        );
-        final deptId = shiftDept?.departmentId;
-        final dept = rosterCtrl.departments.firstWhereOrNull(
-          (d) => d.id == deptId,
-        );
-        if (dept != null &&
-            dept.unitType?.toLowerCase() == 'ward' &&
-            dept.unitId != null &&
-            dept.unitId!.isNotEmpty) {
-          assignedIds.add(dept.unitId!);
-        }
-      }
-    }
-
+    final assignedIds = <String>{...?user?.assignedWardIds, ..._shiftWardIds};
     return allWards.where((w) => assignedIds.contains(w.id)).toList();
   }
 
@@ -272,7 +267,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               effectiveAllWardsMode,
               effectiveWardId,
             ),
-            _buildOutlierStrip(isDark, accessibleWards),
+            // Every ward of the line, not only those this user is assigned
+            // to: a patient on the line's other ward is not an outlier.
+            _buildOutlierStrip(isDark, WardBoard.wardsOnBoard(allWards, lineId: _lineFilter)),
             if (patientCtrl.serviceLineById(_lineFilter) case final line?)
               LineConsults(line: line),
             // A maternity line's view leads with who is in labour.
@@ -413,10 +410,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     if (line == null) return const SizedBox.shrink();
     final outliers = dashCtrl.allEncounters
         .where((e) =>
-            e.type == ServiceType.admission &&
-            e.isOpen &&
+            WardBoard.inBed(e) &&
             e.serviceLineId == lineId &&
-            !lineWards.any(e.isOnWard))
+            (e.isOutlier || !lineWards.any(e.isOnWard)))
         .toList();
     if (outliers.isEmpty) return const SizedBox.shrink();
 
@@ -451,7 +447,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             children: [
               for (final e in outliers)
                 Builder(builder: (context) {
-                  final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == e.patientId);
+                  final patient = patientCtrl.patientsById[e.patientId];
                   final ward = patientCtrl.wards.firstWhereOrNull(e.isOnWard);
                   return Chip(
                     visualDensity: VisualDensity.compact,

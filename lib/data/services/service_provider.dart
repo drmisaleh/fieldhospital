@@ -353,6 +353,9 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getBedMovesStream(encounterId);
 
   @override
+  Future<List<String>> getMyCurrentWardIds() => _sp.db.getMyCurrentWardIds();
+
+  @override
   Future<String> addWardHandover({required String wardId, required String note}) =>
       _sp.db.addWardHandover(wardId: wardId, note: note);
 

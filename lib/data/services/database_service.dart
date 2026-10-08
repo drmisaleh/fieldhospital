@@ -464,6 +464,10 @@ abstract class DatabaseService {
   /// A ward's handover notes, newest first.
   Stream<List<WardHandover>> getWardHandoversStream(String wardId);
 
+  /// The wards of the signed-in user's shifts covering now, half an hour
+  /// either side (my_current_ward_ids, 20261224200004).
+  Future<List<String>> getMyCurrentWardIds();
+
   /// Marks a booked admission arrived, now by the database's clock, into
   /// [wardId] and [bed] or those it was booked with (check_in_admission,
   /// 20261224200002). A patient already in a bed is refused.
@@ -7340,6 +7344,13 @@ class MockDatabaseService implements DatabaseService {
     ));
     return id;
   }
+
+  /// Wards of the signed-in user's current shifts, as the roster gives them;
+  /// tests set it.
+  List<String> myCurrentWardIds = const [];
+
+  @override
+  Future<List<String>> getMyCurrentWardIds() async => myCurrentWardIds;
 
   @override
   Stream<List<WardHandover>> getWardHandoversStream(String wardId) async* {
