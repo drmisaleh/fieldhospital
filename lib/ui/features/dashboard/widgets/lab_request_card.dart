@@ -33,6 +33,7 @@ class LabRequestCard extends StatelessWidget {
     required this.onQuickResult,
     required this.onReject,
     required this.onBloodGroup,
+    this.onSecondCheck,
     this.onOpenPatient,
     this.onOpenEncounter,
     this.patient,
@@ -59,6 +60,10 @@ class LabRequestCard extends StatelessWidget {
   final VoidCallback onQuickResult;
   final VoidCallback onReject;
   final VoidCallback onBloodGroup;
+
+  /// Confirms a critical or corrected value as the second person
+  /// (check_lab_results); null hides the button.
+  final VoidCallback? onSecondCheck;
   final VoidCallback? onOpenPatient;
   final VoidCallback? onOpenEncounter;
 
@@ -199,6 +204,26 @@ class LabRequestCard extends StatelessWidget {
                       icon: LucideIcons.clock,
                       title: 'Results Published · Awaiting Clinician Review & Sign-Off',
                       body: 'Bench analysis complete. Findings require clinical review and cosign.',
+                    ),
+                  if (r.secondCheckDue)
+                    _banner(
+                      surfaces,
+                      color: LabResultFlag.high.color,
+                      icon: LucideIcons.userCheck,
+                      title: 'Released · awaiting a second check',
+                      body: [
+                        if (r.correctionReason?.trim().isNotEmpty ?? false)
+                          'Corrected: ${r.correctionReason!.trim()}',
+                        'A critical or corrected value is on the chart. Somebody else in the '
+                            'laboratory confirms it.',
+                      ].join('\n'),
+                      trailing: canEnterResults && onSecondCheck != null
+                          ? TextButton(
+                              key: Key('lab-second-check-${r.id}'),
+                              onPressed: onSecondCheck,
+                              child: const Text('Confirm check'),
+                            )
+                          : null,
                     ),
                   if (item.isRejected)
                     _banner(

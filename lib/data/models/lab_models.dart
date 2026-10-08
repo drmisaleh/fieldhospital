@@ -738,6 +738,22 @@ class LabResult {
   /// The historical specimen draw / collection timestamp at the outside facility.
   final DateTime? externalCollectedAt;
 
+  /// The earlier value of the same component on the same order that this
+  /// one replaces, and - when the order had already been released - why
+  /// (record_lab_results, 20261221200001). A result is never edited: a
+  /// correction is a new one beside it.
+  final String? supersedesId;
+  final String? correctionReason;
+
+  /// A critical value or a correction: on the chart at once, and confirmed
+  /// afterwards by a second person in the laboratory (check_lab_results).
+  final bool checkDue;
+  final DateTime? checkedAt;
+  final String? checkedByName;
+
+  bool get isCorrection => correctionReason?.trim().isNotEmpty ?? false;
+  bool get awaitsSecondCheck => checkDue && checkedAt == null;
+
   const LabResult({
     required this.id,
     required this.actionId,
@@ -761,6 +777,11 @@ class LabResult {
     this.isExternal = false,
     this.externalFacility,
     this.externalCollectedAt,
+    this.supersedesId,
+    this.correctionReason,
+    this.checkDue = false,
+    this.checkedAt,
+    this.checkedByName,
   });
 
   bool get isAbnormal => flag.isAbnormal;
@@ -789,6 +810,11 @@ class LabResult {
     bool? isExternal,
     String? externalFacility,
     DateTime? externalCollectedAt,
+    String? supersedesId,
+    String? correctionReason,
+    bool? checkDue,
+    DateTime? checkedAt,
+    String? checkedByName,
   }) {
     return LabResult(
       id: id ?? this.id,
@@ -813,6 +839,11 @@ class LabResult {
       isExternal: isExternal ?? this.isExternal,
       externalFacility: externalFacility ?? this.externalFacility,
       externalCollectedAt: externalCollectedAt ?? this.externalCollectedAt,
+      supersedesId: supersedesId ?? this.supersedesId,
+      correctionReason: correctionReason ?? this.correctionReason,
+      checkDue: checkDue ?? this.checkDue,
+      checkedAt: checkedAt ?? this.checkedAt,
+      checkedByName: checkedByName ?? this.checkedByName,
     );
   }
 
@@ -911,6 +942,11 @@ class LabResult {
       externalCollectedAt: AppDateTimeUtils.parseToLocal(
         map['external_collected_at'] ?? map['externalCollectedAt'],
       ),
+      supersedesId: map['supersedes_id']?.toString(),
+      correctionReason: map['correction_reason']?.toString(),
+      checkDue: map['check_due'] == true,
+      checkedAt: AppDateTimeUtils.parseToLocal(map['checked_at']),
+      checkedByName: map['checked_by_name']?.toString(),
     );
   }
 

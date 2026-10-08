@@ -333,6 +333,44 @@ void main() {
       expect(done.incompleteTests, isEmpty);
     });
 
+    testWidgets('changing a released value asks why, and is filed as a correction', (tester) async {
+      final id = await seed(tester, ['LFT']);
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-LFT_alt')), '40');
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect((await current(id)).isCompleted, isTrue);
+
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-LFT_alt')), '400');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lab-form-submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('correct-result-reason')), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(await db.getLabResultsForActionStream(id).first, hasLength(1),
+          reason: 'backing out of the reason saves nothing');
+
+      await tester.tap(find.byKey(const Key('lab-form-submit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('correct-result-reason')), 'Transcription error');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-correct-result')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      final corrected = await current(id);
+      expect(corrected.correctionReason, 'Transcription error');
+      expect(corrected.corrections, hasLength(1));
+      expect(corrected.secondCheckDue, isTrue, reason: 'a correction is checked by somebody else');
+      final rows = await db.getLabResultsForActionStream(id).first;
+      expect(rows, hasLength(2), reason: 'the released value is kept beside its correction');
+      final correction = rows.singleWhere((r) => r.isCorrection);
+      expect(correction.textValue, '400');
+      expect(correction.supersedesId, rows.singleWhere((r) => !r.isCorrection).id);
+    });
+
     testWidgets('a draft publishes nothing, and keeps the form open', (tester) async {
       AppToast.clearAll();
       addTearDown(AppToast.clearAll);

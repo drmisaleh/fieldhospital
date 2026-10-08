@@ -1052,11 +1052,22 @@ abstract class DatabaseService {
   /// order and, given [basedOn] - the values as the screen loaded them - an
   /// order whose values somebody else has changed since. Returns whether the
   /// order is complete.
+  ///
+  /// Changing a value on a completed order is a correction
+  /// (20261221200001): it is refused without [correctionReason], files the
+  /// new value beside the one it replaces, tells the orderer and whoever
+  /// reviewed it, and waits for a second check, as a critical value does.
   Future<bool> recordLabResults({
     required LabActionOrder order,
     required List<LabResult> results,
     Map<String, String>? basedOn,
+    String? correctionReason,
   });
+
+  /// The second check of [actionId]'s critical or corrected results, by
+  /// somebody in the laboratory other than whoever entered them
+  /// (check_lab_results). Returns how many results it confirmed.
+  Future<int> checkLabResults(String actionId);
 
   /// Records an outside laboratory's results: one completed, external lab
   /// order and its values, saved together (record_outside_lab_results).
@@ -7107,6 +7118,7 @@ class MockDatabaseService implements DatabaseService {
     required LabActionOrder order,
     required List<LabResult> results,
     Map<String, String>? basedOn,
+    String? correctionReason,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
     // As record_lab_results refuses.
@@ -7130,9 +7142,70 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('Somebody else has entered results on this request since you opened it. '
           'Open it again to see theirs.');
     }
+    final released = current.isCompleted;
+    final correcting = released &&
+        (order.testResults.length != current.testResults.length ||
+            order.testResults.entries.any((e) => current.testResults[e.key] != e.value));
+    final reason = correctionReason?.trim() ?? '';
+    if (correcting && reason.isEmpty) {
+      throw StateError('A released result is corrected with a reason.');
+    }
     final now = DateTime.now();
+    final me = _mockUserId;
+    // Each value beside the one it replaces; one sent again unchanged is not
+    // filed twice. A critical value or a correction waits for a second check.
+    final filed = <LabResult>[];
+    for (final r in results) {
+      LabResult? earlier;
+      for (final l in _labResults) {
+        if (l.actionId != current.id || l.componentCode != r.componentCode) continue;
+        if (earlier == null || !l.reportedAt.isBefore(earlier.reportedAt)) earlier = l;
+      }
+      if (earlier != null &&
+          earlier.textValue == r.textValue &&
+          earlier.status == r.status &&
+          (earlier.unit ?? '') == (r.unit ?? '')) {
+        continue;
+      }
+      final correction = released && earlier != null ? reason : null;
+      filed.add(LabResult(
+        id: 'lr_${now.microsecondsSinceEpoch}_${filed.length}',
+        actionId: current.id,
+        patientId: current.patientId,
+        encounterId: current.encounterId,
+        componentId: r.componentId,
+        componentCode: r.componentCode,
+        componentName: r.componentName,
+        unit: r.unit,
+        numericValue: r.numericValue,
+        textValue: r.textValue,
+        refRangeLow: r.refRangeLow,
+        refRangeHigh: r.refRangeHigh,
+        refRangeText: r.refRangeText,
+        flag: r.flag,
+        technicianNotes: r.technicianNotes,
+        status: r.status,
+        reportedBy: me,
+        reportedAt: now,
+        createdAt: now,
+        supersedesId: earlier?.id,
+        correctionReason: correction,
+        checkDue: r.isCritical || correction != null,
+      ));
+    }
+    _labResults.addAll(filed);
+    final checkDue = _labResults.any((l) => l.actionId == current.id && l.awaitsSecondCheck);
     final entered = LabActionOrder.fromMap({
       ...current.toMap(),
+      'secondCheckDue': checkDue,
+      if (correcting) ...{
+        'correctionReason': reason,
+        'correctedAt': now.toUtc().toIso8601String(),
+        'corrections': [
+          ...current.corrections,
+          {'at': now.toUtc().toIso8601String(), 'reason': reason, 'before': current.testResults, 'after': order.testResults},
+        ],
+      },
       'testResults': order.testResults,
       'result': order.result,
       'technicianNotes': order.technicianNotes,
@@ -7144,19 +7217,34 @@ class MockDatabaseService implements DatabaseService {
     });
     final ready = entered.readyToComplete;
     _labRequests[idx] = ready ? entered.copyWith(status: 'completed', completedAt: now) : entered;
-    // Beside the earlier entries, as lab_results keeps them, on the order's
-    // patient and at the server's time.
-    _labResults.addAll([
-      for (final r in results)
-        r.copyWith(
-          actionId: current.id,
-          patientId: current.patientId,
-          encounterId: current.encounterId,
-          reportedAt: now,
-        ),
-    ]);
     _labResults.refresh();
-    return ready || current.isCompleted;
+    return ready || released;
+  }
+
+  @override
+  Future<int> checkLabResults(String actionId) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    // As check_lab_results refuses.
+    _requireCan('enter_lab_results', 'make a second check');
+    final due = [
+      for (final r in _labResults)
+        if (r.actionId == actionId && r.awaitsSecondCheck) r,
+    ];
+    if (due.isEmpty) throw StateError('Nothing on this request is waiting for a second check.');
+    final me = _mockUserId;
+    if (due.any((r) => r.reportedBy != null && r.reportedBy == me)) {
+      throw StateError('A second check is made by somebody other than whoever entered the result.');
+    }
+    final now = DateTime.now();
+    for (var i = 0; i < _labResults.length; i++) {
+      if (due.contains(_labResults[i])) {
+        _labResults[i] = _labResults[i].copyWith(checkedAt: now, checkedByName: 'Staff');
+      }
+    }
+    _labResults.refresh();
+    final idx = _labRequests.indexWhere((r) => r.id == actionId);
+    if (idx != -1) _labRequests[idx] = _labRequests[idx].copyWith(secondCheckDue: false);
+    return due.length;
   }
 
   @override

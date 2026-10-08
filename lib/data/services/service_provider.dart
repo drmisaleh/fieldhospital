@@ -1642,7 +1642,16 @@ class DelegatingDatabaseService implements DatabaseService {
     required LabActionOrder order,
     required List<LabResult> results,
     Map<String, String>? basedOn,
-  }) => _sp.db.recordLabResults(order: order, results: results, basedOn: basedOn);
+    String? correctionReason,
+  }) => _sp.db.recordLabResults(
+        order: order,
+        results: results,
+        basedOn: basedOn,
+        correctionReason: correctionReason,
+      );
+
+  @override
+  Future<int> checkLabResults(String actionId) => _sp.db.checkLabResults(actionId);
 
   @override
   Future<String> recordOutsideLabResults({

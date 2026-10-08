@@ -4737,6 +4737,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required LabActionOrder order,
     required List<LabResult> results,
     Map<String, String>? basedOn,
+    String? correctionReason,
   }) async {
     final answer = await _writeOnce('record_lab_results', {
       'p_action_id': order.id,
@@ -4750,8 +4751,19 @@ class SupabaseDatabaseService implements DatabaseService {
         'incompleteTests': order.incompleteTests,
       },
       'p_based_on': basedOn,
+      'p_correction_reason': ?correctionReason,
     });
     return answer is Map && answer['completed'] == true;
+  }
+
+  @override
+  Future<int> checkLabResults(String actionId) async {
+    try {
+      final n = await _db.rpc('check_lab_results', params: {'p_action_id': actionId});
+      return (n as num?)?.toInt() ?? 0;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
   }
 
   @override

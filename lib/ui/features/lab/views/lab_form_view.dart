@@ -19,6 +19,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/order_reason_dialog.dart';
 import '../../../widgets/attachment_section.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
@@ -780,6 +781,19 @@ class _LabFormViewState extends State<LabFormView> {
                 if (_preliminary.contains(t) && resultsMap.containsKey(t)) t,
             ];
 
+      // A changed value on a released order is a correction, and says why.
+      String? correctionReason;
+      final released = existingRequest!.testResults;
+      if (existingRequest!.isCompleted &&
+          (resultsMap.length != released.length ||
+              resultsMap.entries.any((e) => released[e.key] != e.value))) {
+        correctionReason = await showDialog<String>(
+          context: context,
+          builder: (_) => OrderReasonDialog.correctResult(orderTitle: existingRequest!.title),
+        );
+        if (correctionReason == null || !mounted) return;
+      }
+
       setState(() => _isSaving = true);
       try {
         // A grouping is a determination from this order's specimen, recorded
@@ -882,13 +896,19 @@ class _LabFormViewState extends State<LabFormView> {
             order: entered,
             results: structuredResults,
             basedOn: existingRequest!.testResults,
+            correctionReason: correctionReason,
           );
         } catch (e) {
           AppToast.error('Results not saved', '$e'.replaceFirst('Bad state: ', ''));
           return;
         }
 
-        if (completed) {
+        if (correctionReason != null) {
+          AppToast.success(
+            'Result corrected',
+            'The orderer is told, and the correction waits for a second check in the laboratory.',
+          );
+        } else if (completed) {
           AppToast.success('Results Finalized', 'All test results saved and order completed.');
         } else {
           AppToast.info('Partial Results Saved', 'Results saved. Order remains open for remaining tests.');

@@ -606,6 +606,18 @@ class LabActionOrder extends ClinicalAction {
   /// A clinician's sign-off of the result, once there is one.
   final ResultReview? resultReview;
 
+  /// A critical or corrected value is on the chart and not yet confirmed by
+  /// a second person in the laboratory (check_lab_results, 20261221200001).
+  final bool secondCheckDue;
+
+  /// The last correction of a released value: why, when and by whom. Each
+  /// correction, with the values before and after it, is on [corrections],
+  /// kept whole as [rejectionHistory] is.
+  final String? correctionReason;
+  final DateTime? correctedAt;
+  final String? correctedBy;
+  final List<Map<String, dynamic>> corrections;
+
   /// Whether this order records results performed at an outside facility.
   final bool isExternal;
 
@@ -672,6 +684,11 @@ class LabActionOrder extends ClinicalAction {
     this.criticalCallbackReadBack,
     this.criticalCallbackNotes,
     this.resultReview,
+    this.secondCheckDue = false,
+    this.correctionReason,
+    this.correctedAt,
+    this.correctedBy,
+    this.corrections = const [],
     this.isExternal = false,
     this.externalFacility,
     this.externalCollectedAt,
@@ -802,6 +819,11 @@ class LabActionOrder extends ClinicalAction {
       'criticalCallbackBy': criticalCallbackBy,
       'criticalCallbackReadBack': criticalCallbackReadBack,
       'criticalCallbackNotes': criticalCallbackNotes,
+      if (secondCheckDue) 'secondCheckDue': true,
+      if (correctionReason != null) 'correctionReason': correctionReason,
+      if (correctedAt != null) 'correctedAt': AppDateTimeUtils.toUtcIso(correctedAt),
+      if (correctedBy != null) 'correctedBy': correctedBy,
+      if (corrections.isNotEmpty) 'corrections': corrections,
       if (isExternal) 'isExternal': true,
       if (externalFacility != null) 'externalFacility': externalFacility,
       if (externalCollectedAt != null)
@@ -856,6 +878,7 @@ class LabActionOrder extends ClinicalAction {
     String? criticalCallbackBy,
     bool? criticalCallbackReadBack,
     String? criticalCallbackNotes,
+    bool? secondCheckDue,
     bool? isExternal,
     String? externalFacility,
     DateTime? externalCollectedAt,
@@ -904,6 +927,12 @@ class LabActionOrder extends ClinicalAction {
       criticalCallbackReadBack:
           criticalCallbackReadBack ?? this.criticalCallbackReadBack,
       criticalCallbackNotes: criticalCallbackNotes ?? this.criticalCallbackNotes,
+      resultReview: resultReview,
+      secondCheckDue: secondCheckDue ?? this.secondCheckDue,
+      correctionReason: correctionReason,
+      correctedAt: correctedAt,
+      correctedBy: correctedBy,
+      corrections: corrections,
       isExternal: isExternal ?? this.isExternal,
       externalFacility: externalFacility ?? this.externalFacility,
       externalCollectedAt: externalCollectedAt ?? this.externalCollectedAt,
@@ -989,6 +1018,15 @@ class LabActionOrder extends ClinicalAction {
       criticalCallbackNotes:
           map['criticalCallbackNotes']?.toString() ?? details?['criticalCallbackNotes']?.toString(),
       resultReview: ResultReview.fromMap(map),
+      secondCheckDue: (map['secondCheckDue'] ?? details?['secondCheckDue']) == true,
+      correctionReason:
+          map['correctionReason']?.toString() ?? details?['correctionReason']?.toString(),
+      correctedAt: AppDateTimeUtils.parseToLocal(map['correctedAt'] ?? details?['correctedAt']),
+      correctedBy: map['correctedBy']?.toString() ?? details?['correctedBy']?.toString(),
+      corrections: [
+        for (final c in ((map['corrections'] ?? details?['corrections']) as List?) ?? const [])
+          if (c is Map) Map<String, dynamic>.from(c),
+      ],
       isExternal: map['isExternal'] == true ||
           details?['isExternal'] == true ||
           map['is_external'] == true,

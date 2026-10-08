@@ -114,6 +114,22 @@ class OrderReasonDialog extends StatefulWidget {
         fieldKey = const Key('complete-follow-up-note'),
         confirmKey = const Key('confirm-complete-follow-up');
 
+  /// Changing a value on a completed laboratory order (record_lab_results,
+  /// 20261221200001): the new value goes beside the old one, the orderer is
+  /// told, and somebody else in the laboratory checks it.
+  const OrderReasonDialog.correctResult({super.key, required String orderTitle})
+      : title = 'Correct a released result?',
+        message = '"$orderTitle" was released. The corrected value goes on the chart beside '
+            'the one it replaces, the clinician who ordered it is told, and somebody else in '
+            'the laboratory checks it.',
+        label = 'Reason for the correction',
+        hint = 'e.g. Transcription error; sample rerun after haemolysis',
+        confirmLabel = 'Correct result',
+        keepLabel = 'Back',
+        required = true,
+        fieldKey = const Key('correct-result-reason'),
+        confirmKey = const Key('confirm-correct-result');
+
   @override
   State<OrderReasonDialog> createState() => _OrderReasonDialogState();
 }

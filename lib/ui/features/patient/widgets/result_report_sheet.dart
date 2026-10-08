@@ -143,6 +143,30 @@ class LabResultSheet extends StatelessWidget {
                 style: text.caption,
               ),
             ),
+          if (order.correctionReason?.trim().isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                [
+                  'Corrected',
+                  if (order.correctedAt != null) _clock(order.correctedAt!),
+                  if (order.correctedBy != null) 'by ${order.correctedBy}',
+                ].join(' ') +
+                    ': ${order.correctionReason!.trim()}',
+                key: Key('lab-result-corrected-${order.id}'),
+                style: text.bodySmall.copyWith(color: colors.warningStrong),
+              ),
+            ),
+          if (order.secondCheckDue)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                'Released before its second check in the laboratory: a critical or corrected '
+                'value somebody else there has still to confirm.',
+                key: Key('lab-result-check-due-${order.id}'),
+                style: text.bodySmall.copyWith(color: colors.warningStrong),
+              ),
+            ),
           for (final v in values)
             _ValueRow(
               key: Key('lab-result-value-${order.id}-${v.componentCode}'),

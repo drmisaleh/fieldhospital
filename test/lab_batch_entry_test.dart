@@ -53,6 +53,7 @@ class _BenchDb extends MockDatabaseService {
     required LabActionOrder order,
     required List<LabResult> results,
     Map<String, String>? basedOn,
+    String? correctionReason,
   }) async {
     if (refuseResults) throw StateError('invalid input syntax for type uuid');
     requests.add(order);

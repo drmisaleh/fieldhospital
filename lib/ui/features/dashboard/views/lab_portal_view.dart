@@ -183,6 +183,7 @@ class _LabPortalTabState extends State<LabPortalTab>
           onAdvance: () => _advance(item),
           onRedraw: () => _redraw(item),
           onStartRun: () => _startRun(item),
+          onSecondCheck: () => _secondCheck(item),
           onQuickResult: () => showDialog<bool>(
             context: context,
             builder: (_) => LabQuickResultDialog(order: item, catalog: catalog),
@@ -439,6 +440,19 @@ class _LabPortalTabState extends State<LabPortalTab>
       );
       if (!mounted) return;
       _say('${order.patientName}: run started.');
+    } catch (e) {
+      if (!mounted) return;
+      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+    }
+  }
+
+  /// The second check of a critical or corrected value, by somebody other
+  /// than whoever entered it; the database refuses the author.
+  Future<void> _secondCheck(LabWorklistItem order) async {
+    try {
+      await Get.find<DatabaseService>().checkLabResults(order.request.id);
+      if (!mounted) return;
+      _say('${order.patientName}: second check recorded.');
     } catch (e) {
       if (!mounted) return;
       _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
