@@ -30,6 +30,8 @@ import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 import '../widgets/encounter/encounter_module_bar.dart';
+import '../widgets/encounter/encounter_chart_panel.dart';
+import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/consulting_teams.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
@@ -53,9 +55,14 @@ class OpdEncounterView extends StatefulWidget {
   final ClinicalService? staticEncounter;
   final Patient? staticPatient;
 
+  /// The chart tab open beside the sheet, from the location; null for the
+  /// sheet alone.
+  final ChartTab? panel;
+
   const OpdEncounterView({
     super.key,
     this.encounterId,
+    this.panel,
     this.staticEncounter,
     this.staticPatient,
   });
@@ -137,6 +144,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       session.bindEncounterClinicalEntries(targetId);
       session.bindEncounterCheckpointResponses(targetId);
       session.bindEncounterConsents(targetId);
+      // Created here, outside any Obx, so the build only looks it up: the
+      // Notes panel writes in it, and the host below shows it when floated.
+      session.draftWorkspace(targetId);
 
       if (targetPatientId != null && targetPatientId.isNotEmpty) {
         final diagCtrl = Get.isRegistered<DiagnosisController>()
@@ -267,7 +277,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       // database refuses what gets past this.
       final canEdit = mayEditEncounter && !encounter.isClosed;
 
-      return Scaffold(
+      final panel = widget.panel;
+
+      final scaffold = Scaffold(
         appBar: _buildOpdAppBar(context, encounter: encounter, patient: activePatient),
         body: StreamBuilder<List<LabResult>>(
           stream: _labResultsStream,
@@ -370,51 +382,61 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                 return Column(
                   children: [
                     Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isWide =
-                              constraints.maxWidth >= AppBreakpoints.split;
+                      child: EncounterPanelLayout(
+                        panel: panel == null
+                            ? null
+                            : EncounterChartPanel(
+                                encounter: encounter,
+                                patient: activePatient,
+                                tab: panel,
+                                canEdit: canEdit,
+                              ),
+                        board: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isWide =
+                                constraints.maxWidth >= AppBreakpoints.split;
 
-                          if (!isWide) {
-                            return SingleChildScrollView(
+                            if (!isWide) {
+                              return SingleChildScrollView(
+                                padding: const EdgeInsets.all(AppSpacing.lg),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    ...leftColumn,
+                                    const SizedBox(height: AppSpacing.lg),
+                                    ordersPanel,
+                                  ],
+                                ),
+                              );
+                            }
+
+                            return Padding(
                               padding: const EdgeInsets.all(AppSpacing.lg),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  ...leftColumn,
-                                  const SizedBox(height: AppSpacing.lg),
-                                  ordersPanel,
+                                  Expanded(
+                                    flex: 7,
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: leftColumn,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.lg),
+                                  Expanded(
+                                    flex: 5,
+                                    child: SingleChildScrollView(
+                                      child: ordersPanel,
+                                    ),
+                                  ),
                                 ],
                               ),
                             );
-                          }
-
-                          return Padding(
-                            padding: const EdgeInsets.all(AppSpacing.lg),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 7,
-                                  child: SingleChildScrollView(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: leftColumn,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.lg),
-                                Expanded(
-                                  flex: 5,
-                                  child: SingleChildScrollView(
-                                    child: ordersPanel,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                          },
+                        ),
                       ),
                     ),
 
@@ -436,6 +458,19 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
             );
           },
         ),
+      );
+
+      // A note started in the Notes panel can float over the sheet or pin
+      // beside it, as it can over the full chart; docking it reopens Notes.
+      return EncounterDraftHost(
+        workspace: session.draftWorkspace(encounter.id),
+        canDock: true,
+        onDock: () => openEncounterPanel(
+          context,
+          encounter.id,
+          const ChartTab(EncounterTab.notes),
+        ),
+        child: scaffold,
       );
     });
   }
@@ -468,6 +503,22 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
         ],
       ),
       actions: [
+        // The rest of the chart, one tab at a time beside the sheet.
+        EncounterPanelMenu(
+          encounterId: encounter.id,
+          current: widget.panel,
+          builder: (context, toggle) => OutlinedButton.icon(
+            key: const ValueKey('opd-chart-menu-btn'),
+            onPressed: toggle,
+            style: AppButtonStyles.dense(),
+            icon: const Icon(
+              LucideIcons.panelRight,
+              size: AppDimensions.iconXs,
+            ),
+            label: const Text('Chart'),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
         Padding(
           padding: const EdgeInsets.only(right: AppSpacing.md),
           child: OutlinedButton.icon(
@@ -532,9 +583,8 @@ class _VisitHeader extends StatelessWidget {
           patient: patient,
           canEdit: canEdit,
           leading: [ConsultingTeams(encounter: encounter)],
-          onOpen: (m) => context.go(
-            AppLinks.encounterModule(encounter.id, m),
-          ),
+          onOpen: (m) =>
+              openEncounterPanel(context, encounter.id, ChartTab.forModule(m)),
         ),
       ],
     );

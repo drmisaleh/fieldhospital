@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../widgets/encounter/timeline/encounter_order_timeline_cards.dart' show EncounterLabResults;
 import '../../../../app/theme/app_theme.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -15,31 +14,22 @@ import '../controllers/diagnosis_controller.dart';
 import '../controllers/encounter_tab_memory.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
-import '../widgets/diagnosis_management_widget.dart';
-import '../widgets/clinical_action_center_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/standing_order_schedule.dart';
-import '../widgets/charts/charts_tab_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../../../../data/models/clinical_module.dart';
-import '../widgets/clinical_module_page.dart';
 import '../widgets/encounter/encounter_module_bar.dart';
 import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
 import '../../mci/widgets/mci_encounter_orders_disposition_tab.dart';
 import '../models/encounter_timeline_models.dart';
+import '../widgets/encounter/encounter_chart_tab_body.dart';
 import '../widgets/encounter/encounter_detail_shared.dart';
-import '../widgets/encounter/encounter_medications_tab.dart';
 import '../widgets/encounter/encounter_hero_header.dart';
 import '../widgets/encounter/encounter_timeline_events.dart';
-import '../widgets/encounter/timeline/encounter_timeline_tab.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
-import '../widgets/encounter/notes/encounter_notes_tab.dart';
-import '../widgets/encounter/overview/encounter_overview_tab.dart';
-import '../widgets/encounter/disposition/encounter_disposition_tab.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
@@ -100,20 +90,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// Each time a standing order on the encounter was carried out, for the
   /// Orders tab to say when each is next due. Only that tab listens.
   late Stream<List<StandingOrderCheck>> _standingChecksStream;
-
-  /// When vitals were last taken on [encounterId], from the session the
-  /// chart bound them on; null before any, or when that session holds
-  /// another encounter's.
-  DateTime? _lastVitalsAt(PatientSessionController session, String encounterId) {
-    // Read first, so an Obx around this always has the list to watch.
-    final vitals = session.selectedEncounterVitals.toList();
-    if (session.boundVitalsEncounterId != encounterId) return null;
-    DateTime? latest;
-    for (final v in vitals) {
-      if (latest == null || v.timestamp.isAfter(latest)) latest = v.timestamp;
-    }
-    return latest;
-  }
 
   void _bindChartStreams(PatientController patientCtrl, String encounterId) {
     if (_streamsEncounterId == encounterId) return;
@@ -280,6 +256,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       selected,
       mci: state.uri.path.startsWith('/mci-portal'),
       parentEncounterId: state.uri.queryParameters['parentEncounterId'],
+      // An ER or clinic visit opened as the full chart stays the full chart:
+      // without this a tab of it would open the board's panel instead.
+      view: state.uri.queryParameters['view'],
     );
     // Carry `extra` over: the chart falls back to the encounter it was handed
     // while the shared encounter list is still loading.
@@ -304,19 +283,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       _checkAndBindStreams();
     }
   }
-
-  /// The page a module's tab shows. Only modules whose definition names a tab
-  /// reach here; [ClinicalModulePage] holds the one switch from module to
-  /// page, which the OPD screen opens too.
-  Widget _buildModuleTab(
-    ClinicalModule module,
-    Patient patient,
-    ClinicalService encounter,
-  ) => ClinicalModulePage(
-    module: module,
-    patient: patient,
-    encounter: encounter,
-  );
 
   /// The module tab whose "not on this chart" notice was dismissed. Keyed by
   /// tab, so following another module's link still explains itself.
@@ -679,6 +645,25 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
                   final screenWidth = MediaQuery.sizeOf(context).width;
 
+                  final tabData = EncounterChartTabData(
+                    encounter: encounter,
+                    patient: activePatient,
+                    canEdit: canEdit,
+                    patientCtrl: patientCtrl,
+                    authCtrl: authCtrl,
+                    plans: plansSnapshot.hasData ? plans : null,
+                    actions: actionsSnapshot.hasData ? actions : null,
+                    ordersError: actionsSnapshot.error ?? plansSnapshot.error,
+                    timelineEvents: timelineEvents,
+                    modules: modules,
+                    draftWorkspace: draftWorkspace,
+                    labResults: _labResultsStream,
+                    timelineLabResults: _timelineLabResultsStream,
+                    standingChecks: _standingChecksStream,
+                    session: _boundSession,
+                    onGoToTab: _goToTab,
+                  );
+
                   // The draft composer floats over the whole chart — app
                   // bar, tab strip and every tab, MCI rapid mode included —
                   // or takes a column beside it. Either way a note started
@@ -974,43 +959,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                             ),
                                           ]
                                         : [
-                                            _buildCompactTab(
-                                              LucideIcons.layoutDashboard,
-                                              'Overview',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.history,
-                                              'Timeline',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.fileText,
-                                              'Notes',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.chartLine,
-                                              'Charts',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.pill,
-                                              'Medications',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.stethoscope,
-                                              'Diagnoses',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.clipboardList,
-                                              'Orders & Plan',
-                                            ),
-                                            _buildCompactTab(
-                                              LucideIcons.share2,
-                                              'Disposition / Referral',
-                                            ),
-                                            for (final m in modules)
-                                              _buildCompactTab(
-                                                m.definition.icon,
-                                                m.definition.displayName,
-                                              ),
+                                            for (final t in _visibleTabs)
+                                              _buildCompactTab(t.icon, t.label),
                                           ],
                                   ),
                                 ),
@@ -1059,215 +1009,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 ),
                               ]
                             : [
-                                // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
-                                //
-                                // Scrolls itself, like the timeline below and
-                                // for a related reason: while it is being
-                                // rearranged it floats a Done control over
-                                // the viewport, and a control positioned
-                                // inside a page-level scroll view anchors to
-                                // the end of the content instead — reachable
-                                // only by scrolling to the bottom, which is
-                                // the opposite of the point.
-                                EncounterOverviewTab(
-                                  patient: activePatient,
-                                  encounter: encounter,
-                                  canEdit: canEdit,
-                                  patientCtrl: patientCtrl,
-                                  authCtrl: authCtrl,
-                                  timelineEvents: timelineEvents,
-                                  onGoToTab: _goToTab,
-                                  actions: actions,
-                                  plans: plans,
-                                ),
-
-                                // TAB 1: TIMELINE TAB
-                                //
-                                // The only tab that scrolls itself. Its feed is
-                                // built on demand, which a page-level scroll
-                                // view would defeat by asking for every event's
-                                // height at once.
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  child: Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1400,
-                                      ),
-                                      child: StreamBuilder<List<LabResult>>(
-                                        stream: _timelineLabResultsStream,
-                                        builder: (context, labSnap) =>
-                                            EncounterLabResults(
-                                              results: labSnap.data ?? const [],
-                                              child: EncounterTimelineTab(
-                                                patient: activePatient,
-                                                encounter: encounter,
-                                                events: timelineEvents,
-                                                canEdit: canEdit,
-                                                patientCtrl: patientCtrl,
-                                                authCtrl: authCtrl,
-                                                onGoToTab: _goToTab,
-                                              ),
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                                // TAB 2: NOTES TAB (DEDICATED DOCUMENTATION WORKSPACE)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  child: Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1400,
-                                      ),
-                                      child: EncounterNotesTab(
-                                        patient: activePatient,
-                                        encounter: encounter,
-                                        canEdit: canEdit,
-                                        patientCtrl: patientCtrl,
-                                        authCtrl: authCtrl,
-                                        workspace: draftWorkspace,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                                // TAB 2: CHARTS TAB
-                                ChartsTabWidget(
-                                  patient: activePatient,
-                                  encounter: encounter,
-                                  canEdit: canEdit,
-                                  patientCtrl: patientCtrl,
-                                  modules: modules,
-                                ),
-
-                                // TAB 3: MEDICATIONS TAB
-                                //
-                                // No page scroll: the chart inside fills its box
-                                // and scrolls itself, and a scroll view around
-                                // that one would swallow every drag over it.
-                                // No width cap: the 24-hour grid is wider
-                                // than any screen, so every pixel is an hour
-                                // less to scroll.
-                                Padding(
-                                  padding: const EdgeInsets.all(AppSpacing.sm),
-                                  child: EncounterMedicationsTab(
-                                    patient: activePatient,
-                                    encounter: encounter,
-                                    canEdit: canEdit,
-                                  ),
-                                ),
-
-                                // TAB 4: DIAGNOSES TAB
-                                SingleChildScrollView(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1400,
-                                      ),
-                                      child: _buildEncounterDiagnosesSection(
-                                        context,
-                                        activePatient,
-                                        encounter,
-                                        canEdit,
-                                        patientCtrl,
-                                        authCtrl,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                                // TAB 5: ORDERS & PLAN TAB
-                                //
-                                // No page scroll: the tab scrolls itself and
-                                // builds its rows as they come into view. A
-                                // scroll view around it built every order at
-                                // once. Its padding and width cap ride in.
-                                //
-                                // The chart's own plans and orders: the tab
-                                // used to query both again.
-                                StreamBuilder<List<LabResult>>(
-                                  stream: _labResultsStream,
-                                  builder: (context, labResults) =>
-                                      StreamBuilder<List<StandingOrderCheck>>(
-                                    stream: _standingChecksStream,
-                                    // The session's vitals are this
-                                    // encounter's: a vitals entry is a
-                                    // vital-signs order carried out.
-                                    builder: (context, checks) {
-                                      Widget centre(DateTime? lastVitalsAt) =>
-                                          ClinicalActionCenterWidget(
-                                            encounterId: encounter.id,
-                                            patient: activePatient,
-                                            encounter: encounter,
-                                            plans: plansSnapshot.hasData
-                                                ? plans
-                                                : null,
-                                            actions: actionsSnapshot.hasData
-                                                ? actions
-                                                : null,
-                                            labResults:
-                                                labResults.data ?? const [],
-                                            standingChecks:
-                                                checks.data ?? const [],
-                                            lastVitalsAt: lastVitalsAt,
-                                            // A failed stream is said,
-                                            // not spun on or dropped.
-                                            ordersError: actionsSnapshot.error ??
-                                                plansSnapshot.error,
-                                            labResultsError: labResults.error,
-                                            standingChecksError: checks.error,
-                                            padding: const EdgeInsets.all(16),
-                                            maxContentWidth: 1400,
-                                          );
-                                      final session = _boundSession;
-                                      if (session == null) return centre(null);
-                                      return Obx(
-                                        () => centre(
-                                          _lastVitalsAt(session, encounter.id),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-
-                                // TAB 7: DISPOSITION / REFERRAL TAB
-                                  SingleChildScrollView(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Center(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 1400,
-                                        ),
-                                        child: EncounterDispositionTab(
-                                          activePatient: activePatient,
-                                          encounter: encounter,
-                                          canEdit: canEdit,
-                                          patientCtrl: patientCtrl,
-                                          authCtrl: authCtrl,
-                                          actions: actions,
-                                          plans: plans,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                // MODULE TABS: one per attached module.
-                                for (final m in modules)
-                                  _buildModuleTab(
-                                    m,
-                                    activePatient,
-                                    encounter,
-                                  ),
+                                // One page per tab on screen, in order: the
+                                // same pages the ER and clinic boards open
+                                // in their panel.
+                                for (final t in _visibleTabs)
+                                  buildEncounterChartTab(t, tabData),
                               ],
                       ),
                       ),
@@ -1280,20 +1026,5 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         },
       );
     });
-  }
-
-  Widget _buildEncounterDiagnosesSection(
-    BuildContext context,
-    Patient patient,
-    ClinicalService encounter,
-    bool canEdit,
-    PatientController patientCtrl,
-    AuthController authCtrl,
-  ) {
-    return DiagnosisManagementWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      readOnly: encounter.isClosed,
-    );
   }
 }

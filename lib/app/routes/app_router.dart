@@ -139,8 +139,13 @@ class AppRouter {
     final encId = state.pathParameters['encounterId'];
     final tabSlug = state.pathParameters['tab'];
     final viewParam = state.uri.queryParameters['view'];
+    // Only an explicit ask opens an ER or clinic visit as the full chart: a
+    // tab of one opens beside its board instead. The MCI portal's casualty
+    // chart is the exception, its rapid mode being a view of the full chart.
     final forceFullChart =
-        viewParam == 'full' || viewParam == 'inpatient' || tabSlug != null;
+        viewParam == 'full' ||
+        viewParam == 'inpatient' ||
+        (tabSlug != null && state.uri.path.startsWith(Routes.MCI_PORTAL));
 
     return NoTransitionPage<void>(
       key: _encounterChartKey,
@@ -755,6 +760,7 @@ class AppRouter {
             return AppLinks.encounter(
               state.pathParameters['encounterId'],
               parentEncounterId: _named(state, 'parentEncounterId'),
+              view: _named(state, 'view'),
             );
           },
           pageBuilder: (context, state) => _encounterChart(state),
@@ -810,8 +816,13 @@ class AppRouter {
   }
 }
 
-/// Picks the chart a given encounter deserves: the ER and clinic surfaces for
+/// Picks the chart a given encounter deserves: the ER and clinic boards for
 /// those services, the full record for everything else.
+///
+/// An ER or clinic visit is one screen whichever link reached it. A link
+/// that names a tab - the results inbox's Orders, the pharmacy's
+/// Medications, a module - opens that tab in the board's panel rather than
+/// swapping the board for the full chart.
 ///
 /// Public so the route tests can assert what a location resolves to — the
 /// invariant that every tab is one page carrying its own [tab] is worth
@@ -853,10 +864,14 @@ class EncounterChartDispatcher extends StatelessWidget {
               : null) ??
           staticEncounter;
 
+      // The Overview is the board itself; any other tab opens beside it.
+      final panel = tab.tab == EncounterTab.overview ? null : tab;
+
       if (enc != null && enc.type == ServiceType.er) {
         return ErEncounterView(
           encounterId: encounterId,
           staticEncounter: enc,
+          panel: panel,
         );
       }
 
@@ -864,6 +879,7 @@ class EncounterChartDispatcher extends StatelessWidget {
         return OpdEncounterView(
           encounterId: encounterId,
           staticEncounter: enc,
+          panel: panel,
         );
       }
 

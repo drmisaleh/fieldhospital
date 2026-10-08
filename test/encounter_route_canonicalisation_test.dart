@@ -433,11 +433,21 @@ void main() {
         expect(chartOf(bare).tab.tab, EncounterTab.overview);
         expect(chartOf(charts).tab.tab, EncounterTab.charts);
 
-        // A tab is a view of the whole record, not of one visit, so naming one
-        // asks for the full chart whatever service the encounter belongs to.
-        // Only the bare link dispatches.
-        expect(chartOf(charts).forceFullChart, isTrue);
+        // Naming a tab no longer asks for the full chart: an ER or clinic
+        // visit opens it beside its board. Only an explicit `view=full` does,
+        // and a tab of an MCI casualty, whose rapid mode is the full chart's.
+        expect(chartOf(charts).forceFullChart, isFalse);
         expect(chartOf(bare).forceFullChart, isFalse);
+        expect(
+          chartOf(pageFor('/encounters/e1?view=full')).forceFullChart,
+          isTrue,
+        );
+        expect(
+          chartOf(pageFor('/encounters/e1/orders?view=full')).forceFullChart,
+          isTrue,
+        );
+        expect(chartOf(pageFor('/mci-portal/e1/orders')).forceFullChart, isTrue);
+        expect(chartOf(pageFor('/mci-portal/e1')).forceFullChart, isFalse);
       },
     );
 

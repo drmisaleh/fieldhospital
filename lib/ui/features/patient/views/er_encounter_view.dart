@@ -30,6 +30,8 @@ import 'package:icrc_fieldhospital/ui/widgets/edit_triage_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
+import '../widgets/encounter/encounter_chart_panel.dart';
+import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
@@ -47,9 +49,14 @@ class ErEncounterView extends StatefulWidget {
   final ClinicalService? staticEncounter;
   final Patient? staticPatient;
 
+  /// The chart tab open beside the board, from the location; null for the
+  /// board alone.
+  final ChartTab? panel;
+
   const ErEncounterView({
     super.key,
     this.encounterId,
+    this.panel,
     this.staticEncounter,
     this.staticPatient,
   });
@@ -127,6 +134,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       session.bindEncounterClinicalEntries(targetId);
       session.bindEncounterCheckpointResponses(targetId);
       session.bindEncounterConsents(targetId);
+      // Created here, outside any Obx, so the build only looks it up: the
+      // Notes panel writes in it, and the host below shows it when floated.
+      session.draftWorkspace(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -255,7 +265,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final elapsed = _formatElapsedTime(encounter.timestamp);
       final elapsedColor = _getElapsedColor(encounter.timestamp);
 
-      return Scaffold(
+      final panel = widget.panel;
+
+      final scaffold = Scaffold(
         backgroundColor: isDark
             ? const Color(0xFF0F172A)
             : const Color(0xFFF1F5F9),
@@ -284,139 +296,150 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     if (encounter.isClosed)
                       ClosedEncounterBanner(encounter: encounter),
                     Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isWide = constraints.maxWidth >= 960;
-
-                          if (!isWide) {
-                            // Stacked for narrow/mobile
-                            return SingleChildScrollView(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  EncounterAttendingLine(encounter: encounter),
-                                  const SizedBox(height: AppSpacing.md),
-                                  PatientOpenFollowUps(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                  ),
-                                  EncounterCheckpointForms(
-                                    encounter: encounter,
-                                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                  ),
-                                  EncounterConsents(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                  ),
-                                  _buildBedsideVitalsCard(
-                                    context,
-                                    encounter,
-                                    isDark,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildGeneralAssessmentCard(
-                                    context,
-                                    encounter,
-                                    activePatient,
-                                    isDark,
-                                    canEdit,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  ..._buildSpecialtySections(
-                                    encounter,
-                                    activePatient,
-                                    activeModules,
-                                    canEdit,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  ErStatOrdersPanel(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    actions: actions,
-                                    plans: plans,
-                                    canEdit: canEdit,
-                                  ),
-                                ],
+                      child: EncounterPanelLayout(
+                        panel: panel == null
+                            ? null
+                            : EncounterChartPanel(
+                                encounter: encounter,
+                                patient: activePatient,
+                                tab: panel,
+                                canEdit: canEdit,
                               ),
-                            );
-                          }
+                        board: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isWide =
+                                constraints.maxWidth >= AppBreakpoints.split;
 
-                          // Split 2-Column Action Station
-                          return Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Left Column: Vitals + Clinical Assessment + Specialty Cards
-                                Expanded(
-                                  flex: 7,
-                                  child: SingleChildScrollView(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        EncounterAttendingLine(encounter: encounter),
-                                        const SizedBox(height: AppSpacing.md),
-                                        PatientOpenFollowUps(
-                                          encounter: encounter,
-                                          patient: activePatient,
-                                          margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                        ),
-                                        EncounterCheckpointForms(
-                                          encounter: encounter,
-                                          margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                        ),
-                                        EncounterConsents(
-                                          encounter: encounter,
-                                          patient: activePatient,
-                                          margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                                        ),
-                                        _buildBedsideVitalsCard(
-                                          context,
-                                          encounter,
-                                          isDark,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        _buildGeneralAssessmentCard(
-                                          context,
-                                          encounter,
-                                          activePatient,
-                                          isDark,
-                                          canEdit,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        ..._buildSpecialtySections(
-                                          encounter,
-                                          activePatient,
-                                          activeModules,
-                                          canEdit,
-                                        ),
-                                      ],
+                            if (!isWide) {
+                              // Stacked for narrow/mobile
+                              return SingleChildScrollView(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    EncounterAttendingLine(encounter: encounter),
+                                    const SizedBox(height: AppSpacing.md),
+                                    PatientOpenFollowUps(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-
-                                // Right Column: STAT Orders + Live Order Tracker
-                                Expanded(
-                                  flex: 5,
-                                  child: SingleChildScrollView(
-                                    child: ErStatOrdersPanel(
+                                    EncounterCheckpointForms(
+                                      encounter: encounter,
+                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                    ),
+                                    EncounterConsents(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                    ),
+                                    _buildBedsideVitalsCard(
+                                      context,
+                                      encounter,
+                                      isDark,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildGeneralAssessmentCard(
+                                      context,
+                                      encounter,
+                                      activePatient,
+                                      isDark,
+                                      canEdit,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    ..._buildSpecialtySections(
+                                      encounter,
+                                      activePatient,
+                                      activeModules,
+                                      canEdit,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    ErStatOrdersPanel(
                                       encounter: encounter,
                                       patient: activePatient,
                                       actions: actions,
                                       plans: plans,
                                       canEdit: canEdit,
                                     ),
-                                  ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          );
-                        },
+                              );
+                            }
+
+                            // Split 2-Column Action Station
+                            return Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  // Left Column: Vitals + Clinical Assessment + Specialty Cards
+                                  Expanded(
+                                    flex: 7,
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          EncounterAttendingLine(encounter: encounter),
+                                          const SizedBox(height: AppSpacing.md),
+                                          PatientOpenFollowUps(
+                                            encounter: encounter,
+                                            patient: activePatient,
+                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                          ),
+                                          EncounterCheckpointForms(
+                                            encounter: encounter,
+                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                          ),
+                                          EncounterConsents(
+                                            encounter: encounter,
+                                            patient: activePatient,
+                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                          ),
+                                          _buildBedsideVitalsCard(
+                                            context,
+                                            encounter,
+                                            isDark,
+                                          ),
+                                          const SizedBox(height: 16),
+                                          _buildGeneralAssessmentCard(
+                                            context,
+                                            encounter,
+                                            activePatient,
+                                            isDark,
+                                            canEdit,
+                                          ),
+                                          const SizedBox(height: 16),
+                                          ..._buildSpecialtySections(
+                                            encounter,
+                                            activePatient,
+                                            activeModules,
+                                            canEdit,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+
+                                  // Right Column: STAT Orders + Live Order Tracker
+                                  Expanded(
+                                    flex: 5,
+                                    child: SingleChildScrollView(
+                                      child: ErStatOrdersPanel(
+                                        encounter: encounter,
+                                        patient: activePatient,
+                                        actions: actions,
+                                        plans: plans,
+                                        canEdit: canEdit,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ),
 
@@ -432,6 +455,21 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             );
           },
         ),
+      );
+
+      // A note started in the Notes panel can float over the board or pin
+      // beside it, as it can over the full chart; docking it reopens Notes.
+      return EncounterDraftHost(
+        workspace: PatientScope.sessionOrFocused(
+          context,
+        ).draftWorkspace(encounter.id),
+        canDock: true,
+        onDock: () => openEncounterPanel(
+          context,
+          encounter.id,
+          const ChartTab(EncounterTab.notes),
+        ),
+        child: scaffold,
       );
     });
   }
@@ -612,13 +650,28 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             patient: patient,
             canEdit: canEdit,
             leading: [ConsultingTeams(encounter: encounter)],
-            onOpen: (m) => context.go(
-              AppLinks.encounterModule(encounter.id, m),
+            onOpen: (m) => openEncounterPanel(
+              context,
+              encounter.id,
+              ChartTab.forModule(m),
             ),
           ),
         ],
       ),
       actions: [
+        // The rest of the chart, one tab at a time beside the board.
+        EncounterPanelMenu(
+          encounterId: encounter.id,
+          current: widget.panel,
+          builder: (context, toggle) => OutlinedButton.icon(
+            key: const ValueKey('er-chart-menu-btn'),
+            onPressed: toggle,
+            style: AppButtonStyles.dense(),
+            icon: const Icon(LucideIcons.panelRight, size: AppDimensions.iconXs),
+            label: const Text('Chart'),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
         // View Full Chart Escape Hatch Button
         Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -1006,11 +1059,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           encounter: encounter,
           patient: patient,
           canEdit: canEdit,
-          onOpenFullMaternity: () {
-            context.go(
-              AppLinks.encounter(encounter.id, tab: EncounterTab.maternity),
-            );
-          },
+          onOpenFullMaternity: () => openEncounterPanel(
+            context,
+            encounter.id,
+            const ChartTab(EncounterTab.maternity),
+          ),
         ),
       );
       widgets.add(const SizedBox(height: 16));
