@@ -16,6 +16,8 @@ import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../patient/widgets/opd/opd_visit_actions.dart'
+    show opdArrivedStates, opdVisitBesideWalkIn;
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/encounter/encounter_attending_line.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
@@ -2340,6 +2342,66 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     }
   }
 
+  ClinicalService? _existingOpdVisit(Patient patient) => opdVisitBesideWalkIn(
+        patientCtrl.allEncounters,
+        patientId: patient.id,
+        clinicId: _selectedClinic?.id,
+        now: DateTime.now(),
+      );
+
+  /// The patient is already checked in (open that visit, or start a second
+  /// on purpose), or is booked (check the booking in, or start a new visit
+  /// anyway); or go back.
+  Future<_OpdArrivalChoice?> _askAboutExistingOpdVisit(ClinicalService visit) {
+    final arrived = opdArrivedStates.contains(visit.opdState);
+    final name = _selectedPatient?.name ?? 'This patient';
+    final clinic = visit.clinicName?.trim().isNotEmpty == true
+        ? visit.clinicName!
+        : 'the clinic';
+    final when = DateFormat('dd MMM, HH:mm').format(visit.timestamp);
+    final message = arrived
+        ? '$name is already checked in at $clinic '
+            '(${visit.opdState.label.toLowerCase()} since $when). Open that '
+            'visit, or start a second one only if this is a separate attendance.'
+        : '$name ${visit.opdState == OpdVisitState.noShow ? 'missed a visit booked' : 'is booked'} '
+            'at $clinic for $when. Check that booking in, so the tests ordered '
+            'for it start now, rather than starting a new visit beside it.';
+    return showAppDialog<_OpdArrivalChoice>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: arrived ? 'Already checked in' : 'Already booked',
+        icon: LucideIcons.alertTriangle,
+        color: ctx.colors.warning,
+        maxWidth: AppDimensions.dialogMedium,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            key: const Key('opd-new-walk-in'),
+            onPressed: () => Navigator.of(ctx).pop(_OpdArrivalChoice.newVisit),
+            child: Text(arrived ? 'Start a second visit' : 'New walk-in instead'),
+          ),
+          FilledButton(
+            key: Key(arrived ? 'opd-open-existing-visit' : 'opd-check-in-booking'),
+            onPressed: () => Navigator.of(ctx).pop(
+              arrived ? _OpdArrivalChoice.openIt : _OpdArrivalChoice.checkInBooking,
+            ),
+            child: Text(arrived ? 'Open that visit' : 'Check in the booking'),
+          ),
+        ],
+        child: Text(message, style: ctx.text.body),
+      ),
+    );
+  }
+
+  void _openExistingOpdVisit(String encounterId) {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    router.go(AppLinks.encounter(encounterId));
+  }
+
   Future<void> _handleScheduleVisit() async {
     if (_selectedPatient == null) {
       if (_isCreatingNewPatient) {
@@ -2356,6 +2418,29 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     }
 
     if (!_visitFormKey.currentState!.validate()) return;
+
+    // A walk-in for a patient the clinic already expects, or already has:
+    // their booking is checked in, and the tests ordered for it start,
+    // rather than a second visit being made beside it.
+    String? arrivingOn;
+    if (!_isBooking) {
+      final existing = _existingOpdVisit(_selectedPatient!);
+      if (existing != null) {
+        final choice = await _askAboutExistingOpdVisit(existing);
+        if (!mounted) return;
+        switch (choice) {
+          case null:
+            return;
+          case _OpdArrivalChoice.openIt:
+            _openExistingOpdVisit(existing.id);
+            return;
+          case _OpdArrivalChoice.checkInBooking:
+            arrivingOn = existing.id;
+          case _OpdArrivalChoice.newVisit:
+            break;
+        }
+      }
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -2392,7 +2477,24 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         serviceLineId: _serviceLineId,
       );
 
-      final encounterId = await patientCtrl.addEncounter(encounter);
+      final String encounterId;
+      if (arrivingOn != null) {
+        final booked = patientCtrl.allEncounters
+            .firstWhereOrNull((e) => e.id == arrivingOn);
+        try {
+          await patientCtrl.patientRepo.setOpdVisitState(
+            arrivingOn,
+            OpdVisitState.waiting,
+            expected: booked?.opdState,
+          );
+        } catch (e) {
+          AppToast.error('Not Checked In', '$e'.replaceFirst('Bad state: ', ''));
+          rethrow;
+        }
+        encounterId = arrivingOn;
+      } else {
+        encounterId = await patientCtrl.addEncounter(encounter);
+      }
 
       if (_chiefComplaintCtrl.text.trim().isNotEmpty || (allergiesVal != null && allergiesVal.isNotEmpty)) {
         final entry = ClinicalEntry(
@@ -3365,3 +3467,6 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 }
 
 enum _OpenVisitChoice { openIt, secondVisit }
+
+/// What the desk does about a walk-in whose patient already has a visit.
+enum _OpdArrivalChoice { openIt, checkInBooking, newVisit }

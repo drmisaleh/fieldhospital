@@ -869,6 +869,7 @@ class SupabaseDatabaseService implements DatabaseService {
     OpdVisitState state, {
     String? reason,
     String? room,
+    OpdVisitState? expected,
   }) async {
     try {
       final result = await _db.rpc('set_opd_visit_state', params: {
@@ -876,6 +877,7 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_state': state.wire,
         'p_reason': reason,
         'p_room': room,
+        'p_expected': expected?.wire,
       });
       return OpdVisitState.fromWire(result as String?) ?? state;
     } on PostgrestException catch (e) {
@@ -917,11 +919,15 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<OpdVisitState> restoreOpdVisit(String encounterId) async {
+  Future<OpdVisitState> restoreOpdVisit(
+    String encounterId, {
+    OpdVisitState? expected,
+  }) async {
     try {
       final result = await _db.rpc('set_opd_visit_state', params: {
         'p_encounter_id': encounterId,
         'p_state': 'restore',
+        'p_expected': expected?.wire,
       });
       return OpdVisitState.fromWire(result as String?) ?? OpdVisitState.waiting;
     } on PostgrestException catch (e) {

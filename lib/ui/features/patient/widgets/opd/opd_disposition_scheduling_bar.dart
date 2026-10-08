@@ -583,6 +583,7 @@ class _OpdDispositionSchedulingBarState
             widget.encounter.id,
             OpdVisitState.cancelled,
             reason: 'Opened in error',
+            expected: widget.encounter.opdState,
           );
       closed = true;
       AppToast.success('Visit closed', 'Closed as opened in error.');

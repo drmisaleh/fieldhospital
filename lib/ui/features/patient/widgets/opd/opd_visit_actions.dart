@@ -193,7 +193,15 @@ Future<bool> changeOpdVisitState(
   try {
     await Get.find<PatientController>()
         .patientRepo
-        .setOpdVisitState(visit.id, target, reason: reason, room: room);
+        .setOpdVisitState(
+          visit.id,
+          target,
+          reason: reason,
+          room: room,
+          // What this card showed: a visit moved since, on another device,
+          // is not moved again from here.
+          expected: visit.opdState,
+        );
     return true;
   } catch (e) {
     AppToast.error('Visit Not Changed', '$e'.replaceFirst('Bad state: ', ''));
@@ -201,10 +209,55 @@ Future<bool> changeOpdVisitState(
   }
 }
 
+/// The states of a patient who is here.
+const opdArrivedStates = {
+  OpdVisitState.waiting,
+  OpdVisitState.ready,
+  OpdVisitState.inConsultation,
+};
+
+/// The visit a walk-in for [patientId] would sit beside, or null: one they
+/// are already checked in on; else a booking, or a missed visit, due by the
+/// end of [now]'s day. At [clinicId] first, then the latest.
+///
+/// The desk checks that booking in instead, so the tests ordered for it
+/// start (release_orders_on_arrival), rather than making a second visit
+/// beside it that the clinic does not expect.
+ClinicalService? opdVisitBesideWalkIn(
+  Iterable<ClinicalService> encounters, {
+  required String patientId,
+  required String? clinicId,
+  required DateTime now,
+}) {
+  final endOfToday = DateTime(now.year, now.month, now.day + 1);
+  final visits = encounters
+      .where((e) => e.patientId == patientId && e.type == ServiceType.opd)
+      .toList();
+  int byClinicThenLatest(ClinicalService a, ClinicalService b) {
+    int rank(ClinicalService e) => e.clinicId == clinicId ? 0 : 1;
+    final r = rank(a).compareTo(rank(b));
+    return r != 0 ? r : b.timestamp.compareTo(a.timestamp);
+  }
+
+  final here = visits.where((e) => opdArrivedStates.contains(e.opdState)).toList()
+    ..sort(byClinicThenLatest);
+  if (here.isNotEmpty) return here.first;
+  final due = visits
+      .where((e) =>
+          (e.opdState == OpdVisitState.booked || e.opdState == OpdVisitState.noShow) &&
+          e.timestamp.isBefore(endOfToday))
+      .toList()
+    ..sort(byClinicThenLatest);
+  return due.firstOrNull;
+}
+
 /// Undoes a no-show or a cancellation.
 Future<bool> restoreOpdVisit(ClinicalService visit) async {
   try {
-    await Get.find<PatientController>().patientRepo.restoreOpdVisit(visit.id);
+    await Get.find<PatientController>().patientRepo.restoreOpdVisit(
+      visit.id,
+      expected: visit.opdState,
+    );
     return true;
   } catch (e) {
     AppToast.error('Visit Not Restored', '$e'.replaceFirst('Bad state: ', ''));

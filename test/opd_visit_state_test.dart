@@ -15,9 +15,19 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
 
 final _at = DateTime(2026, 10, 6, 9);
+
+/// Somebody at the desk: the database's own rules run for a signed-in user.
+class _SignedIn extends MockAuthService {
+  @override
+  UserProfile? get currentUser =>
+      UserProfile(uid: 'u1', name: 'Desk', email: 'd@x.org', role: 'admin');
+}
 
 ClinicalService _visit(
   String id, {
@@ -472,7 +482,8 @@ void main() {
     });
 
     group('tests for the next visit', () {
-      Future<String> signOffWithCbc() async {
+      Future<String> signOffWithCbc({DateTime? returnOn}) async {
+        final followUp = returnOn ?? _at.add(const Duration(days: 14));
         final v = await add(_visit(''));
         await db.setOpdVisitState(v.id, OpdVisitState.inConsultation);
         await db.signOffOpdVisit(
@@ -486,9 +497,9 @@ void main() {
             createdAt: _at,
             updatedAt: _at,
             disposition: EncounterDisposition.scheduleOpd,
-            followUpDate: _at.add(const Duration(days: 14)),
+            followUpDate: followUp,
           ),
-          opdFollowUpDate: _at.add(const Duration(days: 14)),
+          opdFollowUpDate: followUp,
           executedById: 'dr1',
           nextVisitOrders: heldUntil([
             LabActionOrder(
@@ -525,6 +536,109 @@ void main() {
         await db.setOpdVisitState(returnVisit, OpdVisitState.cancelled, reason: 'Patient cancelled');
         expect((await labsOn(returnVisit)).single.status, 'cancelled');
       });
+
+      // A booking cancelled by mistake used to come back without what was
+      // ordered for it (and on the server, not at all: 20261223200000).
+      test('come back with the return visit when its cancellation is undone', () async {
+        final returnVisit = await signOffWithCbc();
+        await db.setOpdVisitState(returnVisit, OpdVisitState.cancelled, reason: 'Booked in error');
+        expect(
+          await db.restoreOpdVisit(returnVisit, expected: OpdVisitState.cancelled),
+          OpdVisitState.booked,
+        );
+        final cbc = (await labsOn(returnVisit)).single;
+        expect(cbc.isHeld, isTrue);
+        expect(cbc.discontinueReason, isNull);
+      });
+
+      // A missed return visit, rebooked or seen on another visit, used to
+      // keep its tests held where nothing would start them.
+      test('follow the patient to the visit they arrive on, when the return visit was missed', () async {
+        final yesterday = DateTime.now().subtract(const Duration(days: 1));
+        final missed = await signOffWithCbc(returnOn: yesterday);
+        await db.setOpdVisitState(missed, OpdVisitState.noShow);
+        final today = await add(_visit('', booked: true, at: DateTime.now().add(const Duration(hours: 1))));
+
+        await db.setOpdVisitState(today.id, OpdVisitState.waiting, expected: OpdVisitState.booked);
+
+        expect(await labsOn(missed), isEmpty);
+        final cbc = (await labsOn(today.id)).single;
+        expect(cbc.isHeld, isFalse);
+        expect(cbc.status, 'requested');
+      });
+
+      test('stay with a return visit booked for a later day', () async {
+        final later = await signOffWithCbc(returnOn: DateTime.now().add(const Duration(days: 30)));
+        final today = await add(_visit('', booked: true, at: DateTime.now().add(const Duration(hours: 1))));
+
+        await db.setOpdVisitState(today.id, OpdVisitState.waiting);
+
+        expect((await labsOn(later)).single.isHeld, isTrue);
+        expect(await labsOn(today.id), isEmpty);
+      });
+    });
+
+    // The board sends the state its card showed: a patient called in on
+    // another device is not then cancelled as "Left unseen" from a card
+    // still showing Waiting.
+    test('a visit that moved since the screen showed it is not moved again', () async {
+      final v = await add(_visit(''));
+      await db.setOpdVisitState(v.id, OpdVisitState.inConsultation, expected: OpdVisitState.waiting);
+      await expectLater(
+        db.setOpdVisitState(
+          v.id,
+          OpdVisitState.cancelled,
+          reason: 'Left unseen',
+          expected: OpdVisitState.waiting,
+        ),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('now in consultation, not waiting'))),
+      );
+      expect((await reload(v.id)).opdState, OpdVisitState.inConsultation);
+    });
+
+    test('a walk-in starts the tests held for the patient\'s missed return visit', () async {
+      Get.put<AuthService>(_SignedIn());
+      addTearDown(Get.reset);
+      final yesterday = DateTime.now().subtract(const Duration(days: 1));
+      final v = await add(_visit(''));
+      await db.setOpdVisitState(v.id, OpdVisitState.inConsultation);
+      await db.signOffOpdVisit(
+        encounterId: v.id,
+        patientId: 'p1',
+        order: DispositionActionOrder(
+          id: '',
+          patientId: 'p1',
+          encounterId: v.id,
+          planId: '',
+          createdAt: _at,
+          updatedAt: _at,
+          disposition: EncounterDisposition.scheduleOpd,
+          followUpDate: yesterday,
+        ),
+        opdFollowUpDate: yesterday,
+        executedById: 'dr1',
+        nextVisitOrders: heldUntil([
+          LabActionOrder(
+            id: '',
+            patientId: 'p1',
+            encounterId: v.id,
+            planId: '',
+            createdAt: _at,
+            updatedAt: _at,
+            tests: const ['CBC'],
+          ),
+        ], 'Arrival for the next visit'),
+      );
+      final missed = (await reload(v.id)).followUpEncounterId!;
+      await db.setOpdVisitState(missed, OpdVisitState.noShow);
+
+      // Created already arrived, as the desk's walk-in is.
+      final walkIn = await add(_visit('', at: DateTime.now()));
+
+      final labs = (await db.getActionsForEncounterStream(walkIn.id).first)
+          .whereType<LabActionOrder>()
+          .toList();
+      expect(labs.single.status, 'requested');
     });
 
     test('a signed-off visit and a non-OPD encounter are not moved', () async {
@@ -537,6 +651,40 @@ void main() {
       expect(
         () => db.setOpdVisitState(er.id, OpdVisitState.waiting),
         throwsA(isA<StateError>()),
+      );
+    });
+  });
+
+  group('a walk-in beside a visit the clinic already has', () {
+    final now = DateTime(2026, 10, 8, 10);
+
+    test('one the patient is already checked in on comes first', () {
+      final booked = _visit('booked', booked: true, at: now, clinicId: 'c1');
+      final here = _visit('here', at: now.subtract(const Duration(hours: 1)), clinicId: 'c2');
+      expect(
+        opdVisitBesideWalkIn([booked, here], patientId: 'p1', clinicId: 'c1', now: now)?.id,
+        'here',
+      );
+    });
+
+    test('else a booking or a missed visit due by today, at the chosen clinic first', () {
+      final otherClinic = _visit('other', booked: true, at: now, clinicId: 'c2');
+      final missed = _visit('missed', booked: true, noShow: true,
+          at: now.subtract(const Duration(days: 3)), clinicId: 'c1');
+      expect(
+        opdVisitBesideWalkIn([otherClinic, missed], patientId: 'p1', clinicId: 'c1', now: now)?.id,
+        'missed',
+      );
+    });
+
+    test('not a booking for a later day, a closed visit, or someone else\'s', () {
+      final later = _visit('later', booked: true, at: now.add(const Duration(days: 2)), clinicId: 'c1');
+      final cancelled = _visit('cancelled', booked: true, at: now, cancelled: now, clinicId: 'c1');
+      final done = _visit('done', at: now, discharged: now, clinicId: 'c1');
+      final theirs = _visit('theirs', booked: true, at: now, patientId: 'p2', clinicId: 'c1');
+      expect(
+        opdVisitBesideWalkIn([later, cancelled, done, theirs], patientId: 'p1', clinicId: 'c1', now: now),
+        isNull,
       );
     });
   });

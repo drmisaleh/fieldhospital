@@ -156,15 +156,25 @@ abstract class DatabaseService {
   /// [OpdVisitState.cancelled] cancels it, and needs a [reason]. Returns the
   /// state it is now in. Throws with the server's words when the move is
   /// not allowed from where the visit stands.
+  ///
+  /// [expected] is the state the screen showed: when the visit has moved
+  /// since (another device called the patient in), the move is refused
+  /// rather than applied to a visit nobody is looking at.
   Future<OpdVisitState> setOpdVisitState(
     String encounterId,
     OpdVisitState state, {
     String? reason,
     String? room,
+    OpdVisitState? expected,
   });
 
-  /// Undoes a no-show or a cancellation, putting the visit back where it was.
-  Future<OpdVisitState> restoreOpdVisit(String encounterId);
+  /// Undoes a no-show or a cancellation, putting the visit back where it
+  /// was, with the orders held for it that the cancellation cancelled.
+  /// [expected] as [setOpdVisitState].
+  Future<OpdVisitState> restoreOpdVisit(
+    String encounterId, {
+    OpdVisitState? expected,
+  });
 
   /// Why each of [encounterIds] came (opd_visit_reasons): the latest
   /// non-empty chief complaint of its initialAssessment notes, by visit id.
@@ -2908,6 +2918,14 @@ class MockDatabaseService implements DatabaseService {
       moduleReasons: encounter.moduleReasons,
     );
     _encounters.insert(0, encounterWithId);
+    // As release_orders_on_walk_in (20261223200002): a visit created already
+    // arrived starts what was ordered for the patient's next visit.
+    if (_mockUserId != null &&
+        encounterWithId.type == ServiceType.opd &&
+        {OpdVisitState.waiting, OpdVisitState.ready, OpdVisitState.inConsultation}
+            .contains(encounterWithId.opdState)) {
+      _releaseHeldOnArrival(encounterWithId, DateTime.now());
+    }
 
     // Trigger update on patient updatedAt
     final patIdx = _patients.indexWhere((p) => p.id == encounter.patientId);
@@ -2989,8 +3007,9 @@ class MockDatabaseService implements DatabaseService {
     OpdVisitState state, {
     String? reason,
     String? room,
+    OpdVisitState? expected,
   }) async {
-    // Mirrors set_opd_visit_state (20261124100000).
+    // Mirrors set_opd_visit_state (20261223200000).
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) throw StateError('Visit $encounterId was not found.');
     final enc = _encounters[idx];
@@ -2998,6 +3017,7 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('Only an outpatient visit is checked in, called or marked a no-show.');
     }
     final from = enc.opdState;
+    _refuseStaleOpdState(from, expected);
     if (from == OpdVisitState.done) {
       throw StateError('This visit has been signed off; reopen it before changing it.');
     }
@@ -3092,25 +3112,55 @@ class MockDatabaseService implements DatabaseService {
     // and goes when it is cancelled.
     final arrived = arriving &&
         {OpdVisitState.waiting, OpdVisitState.ready, OpdVisitState.inConsultation}.contains(state);
-    if (arrived || state == OpdVisitState.cancelled) {
+    if (arrived) {
+      _releaseHeldOnArrival(next, now);
+    } else if (state == OpdVisitState.cancelled) {
       for (var i = 0; i < _clinicalActions.length; i++) {
         final a = _clinicalActions[i];
         if (a.encounterId != encounterId || !a.isHeld || a.releaseOn != 'arrival') continue;
         _clinicalActions[i] = parseClinicalActionFromMap({
           ...a.toMap(),
           ...a.carriedDetails,
-          if (arrived) ...{
-            'status': a.releaseStatus ?? 'requested',
-            'releasedAt': now.toUtc().toIso8601String(),
-          } else ...{
-            'status': 'cancelled',
-            'discontinueReason': 'Visit cancelled: ${reason?.trim() ?? ''}',
-          },
+          'status': 'cancelled',
+          'discontinueReason': 'Visit cancelled: ${reason?.trim() ?? ''}',
         });
       }
       _clinicalActions.refresh();
     }
     return next.opdState;
+  }
+
+  /// As release_orders_on_arrival (20261223200001): the orders held for
+  /// [visit]'s arrival start, with those held for the patient's other
+  /// booked or missed visit at the same clinic due by today, which move to
+  /// it.
+  void _releaseHeldOnArrival(ClinicalService visit, DateTime now) {
+    final endOfToday = DateTime(now.year, now.month, now.day + 1);
+    final from = {
+      for (final o in _encounters)
+        if (o.id != visit.id &&
+            o.patientId == visit.patientId &&
+            o.type == ServiceType.opd &&
+            o.clinicId == visit.clinicId &&
+            (o.opdState == OpdVisitState.booked || o.opdState == OpdVisitState.noShow) &&
+            o.timestamp.isBefore(endOfToday))
+          o.id,
+    };
+    var changed = false;
+    for (var i = 0; i < _clinicalActions.length; i++) {
+      final a = _clinicalActions[i];
+      if (!a.isHeld || a.releaseOn != 'arrival') continue;
+      if (a.encounterId != visit.id && !from.contains(a.encounterId)) continue;
+      _clinicalActions[i] = parseClinicalActionFromMap({
+        ...a.toMap(),
+        ...a.carriedDetails,
+        'encounterId': visit.id,
+        'status': a.releaseStatus ?? 'requested',
+        'releasedAt': now.toUtc().toIso8601String(),
+      });
+      changed = true;
+    }
+    if (changed) _clinicalActions.refresh();
   }
 
   @override
@@ -3129,18 +3179,60 @@ class MockDatabaseService implements DatabaseService {
     return reasons;
   }
 
+  /// As set_opd_visit_state (20261223200000): a visit that has moved since
+  /// the screen showed it is not moved again.
+  static void _refuseStaleOpdState(OpdVisitState from, OpdVisitState? expected) {
+    if (expected == null || expected == from) return;
+    String words(OpdVisitState s) => switch (s) {
+      OpdVisitState.ready => 'ready in a room',
+      OpdVisitState.inConsultation => 'in consultation',
+      OpdVisitState.done => 'signed off',
+      OpdVisitState.noShow => 'a no-show',
+      _ => s.wire,
+    };
+    throw StateError(
+      'This visit is now ${words(from)}, not ${words(expected)}: someone '
+      'changed it. Look again before changing it.',
+    );
+  }
+
   @override
-  Future<OpdVisitState> restoreOpdVisit(String encounterId) async {
+  Future<OpdVisitState> restoreOpdVisit(
+    String encounterId, {
+    OpdVisitState? expected,
+  }) async {
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) throw StateError('Visit $encounterId was not found.');
     final enc = _encounters[idx];
+    _refuseStaleOpdState(enc.opdState, expected);
     if (enc.opdState != OpdVisitState.noShow &&
         enc.opdState != OpdVisitState.cancelled) {
       throw StateError(
           'Only a no-show or a cancelled visit is restored; this one is ${enc.opdState.wire}.');
     }
+    final wasCancelled = enc.opdState == OpdVisitState.cancelled;
     _encounters[idx] = enc.copyWith(isNoShow: false, clearCancellation: true);
     _encounters.refresh();
+    // As restore_orders_cancelled_with_visit (20261223200000): what was
+    // held for it, and cancelled with it, is held again.
+    if (wasCancelled) {
+      for (var i = 0; i < _clinicalActions.length; i++) {
+        final a = _clinicalActions[i];
+        if (a.encounterId != encounterId ||
+            a.status.toLowerCase() != 'cancelled' ||
+            a.releaseOn != 'arrival' ||
+            !(a.discontinueReason ?? '').startsWith('Visit cancelled: ')) {
+          continue;
+        }
+        _clinicalActions[i] = parseClinicalActionFromMap({
+          ...a.toMap(),
+          ...a.carriedDetails,
+          'status': 'held',
+          'discontinueReason': null,
+        });
+      }
+      _clinicalActions.refresh();
+    }
     return _encounters[idx].opdState;
   }
 

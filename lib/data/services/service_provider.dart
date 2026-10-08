@@ -349,12 +349,22 @@ class DelegatingDatabaseService implements DatabaseService {
     OpdVisitState state, {
     String? reason,
     String? room,
+    OpdVisitState? expected,
   }) =>
-      _sp.db.setOpdVisitState(encounterId, state, reason: reason, room: room);
+      _sp.db.setOpdVisitState(
+        encounterId,
+        state,
+        reason: reason,
+        room: room,
+        expected: expected,
+      );
 
   @override
-  Future<OpdVisitState> restoreOpdVisit(String encounterId) =>
-      _sp.db.restoreOpdVisit(encounterId);
+  Future<OpdVisitState> restoreOpdVisit(
+    String encounterId, {
+    OpdVisitState? expected,
+  }) =>
+      _sp.db.restoreOpdVisit(encounterId, expected: expected);
 
   @override
   Future<Map<String, String>> getOpdVisitReasons(List<String> encounterIds) =>

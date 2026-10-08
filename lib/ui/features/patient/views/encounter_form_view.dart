@@ -532,7 +532,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           }
           try {
             await patientCtrl.patientRepo
-                .setOpdVisitState(visit.id, OpdVisitState.waiting);
+                .setOpdVisitState(
+                  visit.id,
+                  OpdVisitState.waiting,
+                  expected: visit.opdState,
+                );
           } catch (e) {
             AppToast.error('Not Checked In', '$e'.replaceFirst('Bad state: ', ''));
             rethrow;
