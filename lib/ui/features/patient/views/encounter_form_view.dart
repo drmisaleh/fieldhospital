@@ -226,8 +226,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         allergiesCtrl.text = currentPatient?.allergies ?? '';
       } else {
         allergiesCtrl.text = currentPatient?.allergies ?? '';
-        final patientCtrl = Get.find<PatientController>();
-        icrcDigitsCtrl.text = patientCtrl.getNextIcrcSequence(selectedDateTime);
+        // Left empty, the database gives the day's next ICRC number
+        // (encounters_take_icrc_id); a guess filled in here was saved as
+        // typed and could be another patient's.
       }
       _bindDrafts();
       isInitialized = true;
@@ -963,13 +964,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 initialDate: selectedDateTime,
               );
               if (picked != null) {
-                setState(() {
-                  selectedDateTime = picked;
-                  if (existingEncounter == null) {
-                    final patientCtrl = Get.find<PatientController>();
-                    icrcDigitsCtrl.text = patientCtrl.getNextIcrcSequence(picked);
-                  }
-                });
+                setState(() => selectedDateTime = picked);
               }
             },
             borderRadius: BorderRadius.circular(12),

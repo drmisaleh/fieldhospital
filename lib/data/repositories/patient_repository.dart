@@ -73,6 +73,19 @@ class PatientRepository {
     return _db.addEncounter(encounter);
   }
 
+  Future<String> startErVisit({
+    required ClinicalService visit,
+    VitalEntry? vitals,
+    AnthropometricMeasurement? measurement,
+    bool secondVisit = false,
+  }) =>
+      _db.startErVisit(
+        visit: visit,
+        vitals: vitals,
+        measurement: measurement,
+        secondVisit: secondVisit,
+      );
+
   Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) {
     return _db.patchEncounter(encounterId, changes);
   }

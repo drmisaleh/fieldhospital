@@ -869,3 +869,13 @@ class RadiologyRequest {
   }
 }
 
+/// The patient already has an open ER visit (start_er_visit, hint
+/// open_er_visit): the desk opens [encounterId] instead, or asks for a
+/// second visit on purpose.
+class OpenErVisitExists implements Exception {
+  final String encounterId;
+  const OpenErVisitExists(this.encounterId);
+
+  @override
+  String toString() => 'This patient already has an open ER visit.';
+}

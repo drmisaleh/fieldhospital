@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
@@ -13,6 +14,7 @@ import '../../../../data/models/care_unit_routing.dart';
 import '../../../../data/models/er_room.dart';
 import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
+import '../../../../app/routes/app_links.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/encounter/encounter_attending_line.dart';
@@ -209,8 +211,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   void initState() {
     super.initState();
     _visitDateTime = DateTime.now();
-    final patientCtrl = Get.find<PatientController>();
-    _icrcIdCtrl.text = patientCtrl.getNextIcrcSequence(_visitDateTime);
+    // Left empty, the database gives the day's next number on saving
+    // (start_er_visit); a guess filled in here was saved as typed, so two
+    // desks registering at once gave two patients one number.
     _resuggestErRoom();
 
     _searchCtrl.addListener(() {
@@ -294,13 +297,11 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       context: context,
       pickerType: DateTimePickerType.datetime,
       initialDate: _visitDateTime,
+      // An arrival is now or earlier; the database refuses a later one.
+      maximumDate: DateTime.now(),
     );
     if (picked != null) {
-      setState(() {
-        _visitDateTime = picked;
-        final patientCtrl = Get.find<PatientController>();
-        _icrcIdCtrl.text = patientCtrl.getNextIcrcSequence(picked);
-      });
+      setState(() => _visitDateTime = picked);
     }
   }
 
@@ -428,6 +429,53 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         setState(() => _isRegisteringPatient = false);
       }
     }
+  }
+
+  /// The patient already has an open ER visit: open it, start a second one
+  /// on purpose, or go back.
+  Future<_OpenVisitChoice?> _askAboutOpenVisit(String encounterId) {
+    final open = patientCtrl.allEncounters.firstWhereOrNull((e) => e.id == encounterId);
+    final since = open == null
+        ? ''
+        : ' since ${DateFormat('dd MMM, HH:mm').format(open.timestamp)}'
+            '${open.triageLevel == null ? '' : ' (${open.triageLevel!.shortName})'}';
+    return showAppDialog<_OpenVisitChoice>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: 'Already in the ER',
+        icon: LucideIcons.alertTriangle,
+        color: ctx.colors.warning,
+        maxWidth: AppDimensions.dialogMedium,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            key: const Key('er-start-second-visit'),
+            onPressed: () => Navigator.of(ctx).pop(_OpenVisitChoice.secondVisit),
+            child: const Text('Start a second visit'),
+          ),
+          FilledButton(
+            key: const Key('er-open-existing-visit'),
+            onPressed: () => Navigator.of(ctx).pop(_OpenVisitChoice.openIt),
+            child: const Text('Open that visit'),
+          ),
+        ],
+        child: Text(
+          '${_selectedPatient?.name ?? 'This patient'} has an open ER visit$since. '
+          'Open it to carry on there, or start a second visit only if this is '
+          'a new attendance.',
+          style: ctx.text.body,
+        ),
+      ),
+    );
+  }
+
+  void _openExistingVisit(String encounterId) {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    router.go(AppLinks.encounter(encounterId));
   }
 
   String _getPreviewIcrcId() {
@@ -559,53 +607,68 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         erRoomId: _erRoomId,
       );
 
-      final encounterId = await patientCtrl.addEncounter(encounter);
-
-      // Save Vital Entry if any vitals field entered
       final tempVal = double.tryParse(_tempCtrl.text.trim());
       final hrVal = int.tryParse(_hrCtrl.text.trim());
       final bpVal = _bpCtrl.text.trim().isNotEmpty ? _bpCtrl.text.trim() : null;
       final spo2Val = int.tryParse(_spo2Ctrl.text.trim());
+      final vital = (tempVal != null || hrVal != null || bpVal != null || spo2Val != null)
+          ? VitalEntry(
+              id: '',
+              patientId: _selectedPatient!.id,
+              encounterId: '',
+              timestamp: _visitDateTime,
+              temperature: tempVal,
+              heartRate: hrVal,
+              bloodPressure: bpVal,
+              spo2: spo2Val,
+              createdBy: currentUserId,
+            )
+          : null;
 
-      if (tempVal != null || hrVal != null || bpVal != null || spo2Val != null) {
-        final vital = VitalEntry(
-          id: '',
-          patientId: _selectedPatient!.id,
-          encounterId: encounterId,
-          timestamp: _visitDateTime,
-          temperature: tempVal,
-          heartRate: hrVal,
-          bloodPressure: bpVal,
-          spo2: spo2Val,
-          createdBy: currentUserId,
-        );
-        await patientCtrl.addVitalEntry(vital);
-      }
-
-      // Save Anthropometric Measurement if any anthropometric field entered
       final wtVal = double.tryParse(_weightCtrl.text.trim());
       final htVal = double.tryParse(_heightCtrl.text.trim());
       final muacVal = double.tryParse(_muacCtrl.text.trim());
+      final measurement = (wtVal != null || htVal != null || muacVal != null)
+          ? AnthropometricMeasurement(
+              id: '',
+              patientId: _selectedPatient!.id,
+              encounterId: '',
+              timestamp: _visitDateTime,
+              weight: wtVal,
+              height: htVal,
+              muac: muacVal,
+              recordedById: currentUserId,
+            )
+          : null;
 
-      if (wtVal != null || htVal != null || muacVal != null) {
-        final measurement = AnthropometricMeasurement(
-          id: '',
-          patientId: _selectedPatient!.id,
-          encounterId: encounterId,
-          timestamp: _visitDateTime,
-          weight: wtVal,
-          height: htVal,
-          muac: muacVal,
-          recordedById: currentUserId,
-        );
-        await patientCtrl.addAnthropometricMeasurement(measurement);
+      // The visit, its vitals and its measurements are saved together, or
+      // not at all: pressing Start again after a failure registers the
+      // patient once.
+      Future<void> start({required bool secondVisit}) => patientCtrl.startErVisit(
+            visit: encounter,
+            vitals: vital,
+            measurement: measurement,
+            secondVisit: secondVisit,
+          );
+      try {
+        await start(secondVisit: false);
+      } on OpenErVisitExists catch (open) {
+        if (!mounted) return;
+        final choice = await _askAboutOpenVisit(open.encounterId);
+        if (!mounted || choice == null) return;
+        if (choice == _OpenVisitChoice.openIt) {
+          _openExistingVisit(open.encounterId);
+          return;
+        }
+        await start(secondVisit: true);
       }
 
       if (mounted) {
         Navigator.of(context).pop();
       }
     } catch (_) {
-      // Error notification is handled by patientCtrl.addEncounter
+      // Said by patientCtrl.startErVisit; the dialog stays open with what
+      // was entered.
     } finally {
       if (mounted) {
         setState(() {
@@ -1447,17 +1510,13 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                       labelText: 'ICRC ID (Digits or Full ID)',
                       hintText: 'e.g. 001 or 29.07.26.001',
                       prefixIcon: const Icon(LucideIcons.idCard, size: 18),
-                      helperText: previewId.isNotEmpty
-                          ? 'Assigned ICRC ID: $previewId'
-                          : 'Format: DD.MM.YY.XXX (${DateFormat('dd.MM.yy').format(_visitDateTime)}.XXX)',
-                      helperStyle: TextStyle(
-                        color: previewId.isNotEmpty
-                            ? const Color(0xFFEF4444)
-                            : Colors.grey,
-                        fontWeight: previewId.isNotEmpty
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
+                      // Empty, the database gives the day's next number
+                      // on saving; a number typed here must not be
+                      // another patient's.
+                      helperText: _icrcIdCtrl.text.trim().isEmpty
+                          ? 'Left empty, the next number is given on saving'
+                          : 'ICRC ID: $previewId',
+                      helperMaxLines: 2,
                     ),
                   ),
                 ),
@@ -3294,3 +3353,5 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     );
   }
 }
+
+enum _OpenVisitChoice { openIt, secondVisit }

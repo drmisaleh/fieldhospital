@@ -101,6 +101,18 @@ abstract class DatabaseService {
 
   Stream<List<ClinicalService>> getEncountersStream(String patientId);
   Future<String> addEncounter(ClinicalService encounter);
+
+  /// Registers an ER visit with the first vitals and measurements taken at
+  /// the desk, in one save (start_er_visit, 20261222200002): all of it or
+  /// none, once however often it is retried. A visit without an ICRC ID is
+  /// given the day's next one. Throws [OpenErVisitExists] when the patient
+  /// already has an open ER visit, unless [secondVisit] asks for another.
+  Future<String> startErVisit({
+    required ClinicalService visit,
+    VitalEntry? vitals,
+    AnthropometricMeasurement? measurement,
+    bool secondVisit = false,
+  });
   /// Writes [changes] - [ClinicalService.changesFrom] keys and values, a
   /// cleared field as null - to the encounter, and nothing else: never a
   /// whole row read earlier, which would undo what somebody else changed
@@ -2856,9 +2868,18 @@ class MockDatabaseService implements DatabaseService {
     // As encounters_guard_attending: whoever opened it is its attending.
     final opener = encounter.createdBy ??
         (Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null);
+    // As encounters_take_icrc_id and guard_icrc_id_owner (20261222200002).
+    var icrcId = encounter.icrcId?.trim();
+    if ((icrcId == null || icrcId.isEmpty) && _mockUserId != null) {
+      icrcId = _nextIcrcId(encounter.timestamp);
+    }
+    if (icrcId != null && icrcId.isNotEmpty) {
+      _requireIcrcIdIsTheirs(icrcId, encounter.patientId);
+    }
     final encounterWithId = encounter.copyWith(
       id: newId,
       attendingId: encounter.attendingId ?? opener,
+      icrcId: icrcId,
     );
     _encounters.insert(0, encounterWithId);
 
@@ -2871,6 +2892,59 @@ class MockDatabaseService implements DatabaseService {
     _encounters.refresh();
 
     return newId;
+  }
+
+  /// next_icrc_id: the day's next number, past any already used.
+  String _nextIcrcId(DateTime at) {
+    final prefix = '${at.day.toString().padLeft(2, '0')}.'
+        '${at.month.toString().padLeft(2, '0')}.'
+        '${(at.year % 100).toString().padLeft(2, '0')}.';
+    var used = 0;
+    for (final e in _encounters) {
+      final id = e.icrcId;
+      if (id == null || !id.startsWith(prefix)) continue;
+      final n = int.tryParse(id.substring(prefix.length).replaceAll(RegExp(r'\D'), ''));
+      if (n != null && n > used) used = n;
+    }
+    return '$prefix${(used + 1).toString().padLeft(3, '0')}';
+  }
+
+  void _requireIcrcIdIsTheirs(String icrcId, String patientId) {
+    if (_encounters.any((e) => e.icrcId == icrcId && e.patientId != patientId)) {
+      throw StateError("ICRC ID $icrcId is already another patient's.");
+    }
+  }
+
+  final Map<String, String> _erVisitRequests = {};
+
+  @override
+  Future<String> startErVisit({
+    required ClinicalService visit,
+    VitalEntry? vitals,
+    AnthropometricMeasurement? measurement,
+    bool secondVisit = false,
+  }) async {
+    // As start_er_visit (20261222200002).
+    _requireCan('create_encounter', 'register an ER visit');
+    if (visit.timestamp.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+      throw StateError('The arrival time is in the future.');
+    }
+    if (!secondVisit) {
+      final open = _encounters.firstWhereOrNull(
+          (e) => e.patientId == visit.patientId && e.type == ServiceType.er && e.isOpen);
+      if (open != null) throw OpenErVisitExists(open.id);
+    }
+    if (vitals != null) _requireCan('record_vitals', 'record vitals');
+    if (measurement != null) _requireCan('record_anthropometrics', 'record measurements');
+    final id = await addEncounter(visit.copyWith(type: ServiceType.er, createdBy: visit.createdBy ?? _mockUserId));
+    if (vitals != null) {
+      await addVitalEntry(vitals.copyWith(encounterId: id, patientId: visit.patientId, timestamp: visit.timestamp));
+    }
+    if (measurement != null) {
+      await addAnthropometricMeasurement(measurement.copyWith(
+          encounterId: id, patientId: visit.patientId, timestamp: visit.timestamp));
+    }
+    return id;
   }
 
   @override

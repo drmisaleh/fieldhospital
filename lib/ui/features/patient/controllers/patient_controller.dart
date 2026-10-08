@@ -886,33 +886,67 @@ class PatientController extends GetxController {
     return '$day.$month.$year.$seq';
   }
 
+  /// Shows a visit just saved at once, before the live list brings it.
+  /// The database numbers a visit saved without an ICRC ID
+  /// (encounters_take_icrc_id); the live list brings the number.
+  void _keepSavedEncounter(ClinicalService saved) {
+    final allIdx = allEncounters.indexWhere((e) => e.id == saved.id);
+    if (allIdx >= 0) {
+      allEncounters[allIdx] = saved;
+    } else {
+      allEncounters.insert(0, saved);
+    }
+    allEncounters.refresh();
+
+    if (selectedPatient.value?.id == saved.patientId) {
+      final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == saved.id);
+      if (selIdx >= 0) {
+        selectedPatientEncounters[selIdx] = saved;
+      } else {
+        selectedPatientEncounters.insert(0, saved);
+      }
+      selectedPatientEncounters.refresh();
+    }
+  }
+
+  /// Registers an ER visit with the vitals and measurements taken at the
+  /// desk, all in one save (start_er_visit). [OpenErVisitExists] is passed
+  /// on without a toast: the desk asks whether to open that visit instead.
+  Future<String> startErVisit({
+    required ClinicalService visit,
+    VitalEntry? vitals,
+    AnthropometricMeasurement? measurement,
+    bool secondVisit = false,
+  }) async {
+    try {
+      isLoading.value = true;
+      final id = await _patientRepo.startErVisit(
+        visit: visit,
+        vitals: vitals,
+        measurement: measurement,
+        secondVisit: secondVisit,
+      );
+      _keepSavedEncounter(visit.copyWith(id: id, type: ServiceType.er));
+      _showNotification('ER visit started', 'The patient is on the ER board.');
+      return id;
+    } on OpenErVisitExists {
+      rethrow;
+    } catch (e) {
+      _showNotification(
+        'ER visit not started',
+        '$e'.replaceFirst('Bad state: ', ''),
+      );
+      rethrow;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   Future<String> addEncounter(ClinicalService encounter) async {
     try {
       isLoading.value = true;
-      if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
-        encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
-      }
       final id = await _patientRepo.addEncounter(encounter);
-      final savedEncounter = encounter.copyWith(id: id);
-
-      // Immediately update local reactive lists
-      final allIdx = allEncounters.indexWhere((e) => e.id == id);
-      if (allIdx >= 0) {
-        allEncounters[allIdx] = savedEncounter;
-      } else {
-        allEncounters.insert(0, savedEncounter);
-      }
-      allEncounters.refresh();
-
-      if (selectedPatient.value?.id == savedEncounter.patientId) {
-        final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == id);
-        if (selIdx >= 0) {
-          selectedPatientEncounters[selIdx] = savedEncounter;
-        } else {
-          selectedPatientEncounters.insert(0, savedEncounter);
-        }
-        selectedPatientEncounters.refresh();
-      }
+      _keepSavedEncounter(encounter.copyWith(id: id));
 
       _showNotification(
         'Success',
@@ -935,30 +969,8 @@ class PatientController extends GetxController {
   Future<String?> addEncounterAndGetId(ClinicalService encounter) async {
     try {
       isLoading.value = true;
-      if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
-        encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
-      }
       final id = await _patientRepo.addEncounter(encounter);
-      final savedEncounter = encounter.copyWith(id: id);
-
-      // Immediately update local reactive lists
-      final allIdx = allEncounters.indexWhere((e) => e.id == id);
-      if (allIdx >= 0) {
-        allEncounters[allIdx] = savedEncounter;
-      } else {
-        allEncounters.insert(0, savedEncounter);
-      }
-      allEncounters.refresh();
-
-      if (selectedPatient.value?.id == savedEncounter.patientId) {
-        final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == id);
-        if (selIdx >= 0) {
-          selectedPatientEncounters[selIdx] = savedEncounter;
-        } else {
-          selectedPatientEncounters.insert(0, savedEncounter);
-        }
-        selectedPatientEncounters.refresh();
-      }
+      _keepSavedEncounter(encounter.copyWith(id: id));
 
       return id;
     } catch (e) {

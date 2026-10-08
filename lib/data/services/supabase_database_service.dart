@@ -718,6 +718,50 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> startErVisit({
+    required ClinicalService visit,
+    VitalEntry? vitals,
+    AnthropometricMeasurement? measurement,
+    bool secondVisit = false,
+  }) async {
+    final params = {
+      'p_visit': _toRow({
+        ...visit.toMap(),
+        'timestamp': visit.timestamp.toUtc().toIso8601String(),
+      }, drop: _encounterInsertReadOnly),
+      'p_vitals': vitals == null
+          ? null
+          : {
+              ..._toRow(vitals.toMap(), drop: {'id'}),
+              ..._criticalityColumns(vitals),
+            },
+      'p_measurements':
+          measurement == null ? null : _toRow(measurement.toMap(), drop: {'id'}),
+      'p_second_visit': secondVisit,
+      // One id for the call and its retry: a retry after a lost answer
+      // returns the visit the first one made.
+      'p_request_id': _newRequestId(),
+    };
+    Future<dynamic> send() => _db.rpc('start_er_visit', params: params);
+    try {
+      dynamic result;
+      try {
+        result = await send();
+      } on PostgrestException {
+        rethrow;
+      } catch (_) {
+        result = await send();
+      }
+      return (result as Map)['id'] as String;
+    } on PostgrestException catch (e) {
+      if (e.hint == 'open_er_visit' && e.details != null) {
+        throw OpenErVisitExists('${e.details}');
+      }
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) async {
     if (changes.containsKey('triageLevel')) {
       throw ArgumentError('Triage changes through retriageEncounter, which keeps the reason.');
