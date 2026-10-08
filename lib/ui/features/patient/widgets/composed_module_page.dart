@@ -201,9 +201,6 @@ class _ModuleNotes extends StatelessWidget {
                     context,
                     session.draftWorkspace(encounter.id),
                     n,
-                    onRead: () => context.go(
-                      AppLinks.encounter(encounter.id, tab: EncounterTab.notes),
-                    ),
                   ),
                 ),
             if (writable.isNotEmpty) ...[

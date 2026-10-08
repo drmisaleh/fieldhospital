@@ -16,6 +16,8 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/service_provider.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer_sheet.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
@@ -294,7 +296,8 @@ void main() {
           body: EncounterRecentNotes(
             encounterId: _encounter.id,
             limit: 2,
-            exclude: (n) => n.id == 'own-draft',
+            // The newest draft of the type is the board composer's own.
+            inPlaceType: ClinicalEntryType.clinicalProgress,
             onOpenNotes: () => opened++,
           ),
         ),
@@ -312,8 +315,107 @@ void main() {
     // Three listable, two shown.
     expect(find.text('All 3 notes'), findsOneWidget);
 
-    // A signed note is read in the Notes panel.
-    await tester.tap(find.byKey(const ValueKey('encounter-note-newest')));
+    // All of them are in the Notes panel.
+    await tester.tap(find.byKey(const Key('encounter-recent-notes-all')));
     expect(opened, 1);
   });
+
+  group('a signed note on a board', () {
+    final author = ClinicalAuthor.of(
+      UserProfile(
+        uid: '11111111-1111-4111-8111-111111111111',
+        name: 'Dr. OPD',
+        email: 'opd@x.org',
+        role: 'doctor',
+      ),
+    )!;
+    ClinicalEntry note(
+      String id,
+      int minutes, {
+      String? parent,
+      ClinicalNoteStatus status = ClinicalNoteStatus.signed,
+    }) =>
+        blankNoteDraft(
+          type: ClinicalEntryType.clinicalProgress,
+          typeCode: 'clinicalProgress',
+          encounterId: _encounter.id,
+          patientId: _patient.id,
+          author: author,
+        )!.copyWith(
+          id: id,
+          createdAt: _t0.add(Duration(minutes: minutes)),
+          status: status,
+          parentNoteId: parent,
+        );
+
+    Future<void> pump(WidgetTester tester, List<ClinicalEntry> notes) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<ServiceProvider>(_FakeServiceProvider(db));
+      Get.put<PatientRepository>(PatientRepository(db));
+      Get.put<AuthController>(
+        _FakeAuthController(const {AppPermissions.enterProgressNote}),
+      );
+      final registry = Get.put(PatientSessionRegistry());
+      registry.current.selectedEncounterClinicalEntries.addAll(notes);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: EncounterRecentNotes(
+              encounterId: _encounter.id,
+              inPlaceType: ClinicalEntryType.clinicalProgress,
+              onOpenNotes: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('is listed once signed, with its addenda under it in order', (
+      tester,
+    ) async {
+      await pump(tester, [
+        note('soap', 10),
+        note('second-addendum', 40, parent: 'soap'),
+        note('first-addendum', 30, parent: 'soap'),
+        note('nurse', 20),
+      ]);
+      double y(String id) => tester
+          .getTopLeft(find.byKey(ValueKey('encounter-note-$id')))
+          .dy;
+      // The nurse's note is newer, so first; the SOAP note's addenda follow
+      // it, oldest first, and do not count as notes of their own.
+      expect(y('nurse'), lessThan(y('soap')));
+      expect(y('soap'), lessThan(y('first-addendum')));
+      expect(y('first-addendum'), lessThan(y('second-addendum')));
+      expect(find.text('Addendum'), findsNWidgets(2));
+      expect(find.text('2'), findsOneWidget, reason: 'two notes, not four');
+    });
+
+    testWidgets('opens to be read where it is, not on another screen', (
+      tester,
+    ) async {
+      await pump(tester, [note('soap', 10)]);
+      await tester.tap(find.byKey(const ValueKey('encounter-note-soap')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(ClinicalNoteComposerSheet), findsOneWidget);
+    });
+  });
+}
+
+class _FakeServiceProvider extends GetxController implements ServiceProvider {
+  final DatabaseService _db;
+  _FakeServiceProvider(this._db);
+
+  @override
+  DatabaseService get db => _db;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

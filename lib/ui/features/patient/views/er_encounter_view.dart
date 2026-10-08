@@ -946,13 +946,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   );
 
   /// The visit's other notes - the nurse's, a consult, an addendum - under
-  /// the assessment written here. The assessment's own draft is in the
-  /// composer above, so it is not listed twice.
+  /// the assessment written here. The draft the composer above is writing
+  /// is not listed twice; a signed assessment is, to be read and added to.
   Widget _buildRecentNotes(ClinicalService encounter) => EncounterRecentNotes(
     encounterId: encounter.id,
-    exclude: (n) =>
-        n.type == ClinicalEntryType.initialAssessment &&
-        n.status == ClinicalNoteStatus.draft,
+    inPlaceType: ClinicalEntryType.initialAssessment,
     onOpenNotes: () => openEncounterPanel(
       context,
       encounter.id,

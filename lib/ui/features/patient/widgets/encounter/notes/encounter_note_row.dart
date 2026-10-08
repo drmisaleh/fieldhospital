@@ -8,9 +8,12 @@ import '../../../../../design_system/design_system.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../../controllers/encounter_draft_workspace.dart';
 import '../../../controllers/patient_controller.dart';
+import '../../clinical_note_composer_sheet.dart';
+import '../../embedded_clinical_note_composer.dart' show openDraftOf;
 
 /// One note in a short list: its type, who wrote it and when, and whether
-/// it is signed. Tapping it opens it.
+/// it is signed. Tapping it opens it. An addendum sits indented under the
+/// note it adds to.
 class EncounterNoteRow extends StatelessWidget {
   final ClinicalEntry note;
   final String typeName;
@@ -32,14 +35,29 @@ class EncounterNoteRow extends StatelessWidget {
       onTap: onOpen,
       borderRadius: AppRadius.buttonAll,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        padding: EdgeInsetsDirectional.only(
+          top: AppSpacing.xs,
+          bottom: AppSpacing.xs,
+          start: note.isAddendum ? AppSpacing.lg : 0,
+        ),
         child: Row(
           children: [
+            if (note.isAddendum) ...[
+              Icon(
+                LucideIcons.cornerDownRight,
+                size: AppDimensions.iconSm,
+                color: colors.textMuted,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(typeName, style: context.text.cardTitle),
+                  Text(
+                    note.isAddendum ? 'Addendum' : typeName,
+                    style: context.text.cardTitle,
+                  ),
                   Text(
                     '${note.authorName} · '
                     '${DateFormat('d MMM yyyy, HH:mm').format(note.createdAt)}',
@@ -60,28 +78,29 @@ class EncounterNoteRow extends StatelessWidget {
   }
 }
 
-/// Opens [note]: a draft in the composer, to carry on writing it; anything
-/// else through [onRead], where a note is read.
+/// Opens [note]: a draft in the composer, to carry on writing it; a signed
+/// note to be read where it is, with an addendum or a withdrawal offered to
+/// whoever may make one.
 void openEncounterNote(
   BuildContext context,
   EncounterDraftWorkspace workspace,
-  ClinicalEntry note, {
-  required VoidCallback onRead,
-}) {
+  ClinicalEntry note,
+) {
   if (note.status == ClinicalNoteStatus.draft) {
     workspace.open(note, screenWidth: MediaQuery.sizeOf(context).width);
     return;
   }
-  onRead();
+  ClinicalNoteComposerSheet.show(context: context, note: note);
 }
 
-/// The latest notes written on an encounter, newest first, with the way to
-/// all of them.
+/// The latest notes written on an encounter, newest first, each with its
+/// addenda under it, and the way to all of them.
 ///
-/// For a board that writes one note in place (the ER assessment) and needs
-/// the rest of the visit's notes in view: the nurse's, a consult, an
-/// addendum. Notes entered in error are left out, as the Notes tab leaves
-/// them out of its list.
+/// For a board that writes one note in place (the ER assessment, the clinic
+/// SOAP note) and needs the rest of the visit's notes in view: the one it
+/// signed, the nurse's, a consult. A signed note opens to be read, and is
+/// where an addendum to it is written. Notes entered in error are left out,
+/// as the Notes tab leaves them out of its list.
 class EncounterRecentNotes extends StatelessWidget {
   final String encounterId;
 
@@ -91,16 +110,17 @@ class EncounterRecentNotes extends StatelessWidget {
   /// Opens the encounter's Notes, where every note is read.
   final VoidCallback onOpenNotes;
 
-  /// A note the board already shows itself, left out of this list. Null to
-  /// list every note.
-  final bool Function(ClinicalEntry note)? exclude;
+  /// The type of note the board writes in place, in its own composer. The
+  /// draft that composer is editing is left out, not listed twice; once
+  /// signed it is listed like any other. Null to list every note.
+  final ClinicalEntryType? inPlaceType;
 
   const EncounterRecentNotes({
     super.key,
     required this.encounterId,
     required this.onOpenNotes,
     this.limit = 3,
-    this.exclude,
+    this.inPlaceType,
   });
 
   /// What a note is called: the hospital's name for its type when the
@@ -120,14 +140,41 @@ class EncounterRecentNotes extends StatelessWidget {
     return AppCard(
       key: const Key('encounter-recent-notes'),
       child: Obx(() {
-        final notes = [
-          for (final n in session.selectedEncounterClinicalEntries)
+        final entries = session.selectedEncounterClinicalEntries.toList();
+        final type = inPlaceType;
+        final inPlace = type == null
+            ? null
+            : openDraftOf(entries, type, encounterId);
+        final listed = [
+          for (final n in entries)
             if (n.encounterId == encounterId &&
                 n.status != ClinicalNoteStatus.enteredInError &&
-                !(exclude?.call(n) ?? false))
+                !identical(n, inPlace))
               n,
+        ];
+        final notes = [
+          for (final n in listed)
+            if (!n.isAddendum) n,
         ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        // Under each note, its addenda in the order they were written.
+        final addenda = <String, List<ClinicalEntry>>{};
+        for (final n in listed) {
+          final parent = n.parentNoteId;
+          if (parent != null) (addenda[parent] ??= []).add(n);
+        }
+        for (final list in addenda.values) {
+          list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        }
         final shown = notes.take(limit).toList();
+        Widget row(ClinicalEntry n) => EncounterNoteRow(
+          note: n,
+          typeName: typeNameOf(n),
+          onOpen: () => openEncounterNote(
+            context,
+            session.draftWorkspace(encounterId),
+            n,
+          ),
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -140,17 +187,11 @@ class EncounterRecentNotes extends StatelessWidget {
             if (notes.isEmpty)
               Text('None written yet.', style: context.text.caption)
             else
-              for (final n in shown)
-                EncounterNoteRow(
-                  note: n,
-                  typeName: typeNameOf(n),
-                  onOpen: () => openEncounterNote(
-                    context,
-                    session.draftWorkspace(encounterId),
-                    n,
-                    onRead: onOpenNotes,
-                  ),
-                ),
+              for (final n in shown) ...[
+                row(n),
+                for (final a in addenda[n.id] ?? const <ClinicalEntry>[])
+                  row(a),
+              ],
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(

@@ -32,6 +32,7 @@ import '../widgets/encounter/encounter_attending_line.dart';
 import '../widgets/encounter/encounter_module_bar.dart';
 import '../widgets/encounter/encounter_chart_panel.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
+import '../widgets/encounter/notes/encounter_note_row.dart';
 import '../widgets/encounter/consulting_teams.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
@@ -362,6 +363,20 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                     onAddToProblemList: diagCtrl == null
                         ? null
                         : (d) => diagCtrl.convertToChronicProblem(d.id),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  // The SOAP note once signed, the nurse's protocol note,
+                  // a consult: each read here and added to here. A signed
+                  // SOAP note used to leave the sheet as the composer
+                  // started the next one, readable only on the full chart.
+                  EncounterRecentNotes(
+                    encounterId: encounter.id,
+                    inPlaceType: ClinicalEntryType.clinicalProgress,
+                    onOpenNotes: () => openEncounterPanel(
+                      context,
+                      encounter.id,
+                      const ChartTab(EncounterTab.notes),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   OpdSpecialtyLensCard(
