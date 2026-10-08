@@ -75,6 +75,13 @@ class PatientRepository {
 
   Future<void> markErSeen(String encounterId) => _db.markErSeen(encounterId);
 
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  }) =>
+      _db.checkInAdmission(encounterId: encounterId, wardId: wardId, bed: bed);
+
   Future<void> moveBed({
     required String encounterId,
     required String wardId,

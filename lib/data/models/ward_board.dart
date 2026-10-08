@@ -87,7 +87,11 @@ class WardBoard {
   /// The admissions booked for [ward], soonest first.
   static List<ClinicalService> expectedOn(Iterable<ClinicalService> encounters, Ward ward) =>
       [for (final e in encounters) if (expected(e) && e.isOnWard(ward)) e]
-        ..sort((a, b) => (a.bookedFor ?? a.timestamp).compareTo(b.bookedFor ?? b.timestamp));
+        ..sort((a, b) => plannedFor(a).compareTo(plannedFor(b)));
+
+  /// When a booked admission is planned to arrive: the date it was booked
+  /// for, which a disposition keeps as the admission date.
+  static DateTime plannedFor(ClinicalService e) => e.admissionDateTime ?? e.timestamp;
 
   static WardCensus census(Iterable<ClinicalService> encounters, Iterable<Ward> wards) {
     final inBeds = encounters.where(inBed).toList();

@@ -1139,7 +1139,9 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         patientId: widget.patientId,
         dispositionOrderId: widget.pendingDispositionOrder.id,
         disposition: _selectedDisposition,
-        dischargeDateTime: DateTime.now(),
+        // The database stamps the discharge by its own clock, not this
+        // device's.
+        dischargeDateTime: null,
         dischargeSummary: _summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : null,
         isDaycare: _isDaycare,
         isImmediate: _isImmediate,

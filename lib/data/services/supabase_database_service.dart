@@ -765,6 +765,23 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  }) async {
+    try {
+      await _db.rpc('check_in_admission', params: {
+        'p_encounter_id': encounterId,
+        'p_ward_id': wardId,
+        'p_bed': bed,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Stream<List<BedMove>> getBedMovesStream(String encounterId) {
     // Moves are never updated, so a realtime filter cannot go stale.
     return _db

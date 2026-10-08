@@ -547,6 +547,39 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             takenAt: DateTime.now(),
             allergies: allergiesVal,
           );
+        } else if (existingEncounter != null && isCheckingIn && isAdmission) {
+          // A booked admission arrives through check_in_admission: now, by
+          // the database's clock, into the bed chosen. The form used to
+          // take the arrival from the date the admission was booked on.
+          final visit = existingEncounter!;
+          final wardKey = wardCtrl.text.trim();
+          final wardId = patientCtrl.wards
+              .firstWhereOrNull((w) => w.id == wardKey || w.name.toLowerCase() == wardKey.toLowerCase())
+              ?.id;
+          await patientCtrl.checkInAdmission(
+            encounterId: visit.id,
+            wardId: wardId,
+            bed: bedCtrl.text.trim().isEmpty ? null : bedCtrl.text.trim(),
+          );
+          // The rest of what the desk took, field by field.
+          await patientCtrl.updateEncounter(
+            visit.copyWith(
+              isDaycare: isDaycare,
+              icrcId: icrcId,
+              referralSource: referralSourceVal,
+              referringFacility: referringFacilityVal,
+              arrivalMode: arrivalModeVal,
+              arrivalMobility: arrivalMobilityVal,
+              accompaniedBy: accompaniedByVal,
+            ),
+            before: visit,
+          );
+          await _recordArrivalEntries(
+            visit.id,
+            visitType: activeType,
+            takenAt: DateTime.now(),
+            allergies: allergiesVal,
+          );
         } else if (existingEncounter != null) {
           final updated = existingEncounter!.copyWith(
             type: activeType,

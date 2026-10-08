@@ -126,4 +126,25 @@ void main() {
     expect(find.byKey(const Key('move-bed-3')), findsOneWidget);
     expect(find.byKey(const Key('move-bed-overflow')), findsOneWidget);
   });
+
+  group('an admission arrives once, when it arrives (check_in_admission)', () {
+    test('a booking is checked in now, into the bed chosen', () async {
+      final booked = await db.addEncounter(_adm(first, booked: true).copyWith(
+        admissionDateTime: DateTime.now().subtract(const Duration(days: 3)),
+      ));
+      await db.checkInAdmission(encounterId: booked, wardId: first.id, bed: 'Bed 8');
+      final now = await stored('p1', booked);
+      expect(now.isAdmissionScheduled, isFalse);
+      expect(now.bedNumber, '8');
+      expect(DateTime.now().difference(now.admissionDateTime!).inMinutes, lessThan(1),
+          reason: 'arrived now, not on the day it was booked');
+      await expectLater(db.checkInAdmission(encounterId: booked), throwsStateError, reason: 'once');
+    });
+
+    test('a patient already in a bed is not admitted into another', () async {
+      await db.addEncounter(_adm(first, bed: '9'));
+      final booked = await db.addEncounter(_adm(second, booked: true));
+      await expectLater(db.checkInAdmission(encounterId: booked, wardId: second.id, bed: '1'), throwsStateError);
+    });
+  });
 }

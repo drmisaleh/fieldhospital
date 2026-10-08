@@ -457,6 +457,15 @@ abstract class DatabaseService {
   /// The admission's bed moves, oldest first.
   Stream<List<BedMove>> getBedMovesStream(String encounterId);
 
+  /// Marks a booked admission arrived, now by the database's clock, into
+  /// [wardId] and [bed] or those it was booked with (check_in_admission,
+  /// 20261224200002). A patient already in a bed is refused.
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  });
+
   /// Records that the signed-in clinician has seen the patient of an open
   /// ER visit (mark_er_seen, 20261222200005); a second time leaves the
   /// first.
@@ -7259,6 +7268,40 @@ class MockDatabaseService implements DatabaseService {
       movedAt: DateTime.now(),
       movedByName: _mockUserName ?? 'Staff',
     ));
+  }
+
+  @override
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  }) async {
+    // As check_in_admission (20261224200002).
+    _requireCan('edit_encounter', 'check a patient in');
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId not found');
+    final enc = _encounters[idx];
+    if (!WardBoard.expected(enc)) throw StateError('Only a booked admission is checked in.');
+    if (wardId != null && !_wards.any((w) => w.id == wardId && w.isActive)) {
+      throw StateError('That ward is not in use.');
+    }
+    // guard_one_admission (20261224200002): one bed per patient. The
+    // database refuses a second admitted insert too; the mock checks it
+    // where the app meets it, at check-in, and leaves its fixtures free to
+    // admit one patient twice.
+    if (_encounters.any((o) => o.id != enc.id && o.patientId == enc.patientId && WardBoard.inBed(o))) {
+      throw StateError('This patient is already admitted, in another bed.');
+    }
+    _encounters[idx] = _takeBed(ClinicalService.fromMap({
+      ...enc.toMap(),
+      'isAdmissionScheduled': false,
+      'isNoShow': false,
+      'admissionDateTime': DateTime.now().toUtc().toIso8601String(),
+      'wardId': wardId ?? enc.wardId,
+      'wardNumber': wardId ?? enc.wardNumber,
+      'bedNumber': WardBoard.normaliseBed(bed) ?? enc.bedNumber,
+    }, docId: encounterId).copyWith(moduleReasons: enc.moduleReasons));
+    _encounters.refresh();
   }
 
   @override

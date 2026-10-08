@@ -19,10 +19,21 @@ Future<bool?> showMoveBedDialog(BuildContext context, ClinicalService admission)
       builder: (_) => MoveBedDialog(admission: admission),
     );
 
+/// Checks a booked admission in, now, into the bed chosen
+/// (check_in_admission). Resolves true when the patient was checked in.
+Future<bool?> showCheckInAdmissionDialog(BuildContext context, ClinicalService admission) =>
+    showAppDialog<bool>(
+      context: context,
+      builder: (_) => MoveBedDialog(admission: admission, checkIn: true),
+    );
+
 class MoveBedDialog extends StatefulWidget {
   final ClinicalService admission;
 
-  const MoveBedDialog({super.key, required this.admission});
+  /// Checking a booked admission in, rather than moving a patient in a bed.
+  final bool checkIn;
+
+  const MoveBedDialog({super.key, required this.admission, this.checkIn = false});
 
   @override
   State<MoveBedDialog> createState() => _MoveBedDialogState();
@@ -59,12 +70,16 @@ class _MoveBedDialogState extends State<MoveBedDialog> {
     if (ward == null) return;
     setState(() => _saving = true);
     try {
-      await _patients.moveBed(
-        encounterId: widget.admission.id,
-        wardId: ward.id,
-        bed: _bed,
-        reason: _reason.text,
-      );
+      if (widget.checkIn) {
+        await _patients.checkInAdmission(encounterId: widget.admission.id, wardId: ward.id, bed: _bed);
+      } else {
+        await _patients.moveBed(
+          encounterId: widget.admission.id,
+          wardId: ward.id,
+          bed: _bed,
+          reason: _reason.text,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (_) {
       // Said by PatientController.moveBed; the dialog stays open.
@@ -84,12 +99,15 @@ class _MoveBedDialogState extends State<MoveBedDialog> {
               if (e.id != widget.admission.id) ?WardBoard.bedOf(e),
           };
     final here = _wards.firstWhereOrNull(widget.admission.isOnWard);
-    final unchanged = ward?.id == here?.id &&
+    final unchanged = !widget.checkIn &&
+        ward?.id == here?.id &&
         _bed == WardBoard.normaliseBed(widget.admission.bedNumber);
 
     return AppDialog(
-      title: 'Move bed',
-      subtitle: 'Now: ${here?.name ?? 'no ward'}, ${_bedLabel(WardBoard.normaliseBed(widget.admission.bedNumber))}',
+      title: widget.checkIn ? 'Check in' : 'Move bed',
+      subtitle: widget.checkIn
+          ? 'Booked for ${DateFormat('d MMM, HH:mm').format(WardBoard.plannedFor(widget.admission))}; arrives now'
+          : 'Now: ${here?.name ?? 'no ward'}, ${_bedLabel(WardBoard.normaliseBed(widget.admission.bedNumber))}',
       icon: LucideIcons.bedDouble,
       showClose: !_saving,
       actions: [
@@ -100,7 +118,7 @@ class _MoveBedDialogState extends State<MoveBedDialog> {
         FilledButton(
           key: const Key('move-bed-save'),
           onPressed: _saving || unchanged || ward == null ? null : _save,
-          child: const Text('Move'),
+          child: Text(widget.checkIn ? 'Check in' : 'Move'),
         ),
       ],
       child: Column(
@@ -154,12 +172,14 @@ class _MoveBedDialogState extends State<MoveBedDialog> {
             const SizedBox(height: AppSpacing.xs),
             Text('Every bed on ${ward.name} is taken: Overflow holds no bed.', style: context.text.caption),
           ],
+          if (!widget.checkIn) ...[
           const SizedBox(height: AppSpacing.md),
           TextField(
             key: const Key('move-bed-reason'),
             controller: _reason,
             decoration: const InputDecoration(labelText: 'Why (optional)'),
           ),
+          ],
           const SizedBox(height: AppSpacing.md),
           StreamBuilder<List<BedMove>>(
             stream: _moves,

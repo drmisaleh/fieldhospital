@@ -903,6 +903,30 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Marks a booked admission arrived, now by the database's clock, into
+  /// [wardId] and [bed] or those it was booked with (check_in_admission).
+  /// Throws when refused - a bed taken, the patient already in one.
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  }) async {
+    try {
+      await _patientRepo.checkInAdmission(encounterId: encounterId, wardId: wardId, bed: bed);
+      _mergeEncounterChanges(encounterId, {
+        'isAdmissionScheduled': false,
+        'admissionDateTime': DateTime.now().toUtc().toIso8601String(),
+        'wardId': ?wardId,
+        'wardNumber': ?wardId,
+        if (WardBoard.normaliseBed(bed) case final b?) 'bedNumber': b,
+      });
+      _showNotification('Checked in', 'The patient is in their bed.');
+    } catch (e) {
+      _showNotification('Not checked in', '$e'.replaceFirst('Bad state: ', ''));
+      rethrow;
+    }
+  }
+
   /// Moves a patient in a bed to [bed] on [wardId], keeping the move
   /// (move_bed). Says so either way; throws when refused, so the dialog
   /// stays open.

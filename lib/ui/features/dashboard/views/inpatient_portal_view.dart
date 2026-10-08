@@ -3241,12 +3241,16 @@ class _ExpectedAdmissions extends StatelessWidget {
                   avatar: const Icon(LucideIcons.calendarClock, size: AppDimensions.iconXs),
                   label: Text(
                     '${patientsById[e.patientId]?.name ?? 'Unknown patient'} · '
-                    '${DateFormat('d MMM, HH:mm').format(e.bookedFor ?? e.timestamp)}',
+                    '${DateFormat('d MMM, HH:mm').format(WardBoard.plannedFor(e))}',
                   ),
-                  onPressed: () => context.go(
-                    AppLinks.encounter(e.id),
-                    extra: {'patient': patientsById[e.patientId], 'encounter': e},
-                  ),
+                  // Whoever edits encounters checks the patient in, into a
+                  // bed; anybody else opens the chart.
+                  onPressed: Get.find<AuthController>().can(AppPermissions.editEncounter)
+                      ? () => showCheckInAdmissionDialog(context, e)
+                      : () => context.go(
+                            AppLinks.encounter(e.id),
+                            extra: {'patient': patientsById[e.patientId], 'encounter': e},
+                          ),
                 ),
             ],
           ),

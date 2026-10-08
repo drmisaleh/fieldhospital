@@ -336,6 +336,14 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getBedMovesStream(encounterId);
 
   @override
+  Future<void> checkInAdmission({
+    required String encounterId,
+    String? wardId,
+    String? bed,
+  }) =>
+      _sp.db.checkInAdmission(encounterId: encounterId, wardId: wardId, bed: bed);
+
+  @override
   Future<String> startErVisit({
     required ClinicalService visit,
     VitalEntry? vitals,
