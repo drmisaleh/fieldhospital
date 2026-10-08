@@ -3098,6 +3098,11 @@ class MockDatabaseService implements DatabaseService {
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
     if (idx == -1) return;
     final stored = _encounters[idx];
+    // guard_closed_encounter_row (20261222200001): a closed visit is kept as
+    // it closed, for anybody signed in.
+    if (stored.isClosed && _mockUserId != null) {
+      throw StateError('This visit is closed and is kept as it closed.');
+    }
     final merged = stored.toMap();
     changes.forEach((key, value) {
       if (!_encounterServerKeys.contains(key)) merged[key] = value;
@@ -12837,7 +12842,14 @@ class MockDatabaseService implements DatabaseService {
     required ErTriageLevel newLevel,
     String? reason,
   }) async {
+    // As retriage_encounter (20261222200001).
+    _requireCan('triage_patient', 'change triage');
     final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (encIdx != -1) {
+      final enc = _encounters[encIdx];
+      if (enc.type != ServiceType.er) throw StateError('Only an ER visit is triaged.');
+      if (enc.isClosed) throw StateError('This visit is closed and is kept as it closed.');
+    }
     final String patId;
     final String? incidentId;
     ErTriageLevel? prevLevel;

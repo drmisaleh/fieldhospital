@@ -6,6 +6,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -19,6 +21,12 @@ ClinicalService _visit({ErTriageLevel? triage}) => ClinicalService(
       wardNumber: 'ER',
       bedNumber: '2',
     );
+
+class _SignedIn extends MockAuthService {
+  @override
+  UserProfile? get currentUser =>
+      UserProfile(uid: 'u1', name: 'Dr Admin', email: 'a@x.org', role: 'admin');
+}
 
 /// A database that refuses every edit, as the server does a closed visit.
 class _Refusing extends MockDatabaseService {
@@ -111,5 +119,33 @@ void main() {
       patients.updateEncounter(opened.copyWith(bedNumber: '9'), before: opened),
       throwsStateError,
     );
+  });
+
+  group('a closed visit is kept as it closed (20261222200001)', () {
+    late MockDatabaseService db;
+    setUp(() {
+      Get.put<AuthService>(_SignedIn());
+      db = MockDatabaseService();
+    });
+
+    test('takes no edit and no re-triage', () async {
+      final id = await db.addEncounter(_visit(triage: ErTriageLevel.urgent));
+      await db.markEncounterOpenedInError(id, 'Wrong patient');
+      await expectLater(db.patchEncounter(id, {'bedNumber': '4'}), throwsStateError);
+      await expectLater(
+        db.retriageEncounter(encounterId: id, newLevel: ErTriageLevel.immediate),
+        throwsStateError,
+      );
+    });
+
+    test('an open ER visit is re-triaged Green; a ward stay is not triaged', () async {
+      final er = await db.addEncounter(_visit(triage: ErTriageLevel.urgent));
+      await db.retriageEncounter(encounterId: er, newLevel: ErTriageLevel.nonUrgent);
+      final ward = await db.addEncounter(_visit().copyWith(type: ServiceType.admission));
+      await expectLater(
+        db.retriageEncounter(encounterId: ward, newLevel: ErTriageLevel.urgent),
+        throwsStateError,
+      );
+    });
   });
 }
