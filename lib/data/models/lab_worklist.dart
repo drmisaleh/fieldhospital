@@ -295,7 +295,8 @@ class LabWorklistItem {
   /// negative: a request timestamped in the future reads as no wait at all.
   final Duration waited;
 
-  /// Whether this order has any critical findings or callback documentation.
+  /// Whether this order is known to hold a critical value from elsewhere
+  /// than the order itself; the order says so itself (criticalResult).
   final bool hasCriticalResult;
 
   const LabWorklistItem({
@@ -310,12 +311,21 @@ class LabWorklistItem {
 
   bool get isRejected => request.isRejected;
 
-  bool get isCritical =>
-      hasCriticalResult ||
-      request.criticalCallbackAt != null ||
-      request.testResults.values.any((v) =>
-          v.toLowerCase().contains('critical') ||
-          v.toLowerCase().contains('panic'));
+  /// A critical value among the order's latest results, as the server
+  /// judged it. It used to be read from a logged call-back - a critical
+  /// value already handled - or from the words "critical" and "panic" in
+  /// the text, and missed every flagged value not yet phoned through.
+  bool get isCritical => hasCriticalResult || request.criticalResult;
+
+  /// A critical value the laboratory has still to phone through.
+  bool get needsCallback => isCritical && request.criticalCallbackAt == null;
+
+  /// Done at the bench, but not yet by the laboratory: a call-back to make,
+  /// or a second check. It stays in the open view until it is.
+  bool get needsLabAction => needsCallback || request.secondCheckDue;
+
+  /// Work the laboratory still has on this order.
+  bool get isOutstanding => !isCompleted || needsLabAction;
 
   /// Where the specimen has got to.
   LabSpecimenStage get stage => LabSpecimenStage.of(request);
@@ -469,6 +479,10 @@ class LabWorklist {
         ),
     ];
     items.sort((a, b) {
+      // A critical value to phone through, then a second check, before any
+      // other work: the patient is waiting on the call, not the bench.
+      if (a.needsCallback != b.needsCallback) return a.needsCallback ? -1 : 1;
+      if (a.needsLabAction != b.needsLabAction) return a.needsLabAction ? -1 : 1;
       if (a.isCompleted != b.isCompleted) return a.isCompleted ? 1 : -1;
       if (a.isCompleted) return _newestCompletedFirst(a, b);
       if (a.priorityRank != b.priorityRank) {
@@ -492,15 +506,17 @@ class LabWorklist {
   ) =>
       [
         for (final i in items)
-          if (i.isCompleted == (view == LabWorklistView.completed)) i,
+          // An order still needing its call-back or second check is the
+          // bench's work, and in the open view, though its results are in;
+          // the completed log keeps it too.
+          if (view == LabWorklistView.completed ? i.isCompleted : i.isOutstanding) i,
       ];
 
   /// How many of [items] each view holds, for the switch between them.
   static Map<LabWorklistView, int> viewCounts(Iterable<LabWorklistItem> items) {
-    final completed = items.where((i) => i.isCompleted).length;
     return {
-      LabWorklistView.open: items.length - completed,
-      LabWorklistView.completed: completed,
+      LabWorklistView.open: items.where((i) => i.isOutstanding).length,
+      LabWorklistView.completed: items.where((i) => i.isCompleted).length,
     };
   }
 

@@ -622,6 +622,13 @@ class LabActionOrder extends ClinicalAction {
   /// a second person in the laboratory (check_lab_results, 20261221200001).
   final bool secondCheckDue;
 
+  /// Whether the order's latest values hold a critical one, as the server
+  /// judged them (record_lab_results, 20261221200005).
+  final bool criticalResult;
+
+  /// A critical value the laboratory has not yet phoned through.
+  bool get criticalCallbackPending => criticalResult && criticalCallbackAt == null;
+
   /// The last correction of a released value: why, when and by whom. Each
   /// correction, with the values before and after it, is on [corrections],
   /// kept whole as [rejectionHistory] is.
@@ -697,6 +704,7 @@ class LabActionOrder extends ClinicalAction {
     this.criticalCallbackNotes,
     this.resultReview,
     this.secondCheckDue = false,
+    this.criticalResult = false,
     this.correctionReason,
     this.correctedAt,
     this.correctedBy,
@@ -832,6 +840,7 @@ class LabActionOrder extends ClinicalAction {
       'criticalCallbackReadBack': criticalCallbackReadBack,
       'criticalCallbackNotes': criticalCallbackNotes,
       if (secondCheckDue) 'secondCheckDue': true,
+      if (criticalResult) 'criticalResult': true,
       if (correctionReason != null) 'correctionReason': correctionReason,
       if (correctedAt != null) 'correctedAt': AppDateTimeUtils.toUtcIso(correctedAt),
       if (correctedBy != null) 'correctedBy': correctedBy,
@@ -891,6 +900,7 @@ class LabActionOrder extends ClinicalAction {
     bool? criticalCallbackReadBack,
     String? criticalCallbackNotes,
     bool? secondCheckDue,
+    bool? criticalResult,
     bool? isExternal,
     String? externalFacility,
     DateTime? externalCollectedAt,
@@ -941,6 +951,7 @@ class LabActionOrder extends ClinicalAction {
       criticalCallbackNotes: criticalCallbackNotes ?? this.criticalCallbackNotes,
       resultReview: resultReview,
       secondCheckDue: secondCheckDue ?? this.secondCheckDue,
+      criticalResult: criticalResult ?? this.criticalResult,
       correctionReason: correctionReason,
       correctedAt: correctedAt,
       correctedBy: correctedBy,
@@ -1031,6 +1042,7 @@ class LabActionOrder extends ClinicalAction {
           map['criticalCallbackNotes']?.toString() ?? details?['criticalCallbackNotes']?.toString(),
       resultReview: ResultReview.fromMap(map),
       secondCheckDue: (map['secondCheckDue'] ?? details?['secondCheckDue']) == true,
+      criticalResult: (map['criticalResult'] ?? details?['criticalResult']) == true,
       correctionReason:
           map['correctionReason']?.toString() ?? details?['correctionReason']?.toString(),
       correctedAt: AppDateTimeUtils.parseToLocal(map['correctedAt'] ?? details?['correctedAt']),

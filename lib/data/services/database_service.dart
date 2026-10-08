@@ -7017,6 +7017,7 @@ class MockDatabaseService implements DatabaseService {
     'testResults', 'result', 'technicianNotes', 'preliminaryTests', 'incompleteTests',
     'completedAt', 'isExternal', 'externalFacility', 'externalCollectedAt',
     'correctedAt', 'correctedBy', 'correctionReason', 'corrections', 'secondCheckDue',
+    'criticalResult',
   ];
 
   @override
@@ -7225,10 +7226,12 @@ class MockDatabaseService implements DatabaseService {
     }
     _labResults.addAll(filed);
     final checkDue = _labResults.any((l) => l.actionId == current.id && l.awaitsSecondCheck);
+    final critical = LabResult.latestFor(current.id, _labResults).any((l) => l.isCritical);
     final entered = LabActionOrder.fromMap({
       ...current.toMap(),
       ...?current.resultReview?.toMap(),
       'secondCheckDue': checkDue,
+      'criticalResult': critical,
       if (correcting) ...{
         'correctionReason': reason,
         'correctedAt': now.toUtc().toIso8601String(),

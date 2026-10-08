@@ -139,7 +139,10 @@ class LabRequestCard extends StatelessWidget {
       for (final x in latest)
         if (x.isCritical) x,
     ];
-    final callbackPending = critical.isNotEmpty && r.criticalCallbackAt == null;
+    // The order says so itself (criticalResult); the latest results say so
+    // too, before the order's change has arrived.
+    final callbackPending = r.criticalCallbackPending ||
+        (critical.isNotEmpty && r.criticalCallbackAt == null);
     final alertColor = LabResultFlag.criticalHigh.color;
 
     return Material(

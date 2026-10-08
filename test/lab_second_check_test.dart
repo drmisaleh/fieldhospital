@@ -87,6 +87,8 @@ void main() {
     final released = await current();
     expect(released.isCompleted, isTrue, reason: 'the ward is not kept waiting');
     expect(released.secondCheckDue, isTrue);
+    expect(released.criticalResult, isTrue, reason: 'the worklist finds it from the order');
+    expect(released.criticalCallbackPending, isTrue);
     expect((await db.getLabResultsForActionStream(order.id).first).single.awaitsSecondCheck, isTrue);
 
     await expectLater(

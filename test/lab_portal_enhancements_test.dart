@@ -55,37 +55,64 @@ ClinicalService makeEncounter(String id, {ServiceType type = ServiceType.opd}) {
 
 void main() {
   group('LabPortalEnhancements - Filters and Categories', () {
-    test('critical filter matches orders with critical result or callback', () {
+    test('the critical filter is the server\'s judgement, not the words in a result', () {
       final enc = makeEncounter('encounter-1');
       final normalOrder = makeOrder('ord-1', tests: ['Glucose']);
-      final criticalResultOrder = makeOrder(
-        'ord-2',
-        tests: ['Potassium'],
-        testResults: {'K': '7.2 mmol/L (Critical High)'},
-      );
-      final callbackOrder = makeOrder(
+      // The server judged the latest values critical (criticalResult).
+      final criticalOrder = makeOrder('ord-2', tests: ['Potassium']).copyWith(criticalResult: true);
+      // The word "critical" in a value is not a critical value.
+      final wordyOrder = makeOrder(
         'ord-3',
+        tests: ['Potassium'],
+        testResults: {'K': 'not critical'},
+      );
+      // A logged call-back is a critical value already handled, not one in
+      // itself; this one's value is no longer critical.
+      final calledOrder = makeOrder(
+        'ord-4',
         tests: ['Troponin'],
         criticalCallbackTo: 'Dr. Sarah',
         criticalCallbackAt: testNow,
       );
 
       final items = LabWorklist.build(
-        requests: [normalOrder, criticalResultOrder, callbackOrder],
+        requests: [normalOrder, criticalOrder, wordyOrder, calledOrder],
         patientNames: {'patient-1': 'Patient One'},
         encounters: [enc],
         now: testNow,
       );
 
-      final criticalItems = LabWorklist.apply(
-        items,
-        filter: LabWorklistFilter.critical,
-      );
+      final criticalItems = LabWorklist.apply(items, filter: LabWorklistFilter.critical);
+      expect(criticalItems.map((i) => i.request.id).toList(), ['ord-2']);
+    });
 
-      expect(criticalItems.map((i) => i.request.id).toList(), [
-        'ord-2',
-        'ord-3',
-      ]);
+    test('a critical value not yet phoned through leads, and stays in the open view', () {
+      final enc = makeEncounter('encounter-1');
+      final stat = makeOrder('ord-stat', tests: ['FBC'], priority: ActionPriority.stat);
+      final done = makeOrder('ord-done', tests: ['K'], status: 'completed')
+          .copyWith(criticalResult: true, completedAt: testNow);
+      final phoned = makeOrder('ord-phoned', tests: ['K'], status: 'completed').copyWith(
+        criticalResult: true,
+        completedAt: testNow,
+        criticalCallbackAt: testNow,
+      );
+      final checking = makeOrder('ord-check', tests: ['Na'], status: 'completed')
+          .copyWith(secondCheckDue: true, completedAt: testNow);
+
+      final items = LabWorklist.build(
+        requests: [stat, done, phoned, checking],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+      expect(items.first.request.id, 'ord-done', reason: 'the call comes before the bench');
+      expect(items.first.needsCallback, isTrue);
+
+      final open = LabWorklist.inView(items, LabWorklistView.open).map((i) => i.request.id);
+      expect(open, ['ord-done', 'ord-check', 'ord-stat']);
+      final completed = LabWorklist.inView(items, LabWorklistView.completed).map((i) => i.request.id);
+      expect(completed, containsAll(['ord-done', 'ord-phoned', 'ord-check']));
+      expect(LabWorklist.viewCounts(items)[LabWorklistView.open], 3);
     });
 
     test('rejected filter matches orders with rejected status and isRejected flag', () {
