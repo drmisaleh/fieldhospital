@@ -433,18 +433,19 @@ void main() {
         expect(chartOf(bare).tab.tab, EncounterTab.overview);
         expect(chartOf(charts).tab.tab, EncounterTab.charts);
 
-        // Naming a tab no longer asks for the full chart: an ER or clinic
-        // visit opens it beside its board. Only an explicit `view=full` does,
-        // and a tab of an MCI casualty, whose rapid mode is the full chart's.
+        // Naming a tab does not ask for the full chart: an ER or clinic
+        // visit opens it beside its board. Only a tab of an MCI casualty
+        // does, whose rapid mode is the full chart's. The `view=full` switch
+        // is gone; an old link that still carries it is the board.
         expect(chartOf(charts).forceFullChart, isFalse);
         expect(chartOf(bare).forceFullChart, isFalse);
         expect(
           chartOf(pageFor('/encounters/e1?view=full')).forceFullChart,
-          isTrue,
+          isFalse,
         );
         expect(
           chartOf(pageFor('/encounters/e1/orders?view=full')).forceFullChart,
-          isTrue,
+          isFalse,
         );
         expect(chartOf(pageFor('/mci-portal/e1/orders')).forceFullChart, isTrue);
         expect(chartOf(pageFor('/mci-portal/e1')).forceFullChart, isFalse);

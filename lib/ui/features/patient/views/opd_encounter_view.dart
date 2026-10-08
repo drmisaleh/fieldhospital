@@ -533,22 +533,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
             label: const Text('Chart'),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        Padding(
-          padding: const EdgeInsets.only(right: AppSpacing.md),
-          child: OutlinedButton.icon(
-            key: const ValueKey('opd-view-full-chart-btn'),
-            onPressed: () {
-              context.go('${AppLinks.encounter(encounter.id)}?view=full');
-            },
-            style: AppButtonStyles.dense(),
-            icon: const Icon(
-              LucideIcons.fileSpreadsheet,
-              size: AppDimensions.iconXs,
-            ),
-            label: const Text('Full Chart'),
-          ),
-        ),
+        const SizedBox(width: AppSpacing.md),
       ],
     );
   }

@@ -502,22 +502,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             label: const Text('Chart'),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        Padding(
-          padding: const EdgeInsets.only(right: AppSpacing.md),
-          child: OutlinedButton.icon(
-            key: const ValueKey('er-view-full-chart-btn'),
-            onPressed: () {
-              context.go('${AppLinks.encounter(encounter.id)}?view=full');
-            },
-            style: AppButtonStyles.dense(),
-            icon: const Icon(
-              LucideIcons.fileSpreadsheet,
-              size: AppDimensions.iconXs,
-            ),
-            label: const Text('Full Chart'),
-          ),
-        ),
+        const SizedBox(width: AppSpacing.md),
       ],
     );
   }

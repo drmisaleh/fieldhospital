@@ -256,9 +256,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       selected,
       mci: state.uri.path.startsWith('/mci-portal'),
       parentEncounterId: state.uri.queryParameters['parentEncounterId'],
-      // An ER or clinic visit opened as the full chart stays the full chart:
-      // without this a tab of it would open the board's panel instead.
-      view: state.uri.queryParameters['view'],
     );
     // Carry `extra` over: the chart falls back to the encounter it was handed
     // while the shared encounter list is still loading.
@@ -780,6 +777,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       ),
                               ),
                             ),
+                          // An MCI casualty is an ER visit: from its rapid
+                          // chart, back to the ER board. A clinic visit never
+                          // reaches this chart.
                           if (encounter.type == ServiceType.er)
                             Container(
                               margin: const EdgeInsets.only(right: 6),
@@ -796,33 +796,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFFDC2626),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 6,
-                                  ),
-                                ),
-                                onPressed: () => context.go(
-                                  AppLinks.encounter(encounter.id),
-                                ),
-                              ),
-                            ),
-                          if (encounter.type == ServiceType.opd)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              child: ElevatedButton.icon(
-                                key: const ValueKey('return-to-opd-canvas-btn'),
-                                icon: const Icon(
-                                  LucideIcons.stethoscope,
-                                  size: 13,
-                                ),
-                                label: Text(
-                                  screenWidth > 720
-                                      ? 'OPD SOAP Canvas'
-                                      : 'OPD Canvas',
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0D9488),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,

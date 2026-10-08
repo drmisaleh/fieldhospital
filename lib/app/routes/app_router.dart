@@ -138,14 +138,13 @@ class AppRouter {
   static Page<void> _encounterChart(GoRouterState state) {
     final encId = state.pathParameters['encounterId'];
     final tabSlug = state.pathParameters['tab'];
-    final viewParam = state.uri.queryParameters['view'];
-    // Only an explicit ask opens an ER or clinic visit as the full chart: a
-    // tab of one opens beside its board instead. The MCI portal's casualty
-    // chart is the exception, its rapid mode being a view of the full chart.
+    // An ER or clinic visit is its board, whichever tab a link names: the
+    // tab opens beside it. The one exception is a tab of an MCI casualty
+    // opened from the MCI portal, whose rapid mode is a view of the full
+    // chart. There is no other way to the full chart for those visits: the
+    // `?view=full` switch is gone, and an old link carrying it is ignored.
     final forceFullChart =
-        viewParam == 'full' ||
-        viewParam == 'inpatient' ||
-        (tabSlug != null && state.uri.path.startsWith(Routes.MCI_PORTAL));
+        tabSlug != null && state.uri.path.startsWith(Routes.MCI_PORTAL);
 
     return NoTransitionPage<void>(
       key: _encounterChartKey,
@@ -760,7 +759,6 @@ class AppRouter {
             return AppLinks.encounter(
               state.pathParameters['encounterId'],
               parentEncounterId: _named(state, 'parentEncounterId'),
-              view: _named(state, 'view'),
             );
           },
           pageBuilder: (context, state) => _encounterChart(state),
@@ -830,6 +828,9 @@ class AppRouter {
 class EncounterChartDispatcher extends StatelessWidget {
   final String? encounterId;
   final ChartTab tab;
+
+  /// The full chart whatever the service: only for a tab of an MCI casualty
+  /// opened from the MCI portal, where the chart's rapid mode lives.
   final bool forceFullChart;
 
   const EncounterChartDispatcher({

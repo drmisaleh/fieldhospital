@@ -213,16 +213,4 @@ void main() {
       expect(tab.icon, ClinicalModule.maternity.definition.icon);
     });
   });
-
-  test('a link to a tab can ask for the full chart and keeps asking', () {
-    expect(
-      AppLinks.encounterChartTab(
-        'e1',
-        const ChartTab(EncounterTab.notes),
-        view: 'full',
-      ),
-      '/encounters/e1/notes?view=full',
-    );
-    expect(AppLinks.encounter('e1', view: 'full'), '/encounters/e1?view=full');
-  });
 }

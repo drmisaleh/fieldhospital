@@ -55,18 +55,14 @@ abstract class AppLinks {
   ///
   /// [parentEncounterId] marks the encounter the clinician arrived from (an ER
   /// visit that spawned this one, say).
-  ///
-  /// [view] `full` opens an ER or clinic visit as the full chart rather than
-  /// its board. Without it, a tab of such a visit opens in the board's panel.
   static String encounter(
     String? encounterId, {
     EncounterTab tab = EncounterTab.overview,
     String? parentEncounterId,
-    String? view,
   }) => _encounter(
     encounterId,
     suffix: tab == EncounterTab.overview ? '' : '/${tab.slug}',
-    query: {'parentEncounterId': parentEncounterId, 'view': view},
+    query: {'parentEncounterId': parentEncounterId},
   );
 
   /// Location of an MCI encounter chart opened from the MCI portal.
@@ -100,7 +96,6 @@ abstract class AppLinks {
     ChartTab chartTab, {
     bool mci = false,
     String? parentEncounterId,
-    String? view,
   }) {
     final core = chartTab.tab;
     if (core != null) {
@@ -110,7 +105,6 @@ abstract class AppLinks {
               encounterId,
               tab: core,
               parentEncounterId: parentEncounterId,
-              view: view,
             );
     }
     if (mci) {
@@ -120,7 +114,7 @@ abstract class AppLinks {
     return _encounter(
       encounterId,
       suffix: '/${chartTab.slug}',
-      query: {'parentEncounterId': parentEncounterId, 'view': view},
+      query: {'parentEncounterId': parentEncounterId},
     );
   }
 
