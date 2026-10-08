@@ -9,6 +9,7 @@ import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
 import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
@@ -240,6 +241,47 @@ void main() {
           .id;
       await db.releaseControlledProduct('dp_4', reason: 'Reclassified', witnessAttestationId: check);
       expect((await db.getDrugProductsStream().first).firstWhere((p) => p.id == 'dp_4').isControlled, isFalse);
+    });
+  });
+
+  group('The mock refuses as the database does', () {
+    test('stock is changed only by whoever may manage it', () async {
+      final auth = MockAuthService();
+      Get.put<AuthService>(auth);
+      addTearDown(Get.reset);
+      await auth.login('nurse@icrc-hospital.org', 'pw');
+      final db = MockDatabaseService();
+      await expectLater(
+        db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 10),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('permission'))),
+      );
+      await auth.login('admin@icrc-hospital.org', 'pw');
+      await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 10);
+    });
+
+    test("a witness check is used only by whoever asked for it", () async {
+      final auth = MockAuthService();
+      Get.put<AuthService>(auth);
+      addTearDown(Get.reset);
+      final db = MockDatabaseService();
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'u9', name: 'Pharmacist Nine', pin: '4826', roleName: 'Pharmacist', mayGive: true);
+      // The doctor asked; the admin, who may change the formulary, tries to
+      // use it.
+      await auth.login('doctor@icrc-hospital.org', 'pw');
+      final check = (await db.attestWitness(
+        orderId: 'dp_4',
+        purpose: 'pharmacy',
+        credential: const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop'),
+        pin: '4826',
+      ))
+          .attestation!
+          .id;
+      await auth.login('admin@icrc-hospital.org', 'pw');
+      await expectLater(
+        db.releaseControlledProduct('dp_4', reason: 'Reclassified', witnessAttestationId: check),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'That witness check is not for this.')),
+      );
     });
   });
 

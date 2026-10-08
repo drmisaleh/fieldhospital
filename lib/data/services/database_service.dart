@@ -5005,6 +5005,20 @@ class MockDatabaseService implements DatabaseService {
   String? get _mockUserId =>
       Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null;
 
+  /// has_permission: what the signed-in user's role allows. With nobody
+  /// signed in (a unit test of the data alone) everything is allowed.
+  bool _mockCan(String permission) {
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    if (user == null) return true;
+    final role = MockAuthService.mockRoles.firstWhereOrNull((r) => r.id == user.role);
+    return role?.permissions.contains(permission) ?? false;
+  }
+
+  /// Refuses as the database does when [permission] is missing.
+  void _requireCan(String permission, String what) {
+    if (!_mockCan(permission)) throw StateError('You do not have permission to $what.');
+  }
+
   /// refresh_patient_allergy_summary: the status, the high-risk flag and the
   /// summary text follow the rows.
   void _refreshAllergySummary(String patientId) {
@@ -5342,6 +5356,7 @@ class MockDatabaseService implements DatabaseService {
     String? performedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('verify_medication_order', 'verify medication orders');
     if (status != VerificationStatus.verified && status != VerificationStatus.queried) {
       throw ArgumentError.value(status, 'status', 'A check is either verified or queried');
     }
@@ -5404,6 +5419,7 @@ class MockDatabaseService implements DatabaseService {
     String? dispensedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('dispense_medication', 'dispense medication');
     final isReturn = kind == DispenseKind.returned;
     if (quantity < 0 || (quantity == 0 && !(isReturn && settle))) {
       throw StateError('Enter a quantity above zero.');
@@ -5697,6 +5713,7 @@ class MockDatabaseService implements DatabaseService {
     String? performedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final batch = batchNumber.trim();
     final now = DateTime.now();
     if (batch.isEmpty) throw StateError('Enter the batch number.');
@@ -5746,6 +5763,7 @@ class MockDatabaseService implements DatabaseService {
     String? performedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     if (kind != StockMovementKind.adjustment && kind != StockMovementKind.expired && kind != StockMovementKind.damaged) {
       throw ArgumentError.value(kind, 'kind', 'A stock adjustment is a count or a write-off');
     }
@@ -5805,6 +5823,7 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> resolveStockDiscrepancy(String id, {required bool approve, String? note}) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final idx = _stockDiscrepancies.indexWhere((d) => d.id == id);
     if (idx == -1) throw StateError('That count is no longer there.');
     final d = _stockDiscrepancies[idx];
@@ -5830,6 +5849,7 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> releaseControlledProduct(String productId, {required String reason, required String witnessAttestationId}) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('configure_facility', 'change the formulary');
     if (reason.trim().isEmpty) throw StateError('Say why it is no longer controlled.');
     final idx = _drugProducts.indexWhere((p) => p.id == productId);
     if (idx == -1) throw StateError('Product $productId was not found.');
@@ -5849,6 +5869,7 @@ class MockDatabaseService implements DatabaseService {
     String? performedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final to = _stockLocationCode(toLocation);
     if (quantity <= 0) throw StateError('Enter a quantity above zero.');
     final idx = _stockItems.indexWhere((i) => i.id == stockItemId);
@@ -5952,6 +5973,7 @@ class MockDatabaseService implements DatabaseService {
     String? note,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('request_ward_stock', 'request stock');
     if (location.trim().isEmpty) throw StateError('Enter the ward the stock is for.');
     // From the registry, and not the pharmacy itself (20261220200005).
     final code = _stockLocationCode(location);
@@ -6023,6 +6045,7 @@ class MockDatabaseService implements DatabaseService {
     String? note,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final (idx, req) = _requisition(id);
     if (req.status != RequisitionStatus.requested) {
       throw StateError('That requisition is already ${req.status.label.toLowerCase()}.');
@@ -6046,6 +6069,7 @@ class MockDatabaseService implements DatabaseService {
     String? witnessAttestationId,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final (rIdx, req) = _requisition(id);
     if (req.status == RequisitionStatus.requested) {
       throw StateError('Approve the requisition before delivering it.');
@@ -6160,6 +6184,7 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> closeStockRequisition({required String id, required String note}) async {
     await Future.delayed(const Duration(milliseconds: 50));
+    _requireCan('manage_stock', 'manage stock');
     final why = note.trim();
     if (why.isEmpty) throw StateError('Say why the rest is not coming.');
     final (idx, req) = _requisition(id);
@@ -10808,7 +10833,11 @@ class MockDatabaseService implements DatabaseService {
   String? _consumeWitness(String? id, String orderId, String purpose) {
     if (id == null) return null;
     final a = _witnessAttestations[id];
-    if (a == null || a.orderId != orderId || a.purpose != purpose) {
+    final me = _mockUserId;
+    if (a == null ||
+        a.orderId != orderId ||
+        a.purpose != purpose ||
+        (me != null && a.requestedBy.isNotEmpty && a.requestedBy != me)) {
       throw StateError('That witness check is not for this.');
     }
     if (_consumedAttestations.contains(id)) {
