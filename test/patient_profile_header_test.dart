@@ -13,8 +13,9 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_p
 
 final _at = DateTime(2026, 10, 7, 9);
 
-Patient _patient({bool estimated = false}) => Patient(
+Patient _patient({bool estimated = false, String? mrn = '10000011'}) => Patient(
       id: 'p1',
+      mrn: mrn,
       name: 'Amina Abdulrahman Al-Saleh',
       dateOfBirth: DateTime(1990, 3, 4),
       nationalId: 'NID-123456789',
@@ -58,6 +59,21 @@ void main() {
     expect(find.textContaining('O+'), findsOneWidget);
     expect(find.text('NID-123456789'), findsOneWidget);
     expect(find.text('Mar 4, 1990'), findsOneWidget);
+  });
+
+  testWidgets('the header shows the record number and prints the wristband', (tester) async {
+    await pump(tester, PatientProfileHeader(patient: _patient()));
+    expect(find.text('MRN'), findsOneWidget);
+    expect(find.text('10000011'), findsOneWidget);
+    final print = tester.widget<TextButton>(find.byKey(const Key('print-wristband')));
+    expect(print.onPressed, isNotNull);
+  });
+
+  testWidgets('no wristband until the record number is issued', (tester) async {
+    await pump(tester, PatientProfileHeader(patient: _patient(mrn: null)));
+    expect(find.text('not issued'), findsOneWidget);
+    final print = tester.widget<TextButton>(find.byKey(const Key('print-wristband')));
+    expect(print.onPressed, isNull);
   });
 
   testWidgets('an estimated date of birth says so', (tester) async {

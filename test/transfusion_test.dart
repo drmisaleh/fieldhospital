@@ -380,6 +380,7 @@ void main() {
       await tester.runAsync(() async {
         patientId = await db.addPatient(Patient(
           id: 'seed',
+          mrn: '10000038',
           name: 'Amal Haddad',
           dateOfBirth: DateTime(1970, 1, 1),
           nationalId: 'NAT-77',
@@ -433,6 +434,20 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(find.textContaining('not this patient'), findsOneWidget);
+
+      // Another patient's record number is refused too.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Patient wristband')), '10000046');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not this patient'), findsOneWidget);
+
+      // The printed band's barcode is the record number.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Patient wristband')), '10000038');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Wristband matches Amal Haddad'), findsOneWidget);
 
       // The right band names who it matched, and ticks the identity check the
       // nurse would otherwise be asserting by hand.

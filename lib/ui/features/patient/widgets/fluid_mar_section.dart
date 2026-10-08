@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/models/isbt128.dart';
+import '../../../../data/models/medical_record_number.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/models/staff_credentials.dart';
 import '../../common/widgets/scan_field.dart';
@@ -1224,8 +1225,8 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   }
 
   /// Accepts a wristband that identifies this order's patient. Matched on the
-  /// patient's own id or national id: a field hospital's wristband carries
-  /// whichever the printer had.
+  /// record number the printed band's barcode carries, or on the patient's
+  /// own id or national id, for a band printed before it had one.
   Future<String?> _scanWristband(String value) async {
     final needle = value.trim().toLowerCase();
     final patient = Get.isRegistered<PatientController>()
@@ -1233,7 +1234,9 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
             .patients
             .firstWhereOrNull((p) => p.id == widget.order.patientId)
         : null;
+    final mrn = patient?.mrn;
     final accepted = needle == widget.order.patientId.toLowerCase() ||
+        (mrn != null && MedicalRecordNumber.digitsOf(needle) == mrn) ||
         (patient != null && needle == patient.nationalId.trim().toLowerCase());
     if (!accepted) {
       return 'That wristband is not this patient. Check the band against the '

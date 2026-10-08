@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/schedule_visit_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_summary_card.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/wristband_print.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:icrc_fieldhospital/ui/widgets/allergy_banner_chip.dart';
 import 'package:icrc_fieldhospital/ui/widgets/edit_allergies_dialog.dart';
@@ -102,7 +103,13 @@ class PatientProfileHeader extends StatelessWidget {
           Wrap(
             spacing: AppSpacing.xl,
             runSpacing: AppSpacing.md,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              _Fact(
+                icon: LucideIcons.idCard,
+                label: 'MRN',
+                value: MedicalRecordNumber.value(patient.mrn),
+              ),
               _Fact(
                 icon: LucideIcons.calendar,
                 label: patient.dobIsEstimated ? 'Date of birth (estimated)' : 'Date of birth',
@@ -124,6 +131,14 @@ class PatientProfileHeader extends StatelessWidget {
                 icon: LucideIcons.clock,
                 label: 'Registered',
                 value: DateFormat('MMM d, yyyy · HH:mm').format(patient.createdAt),
+              ),
+              // A band carries the record number and its barcode, so there is
+              // no band until the database has issued one.
+              TextButton.icon(
+                key: const Key('print-wristband'),
+                onPressed: patient.mrn == null ? null : () => printPatientWristband(patient),
+                icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                label: const Text('Print wristband'),
               ),
             ],
           ),
