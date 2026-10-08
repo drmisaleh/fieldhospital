@@ -1808,25 +1808,16 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               ).format(group.encounter.timestamp);
               final hue = _chronologyHue(group.chronology);
 
-              final Color cardBg;
-              final Color cardBorderColor;
-              if (group.isPrevious) {
-                cardBg = colors.card;
-                cardBorderColor = colors.border;
-              } else {
-                cardBg = AppColors.tint(hue);
-                cardBorderColor = AppColors.tintBorder(hue);
-              }
-
+              // The group is a plain card: its chronology is told by the
+              // badge, chevron and count, so the only fill in the list is a
+              // note's selection. A tinted group under a tinted note read
+              // as two colours fighting.
               return Container(
                 margin: const EdgeInsets.only(bottom: AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: cardBg,
+                  color: colors.card,
                   borderRadius: AppRadius.insetAll,
-                  border: Border.all(
-                    color: cardBorderColor,
-                    width: group.isCurrent ? 1.5 : 1.0,
-                  ),
+                  border: Border.all(color: colors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
