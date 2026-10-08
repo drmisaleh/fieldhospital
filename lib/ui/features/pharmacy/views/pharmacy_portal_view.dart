@@ -1061,7 +1061,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
             ],
           ),
           const Divider(height: 32),
-          if (_ctrl.dayEvents.isEmpty)
+          if (_ctrl.logError.value != null)
+            AppErrorState(title: 'The day\'s log could not be loaded', message: _ctrl.logError.value)
+          else if (!_ctrl.logLoaded.value)
+            const AppLoadingState()
+          else if (_ctrl.dayEvents.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
               child: Center(

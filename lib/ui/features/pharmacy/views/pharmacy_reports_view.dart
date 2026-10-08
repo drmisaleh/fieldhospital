@@ -47,6 +47,7 @@ class _PharmacyReportsViewState extends State<PharmacyReportsView> {
     return Obx(() {
       final failed = _ctrl.reportError.value;
       if (failed != null) return AppErrorState(title: 'The report could not be loaded', message: failed);
+      if (!_ctrl.reportLoaded.value || !_ctrl.stockLoaded.value) return const AppLoadingState();
       final colors = context.colors;
       final report = ConsumptionReport.build(
         from: _ctrl.reportFrom.value,

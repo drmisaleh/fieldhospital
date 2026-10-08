@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -17,6 +19,10 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_reports_view.dart';
+import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
+import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 MedicationOrder order(
   String id, {
@@ -71,6 +77,16 @@ final erVisit = ClinicalService(id: 'e2', patientId: 'p2', type: ServiceType.er,
 class _StockFailsDb extends MockDatabaseService {
   @override
   Stream<List<StockItem>> getStockItemsStream() => Stream.error(StateError('offline'));
+}
+
+/// Feeds that have not answered yet: a slow network.
+class _SilentDb extends MockDatabaseService {
+  @override
+  Stream<List<StockRequisition>> getStockRequisitionsStream() => StreamController<List<StockRequisition>>().stream;
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since) =>
+      StreamController<List<StockMovement>>().stream;
 }
 
 /// The portal over [db] in a router, with the chart route the queue opens.
@@ -305,6 +321,21 @@ void main() {
   });
 
   group('PharmacyController feeds', () {
+    testWidgets('a feed that has not answered shows it is loading, not that there is nothing', (tester) async {
+      final db = _SilentDb();
+      Get.put<DatabaseService>(db);
+      Get.put(PatientController(PatientRepository(db)));
+      Get.put(PharmacyController(db: db));
+      for (final view in const [PharmacyRequisitionsView(canManage: true), PharmacyReportsView()]) {
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AppLoadingState), findsOneWidget, reason: '${view.runtimeType}');
+        expect(find.byKey(const Key('requisition-empty')), findsNothing);
+        expect(find.text('Nothing moved in this period'), findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
     test('a stopped order that went home is loaded for its take-home line', () async {
       final db = MockDatabaseService();
       final id = await db.createMedicationOrder(order(''));

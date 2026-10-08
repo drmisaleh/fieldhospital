@@ -144,6 +144,13 @@ class PharmacyController extends GetxController {
   final RxnString logError = RxnString();
   final RxnString reportError = RxnString();
 
+  /// Whether each feed has answered yet: until it has, a tab shows that it
+  /// is loading rather than an empty list that reads as "nothing".
+  final RxBool logLoaded = false.obs;
+  final RxBool reportLoaded = false.obs;
+  final RxBool requisitionsLoaded = false.obs;
+  final RxBool dispositionsLoaded = false.obs;
+
   /// The day the dispensing log shows, and what was dispensed on it.
   final Rx<DateTime> logDay = _dayOf(DateTime.now()).obs;
   final RxList<DispenseEvent> dayEvents = <DispenseEvent>[].obs;
@@ -244,12 +251,20 @@ class PharmacyController extends GetxController {
     _discrepancySub = _db.getStockDiscrepanciesStream().listen(discrepancies.assignAll, onError: (Object _) {});
     _locationSub =
         _db.getStockLocationsStream().listen(_into(locations, _locationsError), onError: _failed(_locationsError));
-    _requisitionSub = _db
-        .getStockRequisitionsStream()
-        .listen(_into(requisitions, _requisitionsError), onError: _failed(_requisitionsError));
-    _dispositionSub = _db
-        .getDispositionOrdersStream()
-        .listen(_into(dispositions, _dispositionsError), onError: _failed(_dispositionsError));
+    _requisitionSub = _db.getStockRequisitionsStream().listen(
+      (rows) {
+        _into(requisitions, _requisitionsError)(rows);
+        requisitionsLoaded.value = true;
+      },
+      onError: _failed(_requisitionsError),
+    );
+    _dispositionSub = _db.getDispositionOrdersStream().listen(
+      (rows) {
+        _into(dispositions, _dispositionsError)(rows);
+        dispositionsLoaded.value = true;
+      },
+      onError: _failed(_dispositionsError),
+    );
     _recentSub = _db
         .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
         .listen(_into(recentEvents, _recentError), onError: _failed(_recentError));
@@ -308,11 +323,13 @@ class PharmacyController extends GetxController {
     logDay.value = start;
     dayEvents.clear();
     logError.value = null;
+    logLoaded.value = false;
     _eventsSub?.cancel();
     _eventsSub = _db.getDispenseEventsSinceStream(start).listen(
           (events) {
             dayEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(end)));
             logError.value = null;
+            logLoaded.value = true;
           },
           onError: (Object e) {
             dayEvents.clear();
@@ -331,14 +348,25 @@ class PharmacyController extends GetxController {
     reportEvents.clear();
     reportMovements.clear();
     reportError.value = null;
+    reportLoaded.value = false;
+    var eventsIn = false, movementsIn = false;
+    void arrived() => reportLoaded.value = eventsIn && movementsIn;
     _reportEventsSub?.cancel();
     _reportMovementsSub?.cancel();
     _reportEventsSub = _db.getDispenseEventsSinceStream(from).listen(
-          (events) => reportEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(to))),
+          (events) {
+            reportEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(to)));
+            eventsIn = true;
+            arrived();
+          },
           onError: _failed(reportError),
         );
     _reportMovementsSub = _db.getStockMovementsSinceStream(from).listen(
-          (moves) => reportMovements.assignAll(moves.where((m) => m.performedAt.isBefore(to))),
+          (moves) {
+            reportMovements.assignAll(moves.where((m) => m.performedAt.isBefore(to)));
+            movementsIn = true;
+            arrived();
+          },
           onError: _failed(reportError),
         );
   }

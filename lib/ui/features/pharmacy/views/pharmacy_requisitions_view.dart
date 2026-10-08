@@ -70,6 +70,7 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
     return Obx(() {
       final failed = _ctrl.requisitionsError;
       if (failed != null) return AppErrorState(title: 'Requisitions could not be loaded', message: failed);
+      if (!_ctrl.requisitionsLoaded.value) return const AppLoadingState();
       final all = _ctrl.requisitions.toList();
       final shown = _ordered(all.where(_filter.passes));
 

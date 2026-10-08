@@ -56,7 +56,7 @@ class PharmacyDischargesView extends StatelessWidget {
       if (failed != null) {
         return AppErrorState(title: 'The patients going home could not be loaded', message: failed);
       }
-      if (!ctrl.loaded.value) return const AppLoadingState();
+      if (!ctrl.loaded.value || !ctrl.dispositionsLoaded.value) return const AppLoadingState();
       final at = now ?? DateTime.now();
       final discharges = PharmacyDischarge.build(
         dispositions: ctrl.dispositions,
