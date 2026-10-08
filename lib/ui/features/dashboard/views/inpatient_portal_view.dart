@@ -1861,6 +1861,23 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
           );
         }),
 
+        // The ward's doses due now or overdue, as each chart works them out;
+        // given from the patient's medication chart, with all its checks.
+        if (Get.isRegistered<WardOrderSignalsController>())
+          Obx(() {
+            final ctrl = Get.find<WardOrderSignalsController>();
+            final due = [
+              for (final r in rows)
+                for (final slot in ctrl.dueDoses(r.adm.id)) (adm: r.adm, slot: slot),
+            ]..sort((a, b) => a.slot.scheduledTime.compareTo(b.slot.scheduledTime));
+            return _WardDosesDue(
+              due: due,
+              patientsById: patientCtrl.patientsById,
+              offset: _offset,
+            );
+          }),
+        const SizedBox(height: AppSpacing.lg),
+
         // Section A: Vitals Due / Overdue
         Text(
           'Vitals Monitoring Schedule',
@@ -3179,6 +3196,98 @@ class _WardPatientActions extends StatelessWidget {
             onPressed: () => DischargeEncounterDialog.begin(context, encounter: admission, patient: patient),
           ),
       ],
+    );
+  }
+}
+
+/// The ward's doses due now or overdue and not yet charted, soonest first.
+/// A dose is given from the patient's medication chart, which asks every
+/// question a dose needs - the hold, the allergy record, the PRN limits.
+class _WardDosesDue extends StatelessWidget {
+  final List<({ClinicalService adm, MedicationChartSlot slot})> due;
+  final Map<String, Patient> patientsById;
+  final Duration? offset;
+
+  const _WardDosesDue({required this.due, required this.patientsById, required this.offset});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final mayGive = Get.find<AuthController>().can(AppPermissions.administerMedication);
+    final overdue = due.where((d) => d.slot.isOverdue).length;
+    return AppCard(
+      key: const Key('ward-doses-due'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(LucideIcons.pill, size: AppDimensions.iconSm, color: colors.accent),
+              Text('Doses due', style: context.text.cardTitle),
+              AppBadge(
+                label: due.isEmpty ? 'None due now' : '${due.length} due${overdue > 0 ? ', $overdue overdue' : ''}',
+                color: overdue > 0 ? colors.danger : (due.isEmpty ? colors.success : colors.warning),
+              ),
+            ],
+          ),
+          for (final d in due) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AppInset(
+              key: Key('ward-dose-${d.slot.occurrence.id}'),
+              child: Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        DateFormat('HH:mm').format(onHospitalClock(d.slot.scheduledTime, offset)),
+                        style: context.text.cardTitle,
+                      ),
+                      AppBadge(
+                        label: d.slot.isOverdue ? 'Overdue' : 'Due',
+                        color: d.slot.isOverdue ? colors.danger : colors.warning,
+                      ),
+                      Text(
+                        '${d.slot.order.medicationName} ${d.slot.occurrence.dose} ${d.slot.occurrence.doseUnit} '
+                        '${d.slot.occurrence.route}',
+                        style: context.text.body.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        '${patientsById[d.adm.patientId]?.name ?? 'Unknown patient'}'
+                        '${switch (WardBoard.normaliseBed(d.adm.bedNumber)) {
+                          null => '',
+                          WardBoard.overflow => ' · Overflow',
+                          final bed => ' · Bed $bed',
+                        }}',
+                        style: context.text.caption,
+                      ),
+                    ],
+                  ),
+                  if (mayGive)
+                    TextButton.icon(
+                      key: Key('ward-give-${d.slot.occurrence.id}'),
+                      icon: const Icon(LucideIcons.pill, size: AppDimensions.iconXs),
+                      label: const Text('Give'),
+                      onPressed: () => context.go(
+                        AppLinks.encounter(d.adm.id, tab: EncounterTab.medications),
+                        extra: {'patient': patientsById[d.adm.patientId], 'encounter': d.adm},
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

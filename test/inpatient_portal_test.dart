@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
+import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/models/ward_board.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -102,6 +103,25 @@ void main() {
         bedNumber: '${ward.capacity}',
       ));
       admissionId = id;
+      // An hourly drug started three hours ago, never given: doses owed.
+      final start = DateTime.now().subtract(const Duration(hours: 3));
+      await db.createMedicationOrder(MedicationOrder(
+        id: 'q1h',
+        patientId: patients.last.id,
+        encounterId: id,
+        planId: '',
+        medicationId: 'ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '1',
+        unit: 'g',
+        route: 'IV',
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 1),
+        course: const MedicationCourse(kind: CourseKind.untilDiscontinued),
+        startAt: start,
+        createdAt: start,
+        updatedAt: start,
+        status: MedicationOrderStatus.active,
+      ));
       await db.addDiagnosis(_dx('d1', id, _longDx, primary: true, patientId: patients.last.id));
       await db.addVitalEntry(VitalEntry(
         id: '',
@@ -156,5 +176,15 @@ void main() {
     expect(find.byKey(Key('ward-action-vitals-$admissionId')), findsOneWidget);
     expect(find.byKey(Key('ward-action-move-$admissionId')), findsOneWidget);
     expect(find.byKey(Key('ward-action-discharge-$admissionId')), findsOneWidget);
+  });
+
+  testWidgets("the tasks tab lists the ward's doses owed, each given from its chart", (tester) async {
+    await pumpWard(tester);
+    await tester.tap(find.textContaining('Nursing Tasks'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('ward-doses-due')), findsOneWidget);
+    expect(find.textContaining('Ceftriaxone 1'), findsWidgets);
+    expect(find.text('Give'), findsWidgets);
   });
 }

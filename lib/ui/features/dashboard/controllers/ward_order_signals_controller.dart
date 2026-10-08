@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/diagnosis_model.dart';
+import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/models/order_signals.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
@@ -24,6 +25,9 @@ class WardOrderSignalsController extends GetxController {
   final _actions = <ClinicalAction>[].obs;
   final _checks = <StandingOrderCheck>[].obs;
   final _diagnoses = <DiagnosisModel>[].obs;
+  final _medOrders = <MedicationOrder>[].obs;
+  final _doses = <MedicationAdministrationRecord>[].obs;
+  final _occurrences = <DoseOccurrence>[].obs;
   final _tick = 0.obs;
 
   /// Each open admission's signals; absent when nothing waits.
@@ -33,6 +37,7 @@ class WardOrderSignalsController extends GetxController {
   StreamSubscription<List<ClinicalAction>>? _actionsSub;
   StreamSubscription<List<StandingOrderCheck>>? _checksSub;
   StreamSubscription<List<DiagnosisModel>>? _diagnosesSub;
+  final List<StreamSubscription<Object?>> _medSubs = [];
   final _workers = <Worker>[];
   Timer? _clock;
 
@@ -50,6 +55,26 @@ class WardOrderSignalsController extends GetxController {
   /// (WardBoard.vitalsDue); read reactively inside an Obx.
   List<StandingOrderCheck> checksFor(String encounterId) =>
       _checks.where((c) => c.encounterId == encounterId).toList();
+
+  /// One open visit's scheduled doses due now or overdue and not yet
+  /// charted, as its medication chart works them out
+  /// (MedicationSchedulerService.projectChart); read inside an Obx, it
+  /// follows the minute. The ward's due-dose list.
+  List<MedicationChartSlot> dueDoses(String encounterId) {
+    _tick.value;
+    final orders = _medOrders.where((o) => o.encounterId == encounterId).toList();
+    if (orders.isEmpty) return const [];
+    final projection = MedicationSchedulerService.projectChart(
+      orders: orders,
+      marRecords: _doses.where((d) => d.encounterId == encounterId).toList(),
+      existingOccurrences: _occurrences.where((o) => o.encounterId == encounterId).toList(),
+      referenceTime: DateTime.now(),
+    );
+    return [
+      for (final slot in [...projection.morningSlots, ...projection.afternoonSlots, ...projection.eveningSlots])
+        if ((slot.isDueNow || slot.isOverdue) && slot.administrationRecord == null) slot,
+    ]..sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+  }
 
   /// One open visit's diagnoses, for its primary one on a ward card
   /// (WardBoard.primaryDiagnosis); read reactively inside an Obx.
@@ -132,6 +157,14 @@ class WardOrderSignalsController extends GetxController {
     _actionsSub = _db.getActionsForEncountersStream(list).listen(_actions.assignAll);
     _checksSub = _db.getStandingOrderChecksForEncountersStream(list).listen(_checks.assignAll);
     _diagnosesSub = _db.getDiagnosesForEncountersStream(list).listen(_diagnoses.assignAll);
+    for (final sub in _medSubs) {
+      sub.cancel();
+    }
+    _medSubs
+      ..clear()
+      ..add(_db.getMedicationOrdersForEncountersStream(list).listen(_medOrders.assignAll))
+      ..add(_db.getMedicationAdministrationsForEncountersStream(list).listen(_doses.assignAll))
+      ..add(_db.getDoseOccurrencesForEncountersStream(list).listen(_occurrences.assignAll));
   }
 
   void _count() {
@@ -157,6 +190,9 @@ class WardOrderSignalsController extends GetxController {
     _actionsSub?.cancel();
     _checksSub?.cancel();
     _diagnosesSub?.cancel();
+    for (final sub in _medSubs) {
+      sub.cancel();
+    }
     for (final w in _workers) {
       w.dispose();
     }

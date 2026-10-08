@@ -324,6 +324,19 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getDiagnosesForEncountersStream(encounterIds);
 
   @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncountersStream(List<String> encounterIds) =>
+      _sp.db.getMedicationOrdersForEncountersStream(encounterIds);
+
+  @override
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncountersStream(
+          List<String> encounterIds) =>
+      _sp.db.getMedicationAdministrationsForEncountersStream(encounterIds);
+
+  @override
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncountersStream(List<String> encounterIds) =>
+      _sp.db.getDoseOccurrencesForEncountersStream(encounterIds);
+
+  @override
   Future<void> markErSeen(String encounterId) => _sp.db.markErSeen(encounterId);
 
   @override

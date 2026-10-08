@@ -7043,6 +7043,41 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncountersStream(List<String> encounterIds) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db.from('medication_orders').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+              (rows) => [
+                for (final r in rows)
+                  MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+              ],
+            ),
+      );
+
+  @override
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncountersStream(
+          List<String> encounterIds) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db.from('medication_administration').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+              (rows) => [
+                for (final r in rows) MedicationAdministrationRecord.fromMap(_toModelMap(r), docId: r['id'] as String),
+              ],
+            ),
+      );
+
+  @override
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncountersStream(List<String> encounterIds) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db.from('medication_occurrences').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+              (rows) => [
+                for (final r in rows) DoseOccurrence.fromMap(_toModelMap(r), docId: r['id'] as String),
+              ],
+            ),
+      );
+
+  @override
   Future<void> saveDoseOccurrences(List<DoseOccurrence> occurrences) async {
     if (occurrences.isEmpty) return;
     // Firestore used a deterministic string id (`${orderId}_${epochMs}`) as

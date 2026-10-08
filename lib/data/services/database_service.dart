@@ -1659,6 +1659,13 @@ abstract class DatabaseService {
   getMedicationAdministrationsForEncounterStream(String encounterId);
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForPatientStream(String patientId);
+
+  /// A ward's medication orders, doses given and scheduled doses, for every
+  /// encounter in [encounterIds]: the ward's due-dose list.
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncountersStream(List<String> encounterIds);
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncountersStream(
+      List<String> encounterIds);
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncountersStream(List<String> encounterIds);
   /// Charts one dose (record_medication_administration): the database takes
   /// patient, encounter and drug from the order and the giver from the
   /// session, refuses a closed order, a second dose for a slot, a future
@@ -12486,6 +12493,26 @@ class MockDatabaseService implements DatabaseService {
           list.where((a) => a.planId == planId).toList()
             ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
     );
+  }
+
+  @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncountersStream(List<String> encounterIds) {
+    final ids = encounterIds.toSet();
+    return _createMockStream(_medicationOrders, (list) => list.where((m) => ids.contains(m.encounterId)).toList());
+  }
+
+  @override
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncountersStream(
+      List<String> encounterIds) {
+    final ids = encounterIds.toSet();
+    return _createMockStream(
+        _medicationAdministrations, (list) => list.where((m) => ids.contains(m.encounterId)).toList());
+  }
+
+  @override
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncountersStream(List<String> encounterIds) {
+    final ids = encounterIds.toSet();
+    return _createMockStream(_doseOccurrences, (list) => list.where((o) => ids.contains(o.encounterId)).toList());
   }
 
   @override
