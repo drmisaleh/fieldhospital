@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/order_signals.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
@@ -22,6 +23,7 @@ import 'dashboard_controller.dart';
 class WardOrderSignalsController extends GetxController {
   final _actions = <ClinicalAction>[].obs;
   final _checks = <StandingOrderCheck>[].obs;
+  final _diagnoses = <DiagnosisModel>[].obs;
   final _tick = 0.obs;
 
   /// Each open admission's signals; absent when nothing waits.
@@ -30,6 +32,7 @@ class WardOrderSignalsController extends GetxController {
   Set<String> _boundIds = const {};
   StreamSubscription<List<ClinicalAction>>? _actionsSub;
   StreamSubscription<List<StandingOrderCheck>>? _checksSub;
+  StreamSubscription<List<DiagnosisModel>>? _diagnosesSub;
   final _workers = <Worker>[];
   Timer? _clock;
 
@@ -42,6 +45,11 @@ class WardOrderSignalsController extends GetxController {
   /// code status, its isolation - read reactively inside an Obx.
   List<ClinicalAction> actionsFor(String encounterId) =>
       _actions.where((a) => a.encounterId == encounterId).toList();
+
+  /// One open visit's diagnoses, for its primary one on a ward card
+  /// (WardBoard.primaryDiagnosis); read reactively inside an Obx.
+  List<DiagnosisModel> diagnosesFor(String encounterId) =>
+      _diagnoses.where((d) => d.encounterId == encounterId).toList();
 
   /// Every open admission's orders, for the ward's draw list. Read inside
   /// an Obx, it also follows the minute, as due times change with it.
@@ -114,9 +122,11 @@ class WardOrderSignalsController extends GetxController {
     _boundIds = ids;
     _actionsSub?.cancel();
     _checksSub?.cancel();
+    _diagnosesSub?.cancel();
     final list = ids.toList();
     _actionsSub = _db.getActionsForEncountersStream(list).listen(_actions.assignAll);
     _checksSub = _db.getStandingOrderChecksForEncountersStream(list).listen(_checks.assignAll);
+    _diagnosesSub = _db.getDiagnosesForEncountersStream(list).listen(_diagnoses.assignAll);
   }
 
   void _count() {
@@ -141,6 +151,7 @@ class WardOrderSignalsController extends GetxController {
     _clock?.cancel();
     _actionsSub?.cancel();
     _checksSub?.cancel();
+    _diagnosesSub?.cancel();
     for (final w in _workers) {
       w.dispose();
     }

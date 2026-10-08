@@ -320,6 +320,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getErRoomMovesStream(encounterId);
 
   @override
+  Stream<List<DiagnosisModel>> getDiagnosesForEncountersStream(List<String> encounterIds) =>
+      _sp.db.getDiagnosesForEncountersStream(encounterIds);
+
+  @override
   Future<void> markErSeen(String encounterId) => _sp.db.markErSeen(encounterId);
 
   @override

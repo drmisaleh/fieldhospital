@@ -1,7 +1,10 @@
+import 'package:collection/collection.dart';
+
 import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'clinical_service.dart';
 import 'clinical_value_interpretation.dart';
+import 'diagnosis_model.dart';
 import 'patient.dart';
 import 'ward.dart';
 
@@ -160,6 +163,19 @@ class WardBoard {
         if (labs.any((l) => l.encounterId == e.id && l.criticalResult && l.resultReview == null))
           WardAlert.criticalResult,
       ];
+
+  /// The diagnosis a ward card names: the visit's primary one still in
+  /// force, else its newest in force; null when none is. The card used to
+  /// name a surgery's pre-op note or an OPD clinic's name, and "Under
+  /// Evaluation" for everyone else.
+  static DiagnosisModel? primaryDiagnosis(Iterable<DiagnosisModel> diagnoses) {
+    final current = diagnoses
+        .where((d) =>
+            d.status == DiagnosisClinicalStatus.active || d.status == DiagnosisClinicalStatus.improving)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return current.firstWhereOrNull((d) => d.isPrimary) ?? current.firstOrNull;
+  }
 
   /// Whether [e] answers the board's search: the patient's name, the ICRC
   /// ID, or the bed. The search narrows what is listed; it never changes

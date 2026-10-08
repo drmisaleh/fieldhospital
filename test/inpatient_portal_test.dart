@@ -1,0 +1,123 @@
+// The inpatient portal's ward station: each bed tile names the visit's
+// primary diagnosis in full - never a surgery's note, an OPD clinic or
+// "Under Evaluation" - and the tiles grow with what they hold. A RenderFlex
+// overflow is reported to the test as an exception.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
+import 'package:icrc_fieldhospital/data/models/ward_board.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/views/inpatient_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+
+const _longDx = 'Open fracture of the left tibia and fibula with a contaminated wound, '
+    'awaiting second-look debridement';
+
+DiagnosisModel _dx(String id, String encounterId, String name,
+        {bool primary = false, DateTime? at, String patientId = 'p1'}) =>
+    DiagnosisModel(
+      id: id,
+      patientId: patientId,
+      encounterId: encounterId,
+      scope: DiagnosisScope.encounter,
+      diagnosisName: name,
+      stage: DiagnosisStage.working,
+      status: DiagnosisClinicalStatus.active,
+      isPrimary: primary,
+      diagnosedById: 'u1',
+      diagnosedByName: 'Dr Omar',
+      createdAt: at ?? DateTime(2026, 10, 8),
+      updatedAt: at ?? DateTime(2026, 10, 8),
+    );
+
+void main() {
+  setUp(Get.reset);
+  tearDown(Get.reset);
+
+  test('the primary diagnosis in force, else the newest in force', () {
+    final older = _dx('a', 'e1', 'Cellulitis', primary: true, at: DateTime(2026, 10, 1));
+    final newer = _dx('b', 'e1', 'Sepsis', at: DateTime(2026, 10, 5));
+    final resolved = DiagnosisModel(
+      id: 'c',
+      patientId: 'p1',
+      encounterId: 'e1',
+      scope: DiagnosisScope.encounter,
+      diagnosisName: 'Resolved',
+      stage: DiagnosisStage.working,
+      status: DiagnosisClinicalStatus.resolved,
+      isPrimary: true,
+      diagnosedById: 'u1',
+      diagnosedByName: 'Dr Omar',
+      createdAt: DateTime(2026, 10, 7),
+      updatedAt: DateTime(2026, 10, 7),
+    );
+    expect(WardBoard.primaryDiagnosis([older, newer, resolved])?.diagnosisName, 'Cellulitis');
+    expect(WardBoard.primaryDiagnosis([newer, resolved])?.diagnosisName, 'Sepsis');
+    expect(WardBoard.primaryDiagnosis([resolved]), isNull);
+  });
+
+  Future<void> pumpWard(WidgetTester tester, {double scale = 1.0, Size size = const Size(1200, 2400)}) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final auth = MockAuthService();
+    Get.put<AuthService>(auth);
+    final authController = Get.put<AuthController>(AuthController(AuthRepository(auth)));
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+
+    late String wardId;
+    await tester.runAsync(() async {
+      await auth.login('admin@icrc-hospital.org', 'pw');
+      await authController.loadRolesCache();
+      final ward = (await db.getWardsStream().first).firstWhere((w) => w.isActive);
+      wardId = ward.id;
+      final patients = await db.getPatientsOnce();
+      final id = await db.addEncounter(ClinicalService(
+        id: '',
+        patientId: patients.last.id,
+        type: ServiceType.admission,
+        timestamp: DateTime.now().subtract(const Duration(days: 2)),
+        wardId: ward.id,
+        bedNumber: '${ward.capacity}',
+      ));
+      await db.addDiagnosis(_dx('d1', id, _longDx, primary: true, patientId: patients.last.id));
+    });
+
+    Get.put(PatientController(PatientRepository(db)));
+    Get.put(DashboardController());
+
+    final router = GoRouter(initialLocation: '${Routes.INPATIENT_PORTAL}?wardId=$wardId', routes: [
+      GoRoute(path: Routes.INPATIENT_PORTAL, builder: (_, _) => const Scaffold(body: InpatientPortalTab())),
+    ]);
+    await tester.pumpWidget(MaterialApp.router(
+      theme: AppTheme.lightTheme,
+      routerConfig: router,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
+  testWidgets('a bed names its primary diagnosis in full', (tester) async {
+    await pumpWard(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Dx: $_longDx'), findsOneWidget);
+    expect(find.textContaining('Under Evaluation'), findsNothing);
+  });
+}

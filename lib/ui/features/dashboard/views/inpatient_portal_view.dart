@@ -283,126 +283,34 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     bool canViewAll,
     int accessibleCount,
   ) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth > 700;
-        return Flex(
-          direction: isWide ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment:
-              isWide ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Inpatient Portal',
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Scope Security Pill
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: canViewAll
-                            ? const Color(0xFF0D9488).withValues(alpha: 0.12)
-                            : const Color(0xFF3B82F6).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: canViewAll
-                              ? const Color(0xFF0D9488).withValues(alpha: 0.3)
-                              : const Color(0xFF3B82F6).withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            canViewAll
-                                ? LucideIcons.shieldCheck
-                                : LucideIcons.lock,
-                            size: 13,
-                            color: canViewAll
-                                ? const Color(0xFF0D9488)
-                                : const Color(0xFF3B82F6),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            canViewAll
-                                ? 'Supervisor Access'
-                                : 'Assigned Ward ($accessibleCount)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: canViewAll
-                                  ? const Color(0xFF0D9488)
-                                  : const Color(0xFF3B82F6),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  canViewAll
-                      ? 'Hospital-wide census, capacity tracking, and ward station oversight.'
-                      : 'Clinical bedside station for assigned inpatient ward(s).',
-                  style: const TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-              ],
-            ),
-            if (!isWide) const SizedBox(height: 16),
-            // Search Box
-            SizedBox(
-              width: isWide ? 300 : double.infinity,
-              child: TextField(
-                controller: _searchCtrl,
-                decoration: InputDecoration(
-                  // 42px at 100%; taller, not clipped, as the text grows.
-                  isDense: true,
-                  constraints: const BoxConstraints(minHeight: 42),
-                  prefixIconConstraints: _fieldIconBox(context, 42),
-                  suffixIconConstraints: _fieldIconBox(context, 42),
-                  hintText: 'Search inpatient or ICRC ID...',
-                  prefixIcon: const Icon(LucideIcons.search, size: 18),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(LucideIcons.x, size: 16),
-                          onPressed: () {
-                            portalMemory.search = '';
-                            setState(() {
-                              _searchQuery = '';
-                              _searchCtrl.clear();
-                            });
-                          },
-                        )
-                      : null,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onChanged: (val) {
-                  portalMemory.search = val;
-                  setState(() {
-                    _searchQuery = val.trim();
-                  });
-                },
-              ),
-            ),
-          ],
-        );
-      },
+    final colors = context.colors;
+    // The design system's header and search, which wrap at any text size;
+    // the hand-built row ran off a narrow screen.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppPageHeader(
+          title: 'Inpatient Portal',
+          subtitle: canViewAll
+              ? 'Hospital-wide census, capacity tracking, and ward station oversight.'
+              : 'Clinical bedside station for assigned inpatient ward(s).',
+          icon: LucideIcons.hotel,
+          titleTrailing: AppBadge(
+            icon: canViewAll ? LucideIcons.shieldCheck : LucideIcons.lock,
+            label: canViewAll ? 'Supervisor Access' : 'Assigned Ward ($accessibleCount)',
+            color: canViewAll ? colors.accent : colors.info,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppSearchField(
+          controller: _searchCtrl,
+          hintText: 'Search patient, ICRC ID or bed',
+          onChanged: (val) {
+            portalMemory.search = val;
+            setState(() => _searchQuery = val.trim());
+          },
+        ),
+      ],
     );
   }
 
@@ -1335,19 +1243,14 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     final latest = WardBoard.latestVitals(patientCtrl.allVitals);
     final labs = dashCtrl.allLabRequests.toList();
 
+    // Tiles in a wrap, as tall as their content: a fixed tile height cut
+    // the diagnosis and the alerts short.
     return LayoutBuilder(
       builder: (context, constraints) {
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 340,
-            mainAxisExtent: AppDimensions.scaled(context, 220),
-            crossAxisSpacing: 14,
-            mainAxisSpacing: 14,
-          ),
-          itemCount: totalSlots,
-          itemBuilder: (context, index) {
+        const gap = 14.0;
+        final perRow = (constraints.maxWidth / (300 + gap)).floor().clamp(1, 6);
+        final width = (constraints.maxWidth - gap * (perRow - 1)) / perRow;
+        Widget tile(int index) {
             final bedNumber = index + 1;
             final isOverflow = bedNumber > capacity;
             final admission = bedNumber <= capacity
@@ -1370,10 +1273,27 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             } else {
               return _buildAvailableBedCard(theme, isDark, bedNumber);
             }
-          },
+        }
+
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < totalSlots; i++) SizedBox(width: width, child: tile(i)),
+          ],
         );
       },
     );
+  }
+
+  /// The visit's primary diagnosis, from the ward's diagnoses feed, or
+  /// that none is recorded.
+  String _diagnosisOf(ClinicalService admission) {
+    if (!Get.isRegistered<WardOrderSignalsController>()) return 'No diagnosis recorded';
+    final dx = WardBoard.primaryDiagnosis(
+      Get.find<WardOrderSignalsController>().diagnosesFor(admission.id),
+    );
+    return dx?.diagnosisName ?? 'No diagnosis recorded';
   }
 
   Widget _buildLegendItem(String label, Color color) {
@@ -1420,19 +1340,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         ? alerts.map((a) => a.label.toUpperCase()).join(' · ')
         : (isDaycare ? 'DAYCARE' : 'NO ALERT');
 
-    // 2. Primary diagnosis lookup
-    String? diagnosis;
-    if (Get.isRegistered<SurgeryController>()) {
-      final surgery = Get.find<SurgeryController>()
-          .surgeries
-          .firstWhereOrNull((s) => s.encounterId == admission.id);
-      diagnosis = surgery?.preOpDiagnosis ?? surgery?.operationName;
-    }
-    if (diagnosis == null || diagnosis.isEmpty) {
-      diagnosis = admission.clinicName;
-    }
-    final displayDiagnosis =
-        (diagnosis != null && diagnosis.isNotEmpty) ? diagnosis : 'Under Evaluation';
+    // 2. The visit's primary diagnosis (WardBoard.primaryDiagnosis).
+    final displayDiagnosis = _diagnosisOf(admission);
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -1584,8 +1493,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                         color: Color(0xFF0D9488),
                         fontWeight: FontWeight.w600,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -2333,18 +2240,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 ? 'Admitted from: ${adm.referringFacility}. Monitoring plan active.'
                 : 'Routine nursing care and vital signs monitoring.';
 
-            // Primary diagnosis
-            String? dx;
-            if (Get.isRegistered<SurgeryController>()) {
-              final s = Get.find<SurgeryController>()
-                  .surgeries
-                  .firstWhereOrNull((sx) => sx.encounterId == adm.id);
-              dx = s?.preOpDiagnosis ?? s?.operationName;
-            }
-            if (dx == null || dx.isEmpty) {
-              dx = adm.clinicName;
-            }
-            final displayDx = (dx != null && dx.isNotEmpty) ? dx : 'Under Evaluation';
+            final displayDx = _diagnosisOf(adm);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -3202,18 +3098,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     );
   }
 }
-
-/// The box a compact field's prefix or suffix icon sits in: the usual
-/// density-adjusted width, and exactly [height] tall, so the icon does not
-/// force a 40/48px row. The field then keeps its designed height at 100% text
-/// and only grows when the text does.
-BoxConstraints _fieldIconBox(BuildContext context, double height) =>
-    BoxConstraints(
-      minWidth: kMinInteractiveDimension +
-          Theme.of(context).visualDensity.baseSizeAdjustment.dx,
-      minHeight: height,
-      maxHeight: height,
-    );
 
 /// The admissions booked for a ward and not yet arrived, soonest first: they
 /// hold no bed until the patient comes.

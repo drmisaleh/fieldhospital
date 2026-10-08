@@ -1171,6 +1171,9 @@ abstract class DatabaseService {
     String encounterId,
   );
   Stream<List<DiagnosisModel>> getDiagnosesForPatientStream(String patientId);
+
+  /// The diagnoses of every encounter in [encounterIds], for a ward list.
+  Stream<List<DiagnosisModel>> getDiagnosesForEncountersStream(List<String> encounterIds);
   Stream<List<DiagnosisModel>> getChronicProblemsForPatientStream(
     String patientId,
   );
@@ -9177,6 +9180,16 @@ class MockDatabaseService implements DatabaseService {
     List<DiagnosisModel> filter() =>
         _diagnoses.where((d) => d.encounterId == encounterId).toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    yield filter();
+    await for (final _ in _diagnoses.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Stream<List<DiagnosisModel>> getDiagnosesForEncountersStream(List<String> encounterIds) async* {
+    final ids = encounterIds.toSet();
+    List<DiagnosisModel> filter() => _diagnoses.where((d) => ids.contains(d.encounterId)).toList();
     yield filter();
     await for (final _ in _diagnoses.stream) {
       yield filter();

@@ -30,7 +30,7 @@ void main() {
     'common/command_palette/controllers/command_palette_controller.dart': 2, // badges
     'common/widgets/app_toast.dart': 1, // info toast
     'dashboard/views/dashboard_view.dart': 4, // admissions
-    'dashboard/views/inpatient_portal_view.dart': 14, // admitted, male, scope, SBAR
+    'dashboard/views/inpatient_portal_view.dart': 10, // admitted, male, SBAR
     'dashboard/widgets/dashboard_home_widgets.dart': 1, // admissions
     'lib/ui/widgets/anthropometric_trend_chart.dart': 1, // weight
     'lib/ui/widgets/attachment_section.dart': 1, // gallery

@@ -5074,6 +5074,17 @@ class SupabaseDatabaseService implements DatabaseService {
       DiagnosisModel.fromMap(_toModelMap(row), documentId: row['id'] as String);
 
   @override
+  Stream<List<DiagnosisModel>> getDiagnosesForEncountersStream(List<String> encounterIds) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db
+            .from('diagnoses')
+            .stream(primaryKey: ['id'])
+            .inFilter('encounter_id', chunk)
+            .map((rows) => rows.map(_diagnosisFromRow).toList()),
+      );
+
+  @override
   Stream<List<DiagnosisModel>> getDiagnosesForEncounterStream(
     String encounterId,
   ) {
