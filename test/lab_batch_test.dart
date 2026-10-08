@@ -55,6 +55,14 @@ void main() {
       expect(byTest['CRP'], hasLength(2));
     });
 
+    test('leaves out a blood grouping, which the lab form checks against earlier ones', () {
+      final byTest = LabBatch.pendingByTest(worklist([
+        request('a', tests: ['Blood Group', 'CBC']),
+        request('b', tests: ['ABO & Rh grouping']),
+      ]));
+      expect(byTest.keys.toList(), ['CBC']);
+    });
+
     test('leaves out requests that are already resulted', () {
       final byTest = LabBatch.pendingByTest(worklist([
         request('a'),

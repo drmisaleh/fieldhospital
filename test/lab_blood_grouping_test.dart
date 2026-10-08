@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/models/blood_compatibility.dart';
 import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -180,6 +181,32 @@ void main() {
       final results =
           await tester.runAsync(() => db.getLabResultsForActionStream(id).first);
       expect(results, isEmpty, reason: 'nothing is saved half-way');
+    });
+
+    testWidgets('starts empty, with the group on record shown beside it, not as the result', (tester) async {
+      final id = await seed(tester);
+      await tester.runAsync(() => db.recordBloodGroup(
+          patientId: patient.id, abo: AboGroup.a, rh: RhD.positive, specimenId: 'earlier'));
+      patient = (await tester.runAsync(db.getPatientsOnce))!.firstWhere((p) => p.id == patient.id);
+      expect(patient.bloodGroup, 'A+');
+      await openForm(tester, id);
+
+      final field = tester.widget<TextField>(find.byWidgetPredicate(
+          (w) => w is TextField && (w.decoration?.labelText ?? '').startsWith('Result / Summary')));
+      expect(field.controller!.text, isEmpty,
+          reason: 'saving it unread filed the record\'s group as this specimen\'s');
+      expect(find.byKey(const Key('lab-blood-group-on-record')), findsOneWidget);
+      expect(find.textContaining('A+'), findsWidgets);
+    });
+  });
+
+  group('which tests are groupings', () {
+    test('ABO is a word, not a run of letters', () {
+      expect(LabTest.isBloodGroupTest('ABO & Rh grouping'), isTrue);
+      expect(LabTest.isBloodGroupTest('Blood Group'), isTrue);
+      expect(LabTest.isBloodGroupTest('Basic metabolic panel'), isFalse);
+      expect(LabTest.isBloodGroupTest('Carbon monoxide'), isFalse);
+      expect(LabTest.isBloodGroupTest('Laboratory note'), isFalse);
     });
   });
 }

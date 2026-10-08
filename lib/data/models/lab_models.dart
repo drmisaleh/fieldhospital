@@ -668,10 +668,14 @@ class LabTest {
         !isBloodGroupTest(match.name);
   }
 
+  /// A blood grouping, recorded as a determination (record_blood_group).
+  /// "ABO" is matched as a word: "metabolic" and "laboratory" contain it.
   static bool isBloodGroupTest(String test) {
     final t = test.toLowerCase();
-    return t.contains('blood group') || t.contains('blood type') || t.contains('abo');
+    return t.contains('blood group') || t.contains('blood type') || _abo.hasMatch(t);
   }
+
+  static final _abo = RegExp(r'\babo\b');
 
   const LabTest({
     required this.id,

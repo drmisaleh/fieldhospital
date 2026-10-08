@@ -399,12 +399,12 @@ class _LabFormViewState extends State<LabFormView> {
       techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
       attachments = List<String>.from(existingRequest!.attachments);
 
+      // Nothing is filled in for the bench. A grouping used to start from
+      // the group already on the patient's record, so saving it unread
+      // filed that group as this specimen's determination - and two such
+      // saves "confirmed" a group nobody had tested.
       for (final test in existingRequest!.tests) {
-        final existingVal = existingRequest!.testResults[test] ?? '';
-        final initialVal = (existingVal.isEmpty && _isBloodGroupTest(test) && this.patient.bloodGroup != null)
-            ? this.patient.bloodGroup!
-            : existingVal;
-        testValueCtrls[test] = TextEditingController(text: initialVal);
+        testValueCtrls[test] = TextEditingController(text: existingRequest!.testResults[test] ?? '');
       }
 
       // The bench's unpublished work goes over what is published: it is
@@ -1921,9 +1921,19 @@ class _LabFormViewState extends State<LabFormView> {
     final ctrl = testValueCtrls[testName];
     final currentText = ctrl?.text ?? '';
 
+    final onRecord = patient.bloodGroup?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (onRecord.isNotEmpty) ...[
+          Text(
+            'On the patient\'s record: $onRecord. That is not this specimen\'s result - '
+            'group it here, as the bench reads it.',
+            key: const Key('lab-blood-group-on-record'),
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         const Text(
           'Blood Group & Rh Type Quick Selector:',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _accent),

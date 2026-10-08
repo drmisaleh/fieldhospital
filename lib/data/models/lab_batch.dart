@@ -56,7 +56,10 @@ class LabBatch {
       if (item.isCompleted || item.isRejected) continue;
       for (final test in item.request.tests) {
         final name = test.trim();
-        if (name.isEmpty) continue;
+        // A grouping is a determination from its specimen, checked against
+        // any earlier one (record_blood_group); it is entered in the lab
+        // form, which makes that check, never as a line of a batch.
+        if (name.isEmpty || LabTest.isBloodGroupTest(name)) continue;
         byTest
             .putIfAbsent(name, () => [])
             .add(LabBatchRow(item: item, test: name));
