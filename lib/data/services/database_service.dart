@@ -3180,7 +3180,11 @@ class MockDatabaseService implements DatabaseService {
     // As opd_visit_reasons.
     final wanted = encounterIds.toSet();
     final List<ClinicalEntry> entries = _clinicalEntries
-        .where((e) => wanted.contains(e.encounterId) && e.type == ClinicalEntryType.initialAssessment)
+        .where((e) =>
+            wanted.contains(e.encounterId) &&
+            e.type == ClinicalEntryType.initialAssessment &&
+            // 20261223200004: a withdrawn complaint is not the reason.
+            e.status != ClinicalNoteStatus.enteredInError)
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final reasons = <String, String>{};

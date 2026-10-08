@@ -78,7 +78,11 @@ class OpdWaitReport {
       seen: seen.length,
       signedOff: signedOff.length,
       leftUnseen: arrived.where((v) => v.cancelledAt != null && v.consultStartedAt == null).length,
-      missed: opd.where((v) => v.opdState == OpdVisitState.noShow).length,
+      // Every booking that was missed, closed since or not: closing a
+      // no-show clears is_no_show, and the count used to shrink with it.
+      missed: opd
+          .where((v) => v.isAdmissionScheduled == true && (v.isNoShow == true || v.noShowAt != null))
+          .length,
       toReady: OpdWaitStat.of([
         for (final v in arrived)
           if (v.readyAt != null) v.readyAt!.difference(v.timestamp),

@@ -204,6 +204,15 @@ void main() {
         at: _at.add(const Duration(days: 7)),
       );
       expect(missedOpdVisits([missed, rebooked]), isEmpty);
+      // A later visit cancelled - booked in error - is no rebooking.
+      final bookedInError = _visit(
+        'error',
+        booked: true,
+        clinicId: 'c1',
+        at: _at.add(const Duration(days: 7)),
+        cancelled: _at,
+      );
+      expect(missedOpdVisits([missed, bookedInError]).map((v) => v.id), ['missed']);
       // A visit at another clinic does not stand in for it.
       final elsewhere = _visit(
         'other',
@@ -505,6 +514,14 @@ void main() {
       await complaint('Fever and cough', _at.add(const Duration(minutes: 10)));
       await complaint('  ', _at.add(const Duration(minutes: 20)));
       expect(await db.getOpdVisitReasons([v.id, 'none']), {v.id: 'Fever and cough'});
+
+      // Written on the wrong patient and withdrawn: not the reason
+      // (20261223200004).
+      await complaint('Wrong patient: chest pain', _at.add(const Duration(minutes: 30)));
+      final wrong = (await db.getClinicalEntriesStream(v.id).first)
+          .firstWhere((e) => e.initialAssessment?.chiefComplaint.startsWith('Wrong') ?? false);
+      await db.markNoteEnteredInError(wrong.id, 'Wrong patient');
+      expect(await db.getOpdVisitReasons([v.id]), {v.id: 'Fever and cough'});
     });
 
     group('tests for the next visit', () {

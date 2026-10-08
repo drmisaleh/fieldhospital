@@ -146,6 +146,9 @@ Future<OpdCallIn> callOpdPatientIn(ClinicalService visit) async {
 /// the patient's latest visit at that clinic - not rebooked, not closed
 /// (a closed one is cancelled, no longer a no-show). Only those booked
 /// after [since], when given. Most recently missed first.
+///
+/// A later visit that was cancelled - booked in error, opened in error - is
+/// no rebooking: the patient stays on the list to be followed up.
 List<ClinicalService> missedOpdVisits(
   Iterable<ClinicalService> opdVisits, {
   DateTime? since,
@@ -158,6 +161,7 @@ List<ClinicalService> missedOpdVisits(
         w.id != v.id &&
         w.patientId == v.patientId &&
         w.clinicId == v.clinicId &&
+        w.opdState != OpdVisitState.cancelled &&
         w.timestamp.isAfter(v.timestamp));
   }).toList()
     ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

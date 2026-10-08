@@ -311,7 +311,9 @@ class DashboardController extends GetxController {
         // Visits that happened: a booking is not a visit until the patient
         // arrives, and a no-show or a cancellation never is one.
         final attended = switch (e.opdState) {
+          // Ready too: rooming a patient used to take them off the count.
           OpdVisitState.waiting ||
+          OpdVisitState.ready ||
           OpdVisitState.inConsultation ||
           OpdVisitState.done => true,
           _ => false,

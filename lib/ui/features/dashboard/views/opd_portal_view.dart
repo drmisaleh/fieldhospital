@@ -225,7 +225,10 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     final picked = await showBoardDateTimePicker(
       context: context,
       pickerType: DateTimePickerType.date,
-      initialDate: _selectedDate,
+      initialDate: _shownDate,
+      // The device holds the last ${DashboardController.workingWindow.inDays}
+      // days (and charts still open); an older day would show part of itself.
+      minimumDate: _today.subtract(DashboardController.workingWindow),
     );
     if (picked != null) {
       setState(() {
@@ -390,7 +393,21 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       final missed = filtered.where((v) => missedIds.contains(v.id)).toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       final showMissed = _groupingMode == OpdGroupingMode.missed;
-      _askReasons([...visits, ...missed]);
+      // Asked for every OPD visit of the days shown, not just those the
+      // search keeps: a keystroke used to send another request. And after
+      // the frame, not from inside it - this builder only reads.
+      final reasonIds = <String>{
+        for (final e in opdVisitsOnBoard(
+          dashCtrl.allEncounters.where((e) => e.type == ServiceType.opd),
+          from: from,
+          to: to,
+          dayOf: _hospitalDay,
+          keepStillHere: todaysQueue,
+        ))
+          e.id,
+        for (final e in missed) e.id,
+      };
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askReasons(reasonIds));
 
       int count(OpdVisitState s) => visits.where((v) => v.opdState == s).length;
 
@@ -420,6 +437,32 @@ class _OpdPortalTabState extends State<OpdPortalTab>
               const SizedBox(height: AppSpacing.xl),
               _buildFilterToolbar(context, configuredClinics, missed.length),
               const SizedBox(height: AppSpacing.xl),
+              if (!showMissed &&
+                  from.isBefore(_today.subtract(DashboardController.workingWindow))) ...[
+                AppCard(
+                  key: const Key('opd-old-days-notice'),
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.info,
+                        size: AppDimensions.iconSm,
+                        color: context.colors.info,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'This device holds the last '
+                          '${DashboardController.workingWindow.inDays} days. '
+                          'For an older day only visits still open are shown, '
+                          'so the counts and waits are not the whole day.',
+                          style: context.text.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+              ],
               if (showMissed)
                 ..._buildMissed(context, missed, patientsById, canEdit)
               else if (_groupingMode == OpdGroupingMode.waits)
@@ -641,8 +684,9 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   /// Asks for the reasons of [visits] when they are not the ones last asked
   /// about, or those answers are two minutes old. The answer arrives after
   /// this build; nothing observable changes here.
-  void _askReasons(List<ClinicalService> visits) {
-    final ids = [for (final v in visits) v.id]..sort();
+  void _askReasons(Set<String> visitIds) {
+    if (!mounted) return;
+    final ids = visitIds.toList()..sort();
     final key = ids.join(',');
     final stale = DateTime.now().difference(_reasonsAt) > const Duration(minutes: 2);
     if (key == _reasonsKey && !stale) return;

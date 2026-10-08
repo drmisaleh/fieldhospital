@@ -15,6 +15,7 @@ ClinicalService _visit(
   int? signedOffAt,
   bool booked = false,
   bool noShow = false,
+  DateTime? noShowAt,
   String? cancelled,
   ServiceType type = ServiceType.opd,
 }) {
@@ -26,6 +27,7 @@ ClinicalService _visit(
     timestamp: m(arrivedAt),
     isAdmissionScheduled: booked,
     isNoShow: noShow,
+    noShowAt: noShowAt,
     readyAt: readyAt == null ? null : m(readyAt),
     consultStartedAt: calledAt == null ? null : m(calledAt),
     dischargeDateTime: signedOffAt == null ? null : m(signedOffAt),
@@ -67,6 +69,12 @@ void main() {
     expect(r.leftUnseen, 1);
     expect(r.missed, 1);
     expect(r.toReady.count, 1);
+    // A no-show closed since (cancelled, is_no_show cleared) was still
+    // missed: the count used to drop as the desk worked the Missed list.
+    final closed = OpdWaitReport.of([
+      _visit('e', booked: true, noShowAt: _at, cancelled: 'Could not reach the patient'),
+    ]);
+    expect(closed.missed, 1);
     expect(r.toReady.median, const Duration(minutes: 10));
     // 20, 60 and 30 minutes to the doctor.
     expect(r.toDoctor.count, 3);
