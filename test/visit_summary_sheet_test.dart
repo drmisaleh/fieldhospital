@@ -120,6 +120,7 @@ void main() {
 
     final patient = Patient(
       id: 'p1',
+      mrn: '10000011',
       name: 'Amina',
       nationalId: '123456789',
       dateOfBirth: DateTime(1990, 1, 1),
@@ -130,6 +131,18 @@ void main() {
       allergies: 'Penicillin',
       allergyStatus: PatientAllergyStatus.hasAllergies,
     );
+
+    test('the record number heads the line under the name', () {
+      expect(
+        visitSummaryPatientDetails(patient, icrcId: 'ICRC-7'),
+        'MRN 10000011 · Age ${patient.ageString} · Female · ICRC ICRC-7',
+      );
+      // Not yet on this device: no placeholder on the patient's paper.
+      expect(
+        visitSummaryPatientDetails(Patient.fromMap(patient.toMap()..remove('mrn'))),
+        'Age ${patient.ageString} · Female',
+      );
+    });
 
     test('the booked return, the prescriptions and tests given, not those cancelled', () async {
       final returnAt = DateTime(2026, 10, 20, 8, 30);
@@ -171,6 +184,7 @@ void main() {
         encounterId: visitId,
         diagnoses: const ['Wound infection'],
       );
+      expect(sheet.patientDetails, startsWith('MRN 10000011 · Age '));
       expect(sheet.nextVisit, isA<VisitSummaryBooked>());
       expect((sheet.nextVisit! as VisitSummaryBooked).at, returnAt);
       expect(sheet.medicines.map((m) => m.medicine), ['Amoxicillin']);

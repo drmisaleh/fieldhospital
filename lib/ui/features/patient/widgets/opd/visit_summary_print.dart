@@ -19,6 +19,17 @@ import '../prescription_print.dart';
 /// Orders that never went ahead, and are left off the patient's paper.
 const _notGiven = {'cancelled', 'discontinued', 'withdrawn', 'rejected'};
 
+/// The line under the patient's name: the record number first - the one
+/// the wristband and the chart carry, and the one to quote at the next
+/// visit - then age, sex and the visit's ICRC number. A patient whose
+/// number has not reached this device prints without one.
+String visitSummaryPatientDetails(Patient patient, {String? icrcId}) => [
+      if (patient.mrn != null) patient.mrnLabel,
+      'Age ${patient.ageString}',
+      patient.gender.displayName,
+      if (icrcId != null) 'ICRC $icrcId',
+    ].join(' · ');
+
 /// The summary of outpatient visit [encounterId] for [patient], read from
 /// the database as it stands: the visit, its return visit, and its orders.
 /// [diagnoses] are the visit's, by name.
@@ -78,11 +89,7 @@ Future<VisitSummarySheet> loadOpdVisitSummary({
 
   return VisitSummarySheet.build(
     patientName: patient.name,
-    patientDetails: [
-      'Age ${patient.ageString}',
-      patient.gender.displayName,
-      if (visit?.icrcId != null) 'ICRC ${visit!.icrcId}',
-    ].join(' · '),
+    patientDetails: visitSummaryPatientDetails(patient, icrcId: visit?.icrcId),
     visitLine: [
       if (visit?.clinicName?.isNotEmpty == true) visit!.clinicName!,
       if (visit != null) DateFormat('EEE d MMM yyyy').format(visit.timestamp),
