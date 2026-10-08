@@ -11,6 +11,9 @@ import '../../../../data/models/lab_worklist.dart';
 /// week and everything earlier sit folded beneath them, and a search opens
 /// whichever groups it matches - so a result from last month is one search
 /// away, not a date hunt.
+///
+/// A sliver, laid out as it scrolls into view: the portal builds no card it
+/// does not show.
 class LabCompletedList extends StatefulWidget {
   const LabCompletedList({
     super.key,
@@ -62,8 +65,7 @@ class _LabCompletedListState extends State<LabCompletedList> {
       for (final g in LabCompletedGroup.values)
         if ((widget.groups[g] ?? const []).isNotEmpty) g,
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SliverList.list(
       children: [
         for (final g in groups) ..._group(g, widget.groups[g]!, surfaces),
       ],
@@ -109,7 +111,10 @@ class _LabCompletedListState extends State<LabCompletedList> {
       ),
       if (expanded) ...[
         for (final item in items.take(shown))
+          // Keyed where the list can see it, so a card keeps its element
+          // when others come and go above it.
           Padding(
+            key: ValueKey(item.request.id),
             padding: const EdgeInsets.only(bottom: 8),
             child: widget.cardBuilder(item),
           ),

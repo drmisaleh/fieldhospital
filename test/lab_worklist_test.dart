@@ -20,6 +20,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_request_card.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 final DateTime now = DateTime(2026, 9, 16, 12, 0);
@@ -855,6 +856,24 @@ void main() {
       expect(find.text('Unknown Patient'), findsNothing);
       expect(find.byKey(Key('lab-enter-$id')), findsOneWidget,
           reason: 'results are entered for a patient known only from the order');
+    });
+
+    testWidgets('a long worklist builds the cards in view, not all of them', (tester) async {
+      await pumpPortal(tester, more: (patientId, encounterId) async {
+        for (var i = 0; i < 60; i++) {
+          await db.addLabRequest(request(
+            '',
+            patientId: patientId,
+            encounterId: encounterId,
+            tests: ['CRP'],
+            status: 'received',
+            at: DateTime.now().subtract(Duration(minutes: i)),
+          ));
+        }
+      });
+      final built = find.byType(LabRequestCard, skipOffstage: false).evaluate().length;
+      expect(built, greaterThan(0));
+      expect(built, lessThan(62), reason: 'every card was built, and subscribed, at once');
     });
 
     testWidgets('an old link to the blood filter lands on the Blood bank bench',

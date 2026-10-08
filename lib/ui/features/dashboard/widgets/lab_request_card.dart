@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/theme/app_theme.dart';
+import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
-import '../../../../data/services/database_service.dart';
 import 'lab_critical_callback_dialog.dart';
 import 'lab_specimen_print.dart';
 
@@ -21,7 +20,10 @@ import 'lab_specimen_print.dart';
 /// how long ago, and a banner appears only for what needs action - a rejected
 /// specimen, a critical value nobody has rung through.
 class LabRequestCard extends StatelessWidget {
-  LabRequestCard({
+  // Keyed by its order where the list holds it (the portal's item, the
+  // completed list's), not here, where the key could not be seen.
+  const LabRequestCard({
+    super.key,
     required this.item,
     required this.locationLabel,
     required this.catalog,
@@ -41,10 +43,17 @@ class LabRequestCard extends StatelessWidget {
     this.onOpenEncounter,
     this.patient,
     this.onOpen,
-  }) : super(key: ValueKey(item.request.id));
+    this.latestResults = const [],
+  });
 
   final LabWorklistItem item;
   final Patient? patient;
+
+  /// The order's latest structured results, read for every card on the
+  /// worklist in one query by the portal ([wantsResults] says which). Each
+  /// card used to open a realtime channel of its own, and a long list
+  /// passed the limit of channels a client may hold.
+  final List<LabResult> latestResults;
 
   /// Where the patient is: see [labLocationLabel]. Empty while the order's
   /// encounter has not loaded, rather than a guess.
@@ -123,8 +132,9 @@ class LabRequestCard extends StatelessWidget {
     _ => 'Advance',
   };
 
-  bool get _wantsResults {
-    final r = item.request;
+  /// Whether [r] has results to show, and so a place in the portal's
+  /// results query.
+  static bool wantsResults(LabActionOrder r) {
     return r.testResults.isNotEmpty ||
         (r.result?.trim().isNotEmpty ?? false) ||
         r.isPartiallyResulted ||
@@ -133,13 +143,7 @@ class LabRequestCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return _LatestResults(
-      actionId: item.request.id,
-      enabled: _wantsResults,
-      builder: (latest) => _buildCard(context, latest),
-    );
-  }
+  Widget build(BuildContext context) => _buildCard(context, latestResults);
 
   Widget _buildCard(BuildContext context, List<LabResult> latest) {
     final surfaces = AppSurfaces.of(context);
@@ -1151,60 +1155,4 @@ class _MenuRow extends StatelessWidget {
       ),
     ],
   );
-}
-
-/// One results subscription per card, opened only once there is something
-/// resulted to show. Every open order used to hold a stream of its own,
-/// results or not.
-class _LatestResults extends StatefulWidget {
-  const _LatestResults({
-    required this.actionId,
-    required this.enabled,
-    required this.builder,
-  });
-
-  final String actionId;
-  final bool enabled;
-  final Widget Function(List<LabResult> latest) builder;
-
-  @override
-  State<_LatestResults> createState() => _LatestResultsState();
-}
-
-class _LatestResultsState extends State<_LatestResults> {
-  Stream<List<LabResult>>? _stream;
-
-  @override
-  void initState() {
-    super.initState();
-    _open();
-  }
-
-  @override
-  void didUpdateWidget(covariant _LatestResults oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.actionId != widget.actionId ||
-        oldWidget.enabled != widget.enabled)
-      _open();
-  }
-
-  void _open() {
-    _stream = widget.enabled && Get.isRegistered<DatabaseService>()
-        ? Get.find<DatabaseService>().getLabResultsForActionStream(
-            widget.actionId,
-          )
-        : null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final stream = _stream;
-    if (stream == null) return widget.builder(const []);
-    return StreamBuilder<List<LabResult>>(
-      stream: stream,
-      builder: (context, snap) => widget.builder(
-        LabResult.latestFor(widget.actionId, snap.data ?? const []),
-      ),
-    );
-  }
 }

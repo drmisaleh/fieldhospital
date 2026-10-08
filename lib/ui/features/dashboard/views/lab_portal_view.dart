@@ -66,6 +66,43 @@ class _LabPortalTabState extends State<LabPortalTab>
   /// "Today" and "Yesterday"; the device's until it has loaded.
   Duration? _offset;
 
+  /// The latest results of every order on the worklist that has some, by
+  /// order: one query for them all, opened again only when the set of
+  /// orders changes (never from build).
+  final RxMap<String, List<LabResult>> _results = <String, List<LabResult>>{}.obs;
+  StreamSubscription<List<LabResult>>? _resultsSub;
+  Worker? _resultsWorker;
+  Set<String> _resultIds = const {};
+
+  void _bindResults() {
+    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+    final ids = {
+      for (final r in dashCtrl.allLabRequests)
+        if (LabRequestCard.wantsResults(r) &&
+            (!r.isCompleted || (r.completedAt ?? r.updatedAt).isAfter(weekAgo)))
+          r.id,
+    };
+    if (ids.length == _resultIds.length && ids.containsAll(_resultIds)) return;
+    _resultIds = ids;
+    _resultsSub?.cancel();
+    if (ids.isEmpty) {
+      _results.clear();
+      return;
+    }
+    _resultsSub = Get.find<DatabaseService>().getLabResultsForActionsStream(ids.toList()).listen(
+      (rows) {
+        final byOrder = <String, List<LabResult>>{};
+        for (final r in rows) {
+          byOrder.putIfAbsent(r.actionId, () => []).add(r);
+        }
+        _results.assignAll({
+          for (final e in byOrder.entries) e.key: LabResult.latestFor(e.key, e.value),
+        });
+      },
+      onError: (Object e) => debugPrint('Lab portal: results stream error: $e'),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -73,6 +110,8 @@ class _LabPortalTabState extends State<LabPortalTab>
       if (mounted) setState(() => _now = DateTime.now());
     });
     _loadClock();
+    _resultsWorker = ever(dashCtrl.allLabRequests, (_) => _bindResults());
+    _bindResults();
   }
 
   Future<void> _loadClock() async {
@@ -144,6 +183,8 @@ class _LabPortalTabState extends State<LabPortalTab>
 
   @override
   void dispose() {
+    _resultsWorker?.dispose();
+    _resultsSub?.cancel();
     _tick?.cancel();
     _searchCtrl.dispose();
     super.dispose();
@@ -222,6 +263,7 @@ class _LabPortalTabState extends State<LabPortalTab>
           canBloodBank: _can(AppPermissions.manageBloodBank),
           canViewPatientChart: _canViewPatientChart,
           now: now,
+          latestResults: _results[item.request.id] ?? const [],
           onOpen: _canEnterResults && patient != null
               ? () => _openForm(item, patient)
               : null,
@@ -254,126 +296,147 @@ class _LabPortalTabState extends State<LabPortalTab>
       }
 
       final requests = currentMode == LabPortalMode.requests;
-      return SingleChildScrollView(
-        controller: rememberedScroll('page'),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _header(context, items, now),
-            const SizedBox(height: 16),
-            AppTabBar<LabPortalMode>(
-              tabKey: const Key('lab-mode'),
-              selectedValue: currentMode,
-              items: [
-                const AppTabItem(
-                  value: LabPortalMode.requests,
-                  label: 'Requests',
-                  icon: LucideIcons.clipboardList,
-                ),
-                // Entering a run of results is bench work; the server refuses
-                // it without enter_lab_results, so the tab is not offered.
-                if (_canEnterResults)
-                  const AppTabItem(
-                    value: LabPortalMode.batchEntry,
-                    label: 'Batch entry',
-                    icon: LucideIcons.listChecks,
-                  ),
-                const AppTabItem(
-                  value: LabPortalMode.catalog,
-                  label: 'Test catalog',
-                  icon: LucideIcons.flaskConical,
-                ),
-              ],
-              onSelected: (mode) {
-                setState(() => currentMode = mode);
-                _updateUrl();
-              },
+      final top = <Widget>[
+        _header(context, items, now),
+        const SizedBox(height: 16),
+        AppTabBar<LabPortalMode>(
+          tabKey: const Key('lab-mode'),
+          selectedValue: currentMode,
+          items: [
+            const AppTabItem(
+              value: LabPortalMode.requests,
+              label: 'Requests',
+              icon: LucideIcons.clipboardList,
             ),
-            const SizedBox(height: 16),
-            if (currentMode == LabPortalMode.catalog)
-              const LabCatalogPanel()
-            else ...[
-              LabRequestsToolbar(
-                query: _q,
-                search: _searchCtrl,
-                onChanged: _setQuery,
-                onSearch: _onSearch,
-                viewCounts: requests
-                    ? {
-                        LabWorklistView.open: open.length,
-                        LabWorklistView.completed: completed.length,
-                      }
-                    : null,
-                triageCounts: requests && _q.view == LabWorklistView.open
-                    ? LabWorklist.counts(open)
-                    : null,
-                onBenchSheet: requests && _q.view == LabWorklistView.open
-                    ? () => showDialog(
-                        context: context,
-                        builder: (_) => LabBenchSheetDialog(
-                          items: shownOpen,
-                          date: DateTime.now(),
-                          bench: _q.bench,
-                          patients: patientsById,
-                        ),
-                      )
-                    : null,
+            // Entering a run of results is bench work; the server refuses
+            // it without enter_lab_results, so the tab is not offered.
+            if (_canEnterResults)
+              const AppTabItem(
+                value: LabPortalMode.batchEntry,
+                label: 'Batch entry',
+                icon: LucideIcons.listChecks,
               ),
-              const SizedBox(height: 16),
-              if (!requests)
-                // Batch entry is open work only, and follows the search: it
-                // used to be handed the list before the search narrowed it.
-                LabBatchEntry(
-                  items: open,
-                  patientsById: patientsById,
-                  onSaid: (message, {bool isError = false}) =>
-                      _say(message, isError: isError),
-                )
-              else if (dashCtrl.labError.value != null && dashCtrl.allLabRequests.isEmpty)
-                AppErrorState(
-                  key: const Key('lab-worklist-error'),
-                  title: 'The laboratory worklist could not be loaded',
-                  message: dashCtrl.labError.value,
-                  onRetry: dashCtrl.retryLabRequests,
-                )
-              else if (!dashCtrl.labLoaded.value)
-                const AppLoadingState(
-                  key: Key('lab-worklist-loading'),
-                  message: 'Loading the laboratory worklist…',
-                )
-              else if (_q.view == LabWorklistView.open)
-                if (shownOpen.isEmpty)
-                  _empty(
-                    context,
-                    _q.isNarrowed
-                        ? 'No open requests match.'
-                        : 'Nothing is waiting in the laboratory.',
-                    narrowed: _q.isNarrowed,
-                  )
-                else
-                  for (final item in shownOpen)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: card(item),
-                    )
-              else if (completed.isEmpty)
-                _empty(
-                  context,
-                  _q.isNarrowed
-                      ? 'No completed requests match.'
-                      : 'No completed requests yet.',
-                  narrowed: _q.isNarrowed,
-                )
-              else
-                LabCompletedList(
-                  groups: LabWorklist.completedGroups(completed, now: now, offset: _offset),
-                  query: _q.query,
-                  cardBuilder: card,
-                ),
-            ],
+            const AppTabItem(
+              value: LabPortalMode.catalog,
+              label: 'Test catalog',
+              icon: LucideIcons.flaskConical,
+            ),
           ],
+          onSelected: (mode) {
+            setState(() => currentMode = mode);
+            _updateUrl();
+          },
         ),
+        const SizedBox(height: 16),
+        if (currentMode != LabPortalMode.catalog) ...[
+          LabRequestsToolbar(
+            query: _q,
+            search: _searchCtrl,
+            onChanged: _setQuery,
+            onSearch: _onSearch,
+            viewCounts: requests
+                ? {
+                    LabWorklistView.open: open.length,
+                    LabWorklistView.completed: completed.length,
+                  }
+                : null,
+            triageCounts: requests && _q.view == LabWorklistView.open
+                ? LabWorklist.counts(open)
+                : null,
+            onBenchSheet: requests && _q.view == LabWorklistView.open
+                ? () => showDialog(
+                    context: context,
+                    builder: (_) => LabBenchSheetDialog(
+                      items: shownOpen,
+                      date: DateTime.now(),
+                      bench: _q.bench,
+                      patients: patientsById,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 16),
+        ],
+      ];
+
+      // What fills the page below: one widget, or the cards - built as they
+      // scroll into view, each keyed where the list can see it. Every card
+      // used to be built at once, and a key under an unkeyed Padding did
+      // not survive a change above it.
+      final Widget body;
+      if (currentMode == LabPortalMode.catalog) {
+        body = const SliverToBoxAdapter(child: LabCatalogPanel());
+      } else if (!requests) {
+        // Batch entry is open work only, and follows the search: it used to
+        // be handed the list before the search narrowed it.
+        body = SliverToBoxAdapter(
+          child: LabBatchEntry(
+            items: open,
+            patientsById: patientsById,
+            onSaid: (message, {bool isError = false}) => _say(message, isError: isError),
+          ),
+        );
+      } else if (dashCtrl.labError.value != null && dashCtrl.allLabRequests.isEmpty) {
+        body = SliverToBoxAdapter(
+          child: AppErrorState(
+            key: const Key('lab-worklist-error'),
+            title: 'The laboratory worklist could not be loaded',
+            message: dashCtrl.labError.value,
+            onRetry: dashCtrl.retryLabRequests,
+          ),
+        );
+      } else if (!dashCtrl.labLoaded.value) {
+        body = const SliverToBoxAdapter(
+          child: AppLoadingState(
+            key: Key('lab-worklist-loading'),
+            message: 'Loading the laboratory worklist…',
+          ),
+        );
+      } else if (_q.view == LabWorklistView.open) {
+        body = shownOpen.isEmpty
+            ? SliverToBoxAdapter(
+                child: _empty(
+                  context,
+                  _q.isNarrowed ? 'No open requests match.' : 'Nothing is waiting in the laboratory.',
+                  narrowed: _q.isNarrowed,
+                ),
+              )
+            : SliverList.builder(
+                itemCount: shownOpen.length,
+                itemBuilder: (_, i) => Padding(
+                  key: ValueKey(shownOpen[i].request.id),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: card(shownOpen[i]),
+                ),
+              );
+      } else if (completed.isEmpty) {
+        body = SliverToBoxAdapter(
+          child: _empty(
+            context,
+            _q.isNarrowed ? 'No completed requests match.' : 'No completed requests yet.',
+            narrowed: _q.isNarrowed,
+          ),
+        );
+      } else {
+        body = LabCompletedList(
+          groups: LabWorklist.completedGroups(completed, now: now, offset: _offset),
+          query: _q.query,
+          cardBuilder: card,
+        );
+      }
+
+      return CustomScrollView(
+        controller: rememberedScroll('page'),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            sliver: SliverList.list(children: top),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            sliver: body,
+          ),
+        ],
       );
     });
   }
