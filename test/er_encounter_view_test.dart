@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
@@ -35,32 +39,37 @@ ClinicalService _encounter({List<ClinicalModule>? modules}) {
 }
 
 void main() {
-  group('ER Fast Disposition Station', () {
-    testWidgets('renders rapid routing buttons for emergency dispositions', (tester) async {
-      tester.view.physicalSize = const Size(1200, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+  group('ER disposition', () {
+    tearDown(Get.reset);
 
-      final patient = _patient();
-      final encounter = _encounter();
-
+    Future<void> pumpBar(WidgetTester tester, ClinicalService encounter) async {
+      final service = MockAuthService();
+      Get.put<AuthService>(service);
+      final auth = Get.put(AuthController(AuthRepository(service)));
+      await tester.runAsync(() async {
+        await service.login('admin@icrc-hospital.org', 'pw');
+        await auth.loadRolesCache();
+      });
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: ErFastDispositionBar(
-            encounter: encounter,
-            patient: patient,
-            canEdit: true,
-          ),
+          body: ErFastDispositionBar(encounter: encounter, patient: _patient(), canEdit: true),
         ),
       ));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
 
-      expect(find.text('ER Disposition Station'), findsOneWidget);
-      expect(find.text('Admit to Ward'), findsOneWidget);
-      expect(find.text('Emergency OR'), findsOneWidget);
-      expect(find.text('Transfer / Refer'), findsOneWidget);
-      expect(find.text('Discharge Home'), findsOneWidget);
-      expect(find.text('Deceased'), findsOneWidget);
+    // It used to write the disposition straight onto the encounter, which
+    // the database refuses; the visit ends by carrying out its order.
+    testWidgets('ends an open visit through its disposition order', (tester) async {
+      await pumpBar(tester, _encounter());
+      expect(find.byKey(const Key('er-end-visit')), findsOneWidget);
+      expect(find.text('Admit to Ward'), findsNothing);
+    });
+
+    testWidgets('offers nothing on a visit that has ended', (tester) async {
+      await pumpBar(tester, _encounter().copyWith(dischargeDateTime: DateTime.now()));
+      expect(find.byKey(const Key('er-end-visit')), findsNothing);
+      expect(find.text('This visit has ended.'), findsOneWidget);
     });
   });
 

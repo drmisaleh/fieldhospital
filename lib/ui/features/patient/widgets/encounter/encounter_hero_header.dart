@@ -226,6 +226,21 @@ class EncounterAppBarTitle extends StatelessWidget {
                           ),
                         ),
                       ),
+                    ] else if (encounter.type == ServiceType.er &&
+                        encounter.isOpen) ...[
+                      // An untriaged ER visit is triaged from here too: the
+                      // badge used to appear only once a level was set.
+                      const SizedBox(width: AppSpacing.xsPlus),
+                      GestureDetector(
+                        key: const Key('hero-triage-now'),
+                        onTap: () => showEditTriageDialog(context, encounter),
+                        child: AppBadge(
+                          label: 'Not triaged',
+                          icon: LucideIcons.circleHelp,
+                          color: colors.warning,
+                          outlined: true,
+                        ),
+                      ),
                     ],
                     const SizedBox(width: AppSpacing.xsPlus),
                     _buildModuleBar(

@@ -18,9 +18,9 @@ import 'care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
 import 'er_move_room_dialog.dart';
+import '../../../widgets/edit_triage_dialog.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -455,11 +455,15 @@ class ErVisitCard extends StatelessWidget {
                                     }
                                   },
                                 ),
-                                if (canEdit)
-                                  Wrap(
+                                // Each action for whoever the database lets
+                                // take it: ending the visit is not editing
+                                // it, so a nurse who may end one sees End
+                                // Visit without edit rights.
+                                Wrap(
                                     spacing: 8,
                                     runSpacing: 8,
                                     children: [
+                                      if (canEdit)
                                       TextButton.icon(
                                         icon: const Icon(
                                           LucideIcons.pencil,
@@ -482,6 +486,17 @@ class ErVisitCard extends StatelessWidget {
                                           }
                                         },
                                       ),
+                                      if (authCtrl.can(AppPermissions.triagePatient))
+                                        TextButton.icon(
+                                          key: Key('er-retriage-${visit.id}'),
+                                          icon: Icon(
+                                            visit.triageLevel?.icon ?? LucideIcons.circleHelp,
+                                            size: 14,
+                                          ),
+                                          label: Text(visit.triageLevel == null ? 'Triage' : 'Re-triage'),
+                                          onPressed: () => showEditTriageDialog(context, visit),
+                                        ),
+                                      if (canEdit)
                                       TextButton.icon(
                                         key: Key('er-move-room-${visit.id}'),
                                         icon: const Icon(
@@ -491,7 +506,7 @@ class ErVisitCard extends StatelessWidget {
                                         label: const Text('Move room'),
                                         onPressed: () => showErMoveRoomDialog(context, visit),
                                       ),
-                                      if (patient?.isUnidentified == true)
+                                      if (canEdit && patient?.isUnidentified == true)
                                         OutlinedButton.icon(
                                           icon: const Icon(
                                             LucideIcons.userCheck,
@@ -542,6 +557,7 @@ class ErVisitCard extends StatelessWidget {
                                           authCtrl.can(AppPermissions.nursingCarePlans) ||
                                           authCtrl.can(AppPermissions.closeEncounter))
                                       ElevatedButton.icon(
+                                        key: Key('er-end-visit-${visit.id}'),
                                         icon: const Icon(
                                           LucideIcons.doorOpen,
                                           size: 14,
@@ -683,36 +699,6 @@ class ErVisitCard extends StatelessWidget {
                                             patientCtrl,
                                           ),
                                         ),
-                                      ),
-                                    // A closed visit is read-only.
-                                    if (canEdit && !visit.isClosed)
-                                      TextButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.pencil,
-                                          size: 13,
-                                        ),
-                                        label: const Text(
-                                          'Edit',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                        style: TextButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          if (patient != null) {
-                                            context.push(
-                                              AppLinks.newEncounter(patient!.id),
-                                              extra: {
-                                                'patientId': patient!.id,
-                                                'type': visit.type,
-                                                'existingEncounter': visit,
-                                              },
-                                            );
-                                          }
-                                        },
                                       ),
                                   ],
                                 ),

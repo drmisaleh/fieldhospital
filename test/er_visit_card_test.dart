@@ -1,0 +1,84 @@
+// The ER card offers each action to whoever the database lets take it:
+// re-triage with triage_patient, a room move and edits with
+// edit_encounter, ending the visit with whatever execute_encounter_discharge
+// accepts. Somebody with none of them may only look.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/er_visit_card.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+
+void main() {
+  setUp(Get.reset);
+  tearDown(Get.reset);
+
+  Future<void> pumpCard(WidgetTester tester, ClinicalService visit, {String as = 'admin@icrc-hospital.org'}) async {
+    final auth = MockAuthService();
+    Get.put<AuthService>(auth);
+    final authCtrl = Get.put(AuthController(AuthRepository(auth)));
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    await tester.runAsync(() async {
+      await auth.login(as, 'pw');
+      await authCtrl.loadRolesCache();
+    });
+    Get.put(PatientController(PatientRepository(db)));
+    Get.put(DashboardController());
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ErVisitCard(visit: visit, patient: null, isMobile: false),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  ClinicalService visit({ErTriageLevel? triage, bool closed = false}) => ClinicalService(
+        id: 'v1',
+        patientId: 'p1',
+        type: ServiceType.er,
+        timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+        triageLevel: triage,
+        dischargeDateTime: closed ? DateTime.now() : null,
+        disposition: closed ? EncounterDisposition.dischargeHome : null,
+      );
+
+  testWidgets('a clinician may re-triage, move and end an open visit', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
+    expect(find.byKey(const Key('er-retriage-v1')), findsOneWidget);
+    expect(find.text('Re-triage'), findsOneWidget);
+    expect(find.byKey(const Key('er-move-room-v1')), findsOneWidget);
+    expect(find.byKey(const Key('er-end-visit-v1')), findsOneWidget);
+  });
+
+  testWidgets('an untriaged visit offers triage, not re-triage', (tester) async {
+    await pumpCard(tester, visit());
+    expect(find.text('Triage'), findsOneWidget);
+  });
+
+  testWidgets('somebody with none of the rights may only look', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent), as: 'xray@icrc-hospital.org');
+    expect(find.byKey(const Key('er-retriage-v1')), findsNothing);
+    expect(find.byKey(const Key('er-move-room-v1')), findsNothing);
+    expect(find.byKey(const Key('er-end-visit-v1')), findsNothing);
+    expect(find.text('View Record'), findsOneWidget);
+  });
+
+  testWidgets('a closed visit offers no edit', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent, closed: true));
+    expect(find.text('Edit'), findsNothing);
+    expect(find.text('Edit Clinical'), findsNothing);
+    expect(find.byKey(const Key('er-retriage-v1')), findsNothing);
+  });
+}
