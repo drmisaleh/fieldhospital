@@ -3063,7 +3063,19 @@ class MockDatabaseService implements DatabaseService {
         }
       case OpdVisitState.inConsultation:
         if (arriving || from == OpdVisitState.waiting || from == OpdVisitState.ready) {
-          next = base.copyWith(consultStartedAt: now);
+          // As set_opd_visit_state (20261223200003): the clinician who calls
+          // the patient in takes the visit when no clinician has it. The
+          // mock knows nobody's role but the caller's, so it takes a visit
+          // with no attending or still with whoever opened it.
+          final caller = _mockUserId;
+          final takes = caller != null &&
+              _mockCan('create_clinical_plan') &&
+              enc.attendingId != caller &&
+              (enc.attendingId == null || enc.attendingId == enc.createdBy);
+          next = base.copyWith(
+            consultStartedAt: now,
+            attendingId: takes ? caller : null,
+          );
         } else {
           throw StateError('A visit that is ${from.wire} cannot be called in.');
         }
@@ -3190,7 +3202,7 @@ class MockDatabaseService implements DatabaseService {
       OpdVisitState.noShow => 'a no-show',
       _ => s.wire,
     };
-    throw StateError(
+    throw OpdVisitMoved(
       'This visit is now ${words(from)}, not ${words(expected)}: someone '
       'changed it. Look again before changing it.',
     );

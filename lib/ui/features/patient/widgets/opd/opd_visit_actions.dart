@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_draw_schedule.dart' show onHospitalClock;
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -72,13 +73,73 @@ int compareOpdQueue(ClinicalService a, ClinicalService b) {
 
 /// The next patient a clinician should take from [visits]: the one ready
 /// the longest, else the one waiting the longest. Null when nobody is.
-ClinicalService? nextOpdPatient(Iterable<ClinicalService> visits) {
+///
+/// With [me], the clinician's own patients first, then those nobody is
+/// attending, then the rest: in a clinic of three doctors, Call Next used
+/// to hand one doctor the patient booked with another.
+ClinicalService? nextOpdPatient(Iterable<ClinicalService> visits, {String? me}) {
+  int whose(ClinicalService v) => me == null
+      ? 0
+      : v.attendingId == me
+          ? 0
+          : v.attendingId == null
+              ? 1
+              : 2;
   final queue = visits
       .where((v) =>
           v.opdState == OpdVisitState.ready || v.opdState == OpdVisitState.waiting)
       .toList()
-    ..sort(compareOpdQueue);
+    ..sort((a, b) {
+      final w = whose(a).compareTo(whose(b));
+      return w != 0 ? w : compareOpdQueue(a, b);
+    });
   return queue.firstOrNull;
+}
+
+/// The visits a board shows for the days [from] (inclusive) to [to]
+/// (exclusive), in queue order. [dayOf] is the hospital's day of a moment.
+///
+/// With [keepStillHere] - today's queue - a patient still waiting, ready or
+/// in consultation from an earlier day is kept on it: checked in at 23:40,
+/// or a consultation nobody signed off, they used to drop off the board at
+/// midnight, out of every count and of Call Next.
+List<ClinicalService> opdVisitsOnBoard(
+  Iterable<ClinicalService> visits, {
+  required DateTime from,
+  required DateTime to,
+  required DateTime Function(DateTime) dayOf,
+  bool keepStillHere = false,
+}) =>
+    visits.where((e) {
+      final day = dayOf(e.timestamp);
+      if (!day.isBefore(from) && day.isBefore(to)) return true;
+      return keepStillHere &&
+          day.isBefore(from) &&
+          opdArrivedStates.contains(e.opdState);
+    }).toList()
+      ..sort(compareOpdQueue);
+
+/// How calling a patient in went.
+enum OpdCallIn { called, takenByOthers, failed }
+
+/// Calls [visit] in (set_opd_visit_state), from the state the board showed.
+/// [OpdCallIn.takenByOthers] when it moved meanwhile - another clinician
+/// called the patient first - which the caller answers by taking the next
+/// patient, not by an error; any other refusal is shown.
+Future<OpdCallIn> callOpdPatientIn(ClinicalService visit) async {
+  try {
+    await Get.find<PatientController>().patientRepo.setOpdVisitState(
+      visit.id,
+      OpdVisitState.inConsultation,
+      expected: visit.opdState,
+    );
+    return OpdCallIn.called;
+  } on OpdVisitMoved {
+    return OpdCallIn.takenByOthers;
+  } catch (e) {
+    AppToast.error('Not Called In', '$e'.replaceFirst('Bad state: ', ''));
+    return OpdCallIn.failed;
+  }
 }
 
 /// Bookings nobody kept that nobody has dealt with: no-shows that are still
@@ -138,8 +199,11 @@ String opdWaitLabel(DateTime since, {DateTime? now}) {
 
 /// The line under a visit that says where it stands in time: when it is
 /// booked for, how long the patient has waited, how long they have been in.
-String opdVisitTimeLine(ClinicalService visit, {DateTime? now}) {
-  final hm = DateFormat('HH:mm');
+/// Clock times read on the hospital's clock ([offset], as
+/// getFacilityTimeZone gives it), the device's without one.
+String opdVisitTimeLine(ClinicalService visit, {DateTime? now, Duration? offset}) {
+  final fmt = DateFormat('HH:mm');
+  final hm = _HospitalTime(fmt, offset);
   switch (visit.opdState) {
     case OpdVisitState.booked:
     case OpdVisitState.noShow:
@@ -160,6 +224,15 @@ String opdVisitTimeLine(ClinicalService visit, {DateTime? now}) {
       final reason = visit.cancelReason;
       return 'Cancelled${reason == null ? '' : ': $reason'}';
   }
+}
+
+/// A clock-time format that reads a moment on the hospital's clock.
+class _HospitalTime {
+  final DateFormat _format;
+  final Duration? _offset;
+  const _HospitalTime(this._format, this._offset);
+
+  String format(DateTime t) => _format.format(onHospitalClock(t, _offset));
 }
 
 String _inRoom(ClinicalService visit) {

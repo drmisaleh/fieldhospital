@@ -41,10 +41,14 @@ ClinicalService _visit(
   ServiceType type = ServiceType.opd,
   String patientId = 'p1',
   String? clinicId,
+  String? attending,
+  String? createdBy,
 }) => ClinicalService(
   id: id,
   patientId: patientId,
   clinicId: clinicId,
+  attendingId: attending,
+  createdBy: createdBy,
   readyAt: ready,
   type: type,
   timestamp: at ?? _at,
@@ -123,6 +127,28 @@ void main() {
         ]);
       },
     );
+
+    // In a clinic of three doctors Call Next handed one doctor the patient
+    // booked with another.
+    test('the next patient is the caller\'s own, then nobody\'s, then anyone\'s', () {
+      final theirs = _visit('theirs', at: _at, attending: 'drB');
+      final nobodys = _visit('nobodys', at: _at.add(const Duration(minutes: 5)));
+      final mine = _visit('mine', at: _at.add(const Duration(minutes: 10)), attending: 'drA');
+      expect(nextOpdPatient([theirs, nobodys, mine], me: 'drA')!.id, 'mine');
+      expect(nextOpdPatient([theirs, nobodys], me: 'drA')!.id, 'nobodys');
+      expect(nextOpdPatient([theirs], me: 'drA')!.id, 'theirs');
+      // Without a caller, the queue as it stands.
+      expect(nextOpdPatient([theirs, nobodys, mine])!.id, 'theirs');
+    });
+
+    test('times read on the hospital\'s clock', () {
+      // 22:30 UTC is 01:30 the next morning at UTC+3.
+      final v = _visit('w', at: DateTime.utc(2026, 10, 6, 22, 30));
+      expect(
+        opdVisitTimeLine(v, now: DateTime.utc(2026, 10, 6, 22, 40), offset: const Duration(hours: 3)),
+        startsWith('Arrived 01:30'),
+      );
+    });
 
     test(
       'the next patient is the one ready longest, else the one waiting longest',
@@ -591,7 +617,7 @@ void main() {
           reason: 'Left unseen',
           expected: OpdVisitState.waiting,
         ),
-        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('now in consultation, not waiting'))),
+        throwsA(isA<OpdVisitMoved>().having((e) => e.message, 'message', contains('now in consultation, not waiting'))),
       );
       expect((await reload(v.id)).opdState, OpdVisitState.inConsultation);
     });
@@ -641,6 +667,21 @@ void main() {
       expect(labs.single.status, 'requested');
     });
 
+    // "My patients" missed every walk-in a doctor saw: its attending was the
+    // clerk who registered it (20261223200003).
+    test('the clinician who calls a walk-in in becomes its attending; a booked doctor keeps theirs', () async {
+      Get.put<AuthService>(_SignedIn());
+      addTearDown(Get.reset);
+      final walkIn = await add(_visit('', at: DateTime.now(), attending: 'clerk', createdBy: 'clerk'));
+      final booked = await add(_visit('', at: DateTime.now(), attending: 'drB', createdBy: 'clerk'));
+
+      await db.setOpdVisitState(walkIn.id, OpdVisitState.inConsultation);
+      await db.setOpdVisitState(booked.id, OpdVisitState.inConsultation);
+
+      expect((await reload(walkIn.id)).attendingId, 'u1');
+      expect((await reload(booked.id)).attendingId, 'drB');
+    });
+
     test('a signed-off visit and a non-OPD encounter are not moved', () async {
       final done = await add(_visit('', discharged: _at));
       expect(
@@ -686,6 +727,35 @@ void main() {
         opdVisitBesideWalkIn([later, cancelled, done, theirs], patientId: 'p1', clinicId: 'c1', now: now),
         isNull,
       );
+    });
+  });
+
+  group('the day on the board', () {
+    final today = DateTime(2026, 10, 8);
+    DateTime dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+    List<String> board(List<ClinicalService> visits, {bool keep = true}) => [
+          for (final v in opdVisitsOnBoard(
+            visits,
+            from: today,
+            to: today.add(const Duration(days: 1)),
+            dayOf: dayOf,
+            keepStillHere: keep,
+          ))
+            v.id,
+        ];
+
+    test('keeps a patient still here from yesterday, and not one who has gone', () {
+      final lateArrival = _visit('late', at: DateTime(2026, 10, 7, 23, 40));
+      final unsigned = _visit('unsigned', at: DateTime(2026, 10, 7, 15), called: DateTime(2026, 10, 7, 15, 30));
+      final gone = _visit('gone', at: DateTime(2026, 10, 7, 9), discharged: DateTime(2026, 10, 7, 10));
+      final missed = _visit('missed', booked: true, noShow: true, at: DateTime(2026, 10, 7, 9));
+      final todays = _visit('today', at: DateTime(2026, 10, 8, 8));
+      expect(board([lateArrival, unsigned, gone, missed, todays]), ['unsigned', 'late', 'today']);
+    });
+
+    test('another day\'s board does not keep them', () {
+      final lateArrival = _visit('late', at: DateTime(2026, 10, 7, 23, 40));
+      expect(board([lateArrival], keep: false), isEmpty);
     });
   });
 }

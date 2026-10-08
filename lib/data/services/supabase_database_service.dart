@@ -881,6 +881,7 @@ class SupabaseDatabaseService implements DatabaseService {
       });
       return OpdVisitState.fromWire(result as String?) ?? state;
     } on PostgrestException catch (e) {
+      if (e.hint == 'opd_state_changed') throw OpdVisitMoved(e.message);
       throw StateError(e.message);
     }
   }
@@ -931,6 +932,7 @@ class SupabaseDatabaseService implements DatabaseService {
       });
       return OpdVisitState.fromWire(result as String?) ?? OpdVisitState.waiting;
     } on PostgrestException catch (e) {
+      if (e.hint == 'opd_state_changed') throw OpdVisitMoved(e.message);
       throw StateError(e.message);
     }
   }

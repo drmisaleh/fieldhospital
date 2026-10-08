@@ -93,6 +93,16 @@ void main() {
       expect(labPatientIdentifier(null), isEmpty);
     });
 
+    test('a tube and the bench sheet carry the record number the wristband does', () {
+      expect(
+        labPatientIdentifiers(patient.copyWith(mrn: '10000011')),
+        'MRN 10000011 · DOB 1 May 1990 · F',
+      );
+      // Not yet on this device: no placeholder on the tube.
+      expect(labPatientIdentifiers(patient), 'DOB 1 May 1990 · F');
+      expect(labPatientIdentifiers(null), isEmpty);
+    });
+
     test('a tube label and a bench sheet are documents, not a message about Ctrl+P', () async {
       final label = await labTubeLabelsPdf([item], patients: {'p1': patient});
       expect(String.fromCharCodes(label.take(4)), '%PDF');

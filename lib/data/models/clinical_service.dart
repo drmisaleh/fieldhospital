@@ -918,6 +918,14 @@ class RadiologyRequest {
   }
 }
 
+/// An outpatient visit moved since the screen showed it (set_opd_visit_state,
+/// hint opd_state_changed): another device called the patient in, roomed
+/// them, or cancelled the visit. The board looks again; Call Next takes the
+/// next patient instead.
+class OpdVisitMoved extends StateError {
+  OpdVisitMoved(super.message);
+}
+
 /// The patient already has an open ER visit (start_er_visit, hint
 /// open_er_visit): the desk opens [encounterId] instead, or asks for a
 /// second visit on purpose.

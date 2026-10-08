@@ -11,6 +11,8 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/lab_draw_schedule.dart'
+    show facilityOffsetForZone, onHospitalClock;
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/opd_wait_report.dart';
 import '../../../../data/models/patient.dart';
@@ -54,7 +56,26 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   final PatientController patientCtrl = Get.find<PatientController>();
 
   OpdGroupingMode _groupingMode = OpdGroupingMode.groupByClinic;
+
+  /// The day picked, when it is not today. While [_followToday], the board
+  /// shows the hospital's today, and moves on at its midnight: a board left
+  /// open overnight, or reopened from a remembered link, used to show
+  /// yesterday's queue under yesterday's date.
   DateTime _selectedDate = DateTime.now();
+  bool _followToday = true;
+
+  /// The hospital's offset from UTC (getFacilityTimeZone). Its days and
+  /// clock times are the board's, not the device's: a laptop on UTC put a
+  /// visit at 01:30 hospital time on the day before.
+  Duration? _offset;
+
+  /// While a call-in is on its way: a second tap, or Call Next pressed
+  /// twice, would call a second patient or show a refusal.
+  bool _calling = false;
+
+  /// Keep the clinic and line filters to ones that exist.
+  final List<Worker> _filterWorkers = [];
+
   String? _selectedClinicId; // null = All Clinics
   String? _lineFilter; // null = all, 'general' = on no service line
   bool _mineOnly = false; // the visits the viewer is attending
@@ -78,6 +99,50 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
+    _loadClock();
+    _filterWorkers.addAll([
+      ever(patientCtrl.outpatientClinics, (_) => _normaliseFilters()),
+      ever(patientCtrl.serviceLines, (_) => _normaliseFilters()),
+    ]);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _normaliseFilters());
+  }
+
+  Future<void> _loadClock() async {
+    try {
+      final zone = await Get.find<DatabaseService>().getFacilityTimeZone();
+      if (mounted) setState(() => _offset = facilityOffsetForZone(zone));
+    } catch (_) {
+      // The device's day stands in.
+    }
+  }
+
+  /// A clinic or a line named in the link that no longer exists, or a clinic
+  /// no longer on the line, filtered the board while its dropdown read
+  /// "All". Once the lists have loaded, such a filter is let go.
+  void _normaliseFilters() {
+    if (!mounted) return;
+    final clinics = patientCtrl.outpatientClinics;
+    final lines = patientCtrl.serviceLines;
+    var changed = false;
+    if (_lineFilter != null &&
+        _lineFilter != 'general' &&
+        lines.isNotEmpty &&
+        !lines.any((l) => l.id == _lineFilter && l.isActive)) {
+      _lineFilter = null;
+      changed = true;
+    }
+    final clinicId = _selectedClinicId;
+    if (clinicId != null && clinics.isNotEmpty) {
+      final clinic = clinics.firstWhereOrNull((c) => c.id == clinicId);
+      if (clinic == null || !_clinicInLineFilter(clinic)) {
+        _selectedClinicId = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      setState(() {});
+      _updateUrl();
+    }
   }
 
   @override
@@ -90,14 +155,20 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       _searchQuery = portalMemory.search.trim();
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
-        if (queryParams.containsKey('clinicId')) {
-          _selectedClinicId = queryParams['clinicId'];
+        final clinicId = queryParams['clinicId']?.trim();
+        if (clinicId != null && clinicId.isNotEmpty) {
+          _selectedClinicId = clinicId;
         }
-        _lineFilter = queryParams['line'];
+        final line = queryParams['line']?.trim();
+        _lineFilter = line == null || line.isEmpty ? null : line;
         _mineOnly = queryParams['mine'] == '1';
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
-          if (parsed != null) _selectedDate = parsed;
+          // A link naming today follows today, as one naming no day does.
+          if (parsed != null && _day(parsed) != _today) {
+            _selectedDate = parsed;
+            _followToday = false;
+          }
         }
         if (queryParams['grouping'] == 'date') {
           _groupingMode = OpdGroupingMode.groupByDate;
@@ -115,6 +186,9 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   @override
   void dispose() {
     _clock?.cancel();
+    for (final w in _filterWorkers) {
+      w.dispose();
+    }
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -131,7 +205,10 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       params['clinicId'] = _selectedClinicId!;
     }
     if (_lineFilter != null) params['line'] = _lineFilter!;
-    params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
+    // Today is not written down: the link keeps following the day.
+    if (!_followToday) {
+      params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
+    }
     if (_mineOnly) params['mine'] = '1';
     params['grouping'] = switch (_groupingMode) {
       OpdGroupingMode.groupByClinic => 'clinic',
@@ -151,17 +228,29 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       initialDate: _selectedDate,
     );
     if (picked != null) {
-      setState(() => _selectedDate = picked);
+      setState(() {
+        _selectedDate = picked;
+        _followToday = _day(picked) == _today;
+      });
       _updateUrl();
     }
   }
 
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
+  /// The hospital's calendar day of [t].
+  DateTime _hospitalDay(DateTime t) => _day(onHospitalClock(t, _offset));
+
+  /// Today, in the hospital.
+  DateTime get _today => _hospitalDay(DateTime.now());
+
+  /// The day the board shows.
+  DateTime get _shownDate => _followToday ? _today : _day(_selectedDate);
+
   /// The days on screen: the selected day, or the Monday-to-Sunday week it
   /// falls in. The date view used to list every OPD visit ever recorded.
   (DateTime, DateTime) get _window {
-    final day = _day(_selectedDate);
+    final day = _shownDate;
     if (_groupingMode == OpdGroupingMode.groupByClinic) {
       return (day, day.add(const Duration(days: 1)));
     }
@@ -170,7 +259,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   }
 
   String _formatDateHeader(DateTime date) {
-    final diff = _day(date).difference(_day(DateTime.now())).inDays;
+    final diff = _day(date).difference(_today).inDays;
     final full = DateFormat('EEEE, MMM d, yyyy').format(date);
     return switch (diff) {
       0 => 'Today — $full',
@@ -182,29 +271,59 @@ class _OpdPortalTabState extends State<OpdPortalTab>
 
   void _open(ClinicalService visit) => context.go(AppLinks.encounter(visit.id));
 
-  /// Calls the next patient at [visits]' clinic in - the one ready longest,
-  /// else the one waiting longest - and opens their visit.
+  /// Calls the next patient at [visits]' clinic in - the viewer's own
+  /// first, then the one ready longest, else waiting longest - and opens
+  /// their visit. One taken by another clinician meanwhile is passed over
+  /// for the next, not reported as an error.
   Future<void> _callNext(List<ClinicalService> visits) async {
-    final next = nextOpdPatient(visits);
-    if (next == null) return;
-    if (await changeOpdVisitState(
-          context,
-          next,
-          OpdVisitState.inConsultation,
-        ) &&
-        mounted) {
-      _open(next);
+    if (_calling) return;
+    setState(() => _calling = true);
+    try {
+      final me = Get.find<AuthController>().user.value?.uid;
+      final passed = <String>{};
+      while (true) {
+        final next = nextOpdPatient(
+          visits.where((v) => !passed.contains(v.id)),
+          me: me,
+        );
+        if (next == null) {
+          if (passed.isNotEmpty) {
+            AppToast.info(
+              'Nobody Left to Call',
+              'The patients waiting here were called in by someone else.',
+            );
+          }
+          return;
+        }
+        switch (await callOpdPatientIn(next)) {
+          case OpdCallIn.called:
+            if (mounted) _open(next);
+            return;
+          case OpdCallIn.takenByOthers:
+            passed.add(next.id);
+          case OpdCallIn.failed:
+            return;
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _calling = false);
     }
   }
 
   Future<void> _startConsultation(ClinicalService visit) async {
-    if (await changeOpdVisitState(
-          context,
-          visit,
-          OpdVisitState.inConsultation,
-        ) &&
-        mounted) {
-      _open(visit);
+    if (_calling) return;
+    setState(() => _calling = true);
+    try {
+      if (await changeOpdVisitState(
+            context,
+            visit,
+            OpdVisitState.inConsultation,
+          ) &&
+          mounted) {
+        _open(visit);
+      }
+    } finally {
+      if (mounted) setState(() => _calling = false);
     }
   }
 
@@ -247,13 +366,18 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         }
         return true;
       }).toList();
-      final visits =
-          filtered
-              .where(
-                (e) => !e.timestamp.isBefore(from) && e.timestamp.isBefore(to),
-              )
-              .toList()
-            ..sort(compareOpdQueue);
+      // Today's queue keeps the patients still here from an earlier day -
+      // checked in at 23:40, a consultation nobody signed off - who used to
+      // drop off it at midnight, out of every tile and Call Next.
+      final todaysQueue =
+          _groupingMode == OpdGroupingMode.groupByClinic && from == _today;
+      final visits = opdVisitsOnBoard(
+        filtered,
+        from: from,
+        to: to,
+        dayOf: _hospitalDay,
+        keepStillHere: todaysQueue,
+      );
       // Missed is worked out over every OPD visit, not just the filtered
       // ones: a rebooking is a later visit whatever the search says.
       final missedIds = {
@@ -316,7 +440,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                     icon: LucideIcons.clipboardList,
                     title: 'No OPD Visits Found',
                     message: _groupingMode == OpdGroupingMode.groupByClinic
-                        ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_selectedDate)}'
+                        ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_shownDate)}'
                               '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}'
                         : 'No outpatient visits in the week of ${DateFormat('MMMM d').format(from)}'
                               '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}',
@@ -349,7 +473,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     final (from, to) = _window;
     final dateLabel = _groupingMode == OpdGroupingMode.groupByClinic
-        ? DateFormat('EEE, MMM d, yyyy').format(_selectedDate)
+        ? '${_followToday ? 'Today · ' : ''}${DateFormat('EEE, MMM d, yyyy').format(_shownDate)}'
         : 'Week of ${DateFormat('MMM d').format(from)} – '
               '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
 
@@ -404,7 +528,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                   ),
                   label: Text(dateLabel),
                 ),
-              if (activeLines.isNotEmpty)
+              if (activeLines.isNotEmpty || _lineFilter != null)
                 ConstrainedBox(
                   constraints: const BoxConstraints(
                     maxWidth: AppDimensions.dialogSmall,
@@ -790,10 +914,10 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           badges: [
             AppBadge.neutral(context, clinic.code),
             AppBadge(
-              label: clinic.operatesOn(_selectedDate)
+              label: clinic.operatesOn(_shownDate)
                   ? 'Open ${clinic.formattedHours}'
                   : 'Runs ${clinic.formattedDays}',
-              color: clinic.operatesOn(_selectedDate)
+              color: clinic.operatesOn(_shownDate)
                   ? context.colors.successStrong
                   : context.colors.warningStrong,
             ),
@@ -822,6 +946,8 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           patientsById: patientsById,
           canEdit: canEdit,
           showClinic: true,
+          // Not one clinic's queue: nobody's next patient.
+          allowCallNext: false,
         ),
       );
     }
@@ -837,7 +963,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   ) {
     final byDay = <DateTime, List<ClinicalService>>{};
     for (final v in visits) {
-      byDay.putIfAbsent(_day(v.timestamp), () => []).add(v);
+      byDay.putIfAbsent(_hospitalDay(v.timestamp), () => []).add(v);
     }
     final days = byDay.keys.toList()..sort();
     return [
@@ -850,8 +976,9 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           patientsById: patientsById,
           canEdit: canEdit,
           showClinic: true,
-          // Calling the next patient is for today's queue.
-          allowCallNext: _day(day) == _day(DateTime.now()),
+          // Calling the next patient is for today's queue at one clinic: a
+          // day of every clinic used to hand out another clinic's patient.
+          allowCallNext: day == _today && _selectedClinicId != null,
         ),
     ];
   }
@@ -916,7 +1043,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                   if (callNext)
                     FilledButton.icon(
                       key: Key('opd-call-next-$title'),
-                      onPressed: () => _callNext(visits),
+                      onPressed: _calling ? null : () => _callNext(visits),
                       icon: const Icon(
                         LucideIcons.megaphone,
                         size: AppDimensions.iconSm,
@@ -943,6 +1070,11 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                   visit: visit,
                   patient: patientsById[visit.patientId],
                   reason: _reasons[visit.id],
+                  offset: _offset,
+                  // Still here from an earlier day than the one shown.
+                  sinceDay: _hospitalDay(visit.timestamp).isBefore(_window.$1)
+                      ? _hospitalDay(visit.timestamp)
+                      : null,
                   // The visit's own clinic's limits, in a section of many.
                   waitLimits: patientCtrl.outpatientClinics
                           .firstWhereOrNull((c) => c.id == visit.clinicId)
@@ -954,7 +1086,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                     AppPermissions.createClinicalPlan,
                   ),
                   onOpen: () => _open(visit),
-                  onStart: () => _startConsultation(visit),
+                  onStart: _calling ? null : () => _startConsultation(visit),
                 ),
               ),
             ],
@@ -979,16 +1111,27 @@ class _VisitCard extends StatelessWidget {
   final bool showClinic;
   final bool canEdit;
 
+  /// The hospital's offset from UTC, for the clock times on the card.
+  final Duration? offset;
+
+  /// The day a visit still open came in on, when it is earlier than the
+  /// day shown; null otherwise.
+  final DateTime? sinceDay;
+
   /// A clinician who takes patients from the room; anyone else (the nurse
   /// rooming them) is offered "Ready for Doctor" first.
   final bool writesPlans;
   final VoidCallback onOpen;
-  final VoidCallback onStart;
+
+  /// Null while a call-in is under way.
+  final VoidCallback? onStart;
 
   const _VisitCard({
     required this.visit,
     required this.patient,
     this.reason,
+    this.offset,
+    this.sinceDay,
     this.waitLimits = OpdWaitLimits.standard,
     required this.showClinic,
     required this.canEdit,
@@ -1130,6 +1273,13 @@ class _VisitCard extends StatelessWidget {
                   color: colors.accent,
                   icon: LucideIcons.stethoscope,
                 ),
+              if (sinceDay case final day?)
+                AppBadge(
+                  key: Key('opd-visit-since-${visit.id}'),
+                  label: 'Here since ${DateFormat('EEE d MMM').format(day)}',
+                  color: colors.warningStrong,
+                  icon: LucideIcons.calendarClock,
+                ),
             ],
           ),
           if (reason != null && reason!.trim().isNotEmpty) ...[
@@ -1170,7 +1320,7 @@ extension on _VisitCard {
       OpdWaitLevel.tooLong => colors.dangerStrong,
     };
     final line = Text(
-      opdVisitTimeLine(visit),
+      opdVisitTimeLine(visit, offset: offset),
       key: Key('opd-visit-time-${visit.id}'),
       style: hue == null
           ? context.text.caption

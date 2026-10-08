@@ -11,9 +11,9 @@ import '../../patient/widgets/prescription_print.dart';
 
 /// What goes on a specimen tube: the accession number the bench matches
 /// (advance_lab_specimen numbers a specimen when it is drawn,
-/// 20261221200008), two identifiers for the patient - name, and date of
-/// birth or age and sex - the tests, and when it was drawn. One label a
-/// page, 50 by 25 mm: a label printer's roll.
+/// 20261221200008), the patient's identifiers - name, record number, and
+/// date of birth or age and sex - the tests, and when it was drawn. One
+/// label a page, 50 by 25 mm: a label printer's roll.
 Future<Uint8List> labTubeLabelsPdf(List<LabWorklistItem> items, {Map<String, Patient> patients = const {}}) async {
   final t = await BilingualPdf.load();
   const mm = PdfPageFormat.mm;
@@ -27,7 +27,7 @@ Future<Uint8List> labTubeLabelsPdf(List<LabWorklistItem> items, {Map<String, Pat
         children: [
           t.line(r.accessionNumber ?? 'Not yet numbered', 10, bold: true),
           t.line(i.patientName, 8, bold: true),
-          t.line(labPatientIdentifier(patients[r.patientId]), 7),
+          t.line(labPatientIdentifiers(patients[r.patientId]), 7),
           t.line(r.tests.join(', '), 7),
           pw.Spacer(),
           t.line(
@@ -56,6 +56,15 @@ String labPatientIdentifier(Patient? p) {
   };
   final born = p.dobIsEstimated ? 'age ${p.age}' : 'DOB ${DateFormat('d MMM yyyy').format(p.dateOfBirth)}';
   return [born, if (sex.isNotEmpty) sex].join(' · ');
+}
+
+/// What a tube label or a bench sheet prints under the name: the record
+/// number the wristband carries (20261223100000), then [labPatientIdentifier].
+/// A patient whose number has not reached this device yet prints without
+/// one rather than with a placeholder on the tube.
+String labPatientIdentifiers(Patient? p) {
+  if (p == null) return '';
+  return [if (p.mrn != null) p.mrnLabel, labPatientIdentifier(p)].join(' · ');
 }
 
 /// Opens the system's print dialog for [items]' tube labels.
@@ -117,7 +126,7 @@ Future<Uint8List> labBenchSheetPdf(
           for (final i in items)
             pw.TableRow(children: [
               cell(i.request.accessionNumber ?? '-'),
-              cell([i.patientName, labPatientIdentifier(patients[i.request.patientId])]
+              cell([i.patientName, labPatientIdentifiers(patients[i.request.patientId])]
                   .where((s) => s.isNotEmpty)
                   .join('\n')),
               cell([if (i.priorityLabel != null) i.priorityLabel!, i.request.tests.join(', ')].join(' · ')),
