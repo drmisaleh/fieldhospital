@@ -2,14 +2,6 @@
 
 Things to change in the app later. Tick an item when it's done.
 
-## ER / triage
-
-- [ ] **Green triage goes to the Red ER area**: creating an ER visit triaged Green sends the patient to the Red triage area of the ER instead of Green.
-
-## Charts
-
-- [ ] **Empty chart hides the filter buttons**: switching to a chart that has no data hides the filter buttons, so you can't change the filter to get back to data.
-
 ## Clinical notes
 
 - [ ] **Interactive heading headers with section-level actions**: turn each heading into an interactive module bar inside the note, with its own controls:

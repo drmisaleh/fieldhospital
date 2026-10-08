@@ -104,11 +104,99 @@ class _AnthropometricTrendChartState extends State<AnthropometricTrendChart> {
       }
     }
 
+    // Built before the empty case, so a metric with no data still offers
+    // the way back to one that has it.
+    final metricSelector = LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth.isFinite
+            ? constraints.maxWidth < 600
+            : MediaQuery.of(context).size.width < 600;
+        final headerTitle = Row(
+          children: [
+            const Icon(LucideIcons.trendingUp, size: 16, color: Color(0xFF0D9488)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Physical Growth & Metric Trends',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white70 : Colors.grey[700],
+                ),
+              ),
+            ),
+          ],
+        );
+
+        final metricChips = Wrap(
+          alignment: isMobile ? WrapAlignment.start : WrapAlignment.end,
+          spacing: 6,
+          runSpacing: 6,
+          children: MetricType.values.map((metric) {
+            final isSelected = _selectedMetric == metric;
+            return InkWell(
+              onTap: () => setState(() => _selectedMetric = metric),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isSelected ? metric.color.withValues(alpha: 0.15) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isSelected ? metric.color : (isDark ? Colors.white24 : Colors.grey.shade300),
+                  ),
+                ),
+                child: Text(
+                  metric.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    color: isSelected ? metric.color : (isDark ? Colors.white70 : Colors.grey[600]),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+
+        if (isMobile) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              headerTitle,
+              const SizedBox(height: 8),
+              metricChips,
+            ],
+          );
+        }
+
+        // Both share the row and wrap, so a large text size squeezes them
+        // instead of running off the edge.
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: headerTitle),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Align(alignment: Alignment.centerRight, child: metricChips),
+            ),
+          ],
+        );
+      },
+    );
+
     if (dataPoints.isEmpty) {
-      return Container(
-        height: 180,
-        alignment: Alignment.center,
-        child: Text('No ${_selectedMetric.label} data logged yet.', style: const TextStyle(color: Colors.grey)),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          metricSelector,
+          const SizedBox(height: 16),
+          Container(
+            height: 180,
+            alignment: Alignment.center,
+            child: Text('No ${_selectedMetric.label} data logged yet.', style: const TextStyle(color: Colors.grey)),
+          ),
+        ],
       );
     }
 
@@ -124,77 +212,7 @@ class _AnthropometricTrendChartState extends State<AnthropometricTrendChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Metric Selector Buttons
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isMobile = constraints.maxWidth.isFinite
-                ? constraints.maxWidth < 600
-                : MediaQuery.of(context).size.width < 600;
-            final headerTitle = Row(
-              children: [
-                const Icon(LucideIcons.trendingUp, size: 16, color: Color(0xFF0D9488)),
-                const SizedBox(width: 6),
-                Text(
-                  'Physical Growth & Metric Trends',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white70 : Colors.grey[700],
-                  ),
-                ),
-              ],
-            );
-
-            final metricChips = Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: MetricType.values.map((metric) {
-                final isSelected = _selectedMetric == metric;
-                return InkWell(
-                  onTap: () => setState(() => _selectedMetric = metric),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isSelected ? metric.color.withValues(alpha: 0.15) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSelected ? metric.color : (isDark ? Colors.white24 : Colors.grey.shade300),
-                      ),
-                    ),
-                    child: Text(
-                      metric.label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? metric.color : (isDark ? Colors.white70 : Colors.grey[600]),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            );
-
-            if (isMobile) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  headerTitle,
-                  const SizedBox(height: 8),
-                  metricChips,
-                ],
-              );
-            }
-
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                headerTitle,
-                metricChips,
-              ],
-            );
-          },
-        ),
+metricSelector,
         const SizedBox(height: 16),
 
         // Custom Canvas Chart

@@ -149,8 +149,12 @@ class _VitalsTrendChartState extends State<VitalsTrendChart> {
         if (parts.length == 2) {
           final sys = double.tryParse(parts[0].trim());
           final dia = double.tryParse(parts[1].trim());
-          if (sys != null) bpSystolicPoints.add(_VitalPoint(index: i, timestamp: v.timestamp, value: sys));
-          if (dia != null) bpDiastolicPoints.add(_VitalPoint(index: i, timestamp: v.timestamp, value: dia));
+          // Both or neither: a reading of "120/" left the two lines out of
+          // step, and with no diastolic at all the scale threw.
+          if (sys != null && dia != null) {
+            bpSystolicPoints.add(_VitalPoint(index: i, timestamp: v.timestamp, value: sys));
+            bpDiastolicPoints.add(_VitalPoint(index: i, timestamp: v.timestamp, value: dia));
+          }
         }
       }
     }
@@ -158,11 +162,68 @@ class _VitalsTrendChartState extends State<VitalsTrendChart> {
     final isBp = _selectedMetric == VitalMetricType.bloodPressure;
     final activePoints = isBp ? bpSystolicPoints : dataPoints;
 
+    // Built before the empty case, so a metric with no data still offers
+    // the way back to one that has it.
+    final metricChips = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: VitalMetricType.values.map((metric) {
+          final isSelected = _selectedMetric == metric;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              onTap: () => setState(() => _selectedMetric = metric),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: isSelected ? metric.color.withValues(alpha: 0.15) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isSelected ? metric.color : (isDark ? Colors.white24 : Colors.grey.shade300),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: metric.color,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      metric.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        color: isSelected ? metric.color : (isDark ? Colors.white70 : Colors.grey[700]),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+
     if (activePoints.isEmpty) {
-      return Container(
-        height: 180,
-        alignment: Alignment.center,
-        child: Text('No ${_selectedMetric.label} data logged yet.', style: const TextStyle(color: Colors.grey)),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          metricChips,
+          const SizedBox(height: 12),
+          Container(
+            height: 180,
+            alignment: Alignment.center,
+            child: Text('No ${_selectedMetric.label} data logged yet.', style: const TextStyle(color: Colors.grey)),
+          ),
+        ],
       );
     }
 
@@ -186,54 +247,7 @@ class _VitalsTrendChartState extends State<VitalsTrendChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Metric Selector Chips
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: VitalMetricType.values.map((metric) {
-              final isSelected = _selectedMetric == metric;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: InkWell(
-                  onTap: () => setState(() => _selectedMetric = metric),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: isSelected ? metric.color.withValues(alpha: 0.15) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSelected ? metric.color : (isDark ? Colors.white24 : Colors.grey.shade300),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: metric.color,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          metric.label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                            color: isSelected ? metric.color : (isDark ? Colors.white70 : Colors.grey[700]),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
+metricChips,
         const SizedBox(height: 12),
 
         // Custom Canvas Chart
