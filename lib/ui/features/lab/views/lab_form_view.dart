@@ -217,8 +217,33 @@ class _LabFormViewState extends State<LabFormView> {
   /// thirds of the panel never entered.
   bool _isResulted(String test) => _hasValue(test) && _missingFor(test).isEmpty;
 
-  /// A refused specimen has nothing to result until it is drawn again.
-  bool get _isRejectedRequest => !isRequestingMode && (existingRequest?.isRejected ?? false);
+  /// A refused specimen has nothing to result until it is drawn again, and a
+  /// cancelled or stopped request has nothing to result at all: the form
+  /// opened from a link onto one used to file values the server then
+  /// refused half-way.
+  bool get _isRejectedRequest =>
+      !isRequestingMode &&
+      ((existingRequest?.isRejected ?? false) || (existingRequest?.isWithdrawn ?? false));
+
+  /// Marks [tests] not run, once the bench has said why; the reason goes in
+  /// the laboratory's note. One tap used to set every empty test to N/A,
+  /// which counts as a result, and so closed the order with nothing in it.
+  Future<void> _markNotRun(List<String> tests) async {
+    if (tests.isEmpty) return;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => OrderReasonDialog.notRun(tests: tests),
+    );
+    if (reason == null || !mounted) return;
+    setState(() {
+      for (final test in tests) {
+        _testCtrl(test).text = 'N/A';
+      }
+      final note = 'Not run: ${tests.join(', ')} - $reason.';
+      final notes = techNotesCtrl.text.trim();
+      techNotesCtrl.text = notes.isEmpty ? note : '$notes\n$note';
+    });
+  }
 
   /// The field for [componentCode] of [orderedTest], as [labComponentValue]
   /// reads it back.
@@ -759,6 +784,18 @@ class _LabFormViewState extends State<LabFormView> {
 
       if (generalResults.isEmpty && resultsMap.isEmpty && attachments.isEmpty) {
         AppToast.snackbar('Input Required', 'Please enter at least one test result value, general findings, or attach a file.');
+        return;
+      }
+
+      // Every test N/A is nothing run: a request to cancel, with its reason,
+      // not a result (record_lab_results refuses it, 20261221200009).
+      if (existingRequest!.tests.isNotEmpty &&
+          existingRequest!.tests.every((t) => LabNumber.isNotRun(resultsMap[t] ?? ''))) {
+        AppToast.error(
+          'Nothing was run',
+          'Every test is marked N/A. Cancel the request instead, with the reason, '
+              'from the patient\'s orders.',
+        );
         return;
       }
 
@@ -1638,16 +1675,11 @@ class _LabFormViewState extends State<LabFormView> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _accent),
                 ),
                 TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      for (final test in request.tests) {
-                        final ctrl = testValueCtrls[test];
-                        if (ctrl != null && ctrl.text.trim().isEmpty) {
-                          ctrl.text = 'N/A';
-                        }
-                      }
-                    });
-                  },
+                  key: const Key('lab-mark-not-run'),
+                  onPressed: () => _markNotRun([
+                    for (final test in request.tests)
+                      if ((testValueCtrls[test]?.text.trim() ?? '').isEmpty) test,
+                  ]),
                   icon: const Icon(LucideIcons.ban, size: 14),
                   label: const Text('Mark Unset as N/A', style: TextStyle(fontSize: 12)),
                 ),
@@ -1901,7 +1933,7 @@ class _LabFormViewState extends State<LabFormView> {
                 const SizedBox(width: 6),
               ],
               OutlinedButton.icon(
-                onPressed: () => setState(() => ctrl.text = isNa ? '' : 'N/A'),
+                onPressed: () => isNa ? setState(() => ctrl.text = '') : _markNotRun([test]),
                 icon: const Icon(LucideIcons.ban, size: 13),
                 label: Text(isNa ? 'Remove N/A' : 'Tag N/A', style: const TextStyle(fontSize: 12)),
                 style: OutlinedButton.styleFrom(

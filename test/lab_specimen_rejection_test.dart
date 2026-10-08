@@ -186,6 +186,25 @@ void main() {
       expect(saved.rejectionReason, 'qns');
     });
 
+    testWidgets('no reason is chosen for whoever rejects it', (tester) async {
+      await seed(tester);
+      final items = LabWorklist.build(
+        requests: (await db.getAllLabRequestsStream().first).where((r) => r.id == openId).toList(),
+        patientNames: {patient.id: patient.name},
+        encounters: [encounter],
+      );
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: LabRejectSpecimenDialog(order: items.single))));
+      await tester.pumpAndSettle();
+      // It used to start at "hemolyzed", whatever the fault was.
+      final submit = find.byKey(const Key('lab-reject-submit'));
+      expect(tester.widget<ButtonStyleButton>(submit).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('lab-reject-reason')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quantity not sufficient (QNS)').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(submit).onPressed, isNotNull);
+    });
+
     testWidgets('the portal offers the redraw and nothing else for a refused specimen', (tester) async {
       await seed(tester);
       final router = GoRouter(initialLocation: Routes.LAB_PORTAL, routes: [

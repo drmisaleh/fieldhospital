@@ -16,7 +16,10 @@ class LabRejectSpecimenDialog extends StatefulWidget {
 }
 
 class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
-  LabRejectionReason _selectedReason = LabRejectionReason.hemolyzed;
+  /// Chosen by whoever rejects it; never chosen for them. It used to start
+  /// at "hemolyzed", so a rejection saved in a hurry said so whatever the
+  /// fault was.
+  LabRejectionReason? _selectedReason;
   final TextEditingController _notesCtrl = TextEditingController();
   bool _submitting = false;
 
@@ -31,7 +34,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
     try {
       await Get.find<DatabaseService>().rejectLabSpecimen(
         labRequestId: widget.order.request.id,
-        reason: _selectedReason.code,
+        reason: _selectedReason!.code,
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
       );
       if (!mounted) return;
@@ -117,6 +120,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
               DropdownButtonFormField<LabRejectionReason>(
                 key: const Key('lab-reject-reason'),
                 initialValue: _selectedReason,
+                hint: const Text('Choose the reason'),
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -160,7 +164,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
         ),
         ElevatedButton.icon(
           key: const Key('lab-reject-submit'),
-          onPressed: _submitting ? null : _submit,
+          onPressed: _submitting || _selectedReason == null ? null : _submit,
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFFDC2626),
             foregroundColor: Colors.white,

@@ -7179,6 +7179,11 @@ class MockDatabaseService implements DatabaseService {
       case 'requested':
         throw StateError('This specimen has not been recorded as drawn or received. Mark it received first.');
     }
+    if (current.tests.isNotEmpty &&
+        current.tests.every((t) => LabNumber.isNotRun(order.testResults[t] ?? '')) &&
+        current.tests.every((t) => (order.testResults[t] ?? '').trim().isNotEmpty)) {
+      throw StateError('Nothing on this request was run. Cancel it instead, with the reason.');
+    }
     if (basedOn != null &&
         (basedOn.length != current.testResults.length ||
             basedOn.entries.any((e) => current.testResults[e.key] != e.value))) {

@@ -389,6 +389,34 @@ void main() {
       expect(saved.flag, LabResultFlag.high);
     });
 
+    testWidgets('a test marked not run says why, and nothing run at all is not a result', (tester) async {
+      AppToast.clearAll();
+      addTearDown(AppToast.clearAll);
+      final id = await seed(tester, ['LFT', 'Ferritin']);
+      await openForm(tester, id);
+      await tester.tap(find.byKey(const Key('lab-mark-not-run')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('not-run-reason')), findsOneWidget,
+          reason: 'one tap used to close the order with nothing in it');
+      await tester.enterText(find.byKey(const Key('not-run-reason')), 'No reagent');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-not-run')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Not run: LFT, Ferritin - No reagent.'), findsWidgets);
+
+      await save(tester);
+      expect(AppToast.toasts.map((t) => t.title), contains('Nothing was run'));
+      expect((await current(id)).isCompleted, isFalse);
+      expect(await db.getLabResultsForActionStream(id).first, isEmpty);
+    });
+
+    testWidgets('a cancelled request takes no results', (tester) async {
+      final id = await seed(tester, ['LFT'], status: 'cancelled');
+      await openForm(tester, id);
+      final submit = tester.widget<ButtonStyleButton>(find.byKey(const Key('lab-form-submit')));
+      expect(submit.onPressed, isNull);
+    });
+
     testWidgets('a draft publishes nothing, and keeps the form open', (tester) async {
       AppToast.clearAll();
       addTearDown(AppToast.clearAll);

@@ -130,6 +130,20 @@ class OrderReasonDialog extends StatefulWidget {
         fieldKey = const Key('correct-result-reason'),
         confirmKey = const Key('confirm-correct-result');
 
+  /// Marking a laboratory test not run ("N/A"): the reason goes in the
+  /// laboratory's note, beside the results.
+  OrderReasonDialog.notRun({super.key, required List<String> tests})
+      : title = 'Not run?',
+        message = '${tests.join(', ')} will be marked N/A - not run. Say why: it is kept in the '
+            'laboratory\'s note with the results.',
+        label = 'Reason',
+        hint = 'e.g. No reagent; sample insufficient for this test',
+        confirmLabel = 'Mark not run',
+        keepLabel = 'Back',
+        required = true,
+        fieldKey = const Key('not-run-reason'),
+        confirmKey = const Key('confirm-not-run');
+
   @override
   State<OrderReasonDialog> createState() => _OrderReasonDialogState();
 }
