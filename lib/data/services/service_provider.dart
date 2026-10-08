@@ -1354,7 +1354,6 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> setReorderLevel(String drugProductId, double? level) =>
       _sp.db.setReorderLevel(drugProductId, level);
 
-
   @override
   Stream<List<StockLocation>> getStockLocationsStream() => _sp.db.getStockLocationsStream();
 
@@ -1385,22 +1384,6 @@ class DelegatingDatabaseService implements DatabaseService {
     String? witnessAttestationId,
   }) =>
       _sp.db.deliverStockRequisition(id: id, deliveries: deliveries, witnessAttestationId: witnessAttestationId);
-
-  @override
-  Future<void> administerMedicationStock({
-    required String encounterId,
-    required String drugProductId,
-    required double units,
-    String? referenceId,
-    String? witnessId,
-  }) =>
-      _sp.db.administerMedicationStock(
-        encounterId: encounterId,
-        drugProductId: drugProductId,
-        units: units,
-        referenceId: referenceId,
-        witnessId: witnessId,
-      );
 
   @override
   Stream<List<DispositionActionOrder>> getDispositionOrdersStream() => _sp.db.getDispositionOrdersStream();
@@ -1935,7 +1918,6 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId) =>
       _sp.db.getMedicationOrdersForEncounterOnce(encounterId);
 
-
   @override
   Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId) =>
       _sp.db.getMedicationOrdersForPatientStream(patientId);
@@ -2114,7 +2096,6 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForPlanStream(String planId) =>
       _sp.db.getMedicationOrderActionsForPlanStream(planId);
-
 
   // Fluid Balance Records
   @override

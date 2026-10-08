@@ -21,8 +21,6 @@ import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../../../data/models/vital_entry.dart';
-import '../../../../data/models/drug_product.dart';
-import '../../../../data/models/prescription.dart';
 import '../../../../app/theme/app_theme.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
@@ -922,81 +920,11 @@ class MedicationController extends GetxController {
       rethrow;
     }
 
-    // A dose given on the ward comes off the ward's own shelf
-    // (20260915100000). It warns on a shortfall but never blocks the dose:
-    // the administration above already stands, and an inventory number is
-    // not a reason to undo a clinically needed dose.
-    if (status.countsAsAdministered && targetOrder != null) {
-      await _takeDoseOffWardStock(
-        order: targetOrder,
-        adminId: adminId,
-        doseGiven: doseGiven,
-        encounterId: encounterId,
-        witnessId: witnessId,
-      );
-    }
-
+    // A dose given comes off the patient's supply or the ward's shelf as it
+    // is charted, in the database (medication_administration_stock,
+    // 20261220200002): nothing here takes it off a second time.
     _scheduleProjectionUpdate();
     return adminId;
-  }
-
-  /// Takes one administered dose off the ward's stock: the encounter's
-  /// ward, whole dispensing units (rounded up), first to expire first.
-  /// Skipped quietly when the dose can't be counted in dispensing units
-  /// (no formulary product, or a strength that doesn't convert) or the
-  /// patient is not on a ward — OPD and ER doses have no ward shelf. A
-  /// shortfall warns the nurse, who can still chart the dose and raise a
-  /// requisition; the ledger is never allowed to go negative.
-  Future<void> _takeDoseOffWardStock({
-    required MedicationOrder order,
-    required String adminId,
-    required String doseGiven,
-    required String encounterId,
-    String? witnessId,
-  }) async {
-    final productId = order.drugProductId;
-    if (productId == null || productId.isEmpty) return;
-    final dose = double.tryParse(doseGiven.trim());
-    if (dose == null || dose <= 0) return;
-
-    // The formulary the app already holds; fetched only when it holds none.
-    // Each dose used to download the whole formulary to find one product.
-    List<DrugProduct> products = Get.isRegistered<PatientController>()
-        ? Get.find<PatientController>().drugProducts.toList()
-        : const [];
-    if (!products.any((p) => p.id == productId)) {
-      try {
-        products = await _db.getDrugProductsStream().first;
-      } catch (_) {
-        return; // No formulary to count the dose in; nothing to take off.
-      }
-    }
-    DrugProduct? product;
-    for (final p in products) {
-      if (p.id == productId) product = p;
-    }
-    if (product == null) return;
-    final units = PrescriptionQuantity.unitsPerDose(dose, order.unit, product);
-    if (units == null || units <= 0) return;
-
-    try {
-      await _db.administerMedicationStock(
-        encounterId: encounterId,
-        drugProductId: productId,
-        units: (units - 1e-9).ceilToDouble(),
-        referenceId: adminId,
-        witnessId: witnessId,
-      );
-    } on StateError catch (e) {
-      // Not being on a ward is the normal case off the inpatient side.
-      if (e.message.contains('not on a ward')) return;
-      _showSnackbar(
-        'Ward Stock Not Updated',
-        '${order.medicationName}: ${e.message}',
-        backgroundColor: AppPalette.amber600,
-        duration: const Duration(seconds: 6),
-      );
-    }
   }
 
   /// Nursing Action: Amend finalized administration record with audited trail.

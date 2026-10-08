@@ -3262,23 +3262,6 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> administerMedicationStock({
-    required String encounterId,
-    required String drugProductId,
-    required double units,
-    String? referenceId,
-    String? witnessId,
-  }) async {
-    await _pharmacyRpc('administer_medication_stock', {
-      'p_encounter_id': encounterId,
-      'p_drug_product_id': drugProductId,
-      'p_units': units,
-      'p_reference_id': referenceId,
-      'p_witness_id': witnessId,
-    });
-  }
-
-  @override
   Stream<List<DispositionActionOrder>> getDispositionOrdersStream() {
     // An action's category never changes, so filtering on it cannot go stale.
     return _db

@@ -313,6 +313,8 @@ class _NotificationTile extends StatelessWidget {
       case 'pharmacy_resupply':
       case 'pharmacy_return':
       case 'pharmacy_low_stock':
+      // A dose charted on a ward whose shelf held too little (20261220200002).
+      case 'pharmacy_ward_shortfall':
       case 'pharmacy_expiry':
       case 'pharmacy_discharge':
         return LucideIcons.package;

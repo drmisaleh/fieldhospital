@@ -53,6 +53,7 @@ import '../models/patient_allergy.dart';
 import 'legacy_allergy_parser.dart';
 import 'allergy_conflict_engine.dart';
 import '../models/pharmacy_stock.dart';
+import '../models/prescription.dart';
 import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
@@ -410,7 +411,6 @@ abstract class DatabaseService {
   Stream<List<Pregnancy>> getCurrentPregnanciesStream();
   Future<String> addPregnancy(Pregnancy pregnancy);
   Future<void> updatePregnancy(Pregnancy pregnancy);
-
 
   // --- Longitudinal pathways -------------------------------------------
   //
@@ -925,7 +925,6 @@ abstract class DatabaseService {
   /// Sets or clears a product's reorder level.
   Future<void> setReorderLevel(String drugProductId, double? level);
 
-
   // --- Ward stock and requisitions (20260915100000) -----------------------
   //
   // A ward holds its own stock; doses given on it come off that shelf, and
@@ -958,17 +957,6 @@ abstract class DatabaseService {
     required String id,
     required List<StockRequisitionDelivery> deliveries,
     String? witnessAttestationId,
-  });
-
-  /// Takes [units] dispensing units of the product off the ward the
-  /// encounter is on, first to expire first. Throws [StateError] when the
-  /// ward holds less than that, or the patient is not on a ward.
-  Future<void> administerMedicationStock({
-    required String encounterId,
-    required String drugProductId,
-    required double units,
-    String? referenceId,
-    String? witnessId,
   });
 
   // --- Discharges and reports (docs/pharmacy-portal-design.md §5, phase 5)
@@ -5980,51 +5968,6 @@ class MockDatabaseService implements DatabaseService {
         lines: updated.lines,
       );
       _stockRequisitions.assignAll(updatedReqs);
-    }
-  }
-
-  @override
-  Future<void> administerMedicationStock({
-    required String encounterId,
-    required String drugProductId,
-    required double units,
-    String? referenceId,
-    String? witnessId,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 50));
-    if (units <= 0) throw StateError('Nothing to take off the ward\'s stock.');
-    ClinicalService? enc;
-    for (final e in _encounters) {
-      if (e.id == encounterId) enc = e;
-    }
-    if (enc == null) throw StateError('Encounter $encounterId was not found.');
-    final ward = enc.wardId ?? enc.wardNumber;
-    if (ward == null || ward.trim().isEmpty) {
-      throw StateError('This patient is not on a ward, so ward stock was not changed.');
-    }
-    final loc = wardLocation(ward);
-    final now = DateTime.now();
-    final witnessName = _checkWitness(drugProductId, witnessId, null);
-    var left = units;
-    while (left > 0) {
-      final candidates = _stockItems
-          .where((i) =>
-              i.drugProductId == drugProductId &&
-              i.location.trim().toLowerCase() == loc.toLowerCase() &&
-              i.quantityOnHand > 0 &&
-              !i.isExpiredOn(now))
-          .toList()
-        ..sort(StockItem.compare);
-      if (candidates.isEmpty) {
-        throw StateError('The ward holds less than that product in date.');
-      }
-      final take = left < candidates.first.quantityOnHand ? left : candidates.first.quantityOnHand;
-      _moveStock(candidates.first.id, StockMovementKind.administer, -take,
-          referenceId: referenceId,
-          reason: 'Given to a patient',
-          witnessId: witnessName == null ? null : witnessId,
-          witnessName: witnessName);
-      left -= take;
     }
   }
 
@@ -11148,7 +11091,107 @@ class MockDatabaseService implements DatabaseService {
     }
     _medicationAdministrations.add(created);
     if (order != null) _postDiscreteAdministration(order, created);
+    _takeDoseStock(created);
     return id;
+  }
+
+  /// What each counted dose took off the shelf, and from where, to put back
+  /// when it is corrected (medication_administration.stock_source/units).
+  final Map<String, ({String source, double units})> _doseStock = {};
+
+  /// medication_administration_stock (20261220200002): a dose given comes
+  /// off the patient's own supply when it holds enough, else off the ward's
+  /// shelf, first to expire first; a ward short of it takes nothing.
+  void _takeDoseStock(MedicationAdministrationRecord dose) {
+    if (!dose.status.countsAsAdministered || dose.eventType != null) return;
+    final oIdx = _medicationOrders.indexWhere((o) => o.id == dose.medicationOrderId);
+    if (oIdx == -1) return;
+    final order = _medicationOrders[oIdx];
+    final product = _drugProducts.firstWhereOrNull((p) => p.id == order.drugProductId);
+    if (product == null) return;
+    final amount = double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(dose.doseGiven ?? '')?.group(0) ?? '');
+    if (amount == null) return;
+    final unit = (dose.administeredDoseUnit ?? '').trim().isEmpty ? order.unit : dose.administeredDoseUnit!.trim();
+    final per = PrescriptionQuantity.unitsPerDose(amount, unit, product);
+    if (per == null || per <= 0) return;
+    final units = (per - 1e-9).ceilToDouble();
+
+    final supply = order.supply;
+    if (supply != null &&
+        supply.quantityOnWard >= units &&
+        supply.unit.trim().toLowerCase() == product.dispensingUnit.trim().toLowerCase()) {
+      _medicationOrders[oIdx] = order.copyWith(
+        supply: MedicationSupply(
+          quantityOnWard: supply.quantityOnWard - units,
+          unit: supply.unit,
+          lastDispensedAt: supply.lastDispensedAt,
+          suppliedUntil: supply.suppliedUntil,
+        ),
+      );
+      _doseStock[dose.id] = (source: 'supply', units: units);
+      return;
+    }
+
+    final enc = _encounters.firstWhereOrNull((e) => e.id == dose.encounterId);
+    final ward = enc?.wardId ?? enc?.wardNumber;
+    if (ward == null || ward.trim().isEmpty) return;
+    final loc = wardLocation(ward).toLowerCase();
+    final now = DateTime.now();
+    List<StockItem> onShelf() => _stockItems
+        .where((i) =>
+            i.drugProductId == product.id &&
+            i.location.trim().toLowerCase() == loc &&
+            i.quantityOnHand > 0 &&
+            !i.isExpiredOn(now))
+        .toList()
+      ..sort(StockItem.compare);
+    if (onShelf().fold(0.0, (sum, i) => sum + i.quantityOnHand) < units) return;
+    final witnessName = dose.witnessId == null ? null : _staffName(dose.witnessId!);
+    var left = units;
+    while (left > 0) {
+      final item = onShelf().first;
+      final take = left < item.quantityOnHand ? left : item.quantityOnHand;
+      _moveStock(item.id, StockMovementKind.administer, -take,
+          referenceId: dose.id,
+          reason: 'Given to a patient',
+          performedById: dose.administeredById,
+          witnessId: witnessName == null ? null : dose.witnessId,
+          witnessName: witnessName);
+      left -= take;
+    }
+    _doseStock[dose.id] = (source: 'ward', units: units);
+  }
+
+  /// _put_dose_back: what [dose] took goes back where it came from.
+  void _putDoseStockBack(MedicationAdministrationRecord dose) {
+    final taken = _doseStock.remove(dose.id);
+    if (taken == null) return;
+    if (taken.source == 'supply') {
+      final oIdx = _medicationOrders.indexWhere((o) => o.id == dose.medicationOrderId);
+      final supply = oIdx == -1 ? null : _medicationOrders[oIdx].supply;
+      if (supply == null) return;
+      _medicationOrders[oIdx] = _medicationOrders[oIdx].copyWith(
+        supply: MedicationSupply(
+          quantityOnWard: supply.quantityOnWard + taken.units,
+          unit: supply.unit,
+          lastDispensedAt: supply.lastDispensedAt,
+          suppliedUntil: supply.suppliedUntil,
+        ),
+      );
+      return;
+    }
+    final net = <String, double>{};
+    for (final m in _stockMovements) {
+      if (m.referenceId == dose.id && m.kind == StockMovementKind.administer) {
+        net[m.stockItemId] = (net[m.stockItemId] ?? 0) + m.quantity;
+      }
+    }
+    for (final e in net.entries) {
+      if (e.value < 0) {
+        _moveStock(e.key, StockMovementKind.administer, -e.value,
+            referenceId: dose.id, reason: 'Dose corrected: back on the shelf');
+      }
+    }
   }
 
   /// A given one-off or scheduled dose's volume, to the fluid balance, once.
@@ -11294,6 +11337,15 @@ class MockDatabaseService implements DatabaseService {
     }, docId: old.id);
     _medicationAdministrations[idx] = amended;
     _syncFluidPosting(amended);
+    // As medication_administration_stock: what the dose took goes back, and
+    // the corrected dose takes its own. A dose charted before doses took
+    // their own stock is left as it is.
+    if (_doseStock.containsKey(old.id)) {
+      _putDoseStockBack(old);
+      _takeDoseStock(amended);
+    } else if (!old.status.countsAsAdministered) {
+      _takeDoseStock(amended);
+    }
     final occIdx = old.doseOccurrenceId == null
         ? -1
         : _doseOccurrences.indexWhere((o) => o.id == old.doseOccurrenceId);
