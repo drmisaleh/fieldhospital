@@ -170,8 +170,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             selectedReferralSource = ref;
           }
         }
-        if (existingEncounter!.referredHospitalName != null && existingEncounter!.referredHospitalName!.isNotEmpty) {
-          referralDetailsCtrl.text = existingEncounter!.referredHospitalName!;
+        final referring = existingEncounter!.referringFacility;
+        if (referring != null && referring.isNotEmpty) {
+          referralDetailsCtrl.text = referring;
         }
 
         if (existingEncounter!.arrivalMode != null) {
@@ -441,11 +442,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         (activeType == ServiceType.er && canTriage) ? selectedTriageLevel : null;
     
     String? referralSourceVal = activeType == ServiceType.er ? selectedReferralSource : null;
-    String? referredHospitalVal;
+    String? referringFacilityVal;
     if (activeType == ServiceType.er) {
       if (selectedReferralSource == 'Other Hospital') {
         final spec = referralDetailsCtrl.text.trim();
-        referredHospitalVal = spec.isNotEmpty ? spec : null;
+        referringFacilityVal = spec.isNotEmpty ? spec : null;
         referralSourceVal = spec.isNotEmpty ? 'Other Hospital: $spec' : 'Other Hospital';
       } else if (selectedReferralSource == 'Other') {
         final spec = referralDetailsCtrl.text.trim();
@@ -486,7 +487,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
-            referredHospitalName: referredHospitalVal,
+            referringFacility: referringFacilityVal,
             arrivalMode: arrivalModeVal,
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,
@@ -507,7 +508,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
-            referredHospitalName: referredHospitalVal,
+            referringFacility: referringFacilityVal,
             arrivalMode: arrivalModeVal,
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,
@@ -555,7 +556,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             icrcId: icrcId,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
-            referredHospitalName: referredHospitalVal,
+            referringFacility: referringFacilityVal,
             arrivalMode: arrivalModeVal,
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,
@@ -587,7 +588,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             icrcId: icrcId,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
-            referredHospitalName: referredHospitalVal,
+            referringFacility: referringFacilityVal,
             arrivalMode: arrivalModeVal,
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,

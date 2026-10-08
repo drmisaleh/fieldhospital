@@ -599,7 +599,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             ? (_casualtyTag ?? _selectedPatient!.nationalId)
             : null,
         referralSource: referralVal,
-        referredHospitalName: referredHospital,
+        referringFacility: referredHospital,
         arrivalMode: modeVal,
         arrivalMobility: mobilityVal,
         accompaniedBy: accompaniedVal,

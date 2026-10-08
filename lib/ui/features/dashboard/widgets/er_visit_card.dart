@@ -19,6 +19,7 @@ import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -60,7 +61,13 @@ class ErVisitCard extends StatelessWidget {
     Color dispColor = const Color(0xFF10B981);
     IconData dispIcon = LucideIcons.home;
 
-    if (!isVisitActive) {
+    if (visit.cancelledAt != null) {
+      // Closed as opened in error: the patient did not leave by any of the
+      // ways below, and was not discharged home.
+      disposition = 'Opened in error';
+      dispColor = context.colors.textMuted;
+      dispIcon = LucideIcons.fileX;
+    } else if (!isVisitActive) {
       final followUp = dashCtrl.allEncounters.firstWhereOrNull(
         (e) => e.parentEncounterId == visit.id,
       );

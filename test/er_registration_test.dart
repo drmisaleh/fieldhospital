@@ -78,4 +78,14 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('the hospital that sent the patient is kept apart from where they went', () async {
+    final id = await db.startErVisit(
+      visit: _visit('p1').copyWith(referralSource: 'Other Hospital: Al Noor', referringFacility: 'Al Noor'),
+    );
+    final visit = await stored('p1', id);
+    expect(visit.referringFacility, 'Al Noor');
+    expect(visit.referredHospitalName, isNull);
+    expect(ClinicalService.fromMap(visit.toMap(), docId: id).referringFacility, 'Al Noor');
+  });
 }

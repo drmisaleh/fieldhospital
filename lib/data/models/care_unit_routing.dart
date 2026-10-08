@@ -207,7 +207,9 @@ class CareUnitRouter {
     final counts = <String, int>{};
     for (final e in encounters) {
       final room = e.erRoomId;
-      if (e.type != ServiceType.er || e.dischargeDateTime != null || room == null) continue;
+      // Open visits only: one closed as opened in error has no discharge
+      // but has left the room.
+      if (e.type != ServiceType.er || !e.isOpen || room == null) continue;
       counts.update(room, (n) => n + 1, ifAbsent: () => 1);
     }
     return counts;

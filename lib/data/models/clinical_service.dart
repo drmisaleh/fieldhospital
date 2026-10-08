@@ -259,6 +259,11 @@ class ClinicalService {
   final bool? isAdmissionScheduled;
   final String? icrcId;
   final String? referredHospitalName;
+
+  /// The hospital that sent the patient here (referring_facility,
+  /// 20261222200003). Apart from [referredHospitalName], which is only where
+  /// the patient was sent on to at discharge.
+  final String? referringFacility;
   final EncounterDisposition? disposition;
   final String? dischargedById;
   final String? followUpEncounterId;
@@ -361,6 +366,7 @@ class ClinicalService {
     this.isAdmissionScheduled = false,
     this.icrcId,
     this.referredHospitalName,
+    this.referringFacility,
     this.disposition,
     this.dischargedById,
     this.followUpEncounterId,
@@ -460,6 +466,7 @@ class ClinicalService {
     bool? isAdmissionScheduled,
     String? icrcId,
     String? referredHospitalName,
+    String? referringFacility,
     EncounterDisposition? disposition,
     String? dischargedById,
     String? followUpEncounterId,
@@ -521,6 +528,7 @@ class ClinicalService {
       referredHospitalName: (clearDisposition || clearReferredHospitalName)
           ? null
           : (referredHospitalName ?? this.referredHospitalName),
+      referringFacility: referringFacility ?? this.referringFacility,
       disposition: clearDisposition
           ? null
           : (disposition ?? this.disposition),
@@ -577,6 +585,7 @@ class ClinicalService {
       'isAdmissionScheduled': isAdmissionScheduled,
       'icrcId': icrcId,
       'referredHospitalName': referredHospitalName,
+      'referringFacility': referringFacility,
       'disposition': disposition?.name,
       'dischargedById': dischargedById,
       'followUpEncounterId': followUpEncounterId,
@@ -659,6 +668,7 @@ class ClinicalService {
       isAdmissionScheduled: map['isAdmissionScheduled'] ?? false,
       icrcId: map['icrcId'],
       referredHospitalName: map['referredHospitalName'],
+      referringFacility: map['referringFacility'],
       disposition: EncounterDisposition.fromString(
         map['disposition'] ?? map['dischargeType'],
       ),

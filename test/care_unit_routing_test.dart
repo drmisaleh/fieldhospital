@@ -212,6 +212,8 @@ void main() {
         _enc(ServiceType.er, erRoomId: 'red'),
         _enc(ServiceType.er, erRoomId: 'red'),
         _enc(ServiceType.er, erRoomId: 'red', discharged: true),
+        // Closed as opened in error: no discharge, but not in the room.
+        _enc(ServiceType.er, erRoomId: 'red').copyWith(cancelledAt: DateTime(2026, 9, 15)),
         _enc(ServiceType.er),
         _enc(ServiceType.opd, erRoomId: 'yellow'),
       ]);

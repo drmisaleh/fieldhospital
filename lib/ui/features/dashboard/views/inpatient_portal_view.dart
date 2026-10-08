@@ -1436,9 +1436,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
       diagnosis = surgery?.preOpDiagnosis ?? surgery?.operationName;
     }
     if (diagnosis == null || diagnosis.isEmpty) {
-      diagnosis = admission.referredHospitalName;
-    }
-    if (diagnosis == null || diagnosis.isEmpty) {
       diagnosis = admission.clinicName;
     }
     final displayDiagnosis =
@@ -2316,9 +2313,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
             final vital = latestVital.firstOrNull;
 
             // Nursing plan handover note
-            final handoverNote = (adm.referredHospitalName != null &&
-                    adm.referredHospitalName!.isNotEmpty)
-                ? 'Admitted from: ${adm.referredHospitalName}. Monitoring plan active.'
+            final handoverNote = (adm.referringFacility ?? '').isNotEmpty
+                ? 'Admitted from: ${adm.referringFacility}. Monitoring plan active.'
                 : 'Routine nursing care and vital signs monitoring.';
 
             // Primary diagnosis
@@ -2328,9 +2324,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                   .surgeries
                   .firstWhereOrNull((sx) => sx.encounterId == adm.id);
               dx = s?.preOpDiagnosis ?? s?.operationName;
-            }
-            if (dx == null || dx.isEmpty) {
-              dx = adm.referredHospitalName;
             }
             if (dx == null || dx.isEmpty) {
               dx = adm.clinicName;
