@@ -1042,14 +1042,20 @@ abstract class DatabaseService {
   /// Every structured result on [encounterId]'s lab orders, for the chart to
   /// show beside the orders they answer, flags and all.
   Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId);
-  /// Saves one entry's structured results for [actionId]'s request, as new
-  /// rows beside any earlier entry's. The request itself - its values, status
-  /// and completion - is its caller's to save: batch entry fills one test of
-  /// a request at a time, and completing the request here closed it with
-  /// tests still outstanding.
-  Future<void> saveLabResults({
-    required String actionId,
+  /// Files [results] - each value on its own, flagged - and [order]'s record
+  /// of them together, or neither (record_lab_results, 20261221200000). Only
+  /// the order's result keys are taken from [order]: its values, summary,
+  /// notes, attachments, and which tests are preliminary or unfinished; its
+  /// specimen, call-back and review stamps stay as the database has them.
+  /// The order closes once every ordered test has a final value, as the
+  /// server works it out. Refuses a rejected, cancelled, withdrawn or held
+  /// order and, given [basedOn] - the values as the screen loaded them - an
+  /// order whose values somebody else has changed since. Returns whether the
+  /// order is complete.
+  Future<bool> recordLabResults({
+    required LabActionOrder order,
     required List<LabResult> results,
+    Map<String, String>? basedOn,
   });
 
   /// Records an outside laboratory's results: one completed, external lab
@@ -7097,14 +7103,60 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> saveLabResults({
-    required String actionId,
+  Future<bool> recordLabResults({
+    required LabActionOrder order,
     required List<LabResult> results,
+    Map<String, String>? basedOn,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    // Beside the earlier entries, as lab_results keeps them.
-    _labResults.addAll(results);
+    // As record_lab_results refuses.
+    _requireCan('enter_lab_results', 'enter laboratory results');
+    final idx = _labRequests.indexWhere((r) => r.id == order.id);
+    if (idx == -1) throw StateError('That request no longer exists.');
+    final current = _labRequests[idx];
+    switch (current.status.toLowerCase()) {
+      case 'rejected':
+        throw StateError('The specimen was rejected; it must be redrawn before results are entered.');
+      case 'cancelled':
+        throw StateError('This request was cancelled, so it takes no results.');
+      case 'discontinued' when current.completedAt == null:
+        throw StateError('This request was stopped, so it takes no results.');
+      case 'held':
+        throw StateError('This request is on hold; it takes results once it is released.');
+    }
+    if (basedOn != null &&
+        (basedOn.length != current.testResults.length ||
+            basedOn.entries.any((e) => current.testResults[e.key] != e.value))) {
+      throw StateError('Somebody else has entered results on this request since you opened it. '
+          'Open it again to see theirs.');
+    }
+    final now = DateTime.now();
+    final entered = LabActionOrder.fromMap({
+      ...current.toMap(),
+      'testResults': order.testResults,
+      'result': order.result,
+      'technicianNotes': order.technicianNotes,
+      'attachments': order.attachments,
+      'preliminaryTests': order.preliminaryTests,
+      'incompleteTests': order.incompleteTests,
+      'resultDraft': null,
+      'updatedAt': now.toUtc().toIso8601String(),
+    });
+    final ready = entered.readyToComplete;
+    _labRequests[idx] = ready ? entered.copyWith(status: 'completed', completedAt: now) : entered;
+    // Beside the earlier entries, as lab_results keeps them, on the order's
+    // patient and at the server's time.
+    _labResults.addAll([
+      for (final r in results)
+        r.copyWith(
+          actionId: current.id,
+          patientId: current.patientId,
+          encounterId: current.encounterId,
+          reportedAt: now,
+        ),
+    ]);
     _labResults.refresh();
+    return ready || current.isCompleted;
   }
 
   @override

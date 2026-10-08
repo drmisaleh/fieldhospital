@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
@@ -167,12 +168,23 @@ void main() {
         createdAt: now,
       );
 
-      await db.saveLabResults(
-        actionId: 'action_test_1',
+      await db.addLabRequest(LabActionOrder(
+        id: 'action_test_1',
+        patientId: 'patient_test_1',
+        encounterId: 'encounter_test_1',
+        planId: 'plan1',
+        createdAt: now,
+        updatedAt: now,
+        status: 'received',
+        tests: const ['CBC'],
+      ));
+      final order = await db.getLabRequestsForPatientStream('patient_test_1').first;
+      await db.recordLabResults(
+        order: order.single.copyWith(testResults: {'CBC': 'Hb 6.8 g/dL'}),
         results: [testResult],
       );
 
-      final saved = await db.getLabResultsForActionStream('action_test_1').first;
+      final saved = await db.getLabResultsForActionStream(order.single.id).first;
       expect(saved.length, 1);
       expect(saved.first.numericValue, 6.8);
       expect(saved.first.flag, LabResultFlag.criticalLow);

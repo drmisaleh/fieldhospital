@@ -781,7 +781,7 @@ void main() {
       await db.addLabRequest(resulted(ActionCategory.laboratory) as LabActionOrder);
       final id = (await db.getLabRequestsForPatientStream('p1').first).single.id;
       final at = DateTime.utc(2026, 9, 29, 10);
-      await db.saveLabResults(actionId: id, results: [
+      await db.recordLabResults(order: (await db.getLabRequestsForPatientStream('p1').first).single, results: [
         LabResult(
           id: 'k1',
           actionId: id,

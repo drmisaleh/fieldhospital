@@ -8,7 +8,8 @@ import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_batch_entry.dart';
 
-/// Records what batch entry saves: each request, and its structured results.
+/// Records what batch entry saves: each request, and its structured results,
+/// filed together as record_lab_results files them.
 class _BenchDb extends MockDatabaseService {
   final requests = <LabActionOrder>[];
   final results = <LabResult>[];
@@ -48,15 +49,15 @@ class _BenchDb extends MockDatabaseService {
       ];
 
   @override
-  Future<void> updateLabRequest(LabActionOrder request) async => requests.add(request);
-
-  @override
-  Future<void> saveLabResults({
-    required String actionId,
+  Future<bool> recordLabResults({
+    required LabActionOrder order,
     required List<LabResult> results,
+    Map<String, String>? basedOn,
   }) async {
     if (refuseResults) throw StateError('invalid input syntax for type uuid');
+    requests.add(order);
     this.results.addAll(results);
+    return order.readyToComplete;
   }
 }
 
@@ -135,12 +136,15 @@ void main() {
     expect(saved['r2']!.isCompleted, isFalse, reason: 'its Na is still to come');
   });
 
-  testWidgets('values that cannot be flagged are still saved, and it says so', (tester) async {
+  testWidgets('a value that cannot be filed is not half-saved, and it says so', (tester) async {
     final (:db, :said) = await enterPotassium(tester, refuseResults: true);
 
-    expect(db.requests, hasLength(2), reason: 'every value is on its request');
+    // The request and its values go together or not at all: it used to be
+    // closed with its values unflagged.
+    expect(db.requests, isEmpty);
+    expect(db.results, isEmpty);
     expect(said.single.$2, isTrue);
-    expect(said.single.$1, contains('no value is flagged'));
+    expect(said.single.$1, contains('invalid input syntax'));
   });
 
   testWidgets('a test with several parameters gets a field per parameter on every row',

@@ -126,7 +126,7 @@ void main() {
     expect(LabResult.latestFor('act1', results).map((r) => r.componentCode), ['hb', 'k']);
   });
 
-  test('the mock keeps each entry and leaves the request to its caller', () async {
+  test('the mock keeps each entry, and closes the request once every test is in', () async {
     final db = MockDatabaseService();
     final id = await db.addLabRequest(LabActionOrder(
       id: '',
@@ -138,14 +138,88 @@ void main() {
       status: 'received',
       tests: const ['K', 'Na'],
     ));
-    await db.saveLabResults(actionId: id, results: [result('k', actionId: id)]);
-    await db.saveLabResults(actionId: id, results: [
-      result('na', actionId: id, reportedAt: DateTime.utc(2026, 9, 29, 11)),
-    ]);
+    Future<LabActionOrder> current() async => (await db.getLabRequestsForPatientStream('p1').first).single;
 
-    final request = (await db.getLabRequestsForPatientStream('p1').first).single;
-    expect(request.status, 'received', reason: 'Na was entered, K is outstanding elsewhere');
+    final first = await current();
+    expect(
+      await db.recordLabResults(
+        order: first.copyWith(testResults: {'K': '4.1'}),
+        results: [result('k', actionId: id)],
+        basedOn: first.testResults,
+      ),
+      isFalse,
+    );
+    expect((await current()).status, 'received', reason: 'Na is still to come');
+
+    final second = await current();
+    expect(
+      await db.recordLabResults(
+        order: second.copyWith(testResults: {'K': '4.1', 'Na': '139'}),
+        results: [result('na', actionId: id, reportedAt: DateTime.utc(2026, 9, 29, 11))],
+        basedOn: second.testResults,
+      ),
+      isTrue,
+    );
+    expect((await current()).isCompleted, isTrue);
     expect(await db.getLabResultsForActionStream(id).first, hasLength(2));
+  });
+
+  test('the mock files a result on the order\'s patient, as record_lab_results does', () async {
+    final db = MockDatabaseService();
+    final id = await db.addLabRequest(LabActionOrder(
+      id: '',
+      patientId: 'p1',
+      encounterId: 'e1',
+      planId: 'plan1',
+      createdAt: DateTime.utc(2026, 9, 29, 7),
+      updatedAt: DateTime.utc(2026, 9, 29, 7),
+      status: 'received',
+      tests: const ['K'],
+    ));
+    final order = (await db.getLabRequestsForPatientStream('p1').first).single;
+    await db.recordLabResults(
+      order: order.copyWith(testResults: {'K': '4.1'}),
+      results: [result('k', actionId: id).copyWith(patientId: 'somebody-else')],
+    );
+    expect((await db.getLabResultsForActionStream(id).first).single.patientId, 'p1');
+  });
+
+  test('the mock refuses what record_lab_results refuses', () async {
+    final db = MockDatabaseService();
+    Future<LabActionOrder> place(String status) async {
+      await db.addLabRequest(LabActionOrder(
+        id: '',
+        patientId: 'p-$status',
+        encounterId: 'e1',
+        planId: 'plan1',
+        createdAt: DateTime.utc(2026, 9, 29, 7),
+        updatedAt: DateTime.utc(2026, 9, 29, 7),
+        status: status,
+        tests: const ['K'],
+      ));
+      return (await db.getLabRequestsForPatientStream('p-$status').first).single;
+    }
+
+    for (final status in ['rejected', 'cancelled', 'held']) {
+      final order = await place(status);
+      await expectLater(
+        db.recordLabResults(order: order.copyWith(testResults: {'K': '4.1'}), results: const []),
+        throwsA(isA<StateError>()),
+        reason: status,
+      );
+    }
+
+    // Somebody else entered a value after this screen loaded the order.
+    final order = await place('received');
+    await db.recordLabResults(order: order.copyWith(testResults: {'K': '4.1'}), results: const []);
+    await expectLater(
+      db.recordLabResults(
+        order: order.copyWith(testResults: {'K': '9.9'}),
+        results: const [],
+        basedOn: order.testResults,
+      ),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Somebody else'))),
+    );
   });
 
   test('a lab shows its latest entry, not every one before it', () {

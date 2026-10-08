@@ -2269,7 +2269,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? dispensedBy,
     String? dispensedById,
   }) async {
-    final id = await _pharmacyWrite(
+    final id = await _writeOnce(
       'dispense_medication_order',
       {
         'p_stock_item_id': stockItemId,
@@ -2400,11 +2400,11 @@ class SupabaseDatabaseService implements DatabaseService {
     }
   }
 
-  /// A pharmacy step the database takes at most once (pharmacy_requests,
-  /// 20261220200001): sent with a request id, and asked again with the same
+  /// A step the database takes at most once (pharmacy_requests,
+  /// 20261220200001; record_lab_results uses it too): sent with a request id, and asked again with the same
   /// id when the answer was lost rather than refused, which returns what
   /// the first one did instead of receiving, issuing or moving stock twice.
-  Future<dynamic> _pharmacyWrite(
+  Future<dynamic> _writeOnce(
     String function,
     Map<String, dynamic> params,
   ) {
@@ -3145,7 +3145,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    final id = await _pharmacyWrite('receive_stock', {
+    final id = await _writeOnce('receive_stock', {
       'p_drug_product_id': drugProductId,
       'p_batch_number': batchNumber,
       'p_expiry_date': stockDate(expiryDate),
@@ -3169,7 +3169,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    await _pharmacyWrite('adjust_stock', {
+    await _writeOnce('adjust_stock', {
       'p_stock_item_id': stockItemId,
       'p_kind': kind.dbValue,
       'p_quantity': quantity,
@@ -3212,7 +3212,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    final id = await _pharmacyWrite('transfer_stock', {
+    final id = await _writeOnce('transfer_stock', {
       'p_stock_item_id': stockItemId,
       'p_to_location': toLocation,
       'p_quantity': quantity,
@@ -3339,7 +3339,7 @@ class SupabaseDatabaseService implements DatabaseService {
     RequisitionPriority priority = RequisitionPriority.routine,
     String? note,
   }) async {
-    final id = await _pharmacyWrite('create_stock_requisition', {
+    final id = await _writeOnce('create_stock_requisition', {
       'p_location': location,
       'p_lines': [for (final l in lines) l.toMap()],
       'p_priority': priority.dbValue,
@@ -3354,7 +3354,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required bool approve,
     String? note,
   }) async {
-    await _pharmacyWrite('decide_stock_requisition', {
+    await _writeOnce('decide_stock_requisition', {
       'p_requisition_id': id,
       'p_approve': approve,
       'p_note': note,
@@ -3382,7 +3382,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required List<StockRequisitionDelivery> deliveries,
     String? witnessAttestationId,
   }) async {
-    await _pharmacyWrite('deliver_stock_requisition', {
+    await _writeOnce('deliver_stock_requisition', {
       'p_requisition_id': id,
       'p_deliveries': [for (final d in deliveries) d.toMap()],
       'p_witness_attestation_id': witnessAttestationId,
@@ -4733,15 +4733,25 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> saveLabResults({
-    required String actionId,
+  Future<bool> recordLabResults({
+    required LabActionOrder order,
     required List<LabResult> results,
+    Map<String, String>? basedOn,
   }) async {
-    if (results.isEmpty) return;
-    final rows = [
-      for (final r in results) labResultRow(r, reportedBy: _currentUserId),
-    ];
-    await _db.from('lab_results').insert(rows);
+    final answer = await _writeOnce('record_lab_results', {
+      'p_action_id': order.id,
+      'p_results': [for (final r in results) labResultRow(r)],
+      'p_order': {
+        'testResults': order.testResults,
+        'result': order.result,
+        'technicianNotes': order.technicianNotes,
+        'attachments': order.attachments,
+        'preliminaryTests': order.preliminaryTests,
+        'incompleteTests': order.incompleteTests,
+      },
+      'p_based_on': basedOn,
+    });
+    return answer is Map && answer['completed'] == true;
   }
 
   @override

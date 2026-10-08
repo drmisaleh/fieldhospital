@@ -115,35 +115,32 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
     }
     setState(() => _saving = true);
     final db = Get.find<DatabaseService>();
+    // What each request held when the batch was loaded: values somebody
+    // else has entered since are refused rather than written over.
+    final loaded = {for (final row in rows) row.item.request.id: row.item.request.testResults};
     var written = 0;
-    // The values one by one, each flagged, as the lab form saves them. A
-    // failure here loses no result - each is on its request already - so it
-    // is reported, not allowed to stop the run.
-    Object? unflagged;
+    var closed = 0;
     try {
+      // Each request's values, flagged one by one, and its record of them
+      // together or not at all (record_lab_results). The request used to be
+      // completed first and its values filed after, so a failure there left
+      // it closed with nothing flagged.
       for (final order in updates) {
-        await db.updateLabRequest(order);
+        final complete = await db.recordLabResults(
+          order: order,
+          results: [for (final r in structured) if (r.actionId == order.id) r],
+          basedOn: loaded[order.id],
+        );
         written++;
-        final results = structured.where((r) => r.actionId == order.id).toList();
-        if (results.isEmpty) continue;
-        try {
-          await db.saveLabResults(actionId: order.id, results: results);
-        } catch (e) {
-          unflagged ??= e;
-        }
+        if (complete) closed++;
       }
       if (!mounted) return;
       setState(() {
         _saving = false;
         _values.clear();
       });
-      final closed = updates.where((o) => o.isCompleted).length;
       widget.onSaid(
-        '$written request(s) updated'
-        '${closed == 0 ? '' : ', $closed completed'}'
-        '${unflagged == null ? '.' : ', but not as individual results, so no value is flagged: '
-            '${'$unflagged'.replaceFirst('Bad state: ', '')}'}',
-        isError: unflagged != null,
+        '$written request(s) updated${closed == 0 ? '' : ', $closed completed'}.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -152,7 +149,7 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
       // nobody is told which.
       widget.onSaid(
         written == 0
-            ? '${'$e'.replaceFirst('Bad state: ', '')}'
+            ? '$e'.replaceFirst('Bad state: ', '')
             : 'Saved $written of ${updates.length}, then: '
                 '${'$e'.replaceFirst('Bad state: ', '')}',
         isError: true,

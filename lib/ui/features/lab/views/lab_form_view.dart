@@ -779,7 +779,6 @@ class _LabFormViewState extends State<LabFormView> {
               for (final t in existingRequest!.tests)
                 if (_preliminary.contains(t) && resultsMap.containsKey(t)) t,
             ];
-      final complete = _willComplete;
 
       setState(() => _isSaving = true);
       try {
@@ -858,36 +857,15 @@ class _LabFormViewState extends State<LabFormView> {
           }
         }
 
-        if (structuredResults.isNotEmpty) {
-          try {
-            await _db.saveLabResults(
-              actionId: existingRequest!.id,
-              results: structuredResults,
-            );
-          } catch (e) {
-            // The values still reach the order below, as text; what is lost
-            // is each value on its own, with its flag. Say so: this used to
-            // be swallowed, and no structured result was ever saved.
-            AppToast.warning(
-              'Results saved without their flags',
-              'The values are on the request, but not as individual results, '
-                  'so no value is flagged high or low. $e',
-            );
-          }
-        }
-
-        // The order as it stands, with the results in. It used to be built
-        // afresh, which dropped every stamp the form does not edit - when
-        // the specimen was drawn and received, the critical call-back, the
-        // sign-off, the rejection history - from the saved details.
+        // The values and the order's record of them, together or not at all
+        // (record_lab_results). They used to be two writes, and a failed
+        // first one still closed the order: its values were on the chart as
+        // text, unflagged, and a critical one raised no alert.
         //
-        // It closes only once every test has a final value; until then it
-        // keeps its stage, with what is in already visible on the chart.
-        final now = DateTime.now();
-        final updatedReq = existingRequest!.copyWith(
-          updatedAt: now,
-          status: complete ? 'completed' : null,
-          completedAt: complete ? now : null,
+        // Only the result keys go: the specimen, call-back, sign-off and
+        // rejection stamps stay as the database has them, and the server
+        // closes the order once every test has a final value.
+        final entered = existingRequest!.copyWith(
           result: generalResults,
           testResults: resultsMap,
           technicianNotes: notes,
@@ -897,13 +875,20 @@ class _LabFormViewState extends State<LabFormView> {
             for (final t in existingRequest!.tests)
               if (_missingFor(t).isNotEmpty) t,
           ],
-          // Published now: the draft it may have started as is spent.
-          clearDraft: true,
         );
+        final bool completed;
+        try {
+          completed = await _db.recordLabResults(
+            order: entered,
+            results: structuredResults,
+            basedOn: existingRequest!.testResults,
+          );
+        } catch (e) {
+          AppToast.error('Results not saved', '$e'.replaceFirst('Bad state: ', ''));
+          return;
+        }
 
-        await patientCtrl.updateLabRequest(updatedReq);
-
-        if (complete) {
+        if (completed) {
           AppToast.success('Results Finalized', 'All test results saved and order completed.');
         } else {
           AppToast.info('Partial Results Saved', 'Results saved. Order remains open for remaining tests.');

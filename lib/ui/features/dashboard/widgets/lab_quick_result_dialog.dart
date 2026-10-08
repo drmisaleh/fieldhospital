@@ -101,23 +101,6 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       final db = Get.find<DatabaseService>();
       final now = DateTime.now();
 
-      // Closed only once every ordered test has a value, as the lab form
-      // and batch entry close it; a quick result for one of three tests
-      // leaves the order open with that one in.
-      final merged = {...widget.order.request.testResults, ...resultsMap};
-      final draft = widget.order.request.copyWith(testResults: merged);
-      final complete = draft.readyToComplete;
-      final updatedOrder = widget.order.request.copyWith(
-        status: complete ? 'completed' : null,
-        completedAt: complete ? now : null,
-        updatedAt: now,
-        testResults: merged,
-        result: _generalResultCtrl.text.trim().isEmpty ? null : _generalResultCtrl.text.trim(),
-        technicianNotes: _technicianNotesCtrl.text.trim().isEmpty ? null : _technicianNotesCtrl.text.trim(),
-      );
-
-      await db.updateLabRequest(updatedOrder);
-
       // Create and persist structured results with flags
       final structured = <LabResult>[];
       for (final entry in resultsMap.entries) {
@@ -155,9 +138,21 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
         ));
       }
 
-      if (structured.isNotEmpty) {
-        await db.saveLabResults(actionId: widget.order.request.id, results: structured);
-      }
+      // The values and the order's record of them together, or neither
+      // (record_lab_results): the order used to be closed first and its
+      // values filed after, so a failure left it complete and unflagged. The
+      // server closes it once every ordered test has a value, as the lab
+      // form and batch entry close it; a quick result for one of three tests
+      // leaves it open with that one in.
+      await db.recordLabResults(
+        order: widget.order.request.copyWith(
+          testResults: {...widget.order.request.testResults, ...resultsMap},
+          result: _generalResultCtrl.text.trim().isEmpty ? null : _generalResultCtrl.text.trim(),
+          technicianNotes: _technicianNotesCtrl.text.trim().isEmpty ? null : _technicianNotesCtrl.text.trim(),
+        ),
+        results: structured,
+        basedOn: widget.order.request.testResults,
+      );
 
       if (!mounted) return;
       Navigator.of(context).pop(true);

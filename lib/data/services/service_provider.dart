@@ -1638,10 +1638,11 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getLabResultsForPatientStream(patientId);
 
   @override
-  Future<void> saveLabResults({
-    required String actionId,
+  Future<bool> recordLabResults({
+    required LabActionOrder order,
     required List<LabResult> results,
-  }) => _sp.db.saveLabResults(actionId: actionId, results: results);
+    Map<String, String>? basedOn,
+  }) => _sp.db.recordLabResults(order: order, results: results, basedOn: basedOn);
 
   @override
   Future<String> recordOutsideLabResults({
