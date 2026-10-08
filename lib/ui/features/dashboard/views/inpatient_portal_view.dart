@@ -9,6 +9,7 @@ import '../../patient/widgets/encounter/consulting_teams.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/ward_board.dart';
+import '../../../../data/models/clinical_value_interpretation.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -2491,10 +2492,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         .where((r) => r.encounterId == admission.id && !r.isCompleted && !r.isWithdrawn)
         .length;
 
-    // Vitals check
-    final hasVitals = patientCtrl.allVitals.any(
-      (v) => v.encounterId == admission.id,
-    );
+    // The latest vitals by when they were taken, not by where the list
+    // happens to hold them.
+    final latestVital = WardBoard.latestVitals(
+      patientCtrl.allVitals.where((v) => v.encounterId == admission.id),
+    )[admission.id];
 
     final procedureName =
         surgicalRecord?.operationName ??
@@ -2866,83 +2868,46 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          // Attending Doctor / Provider
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                LucideIcons.userCheck,
-                                size: 13,
-                                color: subtextColor,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Created By: ${Get.isRegistered<AuthController>() ? Get.find<AuthController>().getUserName(admission.createdBy) : (admission.createdBy ?? "N/A")}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: subtextColor,
-                                ),
-                              ),
-                            ],
+                          // Allergies, before the first dose.
+                          AllergyBannerChip(patient: patient),
+
+                          // The attending: the clinician the visit is
+                          // under, not whoever opened it.
+                          AppBadge(
+                            key: Key('ward-attending-${admission.id}'),
+                            icon: LucideIcons.userCheck,
+                            label: 'Attending: ${(admission.attendingId ?? '').isEmpty ? 'not recorded' : authCtrl.getUserName(admission.attendingId, fallback: 'Unknown clinician')}',
+                            color: context.colors.textMuted,
+                            outlined: true,
                           ),
 
-                          // Vitals summary pill if present
-                          if (hasVitals) ...[
-                            Builder(
-                              builder: (ctx) {
-                                final latestVital = patientCtrl.allVitals
-                                    .firstWhereOrNull(
-                                      (v) => v.encounterId == admission.id,
-                                    );
-                                if (latestVital == null) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(
-                                      0xFF10B981,
-                                    ).withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        LucideIcons.activity,
-                                        size: 12,
-                                        color: Color(0xFF10B981),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        [
-                                          if (latestVital.bloodPressure !=
-                                                  null &&
-                                              latestVital
-                                                  .bloodPressure!
-                                                  .isNotEmpty)
-                                            'BP: ${latestVital.bloodPressure}',
-                                          if (latestVital.heartRate != null)
-                                            'HR: ${latestVital.heartRate} bpm',
-                                          if (latestVital.temperature != null)
-                                            '${latestVital.temperature}°C',
-                                        ].join(' • '),
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF10B981),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
+                          _WardConsults(encounterId: admission.id),
+
+                          // The latest vitals, when they were taken, and
+                          // red when they are past a critical limit.
+                          if (latestVital == null)
+                            AppBadge(
+                              icon: LucideIcons.activity,
+                              label: 'No vitals yet',
+                              color: context.colors.warning,
+                              outlined: true,
+                            )
+                          else
+                            AppBadge(
+                              key: Key('ward-vitals-${admission.id}'),
+                              icon: LucideIcons.activity,
+                              label: [
+                                DateFormat('HH:mm').format(latestVital.timestamp),
+                                if ((latestVital.bloodPressure ?? '').isNotEmpty) 'BP ${latestVital.bloodPressure}',
+                                if (latestVital.heartRate != null) 'HR ${latestVital.heartRate}',
+                                if (latestVital.respiratoryRate != null) 'RR ${latestVital.respiratoryRate}',
+                                if (latestVital.spo2 != null) 'SpO2 ${latestVital.spo2}%',
+                                if (latestVital.temperature != null) '${latestVital.temperature}°C',
+                              ].join(' · '),
+                              color: VitalCriticality.isCritical(latestVital)
+                                  ? context.colors.danger
+                                  : context.colors.success,
                             ),
-                          ],
 
                           // Linked Surgical Status
                           if (surgicalRecord != null)
@@ -3142,5 +3107,40 @@ class _ExpectedAdmissions extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The open consults on a ward patient, from the ward's orders feed: which
+/// teams have been asked to see them, and how far each has got.
+class _WardConsults extends StatelessWidget {
+  final String encounterId;
+
+  const _WardConsults({required this.encounterId});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<WardOrderSignalsController>()) return const SizedBox.shrink();
+    final ctrl = Get.find<WardOrderSignalsController>();
+    return Obx(() {
+      final open = [
+        for (final a in ctrl.actionsFor(encounterId))
+          if (a is ConsultationActionOrder && isOpenConsult(a)) a,
+      ];
+      if (open.isEmpty) return const SizedBox.shrink();
+      return Wrap(
+        key: Key('ward-consults-$encounterId'),
+        spacing: AppSpacing.xsPlus,
+        runSpacing: AppSpacing.xs,
+        children: [
+          for (final c in open)
+            AppBadge(
+              icon: LucideIcons.messagesSquare,
+              label: 'Consult: ${ConsultSpecialty.labelFor(c.specialty)}',
+              color: context.colors.info,
+              outlined: true,
+            ),
+        ],
+      );
+    });
   }
 }

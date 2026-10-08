@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/models/ward_board.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -67,6 +68,8 @@ void main() {
     expect(WardBoard.primaryDiagnosis([resolved]), isNull);
   });
 
+  late String admissionId;
+
   Future<void> pumpWard(WidgetTester tester, {double scale = 1.0, Size size = const Size(1200, 2400)}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -93,7 +96,16 @@ void main() {
         wardId: ward.id,
         bedNumber: '${ward.capacity}',
       ));
+      admissionId = id;
       await db.addDiagnosis(_dx('d1', id, _longDx, primary: true, patientId: patients.last.id));
+      await db.addVitalEntry(VitalEntry(
+        id: '',
+        patientId: patients.last.id,
+        encounterId: id,
+        timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+        spo2: 82,
+        respiratoryRate: 30,
+      ));
     });
 
     Get.put(PatientController(PatientRepository(db)));
@@ -119,5 +131,16 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Dx: $_longDx'), findsOneWidget);
     expect(find.textContaining('Under Evaluation'), findsNothing);
+  });
+
+  testWidgets('the patient list names the attending and shows the latest vitals, critical in red', (tester) async {
+    await pumpWard(tester);
+    await tester.tap(find.text('Patient List'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(Key('ward-attending-$admissionId')), findsOneWidget);
+    expect(find.textContaining('Created By'), findsNothing);
+    expect(find.textContaining('SpO2 82%'), findsWidgets);
+    expect(find.text('CRITICAL VITALS'), findsNothing, reason: 'the list card, not the tile');
   });
 }
