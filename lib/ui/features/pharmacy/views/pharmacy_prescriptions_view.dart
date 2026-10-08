@@ -7,23 +7,22 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../../../data/models/pharmacy_prescriptions.dart';
+import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/prescription.dart';
-import '../../patient/controllers/patient_controller.dart';
-import '../controllers/pharmacy_controller.dart';
 import '../../../../data/models/prescription_sheet.dart';
+import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/prescription_print.dart';
+import '../controllers/pharmacy_controller.dart';
+import '../widgets/dispensing_label.dart';
 import '../widgets/pharmacy_check_actions.dart';
-
-String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
-
-const _green = Color(0xFF16A34A);
-const _amber = Color(0xFFD97706);
-const _grey = Color(0xFF64748B);
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The pharmacy portal's Prescriptions view: medicines prescribed to take
 /// home that the pharmacy supplies, from OPD visits and discharges alike,
 /// the ones still waiting first, with how much each course needs. Those
-/// the patient fills outside never come here.
+/// the patient fills outside never come here. Each is checked before it is
+/// supplied (20261220200003), and goes home labelled in words the patient
+/// can follow.
 class PharmacyPrescriptionsView extends StatelessWidget {
   /// Whether this user may supply medicines (dispense_medication).
   final bool canDispense;
@@ -52,29 +51,19 @@ class PharmacyPrescriptionsView extends StatelessWidget {
     this.now,
   });
 
-  Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-        decoration: BoxDecoration(
-          color: color.withAlpha(28),
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: color.withAlpha(70), width: 0.8),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: color),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final ctrl = Get.find<PharmacyController>();
     final patients = Get.find<PatientController>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
+      // A feed that failed, or has not arrived, is said so rather than
+      // read as "nothing to supply".
+      final failed = ctrl.error.value ?? ctrl.dischargesError;
+      if (failed != null) return AppErrorState(title: 'Prescriptions could not be loaded', message: failed);
+      if (!ctrl.loaded.value) return const AppLoadingState();
       final visits = PharmacyPrescriptionVisit.build(
-        orders: ctrl.activeOrders,
+        orders: ctrl.takeHomeOrders,
         events: ctrl.recentEvents,
         patientNames: {for (final p in patients.patients) p.id: p.name},
         encounters: patients.allEncounters,
@@ -86,137 +75,140 @@ class PharmacyPrescriptionsView extends StatelessWidget {
         children: [
           Text(
             'Medicines prescribed to take home, from OPD visits and discharges. '
-            'Supply the whole course; those filled outside are not listed.',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-            ),
+            'Check each, supply the whole course, and label it; those filled outside are not listed.',
+            style: context.text.bodySmall,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           if (visits.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(LucideIcons.fileText, size: 38, color: Colors.grey.withAlpha(120)),
-                    const SizedBox(height: 12),
-                    const Text('No prescriptions to supply.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-            )
+            const AppEmptyState(icon: LucideIcons.fileText, title: 'No prescriptions to supply')
           else
-            for (final v in visits) _card(v, isDark, border),
+            for (final v in visits) _card(context, v),
         ],
       );
     });
   }
 
-  Widget _card(PharmacyPrescriptionVisit v, bool isDark, Color border) {
-    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey.shade600);
+  Widget _card(BuildContext context, PharmacyPrescriptionVisit v) {
+    final colors = context.colors;
     final allSupplied = v.suppliedCount == v.lines.length;
-    return Container(
+    final supplied = [for (final l in v.lines) if (l.hasSupply) l];
+    return Padding(
       key: ValueKey('rx-visit-${v.encounterId}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: v.isWaiting ? const Color(0xFFF59E0B) : border, width: v.isWaiting ? 1.5 : 1),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withAlpha(isDark ? 60 : 10), blurRadius: 4, offset: const Offset(0, 1)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(v.patientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-              if (v.encounter != null) _badge(v.encounter!.type.displayName.toUpperCase(), _grey),
-              _badge('${v.suppliedCount} OF ${v.lines.length} SUPPLIED', allSupplied ? _green : _amber),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            [if (v.location.isNotEmpty) v.location, 'prescribed ${DateFormat('d MMM HH:mm').format(v.prescribedAt)}']
-                .join('  ·  '),
-            style: muted,
-          ),
-          const SizedBox(height: 10),
-          for (final line in v.lines) _line(line, isDark, border, muted),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: ValueKey('rx-print-${v.encounterId}'),
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-              icon: const Icon(LucideIcons.printer, size: 15),
-              label: const Text('Print for patient'),
-              onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
-                patientName: v.patientName,
-                visit: [if (v.encounter != null) v.encounter!.type.displayName, if (v.location.isNotEmpty) v.location]
-                    .join(' · '),
-                prescriptions: [for (final l in v.lines) l.order],
-                supplied: {for (final l in v.lines) if (l.isSupplied) l.order.id: '${_qty(l.quantity)} ${l.unit}'},
-                printedAt: DateTime.now(),
-              )),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: AppCard(
+        borderColor: v.isWaiting ? colors.warning : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(v.patientName, style: context.text.cardTitle),
+                if (v.encounter != null)
+                  AppBadge(label: v.encounter!.type.displayName, color: colors.textMuted, uppercase: true),
+                AppBadge(
+                  label: '${v.suppliedCount} of ${v.lines.length} supplied',
+                  color: allSupplied ? colors.successStrong : colors.warningStrong,
+                  uppercase: true,
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              [if (v.location.isNotEmpty) v.location, 'prescribed ${DateFormat('d MMM HH:mm').format(v.prescribedAt)}']
+                  .join('  ·  '),
+              style: context.text.caption,
+            ),
+            const SizedBox(height: AppSpacing.smPlus),
+            for (final line in v.lines) _line(context, line, v.patientName),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                if (supplied.isNotEmpty)
+                  TextButton.icon(
+                    key: ValueKey('rx-labels-${v.encounterId}'),
+                    style: AppButtonStyles.dense(),
+                    icon: const Icon(LucideIcons.tag, size: AppDimensions.iconSm),
+                    label: const Text('Print labels'),
+                    onPressed: () => printDispensingLabels([
+                      for (final l in supplied) DispensingLabel.of(l, patientName: v.patientName),
+                    ]),
+                  ),
+                TextButton.icon(
+                  key: ValueKey('rx-print-${v.encounterId}'),
+                  style: AppButtonStyles.dense(),
+                  icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                  label: const Text('Print for patient'),
+                  onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
+                    patientName: v.patientName,
+                    visit: [if (v.encounter != null) v.encounter!.type.displayName, if (v.location.isNotEmpty) v.location]
+                        .join(' · '),
+                    prescriptions: [for (final l in v.lines) l.order],
+                    supplied: {for (final l in v.lines) if (l.hasSupply) l.order.id: '${stockQty(l.quantity)} ${l.unit}'},
+                    printedAt: DateTime.now(),
+                  )),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _line(TakeHomeLine line, bool isDark, Color border, TextStyle muted) {
+  Widget _line(BuildContext context, TakeHomeLine line, String patientName) {
+    final colors = context.colors;
     final o = line.order;
     final estimate = PrescriptionQuantity.estimate(o, line.product);
-    final status = line.isSupplied
-        ? line.suppliedLabel
+    final status = line.hasSupply
+        ? '${line.suppliedLabel}${line.counselled ? ', counselled' : ''}'
         : PharmacyCheckActions.awaitsCheck(o)
             ? (o.verificationStatus == VerificationStatus.queried
                 ? 'Queried${o.verificationNote == null ? '' : ': ${o.verificationNote}'}'
                 : 'Needs verification')
             : (estimate != null ? 'Needs ${estimate.label}' : 'Not supplied');
-    return Container(
+    final hue = line.isSupplied ? colors.successStrong : (line.isPartlySupplied ? colors.warningStrong : null);
+    return Padding(
       key: ValueKey('rx-line-${o.id}'),
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A).withAlpha(100) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: AppInset(
+        child: Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(o.medicationName, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                if (o.formulation != null) Text(o.formulation!, style: muted),
-                const SizedBox(height: 2),
+                Text(o.medicationName, style: context.text.cardTitle),
+                if (o.formulation != null) Text(o.formulation!, style: context.text.caption),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(PrescriptionSheet.howToTake(o), style: context.text.clinicalValue),
                 Text(
-                  [line.regimen, if (o.duration != null) o.duration!, status].join('  ·  '),
-                  style: muted.copyWith(color: line.isSupplied ? _green : null),
+                  [if (o.duration != null) o.duration!, status].join('  ·  '),
+                  key: ValueKey('rx-status-${o.id}'),
+                  style: context.text.bodySmall.copyWith(color: hue),
                 ),
               ],
             ),
-          ),
-          PharmacyCheckActions(
-            order: o,
-            canVerify: canVerify && onVerify != null,
-            canDispense: canDispense,
-            supplied: line.isSupplied,
-            onVerify: () => onVerify?.call(o),
-            onQuery: () => onQuery?.call(o),
-            onSupply: () => onSupply(o, line.product),
-          ),
-        ],
+            PharmacyCheckActions(
+              order: o,
+              canVerify: canVerify && onVerify != null,
+              canDispense: canDispense,
+              supplied: line.hasSupply,
+              onVerify: () => onVerify?.call(o),
+              onQuery: () => onQuery?.call(o),
+              onSupply: () => onSupply(o, line.product),
+            ),
+          ],
+        ),
       ),
     );
   }

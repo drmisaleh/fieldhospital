@@ -702,6 +702,7 @@ abstract class DatabaseService {
     String? witnessAttestationId,
     bool reusable = true,
     String? unfitReason,
+    bool? counselled,
     String? dispensedBy,
     String? dispensedById,
   });
@@ -1288,6 +1289,10 @@ abstract class DatabaseService {
   Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(
     String patientId,
   );
+
+  /// The orders with [ids], whatever their status: a stopped order that
+  /// went home with the patient, which the live queue no longer holds.
+  Future<List<MedicationOrder>> getMedicationOrdersByIds(List<String> ids);
 
   Future<String> createMedicationOrder(MedicationOrder order);
   Future<void> updateMedicationOrder(MedicationOrder order);
@@ -5394,6 +5399,7 @@ class MockDatabaseService implements DatabaseService {
     String? witnessAttestationId,
     bool reusable = true,
     String? unfitReason,
+    bool? counselled,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -5514,6 +5520,7 @@ class MockDatabaseService implements DatabaseService {
       receivedBy: clean(receivedBy),
       notes: clean([if (unfit) 'Not fit to use again: $unfitWhy', ?clean(notes)].join('. ')),
       witnessName: witnessName,
+      counselled: kind == DispenseKind.takeHome ? (counselled ?? false) : null,
     );
     _dispenseEvents.add(event);
     if (item != null && quantity > 0) {
@@ -10271,6 +10278,12 @@ class MockDatabaseService implements DatabaseService {
           list.where((m) => m.patientId == patientId).toList()
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
     );
+  }
+
+  @override
+  Future<List<MedicationOrder>> getMedicationOrdersByIds(List<String> ids) async {
+    final wanted = ids.toSet();
+    return [for (final o in _medicationOrders) if (wanted.contains(o.id)) o];
   }
 
   @override

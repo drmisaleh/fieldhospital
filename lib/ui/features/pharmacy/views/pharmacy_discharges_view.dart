@@ -7,19 +7,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
+import '../../../../data/models/pharmacy_stock.dart';
+import '../../../../data/models/prescription_sheet.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/prescription_print.dart';
 import '../controllers/pharmacy_controller.dart';
+import '../widgets/dispensing_label.dart';
 import '../widgets/pharmacy_check_actions.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-
-const _green = Color(0xFF16A34A);
-const _amber = Color(0xFFD97706);
-const _grey = Color(0xFF64748B);
 
 /// The pharmacy portal's Discharges view (docs/pharmacy-portal-design.md
 /// §5, phase 5): patients ordered out of hospital, and those who left in
 /// the last three days, with the prescriber's take-home list beside their
-/// prescriptions, a take-home supply for each, and the list for the patient.
+/// prescriptions, a take-home supply for each, and the list, the labels and
+/// the sheet for the patient.
 class PharmacyDischargesView extends StatelessWidget {
   /// Whether this user may supply medicines (dispense_medication).
   final bool canDispense;
@@ -45,35 +46,21 @@ class PharmacyDischargesView extends StatelessWidget {
     this.now,
   });
 
-  Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-        decoration: BoxDecoration(
-          color: color.withAlpha(28),
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: color.withAlpha(70), width: 0.8),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: color),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final ctrl = Get.find<PharmacyController>();
     final patients = Get.find<PatientController>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
-      final failed = ctrl.dischargesError;
+      final failed = ctrl.dischargesError ?? ctrl.error.value;
       if (failed != null) {
         return AppErrorState(title: 'The patients going home could not be loaded', message: failed);
       }
+      if (!ctrl.loaded.value) return const AppLoadingState();
       final at = now ?? DateTime.now();
       final discharges = PharmacyDischarge.build(
         dispositions: ctrl.dispositions,
-        orders: ctrl.activeOrders,
+        orders: ctrl.takeHomeOrders,
         events: ctrl.recentEvents,
         patientNames: {for (final p in patients.patients) p.id: p.name},
         encounters: patients.allEncounters,
@@ -85,157 +72,164 @@ class PharmacyDischargesView extends StatelessWidget {
         children: [
           Text(
             'Patients with an order to leave hospital, and those who left in the last three days. '
-            'Supply what they take with them, and give them the list.',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-            ),
+            'Supply what they take with them, label it, and give them the list.',
+            style: context.text.bodySmall,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           if (discharges.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(LucideIcons.userCheck, size: 38, color: Colors.grey.withAlpha(120)),
-                    const SizedBox(height: 12),
-                    const Text('Nobody is due to go home.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-            )
+            const AppEmptyState(icon: LucideIcons.userCheck, title: 'Nobody is due to go home')
           else
-            for (final d in discharges) _card(context, d, at, isDark, border),
+            for (final d in discharges) _card(context, d, at),
         ],
       );
     });
   }
 
-  Widget _card(BuildContext context, PharmacyDischarge d, DateTime at, bool isDark, Color border) {
+  Widget _card(BuildContext context, PharmacyDischarge d, DateTime at) {
+    final colors = context.colors;
     final o = d.disposition;
-    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey.shade600);
     final when = d.isOpen
         ? (o.scheduledDate != null
             ? 'due ${DateFormat('d MMM HH:mm').format(o.scheduledDate!)}'
             : 'ordered ${DateFormat('d MMM HH:mm').format(o.createdAt)}')
         : 'left ${DateFormat('d MMM HH:mm').format(d.leftAt!)}';
     final allSupplied = d.lines.isNotEmpty && d.suppliedCount == d.lines.length;
-    return Container(
+    final supplied = [for (final l in d.lines) if (l.hasSupply) l];
+    return Padding(
       key: ValueKey('discharge-${o.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: d.isOpen ? const Color(0xFFF59E0B) : border,
-          width: d.isOpen ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(isDark ? 60 : 10),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(d.patientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-              _badge(d.isOpen ? 'GOING HOME' : 'LEFT', d.isOpen ? _amber : _grey),
-              _badge(o.disposition.displayName.toUpperCase(), _grey),
-              _badge('${d.suppliedCount} OF ${d.lines.length} SUPPLIED', allSupplied ? _green : _amber),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text([if (d.location.isNotEmpty) d.location, when].join('  ·  '), style: muted),
-          if (d.prescribed.isNotEmpty) ...[
-            Container(
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A).withAlpha(160) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('On the discharge order', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  for (final m in d.prescribed) Text('- $m', style: const TextStyle(fontSize: 13)),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          if (d.lines.isEmpty)
-            Text('No active prescriptions for this visit.', style: muted)
-          else
-            for (final line in d.lines)
-              Container(
-                key: ValueKey('takehome-line-${line.order.id}'),
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A).withAlpha(100) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: border),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: AppCard(
+        borderColor: d.isOpen ? colors.warning : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(d.patientName, style: context.text.cardTitle),
+                AppBadge(
+                  label: d.isOpen ? 'Going home' : 'Left',
+                  color: d.isOpen ? colors.warningStrong : colors.textMuted,
+                  uppercase: true,
                 ),
-                child: Row(
+                AppBadge(label: o.disposition.displayName, color: colors.textMuted, uppercase: true),
+                AppBadge(
+                  label: '${d.suppliedCount} of ${d.lines.length} supplied',
+                  color: allSupplied ? colors.successStrong : colors.warningStrong,
+                  uppercase: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text([if (d.location.isNotEmpty) d.location, when].join('  ·  '), style: context.text.caption),
+            if (d.prescribed.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.smPlus),
+              AppInset(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(line.order.medicationName,
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                          if (line.order.formulation != null) Text(line.order.formulation!, style: muted),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${line.regimen}  ·  ${line.suppliedLabel}',
-                            style: muted.copyWith(color: line.isSupplied ? _green : null),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PharmacyCheckActions(
-                      order: line.order,
-                      canVerify: canVerify && onVerify != null,
-                      canDispense: canDispense,
-                      supplied: line.isSupplied,
-                      supplyKey: ValueKey('takehome-${line.order.id}'),
-                      onVerify: () => onVerify?.call(line.order),
-                      onQuery: () => onQuery?.call(line.order),
-                      onSupply: () => onTakeHome(line.order, line.product),
-                    ),
+                    Text('On the discharge order', style: context.text.label),
+                    const SizedBox(height: AppSpacing.xs),
+                    for (final m in d.prescribed) Text('- $m', style: context.text.body),
                   ],
                 ),
               ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: ValueKey('discharge-copy-${o.id}'),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
-              icon: const Icon(LucideIcons.copy, size: 15),
-              label: const Text('Copy take-home list'),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: d.takeHomeText(printedAt: at)));
-                AppToast.success('Copied', 'Take-home list copied to clipboard');
-              },
+            ],
+            const SizedBox(height: AppSpacing.smPlus),
+            if (d.lines.isEmpty)
+              Text('No active prescriptions for this visit.', style: context.text.caption)
+            else
+              for (final line in d.lines) _line(context, line),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                if (supplied.isNotEmpty)
+                  TextButton.icon(
+                    key: ValueKey('discharge-labels-${o.id}'),
+                    style: AppButtonStyles.dense(),
+                    icon: const Icon(LucideIcons.tag, size: AppDimensions.iconSm),
+                    label: const Text('Print labels'),
+                    onPressed: () => printDispensingLabels([
+                      for (final l in supplied) DispensingLabel.of(l, patientName: d.patientName),
+                    ]),
+                  ),
+                TextButton.icon(
+                  key: ValueKey('discharge-print-${o.id}'),
+                  style: AppButtonStyles.dense(),
+                  icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                  label: const Text('Print for patient'),
+                  onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
+                    patientName: d.patientName,
+                    visit: [o.disposition.displayName, if (d.location.isNotEmpty) d.location].join(' · '),
+                    prescriptions: [for (final l in d.lines) l.order],
+                    supplied: {for (final l in d.lines) if (l.hasSupply) l.order.id: '${stockQty(l.quantity)} ${l.unit}'},
+                    printedAt: DateTime.now(),
+                  )),
+                ),
+                TextButton.icon(
+                  key: ValueKey('discharge-copy-${o.id}'),
+                  style: AppButtonStyles.dense(),
+                  icon: const Icon(LucideIcons.copy, size: AppDimensions.iconSm),
+                  label: const Text('Copy take-home list'),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: d.takeHomeText(printedAt: at)));
+                    AppToast.success('Copied', 'Take-home list copied to clipboard');
+                  },
+                ),
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _line(BuildContext context, TakeHomeLine line) {
+    final colors = context.colors;
+    final o = line.order;
+    final hue = line.isSupplied ? colors.successStrong : (line.isPartlySupplied ? colors.warningStrong : null);
+    return Padding(
+      key: ValueKey('takehome-line-${o.id}'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: AppInset(
+        child: Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(o.medicationName, style: context.text.cardTitle),
+                if (o.formulation != null) Text(o.formulation!, style: context.text.caption),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(PrescriptionSheet.howToTake(o), style: context.text.clinicalValue),
+                Text(
+                  '${line.suppliedLabel}${line.counselled ? ', counselled' : ''}',
+                  key: ValueKey('takehome-status-${o.id}'),
+                  style: context.text.bodySmall.copyWith(color: hue),
+                ),
+              ],
+            ),
+            PharmacyCheckActions(
+              order: o,
+              canVerify: canVerify && onVerify != null,
+              canDispense: canDispense,
+              supplied: line.hasSupply,
+              supplyKey: ValueKey('takehome-${o.id}'),
+              onVerify: () => onVerify?.call(o),
+              onQuery: () => onQuery?.call(o),
+              onSupply: () => onTakeHome(o, line.product),
+            ),
+          ],
+        ),
       ),
     );
   }

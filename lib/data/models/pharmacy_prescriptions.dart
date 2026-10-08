@@ -67,14 +67,16 @@ class PharmacyPrescriptionVisit {
     for (final o in orders) {
       if (!isSuppliedHere(o)) continue;
       final supplies = takeHomes[o.id] ?? const <DispenseEvent>[];
-      final waiting = supplies.isEmpty && o.isLive;
+      final line = TakeHomeLine(
+        order: o,
+        product: o.drugProductId == null ? null : productById[o.drugProductId],
+        supplies: supplies,
+      );
+      // Waiting until the whole course has gone, not the first of it.
+      final waiting = !line.isSupplied && o.isLive;
       final recent = supplies.isNotEmpty && now.difference(supplies.last.dispensedAt) <= recentWindow;
       if (!waiting && !recent) continue;
-      byVisit.putIfAbsent(o.encounterId, () => []).add(TakeHomeLine(
-            order: o,
-            product: o.drugProductId == null ? null : productById[o.drugProductId],
-            supplies: supplies,
-          ));
+      byVisit.putIfAbsent(o.encounterId, () => []).add(line);
     }
 
     final result = [

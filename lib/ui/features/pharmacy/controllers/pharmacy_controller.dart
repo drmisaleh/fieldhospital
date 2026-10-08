@@ -28,6 +28,9 @@ class DispenseRequest {
   final bool reusable;
   final String? unfitReason;
 
+  /// A take-home supply: the patient or carer was told how to take it.
+  final bool? counselled;
+
   /// The witness's badge-and-PIN check (attestWitness, purpose 'pharmacy');
   /// a controlled drug needs one.
   final String? witnessAttestationId;
@@ -46,6 +49,7 @@ class DispenseRequest {
     this.witnessAttestationId,
     this.reusable = true,
     this.unfitReason,
+    this.counselled,
   });
 }
 
@@ -176,6 +180,15 @@ class PharmacyController extends GetxController {
   /// Dispense events of the last [recentWindow]: the take-home supplies
   /// already given to the patients going home.
   final RxList<DispenseEvent> recentEvents = <DispenseEvent>[].obs;
+
+  /// Orders supplied to take home that the live queue no longer holds: a
+  /// patient who has left keeps their lines (stopped orders without stock
+  /// on a ward are not live).
+  final RxList<MedicationOrder> pastOrders = <MedicationOrder>[].obs;
+
+  /// Every order a take-home list needs: the live ones and [pastOrders].
+  List<MedicationOrder> get takeHomeOrders => [...activeOrders, ...pastOrders];
+  Worker? _pastOrdersWorker;
   static const recentWindow = Duration(days: 14);
 
   /// The consumption report's period (the last [reportDays] days, ending
@@ -241,6 +254,24 @@ class PharmacyController extends GetxController {
         .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
         .listen(_into(recentEvents, _recentError), onError: _failed(_recentError));
     showLogFor(logDay.value);
+    _pastOrdersWorker = everAll([recentEvents, activeOrders], (_) => _loadPastOrders());
+  }
+
+  /// Loads the orders [recentEvents]' take-home supplies name that are not
+  /// live, once each.
+  Future<void> _loadPastOrders() async {
+    final known = {for (final o in activeOrders) o.id, for (final o in pastOrders) o.id};
+    final missing = {
+      for (final e in recentEvents)
+        if (e.kind == DispenseKind.takeHome && !known.contains(e.medicationOrderId)) e.medicationOrderId,
+    };
+    if (missing.isEmpty) return;
+    try {
+      final found = await _db.getMedicationOrdersByIds(missing.toList());
+      if (found.isNotEmpty) pastOrders.addAll(found.where((o) => !pastOrders.any((p) => p.id == o.id)));
+    } catch (_) {
+      // The lines stay as they were; the next change asks again.
+    }
   }
 
   /// A listener that fills [list] and clears [error].
@@ -355,6 +386,7 @@ class PharmacyController extends GetxController {
           witnessAttestationId: request.witnessAttestationId,
           reusable: request.reusable,
           unfitReason: request.unfitReason,
+          counselled: request.counselled,
           dispensedBy: _user.name,
           dispensedById: _user.uid,
         ),
@@ -431,6 +463,7 @@ class PharmacyController extends GetxController {
     _eventsSub?.cancel();
     _stockSub?.cancel();
     _discrepancySub?.cancel();
+    _pastOrdersWorker?.dispose();
     _locationSub?.cancel();
     _requisitionSub?.cancel();
     _dispositionSub?.cancel();

@@ -179,10 +179,32 @@ void main() {
       ).single;
       final text = d.takeHomeText(printedAt: now);
       expect(text, contains('Amina Yusuf · Ward 3 · Discharged Home'));
-      expect(text, contains('- Amoxicillin 500 mg capsule: 500 mg · PO · Q8H. Supplied 15 capsule for 5 days (batch AMX-9).'));
+      // In words a patient can follow, not the prescriber's "PO · Q8H".
+      expect(text, contains('- Amoxicillin 500 mg capsule: 500 mg by mouth, every 8 hours. Supplied 15 capsule for 5 days (batch AMX-9).'));
       expect(text, contains('  Take with food.'));
       expect(text, contains('On the discharge order:\n- Amoxicillin 500 mg PO TDS for 5 days'));
       expect(text, contains('Not supplied by the pharmacy:\n- Paracetamol 500 mg tablet'));
+    });
+  });
+
+  group('TakeHomeLine', () {
+    test('a part of the course is not the course', () {
+      const amoxicillin = DrugProduct(
+          id: 'dp_amx', genericName: 'Amoxicillin', form: DrugForm.capsule, strength: '500 mg',
+          doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'capsule');
+      final rx = order('amx').copyWith(
+        orderKind: MedicationOrderKind.prescription,
+        course: const MedicationCourse(kind: CourseKind.duration, durationDays: 7),
+      );
+      final partly = TakeHomeLine(order: rx, product: amoxicillin, supplies: [event('t1', 'amx', DispenseKind.takeHome, 7)]);
+      expect(partly.isSupplied, isFalse);
+      expect(partly.isPartlySupplied, isTrue);
+      expect(partly.suppliedLabel, 'Supplied 7 of 21 capsule');
+      final whole = TakeHomeLine(order: rx, product: amoxicillin, supplies: [
+        event('t1', 'amx', DispenseKind.takeHome, 7),
+        event('t2', 'amx', DispenseKind.takeHome, 14),
+      ]);
+      expect(whole.isSupplied, isTrue);
     });
   });
 
@@ -371,6 +393,12 @@ void main() {
       await tester.enterText(find.byKey(const Key('dispense-quantity')), '20');
       await tester.enterText(find.byKey(const Key('dispense-days')), '5');
       await tester.enterText(find.byKey(const Key('dispense-received-by')), "Patient's mother");
+      await tester.tap(find.byKey(const Key('dispense-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tell the patient or carer how and when to take it, then tick that you have.'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('dispense-counselled')));
+      await tester.tap(find.byKey(const Key('dispense-counselled')));
+      await tester.ensureVisible(find.byKey(const Key('dispense-submit')));
       await tester.tap(find.byKey(const Key('dispense-submit')));
       await tester.pumpAndSettle();
 

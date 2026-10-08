@@ -930,6 +930,10 @@ class DispenseEvent {
   /// Who witnessed it: every movement of a controlled drug needs one (§3.4).
   final String? witnessName;
 
+  /// For a take-home supply, whether the patient or carer was told how to
+  /// take it (20261220200009); null for other kinds.
+  final bool? counselled;
+
   const DispenseEvent({
     required this.id,
     required this.medicationOrderId,
@@ -949,6 +953,7 @@ class DispenseEvent {
     this.receivedBy,
     this.notes,
     this.witnessName,
+    this.counselled,
   });
 
   /// "Issued 14 tablet for 7 days", "Returned 6 tablet", or for a settled
@@ -986,6 +991,7 @@ class DispenseEvent {
         'receivedBy': receivedBy,
         'notes': notes,
         'witnessName': witnessName,
+        'counselled': counselled,
       };
 
   factory DispenseEvent.fromMap(Map<String, dynamic> map, {String? docId}) {
@@ -1009,6 +1015,7 @@ class DispenseEvent {
       receivedBy: map['receivedBy']?.toString(),
       notes: map['notes']?.toString(),
       witnessName: map['witnessName']?.toString(),
+      counselled: map['counselled'] as bool?,
     );
   }
 }

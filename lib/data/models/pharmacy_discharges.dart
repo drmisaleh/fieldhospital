@@ -4,13 +4,16 @@ import 'clinical_action_models.dart';
 import 'clinical_service.dart';
 import 'drug_product.dart';
 import 'pharmacy_queue.dart';
+import 'pharmacy_stock.dart' show stockQty;
+import 'prescription.dart';
+import 'prescription_sheet.dart';
 
 // Take-home medicines (docs/pharmacy-portal-design.md §5, phase 5): the
 // patients the pharmacy should supply before they leave, built from their
 // disposition orders, their live prescriptions and the take-home supplies
 // already given. Pure functions, shared by the portal and its tests.
 
-String _fmtQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+String _fmtQty(double v) => stockQty(v);
 
 /// Dispositions that send a patient out of hospital, and so may need
 /// medicines to take away. Admission, transfer and death do not.
@@ -31,7 +34,23 @@ class TakeHomeLine {
 
   const TakeHomeLine({required this.order, this.product, this.supplies = const []});
 
-  bool get isSupplied => supplies.isNotEmpty;
+  /// The whole course, when it can be worked out (PrescriptionQuantity).
+  PrescriptionQuantity? get needed => PrescriptionQuantity.estimate(order, product);
+
+  /// Something has been given.
+  bool get hasSupply => supplies.isNotEmpty;
+
+  /// The whole course has been given, or, when the course cannot be worked
+  /// out, something has. Any supply at all used to count: 7 of 21 capsules
+  /// read as supplied.
+  bool get isSupplied {
+    if (!hasSupply) return false;
+    final n = needed;
+    return n == null || n.unit.trim().toLowerCase() != unit.trim().toLowerCase() || quantity >= n.quantity - 1e-9;
+  }
+
+  /// Some of the course has been given, not all of it.
+  bool get isPartlySupplied => hasSupply && !isSupplied;
 
   double get quantity => supplies.fold(0.0, (sum, e) => sum + e.quantity);
 
@@ -43,9 +62,15 @@ class TakeHomeLine {
     return covered.isEmpty ? null : covered.reduce((a, b) => a + b);
   }
 
-  /// "Supplied 14 tablet for 7 days", or "Not supplied".
+  /// Whether the patient or carer was counselled with a supply.
+  bool get counselled => supplies.any((e) => e.counselled ?? false);
+
+  /// "Supplied 14 tablet for 7 days", "Supplied 7 of 21 capsule", or "Not
+  /// supplied".
   String get suppliedLabel {
-    if (!isSupplied) return 'Not supplied';
+    if (!hasSupply) return 'Not supplied';
+    final n = needed;
+    if (isPartlySupplied && n != null) return 'Supplied ${_fmtQty(quantity)} of ${_fmtQty(n.quantity)} $unit';
     final d = days;
     return 'Supplied ${_fmtQty(quantity)} $unit${d == null ? '' : ' for $d day${d == 1 ? '' : 's'}'}';
   }
@@ -172,8 +197,8 @@ class PharmacyDischarge {
   /// The list the patient takes away: what was supplied and how to take
   /// it, what the prescriber listed, and what the pharmacy did not supply.
   String takeHomeText({required DateTime printedAt}) {
-    final supplied = lines.where((l) => l.isSupplied).toList();
-    final notSupplied = lines.where((l) => !l.isSupplied).toList();
+    final supplied = lines.where((l) => l.hasSupply).toList();
+    final notSupplied = lines.where((l) => !l.hasSupply).toList();
     String batch(TakeHomeLine l) {
       final last = l.supplies.last;
       if (last.batchNumber == null) return '';
@@ -190,7 +215,8 @@ class PharmacyDischarge {
         'Nothing has been supplied to take home.'
       else
         for (final l in supplied) ...[
-          '- ${l.order.medicationName}: ${l.regimen}. ${l.suppliedLabel}${batch(l)}.',
+          // In words a patient can follow, not the prescriber's shorthand.
+          '- ${l.order.medicationName}: ${PrescriptionSheet.howToTake(l.order)}. ${l.suppliedLabel}${batch(l)}.',
           if (l.order.instructions != null && l.order.instructions!.trim().isNotEmpty)
             '  ${l.order.instructions!.trim()}',
         ],
@@ -198,7 +224,7 @@ class PharmacyDischarge {
       if (notSupplied.isNotEmpty) ...[
         '',
         'Not supplied by the pharmacy:',
-        for (final l in notSupplied) '- ${l.order.medicationName}: ${l.regimen}',
+        for (final l in notSupplied) '- ${l.order.medicationName}: ${PrescriptionSheet.howToTake(l.order)}',
       ],
     ].join('\n');
   }

@@ -1269,6 +1269,9 @@ class _DispenseDialogState extends State<DispenseDialog> {
   bool _settle = false;
   StockItem? _stock;
   bool _reusable = true;
+
+  /// A take-home supply: the patient or carer has been told how to take it.
+  bool _counselled = false;
   final _unfitReason = TextEditingController();
   /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
@@ -1352,6 +1355,9 @@ class _DispenseDialogState extends State<DispenseDialog> {
     } else if (stock == null && widget.controlled) {
       error = 'A controlled drug is supplied from a pharmacy batch, and none is in stock.';
     }
+    if (error == null && widget.takeHome && !_counselled) {
+      error = 'Tell the patient or carer how and when to take it, then tick that you have.';
+    }
     if (error == null && widget.controlled && _witnessId == null) {
       error = 'A controlled drug needs a witness: ask them to scan their badge.';
     }
@@ -1374,6 +1380,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
       witnessAttestationId: _witnessId,
       reusable: !widget.returning || _reusable,
       unfitReason: widget.returning && !_reusable ? _unfitReason.text.trim() : null,
+      counselled: widget.takeHome ? _counselled : null,
     ));
   }
 
@@ -1543,6 +1550,16 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   title: const Text('Nothing more will come back (the rest was used on the ward)'),
                   value: _settle,
                   onChanged: (v) => setState(() => _settle = v ?? false),
+                ),
+              if (widget.takeHome)
+                CheckboxListTile(
+                  key: const Key('dispense-counselled'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Counselled the patient or carer: how and when to take it, and what to watch for'),
+                  value: _counselled,
+                  onChanged: (v) => setState(() => _counselled = v ?? false),
                 ),
               if (widget.controlled) ...[
                 const SizedBox(height: 12),

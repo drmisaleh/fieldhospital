@@ -305,6 +305,22 @@ void main() {
   });
 
   group('PharmacyController feeds', () {
+    test('a stopped order that went home is loaded for its take-home line', () async {
+      final db = MockDatabaseService();
+      final id = await db.createMedicationOrder(order(''));
+      await db.verifyMedicationOrder(orderId: id, status: VerificationStatus.verified, performedById: 'ph1');
+      await db.dispenseMedication(orderId: id, kind: DispenseKind.takeHome, quantity: 10, unit: 'tablet', counselled: true);
+      final live = (await db.getMedicationOrdersForEncounterOnce('e1')).firstWhere((o) => o.id == id);
+      await db.updateMedicationOrder(live.copyWith(status: MedicationOrderStatus.discontinued));
+
+      final ctrl = PharmacyController(db: db)..onInit();
+      addTearDown(ctrl.onClose);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(ctrl.activeOrders.any((o) => o.id == id), isFalse, reason: 'not live, no stock on a ward');
+      expect(ctrl.takeHomeOrders.any((o) => o.id == id), isTrue);
+      expect(ctrl.recentEvents.single.counselled, isTrue);
+    });
+
     test('says why a feed failed instead of leaving its tab empty', () async {
       final ctrl = PharmacyController(db: _StockFailsDb())..onInit();
       addTearDown(ctrl.onClose);

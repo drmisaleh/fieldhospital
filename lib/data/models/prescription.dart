@@ -170,6 +170,18 @@ class PrescriptionQuantity {
     return dose * fromMg / toMg / perUnit;
   }
 
+  /// What one dose takes of [product], as it can be given: a capsule,
+  /// suppository, syringe or bag is not split, so 60 mg from 40 mg syringes
+  /// is two of them, not one and a half; a tablet can be halved. Rounding
+  /// only the course's total under-supplied: 21 syringes for 14 such doses,
+  /// where 28 are used.
+  static double wholePerDose(double perDose, DrugProduct? product) {
+    const whole = {DrugForm.capsule, DrugForm.suppository, DrugForm.injection, DrugForm.infusion};
+    if (product != null && whole.contains(product.form)) return (perDose - 1e-9).ceilToDouble();
+    if (product?.form == DrugForm.tablet) return ((perDose * 2) - 1e-9).ceilToDouble() / 2;
+    return perDose;
+  }
+
   /// What to dispense for [order], a prescription of [product]: whole
   /// dispensing units for the whole course. Null when it can't be worked
   /// out, and the pharmacist enters the quantity.
@@ -177,8 +189,9 @@ class PrescriptionQuantity {
     final doses = totalDoses(order);
     final dose = double.tryParse(order.dose.trim());
     if (doses == null || doses <= 0 || dose == null || dose <= 0) return null;
-    final perDose = unitsPerDose(dose, order.unit, product);
-    if (perDose == null) return null;
+    final exact = unitsPerDose(dose, order.unit, product);
+    if (exact == null) return null;
+    final perDose = wholePerDose(exact, product);
     final unit = product != null && product.dispensingUnit.trim().isNotEmpty ? product.dispensingUnit.trim() : order.unit;
     return PrescriptionQuantity(
       // Rounded up, but not past a whole number that floating point missed.

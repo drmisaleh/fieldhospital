@@ -952,6 +952,7 @@ class DelegatingDatabaseService implements DatabaseService {
     String? witnessAttestationId,
     bool reusable = true,
     String? unfitReason,
+    bool? counselled,
     String? dispensedBy,
     String? dispensedById,
   }) =>
@@ -960,6 +961,7 @@ class DelegatingDatabaseService implements DatabaseService {
         witnessAttestationId: witnessAttestationId,
         reusable: reusable,
         unfitReason: unfitReason,
+        counselled: counselled,
         orderId: orderId,
         kind: kind,
         quantity: quantity,
@@ -1952,6 +1954,9 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId) =>
       _sp.db.getMedicationOrdersForEncounterOnce(encounterId);
+
+  @override
+  Future<List<MedicationOrder>> getMedicationOrdersByIds(List<String> ids) => _sp.db.getMedicationOrdersByIds(ids);
 
   @override
   Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId) =>

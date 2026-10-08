@@ -176,6 +176,29 @@ void main() {
   });
 
   group('PrescriptionQuantity', () {
+    test('what cannot be split is rounded up dose by dose, not only for the course', () {
+      const enoxaparin = DrugProduct(
+        genericName: 'Enoxaparin',
+        form: DrugForm.injection,
+        strength: '40 mg/mL (1 mL)',
+        doseUnit: 'mg',
+        routes: ['SC'],
+        dispensingUnit: 'syringe',
+      );
+      final q = PrescriptionQuantity.estimate(
+        _order(
+          dose: '60',
+          schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
+          course: const MedicationCourse(kind: CourseKind.duration, durationDays: 14),
+        ),
+        enoxaparin,
+      )!;
+      expect(q.quantity, 28, reason: 'two syringes a dose; 21 left the patient short');
+      // A tablet can be halved: 750 mg of 500 mg tablets is a tablet and a half.
+      final half = PrescriptionQuantity.estimate(_order(dose: '750'), _paracetamol)!;
+      expect(half.quantity, 32, reason: '1.5 tablets x 21 doses = 31.5, rounded up once');
+    });
+
     test('500 mg every 8 hours for 7 days is 21 capsules', () {
       final q = PrescriptionQuantity.estimate(_order(), _amoxicillin)!;
       expect(q.quantity, 21);

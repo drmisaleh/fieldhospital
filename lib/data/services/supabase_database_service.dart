@@ -2206,6 +2206,20 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<MedicationOrder>> getMedicationOrdersByIds(List<String> ids) async {
+    final result = <MedicationOrder>[];
+    // A hundred at a time: the ids ride in the URL.
+    for (var i = 0; i < ids.length; i += 100) {
+      final chunk = ids.sublist(i, i + 100 > ids.length ? ids.length : i + 100);
+      final rows = await _db.from('medication_orders').select().inFilter('id', chunk);
+      result.addAll([
+        for (final r in rows) MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+      ]);
+    }
+    return result;
+  }
+
+  @override
   Future<void> verifyMedicationOrder({
     required String orderId,
     required VerificationStatus status,
@@ -2251,6 +2265,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? witnessAttestationId,
     bool reusable = true,
     String? unfitReason,
+    bool? counselled,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -2277,6 +2292,7 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_settle': settle,
         'p_reusable': reusable,
         'p_unfit_reason': unfitReason,
+        'p_counselled': counselled,
       },
     );
     return id as String;
