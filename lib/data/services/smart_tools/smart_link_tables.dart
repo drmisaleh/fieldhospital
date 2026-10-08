@@ -71,7 +71,7 @@ extension SmartLinkTables on SmartLinkContext {
       ('Test', (r) => _blank(r.componentName) ?? r.componentCode),
       ('Result', _labValue),
       ('Reference', _labReference),
-      ('Flag', (r) => r.flag.isAbnormal ? r.flag.label : null),
+      ('Flag', (r) => r.flag.isAbnormal ? r.flagLabel : null),
       ('Reported', (r) => _stamp.format(r.reportedAt)),
     ];
 

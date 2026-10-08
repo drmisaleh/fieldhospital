@@ -170,11 +170,7 @@ class LabTrendSheet extends StatelessWidget {
                                   ),
                                   if (r.flag.isAbnormal)
                                     Text(
-                                      '${switch (r.flag) {
-                                        LabResultFlag.low || LabResultFlag.criticalLow => '↓ ',
-                                        LabResultFlag.high || LabResultFlag.criticalHigh => '↑ ',
-                                        _ => '! ',
-                                      }}${r.flag.label}',
+                                      '${r.flagArrow}${r.flagLabel}',
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.bold,

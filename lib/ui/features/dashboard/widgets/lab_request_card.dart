@@ -746,7 +746,7 @@ class LabRequestCard extends StatelessWidget {
                   ),
                 if (x.flag.isAbnormal)
                   TextSpan(
-                    text: ' · ${x.flag.label}',
+                    text: ' · ${x.flagLabel}',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,

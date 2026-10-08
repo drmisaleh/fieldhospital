@@ -608,14 +608,9 @@ class _LabFormViewState extends State<LabFormView> {
             componentCode: comp.code,
             values: testValueCtrls,
           );
-          if (val != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
-            final numVal = double.tryParse(val);
-            if (numVal != null) {
-              final flag = comp.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays);
-              if (flag == LabResultFlag.criticalHigh || flag == LabResultFlag.criticalLow) {
-                return true;
-              }
-            }
+          if (val != null && val.isNotEmpty && !LabNumber.isNotRun(val) &&
+              comp.flagFor(val, gender: _gender, ageDays: _ageDays).isCritical) {
+            return true;
           }
         }
       }
@@ -759,6 +754,41 @@ class _LabFormViewState extends State<LabFormView> {
         return;
       }
 
+      // Results are judged against the site's own catalog. The built-in one
+      // stands in when that cannot be read, and its components are not the
+      // database's: a critical value entered against it was filed with no
+      // component to judge it, and raised no alert.
+      final fallback = _db.labCatalogFallbackReason;
+      if (fallback != null) {
+        AppToast.error(
+          'Results cannot be entered',
+          'The site\'s laboratory catalog is not available ($fallback). Results are '
+              'judged against it, so they wait until it is back.',
+        );
+        return;
+      }
+
+      // A number field holds a number: "6.8 H" or "4..5" used to be filed
+      // with no number, and so with no flag.
+      for (final test in existingRequest!.tests) {
+        final match = LabTest.forOrderedTest(test, _catalog);
+        if (match == null) continue;
+        for (final comp in match.components) {
+          if (comp.resultType != LabResultTypes.numeric) continue;
+          final val = labComponentValue(
+                catalogCode: match.code,
+                orderedTest: test,
+                componentCode: comp.code,
+                values: testValueCtrls,
+              ) ??
+              '';
+          if (!LabNumber.accepts(val)) {
+            AppToast.error('Not a number', LabNumber.refusal(comp.name, val));
+            return;
+          }
+        }
+      }
+
       // Read the grouping before anything is saved: one the blood bank cannot
       // hold is refused here, rather than half a save later.
       final grouping =
@@ -818,8 +848,8 @@ class _LabFormViewState extends State<LabFormView> {
                 componentCode: comp.code,
                 values: testValueCtrls,
               );
-              if (val != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
-                final numVal = double.tryParse(val);
+              if (val != null && val.isNotEmpty && !LabNumber.isNotRun(val)) {
+                final numVal = comp.resultType == LabResultTypes.numeric ? LabNumber.parse(val) : null;
                 // The range that applies to this patient: an age band's,
                 // the sex's, or the adult one. The server works the flag
                 // out again the same way and keeps its own.
@@ -840,7 +870,7 @@ class _LabFormViewState extends State<LabFormView> {
                   refRangeText: range.label == null
                       ? comp.displayRefRange
                       : '${range.label}: ${range.displayRange}',
-                  flag: comp.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays),
+                  flag: comp.flagFor(val, gender: _gender, ageDays: _ageDays),
                   status: preliminary.contains(orderedTest) ? LabResult.preliminary : LabResult.finalStatus,
                   technicianNotes: notes.isNotEmpty ? notes : null,
                   reportedAt: saveTime,
@@ -850,8 +880,8 @@ class _LabFormViewState extends State<LabFormView> {
             }
           } else {
             final val = testValueCtrls[orderedTest]?.text.trim() ?? '';
-            if (val.isNotEmpty && val != 'N/A') {
-              final numVal = double.tryParse(val);
+            if (val.isNotEmpty && !LabNumber.isNotRun(val)) {
+              final numVal = LabNumber.parse(val);
               structuredResults.add(LabResult(
                 id: 'res_${saveTime.microsecondsSinceEpoch}_${orderedTest.hashCode}',
                 actionId: existingRequest!.id,
@@ -2109,8 +2139,8 @@ class _LabFormViewState extends State<LabFormView> {
           : 'Ref (${range.label}): ${range.displayRange}';
 
       final val = ctrl.text.trim();
-      final numVal = double.tryParse(val);
-      if (numVal != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
+      final numVal = LabNumber.parse(val);
+      if (numVal != null && val.isNotEmpty && !LabNumber.isNotRun(val)) {
         final flag = c.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays);
         if (flag == LabResultFlag.criticalHigh || flag == LabResultFlag.criticalLow) {
           flagBadge = Container(
@@ -2177,7 +2207,9 @@ class _LabFormViewState extends State<LabFormView> {
       child: TextField(
         key: key,
         controller: ctrl,
-        keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+        keyboardType: numeric
+            ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : TextInputType.text,
         onChanged: (_) => changed(),
         decoration: InputDecoration(
           labelText: c.name,

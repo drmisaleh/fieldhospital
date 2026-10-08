@@ -486,7 +486,7 @@ Widget _labValue(
       ),
       if (abnormal)
         AppBadge(
-          label: result.flag.label,
+          label: result.flagLabel,
           color: result.flag.color,
           icon: result.isCritical ? LucideIcons.triangleAlert : null,
         ),

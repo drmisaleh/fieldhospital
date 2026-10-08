@@ -27,6 +27,9 @@ LabResult potassium(String value, {LabResultFlag flag = LabResultFlag.normal}) =
       actionId: '',
       patientId: '',
       encounterId: '',
+      // The catalog's potassium judges it (critical at 6.2 and over); the
+      // flag the screen sends is not taken.
+      componentId: 'cmp_k',
       componentCode: 'k',
       componentName: 'Potassium',
       unit: 'mmol/L',

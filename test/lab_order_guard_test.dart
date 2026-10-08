@@ -47,6 +47,7 @@ void main() {
           actionId: loaded.id,
           patientId: 'p9',
           encounterId: 'e1',
+          componentId: 'cmp_k',
           componentCode: 'k',
           componentName: 'Potassium',
           numericValue: 6.9,

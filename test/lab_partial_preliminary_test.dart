@@ -371,6 +371,24 @@ void main() {
       expect(correction.supersedesId, rows.singleWhere((r) => !r.isCorrection).id);
     });
 
+    testWidgets('a number field that does not hold a number is not saved', (tester) async {
+      final id = await seed(tester, ['LFT']);
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-LFT_alt')), '120 H');
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect(AppToast.toasts.map((t) => t.message), contains(contains('is not a number')));
+      expect(await db.getLabResultsForActionStream(id).first, isEmpty);
+      expect((await current(id)).isCompleted, isFalse);
+
+      await tester.enterText(find.byKey(const Key('lab-component-LFT_alt')), '>500');
+      await tester.pumpAndSettle();
+      await save(tester);
+      final saved = (await db.getLabResultsForActionStream(id).first).single;
+      expect(saved.numericValue, 500, reason: 'the bound is what is judged');
+      expect(saved.flag, LabResultFlag.high);
+    });
+
     testWidgets('a draft publishes nothing, and keeps the form open', (tester) async {
       AppToast.clearAll();
       addTearDown(AppToast.clearAll);

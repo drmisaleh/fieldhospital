@@ -187,8 +187,8 @@ class LabBatch {
       final ageDays = patient == null ? null : at.difference(patient.dateOfBirth).inDays;
       for (final c in test.components) {
         final value = (entry.value[c.code] ?? '').trim();
-        if (value.isEmpty || value == 'N/A' || value == 'NA') continue;
-        final number = double.tryParse(value);
+        if (value.isEmpty || LabNumber.isNotRun(value)) continue;
+        final number = c.resultType == LabResultTypes.numeric ? LabNumber.parse(value) : null;
         final range = c.rangeFor(gender: gender, ageDays: ageDays);
         results.add(LabResult(
           id: '',
@@ -204,7 +204,7 @@ class LabBatch {
           refRangeLow: range.low,
           refRangeHigh: range.high,
           refRangeText: range.label == null ? c.displayRefRange : '${range.label}: ${range.displayRange}',
-          flag: c.evaluateFlag(number, gender: gender, ageDays: ageDays),
+          flag: c.flagFor(value, gender: gender, ageDays: ageDays),
           reportedAt: at,
           createdAt: at,
         ));
@@ -235,12 +235,14 @@ class LabBatch {
     final results = <LabResult>[];
     for (final entry in entries.entries) {
       final value = entry.value.trim();
-      if (value.isEmpty || value == 'N/A' || value == 'NA') continue;
+      if (value.isEmpty || LabNumber.isNotRun(value)) continue;
       final test = entry.key.test;
       final components = LabTest.forOrderedTest(test, catalog)?.components ?? const [];
       if (components.length > 1) continue;
       final component = components.isEmpty ? null : components.single;
-      final number = double.tryParse(value);
+      final number = component == null || component.resultType == LabResultTypes.numeric
+          ? LabNumber.parse(value)
+          : null;
       final request = entry.key.item.request;
       results.add(LabResult(
         id: '',
@@ -256,7 +258,7 @@ class LabBatch {
         refRangeLow: component?.refRangeLow,
         refRangeHigh: component?.refRangeHigh,
         refRangeText: component?.displayRefRange,
-        flag: component?.evaluateFlag(number) ?? LabResultFlag.normal,
+        flag: component?.flagFor(value) ?? LabResultFlag.normal,
         reportedAt: at,
         createdAt: at,
       ));

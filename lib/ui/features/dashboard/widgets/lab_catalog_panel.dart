@@ -961,6 +961,8 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
   late final TextEditingController _criticalHigh;
   late final TextEditingController _refText;
   late final TextEditingController _options;
+  late final TextEditingController _abnormal;
+  late final TextEditingController _critical;
   late final TextEditingController _decimals;
   late String _resultType;
   late bool _required;
@@ -986,6 +988,8 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
     _criticalHigh = TextEditingController(text: _num(e?.criticalHigh));
     _refText = TextEditingController(text: e?.refRangeText ?? '');
     _options = TextEditingController(text: e?.options.join(', ') ?? '');
+    _abnormal = TextEditingController(text: e?.abnormalOptions.join(', ') ?? '');
+    _critical = TextEditingController(text: e?.criticalOptions.join(', ') ?? '');
     _decimals = TextEditingController(text: (e?.decimalPlaces ?? 1).toString());
     _resultType = e?.resultType ?? LabResultTypes.numeric;
     if (!LabResultTypes.all.contains(_resultType)) _resultType = LabResultTypes.numeric;
@@ -1013,7 +1017,7 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
   void dispose() {
     for (final c in [
       _code, _name, _unit, _low, _high, _maleLow, _maleHigh, _femaleLow,
-      _femaleHigh, _criticalLow, _criticalHigh, _refText, _options, _decimals,
+      _femaleHigh, _criticalLow, _criticalHigh, _refText, _options, _abnormal, _critical, _decimals,
     ]) {
       c.dispose();
     }
@@ -1058,6 +1062,25 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
       setState(() => _error = 'A choice needs at least two options, separated by commas.');
       return;
     }
+    // Which answers are abnormal, and which critical: the server flags by
+    // them (evaluate_lab_flag), and a critical one raises the alert.
+    List<String> answers(TextEditingController c) => [
+          for (final o in c.text.split(RegExp(r'[,\n]')))
+            if (o.trim().isNotEmpty) o.trim(),
+        ];
+    final abnormal = answers(_abnormal), critical = answers(_critical);
+    if (_resultType == LabResultTypes.select) {
+      final unknown = [...abnormal, ...critical].where((a) => !options.contains(a)).toList();
+      if (unknown.isNotEmpty) {
+        setState(() => _error = 'Abnormal and critical answers must be among the options: '
+            '${unknown.join(', ')} is not.');
+        return;
+      }
+      if (abnormal.any(critical.contains)) {
+        setState(() => _error = 'An answer is either abnormal or critical, not both.');
+        return;
+      }
+    }
     final e = widget.existing;
     Navigator.of(context).pop(LabTestComponent(
       id: e?.id ?? '',
@@ -1076,6 +1099,8 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
       criticalHigh: numeric ? _parse(_criticalHigh) : null,
       resultType: _resultType,
       options: _resultType == LabResultTypes.select ? options : const [],
+      abnormalOptions: _resultType == LabResultTypes.select ? abnormal : const [],
+      criticalOptions: _resultType == LabResultTypes.select ? critical : const [],
       decimalPlaces: int.tryParse(_decimals.text.trim()) ?? 1,
       sortOrder: e?.sortOrder ?? 0,
       isRequired: _required,
@@ -1262,6 +1287,21 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
                     key: const Key('lc-options'),
                     controller: _options,
                     decoration: _dec('Options (comma separated)', hint: 'Negative, Positive'),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    key: const Key('lc-abnormal-options'),
+                    controller: _abnormal,
+                    decoration: _dec('Abnormal answers (comma separated)', hint: 'e.g. Reactive'),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    key: const Key('lc-critical-options'),
+                    controller: _critical,
+                    decoration: _dec(
+                      'Critical answers (comma separated)',
+                      hint: 'e.g. P. falciparum - raises the critical-result alert',
+                    ),
                   ),
                   const SizedBox(height: 14),
                 ],

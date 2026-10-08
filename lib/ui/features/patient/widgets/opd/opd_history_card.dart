@@ -279,7 +279,7 @@ class _ResultLine extends StatelessWidget {
             [value, if (r.unit?.isNotEmpty == true) r.unit!].join(' '),
             style: context.text.cardTitle,
           ),
-          if (r.flag != LabResultFlag.normal) AppBadge(label: r.flag.label, color: r.flag.color),
+          if (r.flag != LabResultFlag.normal) AppBadge(label: r.flagLabel, color: r.flag.color),
           if (r.isPreliminary) AppBadge.neutral(context, 'Preliminary'),
           Text(DateFormat('d MMM yyyy').format(r.reportedAt), style: context.text.caption),
         ],

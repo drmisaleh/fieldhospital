@@ -1290,12 +1290,7 @@ class _LabValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final flag = result.flag;
-    final arrow = switch (flag) {
-      LabResultFlag.low || LabResultFlag.criticalLow => '↓ ',
-      LabResultFlag.high || LabResultFlag.criticalHigh => '↑ ',
-      LabResultFlag.abnormal => '! ',
-      LabResultFlag.normal => '',
-    };
+    final arrow = result.flagArrow;
     final unit = result.unit?.trim();
     return Text.rich(
       TextSpan(
@@ -1308,7 +1303,7 @@ class _LabValue extends StatelessWidget {
           ),
           if (flag.isAbnormal)
             TextSpan(
-              text: ' $arrow${flag.label}',
+              text: ' $arrow${result.flagLabel}',
               style: TextStyle(
                 color: flag.color,
                 fontWeight: flag.isCritical ? FontWeight.w900 : FontWeight.bold,

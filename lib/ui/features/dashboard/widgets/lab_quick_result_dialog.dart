@@ -96,6 +96,24 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       return;
     }
 
+    // As the lab form: results wait for the site's own catalog, and a
+    // number field holds a number.
+    final fallback = Get.find<DatabaseService>().labCatalogFallbackReason;
+    String? refusal = fallback == null
+        ? null
+        : 'Results cannot be entered: the site\'s laboratory catalog is not available ($fallback).';
+    for (final entry in resultsMap.entries) {
+      if (refusal != null) break;
+      final comp = LabTest.forOrderedTest(entry.key, widget.catalog)?.components.firstOrNull;
+      if (comp?.resultType == LabResultTypes.numeric && !LabNumber.accepts(entry.value)) {
+        refusal = LabNumber.refusal(comp!.name, entry.value);
+      }
+    }
+    if (refusal != null) {
+      AppToast.error('Not saved', refusal);
+      return;
+    }
+
     setState(() => _submitting = true);
     try {
       final db = Get.find<DatabaseService>();
@@ -112,19 +130,25 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
             ? catalogTest.components.first
             : null;
 
-        final numVal = double.tryParse(rawVal);
-        LabResultFlag flag = LabResultFlag.normal;
-        if (comp != null && numVal != null) {
-          flag = comp.evaluateFlag(numVal);
-        } else if (rawVal.toLowerCase() == 'positive' || rawVal.toLowerCase() == 'reactive') {
-          flag = LabResultFlag.abnormal;
-        }
+        // Judged as the server judges it (evaluate_lab_flag), which keeps
+        // its own: a number against the range, an answer against the
+        // component's abnormal and critical answers. The component goes
+        // with it - without it the server had nothing to judge by.
+        final numVal = comp == null || comp.resultType == LabResultTypes.numeric
+            ? LabNumber.parse(rawVal)
+            : null;
+        final flag = comp != null
+            ? comp.flagFor(rawVal)
+            : (const ['positive', 'reactive', 'detected'].contains(rawVal.trim().toLowerCase())
+                ? LabResultFlag.abnormal
+                : LabResultFlag.normal);
 
         structured.add(LabResult(
           id: '${widget.order.request.id}-${testName.hashCode}',
           actionId: widget.order.request.id,
           patientId: widget.order.encounter.patientId,
           encounterId: widget.order.encounter.id,
+          componentId: comp?.id,
           componentCode: comp?.code ?? catalogTest?.code ?? testName,
           componentName: comp?.name ?? catalogTest?.name ?? testName,
           unit: comp?.unit,

@@ -523,12 +523,7 @@ class _ValueRow extends StatelessWidget {
     final text = context.text;
     final flag = result.flag;
     final unit = result.unit?.trim();
-    final arrow = switch (flag) {
-      LabResultFlag.low || LabResultFlag.criticalLow => '↓ ',
-      LabResultFlag.high || LabResultFlag.criticalHigh => '↑ ',
-      LabResultFlag.abnormal => '! ',
-      LabResultFlag.normal => '',
-    };
+    final arrow = result.flagArrow;
     final range = _range;
     final notes = [
       if (range != null) 'Ref $range',
@@ -565,7 +560,7 @@ class _ValueRow extends StatelessWidget {
                     ),
                     if (flag.isAbnormal)
                       TextSpan(
-                        text: '\n$arrow${flag.label}',
+                        text: '\n$arrow${result.flagLabel}',
                         style: AppTypography.badge.copyWith(color: flag.color),
                       ),
                   ],

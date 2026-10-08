@@ -81,6 +81,31 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
       );
 
   Future<void> _save(List<LabBatchRow> rows, LabTest? parameterTest) async {
+    // As the lab form: results wait for the site's own catalog, and a
+    // number field holds a number.
+    final fallback = Get.find<DatabaseService>().labCatalogFallbackReason;
+    if (fallback != null) {
+      widget.onSaid(
+        'Results cannot be entered: the site\'s laboratory catalog is not available ($fallback).',
+        isError: true,
+      );
+      return;
+    }
+    for (final row in rows) {
+      final components = parameterTest?.components ??
+          (LabTest.forOrderedTest(row.test, _catalog)?.components ?? const <LabTestComponent>[]);
+      if (parameterTest == null && components.length != 1) continue;
+      for (final c in components) {
+        if (c.resultType != LabResultTypes.numeric) continue;
+        final value = parameterTest == null
+            ? _controllerFor(row).text
+            : _parameterControllerFor(row, parameterTest, c).text;
+        if (!LabNumber.accepts(value)) {
+          widget.onSaid(LabNumber.refusal('${row.patientName}, ${c.name}', value), isError: true);
+          return;
+        }
+      }
+    }
     final now = DateTime.now();
     final Map<LabBatchRow, String> entries;
     final List<LabResult> structured;
@@ -390,7 +415,9 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
       child: TextField(
         key: key,
         controller: ctrl,
-        keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+        keyboardType: numeric
+            ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : TextInputType.text,
         decoration: InputDecoration(
           labelText: LabTest.shortName(c.name),
           suffixText: c.unit,

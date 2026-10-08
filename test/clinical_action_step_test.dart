@@ -787,6 +787,7 @@ void main() {
           actionId: id,
           patientId: 'p1',
           encounterId: 'e1',
+          componentId: 'cmp_k',
           componentCode: 'k',
           componentName: 'Potassium',
           textValue: '6.8',

@@ -7197,6 +7197,7 @@ class MockDatabaseService implements DatabaseService {
         continue;
       }
       final correction = released && earlier != null ? reason : null;
+      final judged = _judgedByServer(r);
       filed.add(LabResult(
         id: 'lr_${now.microsecondsSinceEpoch}_${filed.length}',
         actionId: current.id,
@@ -7206,12 +7207,12 @@ class MockDatabaseService implements DatabaseService {
         componentCode: r.componentCode,
         componentName: r.componentName,
         unit: r.unit,
-        numericValue: r.numericValue,
+        numericValue: judged.number,
         textValue: r.textValue,
         refRangeLow: r.refRangeLow,
         refRangeHigh: r.refRangeHigh,
         refRangeText: r.refRangeText,
-        flag: r.flag,
+        flag: judged.flag,
         technicianNotes: r.technicianNotes,
         status: r.status,
         reportedBy: me,
@@ -7219,7 +7220,7 @@ class MockDatabaseService implements DatabaseService {
         createdAt: now,
         supersedesId: earlier?.id,
         correctionReason: correction,
-        checkDue: r.isCritical || correction != null,
+        checkDue: judged.flag.isCritical || correction != null,
       ));
     }
     _labResults.addAll(filed);
@@ -7249,6 +7250,39 @@ class MockDatabaseService implements DatabaseService {
     _labRequests[idx] = ready ? entered.copyWith(status: 'completed', completedAt: now) : entered;
     _labResults.refresh();
     return ready || released;
+  }
+
+  /// The number and flag evaluate_lab_flag files [r] with (20261221200003):
+  /// the screen's flag is not taken. A catalog component judges it, a
+  /// number or an answer; with none, a number is judged against the row's
+  /// own range and an answer is abnormal only for positive, reactive or
+  /// detected.
+  ({double? number, LabResultFlag flag}) _judgedByServer(LabResult r) {
+    LabTestComponent? component;
+    for (final t in _labCatalog) {
+      for (final c in t.components) {
+        if (r.componentId != null && c.id == r.componentId) component = c;
+      }
+    }
+    final number = component == null || component.resultType == LabResultTypes.numeric
+        ? (r.numericValue ?? LabNumber.parse(r.textValue))
+        : null;
+    if (component != null) return (number: number, flag: component.flagFor(r.textValue));
+    if (number == null) {
+      final answer = r.textValue.trim().toLowerCase();
+      return (
+        number: null,
+        flag: const ['positive', 'reactive', 'detected'].contains(answer)
+            ? LabResultFlag.abnormal
+            : LabResultFlag.normal,
+      );
+    }
+    final flag = r.refRangeLow != null && number < r.refRangeLow!
+        ? LabResultFlag.low
+        : r.refRangeHigh != null && number > r.refRangeHigh!
+            ? LabResultFlag.high
+            : LabResultFlag.normal;
+    return (number: number, flag: flag);
   }
 
   @override

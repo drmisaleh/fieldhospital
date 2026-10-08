@@ -54,6 +54,39 @@ enum LabResultFlag {
   }
 }
 
+/// A number as the bench types it: "4.5", "4,5", "-3", or a bound - "<0.5",
+/// ">500", "≤", "≥" - whose bound is what is judged. The server reads it the
+/// same way (evaluate_lab_flag, 20261221200003), so a glucose of ">500" is
+/// critical rather than filed with no number at all.
+class LabNumber {
+  LabNumber._();
+
+  static final _pattern = RegExp(r'^\s*([<>]=?|≤|≥)?\s*(-?\d+(?:[.,]\d+)?)\s*$');
+
+  /// The value [raw] stands for, or null when it is not a number.
+  static double? parse(String raw) {
+    final m = _pattern.firstMatch(raw);
+    return m == null ? null : double.parse(m.group(2)!.replaceAll(',', '.'));
+  }
+
+  /// "N/A": the bench's word for a test it will not run.
+  static bool isNotRun(String raw) {
+    final t = raw.trim();
+    return t == 'N/A' || t == 'NA';
+  }
+
+  /// Whether a numeric field may hold [raw]: nothing yet, N/A, or a number.
+  static bool accepts(String raw) {
+    final t = raw.trim();
+    return t.isEmpty || isNotRun(t) || parse(t) != null;
+  }
+
+  /// What the bench is told when it typed something else.
+  static String refusal(String name, String raw) =>
+      '$name: "${raw.trim()}" is not a number. Use a point or a comma for decimals, '
+      'and < or > for a value beyond the analyser\'s range.';
+}
+
 /// A reference range that applies to one age band, and optionally one sex.
 ///
 /// The columns on [LabTestComponent] are the adult ranges; a band overrides
@@ -212,6 +245,13 @@ class LabTestComponent {
   final double? criticalHigh;
   final String resultType;
   final List<String> options;
+
+  /// For a component answered from [options]: the answers flagged abnormal,
+  /// and those flagged critical, which raise the critical-result alert
+  /// (20261221200003). A malaria film's "P. falciparum", a crossmatch's
+  /// "Incompatible".
+  final List<String> abnormalOptions;
+  final List<String> criticalOptions;
   final int decimalPlaces;
   final int sortOrder;
   final bool isRequired;
@@ -236,6 +276,8 @@ class LabTestComponent {
     this.criticalHigh,
     this.resultType = 'numeric',
     this.options = const [],
+    this.abnormalOptions = const [],
+    this.criticalOptions = const [],
     this.decimalPlaces = 1,
     this.sortOrder = 0,
     this.isRequired = true,
@@ -290,6 +332,22 @@ class LabTestComponent {
     return LabResultFlag.normal;
   }
 
+  /// The flag [value] earns for this patient, as evaluate_lab_flag works it
+  /// out (20261221200003): a number against the range that applies, an
+  /// answer against [criticalOptions] and [abnormalOptions]. A critical
+  /// answer is criticalHigh, the one critical that is not "low".
+  LabResultFlag flagFor(String value, {String? gender, int? ageDays}) {
+    final t = value.trim();
+    if (resultType == LabResultTypes.numeric) {
+      return evaluateFlag(LabNumber.parse(t), gender: gender, ageDays: ageDays);
+    }
+    final answer = t.toLowerCase();
+    bool listed(List<String> answers) => answers.any((o) => o.trim().toLowerCase() == answer);
+    if (listed(criticalOptions)) return LabResultFlag.criticalHigh;
+    if (listed(abnormalOptions)) return LabResultFlag.abnormal;
+    return LabResultFlag.normal;
+  }
+
   String get displayRefRange {
     if (refRangeText != null && refRangeText!.isNotEmpty) {
       return refRangeText!;
@@ -320,6 +378,8 @@ class LabTestComponent {
     double? criticalHigh,
     String? resultType,
     List<String>? options,
+    List<String>? abnormalOptions,
+    List<String>? criticalOptions,
     int? decimalPlaces,
     int? sortOrder,
     bool? isRequired,
@@ -342,6 +402,8 @@ class LabTestComponent {
       criticalHigh: criticalHigh ?? this.criticalHigh,
       resultType: resultType ?? this.resultType,
       options: options ?? this.options,
+      abnormalOptions: abnormalOptions ?? this.abnormalOptions,
+      criticalOptions: criticalOptions ?? this.criticalOptions,
       decimalPlaces: decimalPlaces ?? this.decimalPlaces,
       sortOrder: sortOrder ?? this.sortOrder,
       isRequired: isRequired ?? this.isRequired,
@@ -367,6 +429,8 @@ class LabTestComponent {
       criticalHigh: (map['critical_high'] as num?)?.toDouble(),
       resultType: map['result_type']?.toString() ?? 'numeric',
       options: (map['options'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      abnormalOptions: (map['abnormal_options'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      criticalOptions: (map['critical_options'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       decimalPlaces: (map['decimal_places'] as num?)?.toInt() ?? 1,
       sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
       isRequired: map['is_required'] != false,
@@ -395,6 +459,8 @@ class LabTestComponent {
       'critical_high': criticalHigh,
       'result_type': resultType,
       'options': options,
+      'abnormal_options': abnormalOptions,
+      'critical_options': criticalOptions,
       'decimal_places': decimalPlaces,
       'sort_order': sortOrder,
       'is_required': isRequired,
@@ -786,6 +852,26 @@ class LabResult {
 
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
+
+  /// The flag as the chart says it. An answer flagged critical - a malaria
+  /// film's "P. falciparum" - is filed as criticalHigh, but it is neither
+  /// high nor low: it reads "Critical".
+  String get flagLabel => _isAnswer && flag.isCritical ? 'Critical' : flag.label;
+
+  /// An answer from a list rather than a number, though a number entered
+  /// before 20261221200003 may be held only as text.
+  bool get _isAnswer => numericValue == null && LabNumber.parse(textValue) == null;
+
+  /// The mark before the flag: up or down for a number, "!" for an answer.
+  String get flagArrow {
+    if (_isAnswer && flag != LabResultFlag.normal) return '! ';
+    return switch (flag) {
+      LabResultFlag.low || LabResultFlag.criticalLow => '↓ ',
+      LabResultFlag.high || LabResultFlag.criticalHigh => '↑ ',
+      LabResultFlag.abnormal => '! ',
+      LabResultFlag.normal => '',
+    };
+  }
 
   LabResult copyWith({
     String? id,

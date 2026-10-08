@@ -156,6 +156,9 @@ void main() {
         actionId: 'action_test_1',
         patientId: 'patient_test_1',
         encounterId: 'encounter_test_1',
+        // Judged by the catalog's haemoglobin, as the server judges it:
+        // the flag the screen sends is not taken.
+        componentId: 'cmp_hb',
         componentCode: 'hb',
         componentName: 'Hemoglobin',
         unit: 'g/dL',

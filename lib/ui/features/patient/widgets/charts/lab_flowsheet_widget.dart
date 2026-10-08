@@ -1108,7 +1108,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        res.flag.label,
+                        res.flagLabel,
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,

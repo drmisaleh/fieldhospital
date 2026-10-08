@@ -239,4 +239,96 @@ void main() {
     expect(latest.first.flag, LabResultFlag.high);
     expect(LabResult.latestFor('none', results), isEmpty);
   });
+
+  group('every result is judged as the server judges it (20261221200003)', () {
+    test('a number is read as the bench types it', () {
+      expect(LabNumber.parse('4.5'), 4.5);
+      expect(LabNumber.parse('4,5'), 4.5, reason: 'a decimal comma');
+      expect(LabNumber.parse('-3'), -3);
+      expect(LabNumber.parse('<0.5'), 0.5, reason: 'the bound is judged');
+      expect(LabNumber.parse('>500'), 500);
+      expect(LabNumber.parse(' ≥ 12 '), 12);
+      expect(LabNumber.parse('6.8 H'), isNull);
+      expect(LabNumber.parse('4..5'), isNull);
+      expect(LabNumber.accepts(''), isTrue);
+      expect(LabNumber.accepts('N/A'), isTrue);
+      expect(LabNumber.accepts('six'), isFalse);
+    });
+
+    const rdt = LabTestComponent(
+      id: 'c-rdt',
+      labTestId: 't-rdt',
+      code: 'rdt',
+      name: 'Malaria RDT',
+      resultType: LabResultTypes.select,
+      options: ['Negative', 'P. falciparum', 'Pan-species (non-falciparum)', 'Invalid'],
+      abnormalOptions: ['Pan-species (non-falciparum)'],
+      criticalOptions: ['P. falciparum'],
+    );
+    const glucose = LabTestComponent(
+      id: 'c-glu',
+      labTestId: 't-glu',
+      code: 'glu',
+      name: 'Glucose',
+      refRangeLow: 70,
+      refRangeHigh: 140,
+      criticalHigh: 400,
+    );
+
+    test('an answer is flagged by the component\'s lists, a bound by its range', () {
+      expect(rdt.flagFor('P. falciparum'), LabResultFlag.criticalHigh);
+      expect(rdt.flagFor(' p. FALCIPARUM '), LabResultFlag.criticalHigh);
+      expect(rdt.flagFor('Pan-species (non-falciparum)'), LabResultFlag.abnormal);
+      expect(rdt.flagFor('Negative'), LabResultFlag.normal);
+      expect(rdt.flagFor('Invalid'), LabResultFlag.normal);
+      expect(glucose.flagFor('>500'), LabResultFlag.criticalHigh);
+      expect(glucose.flagFor('95'), LabResultFlag.normal);
+    });
+
+    test('a critical answer reads "Critical", neither high nor low', () {
+      final answer = result('rdt').copyWith(textValue: 'P. falciparum', flag: LabResultFlag.criticalHigh);
+      expect(answer.flagLabel, 'Critical');
+      expect(answer.flagArrow, '! ');
+      final number = result('k').copyWith(numericValue: 6.9, flag: LabResultFlag.criticalHigh);
+      expect(number.flagLabel, LabResultFlag.criticalHigh.label);
+      expect(number.flagArrow, '↑ ');
+    });
+
+    test('the answer lists are kept with the catalog', () {
+      final back = LabTestComponent.fromMap(rdt.toMap());
+      expect(back.abnormalOptions, rdt.abnormalOptions);
+      expect(back.criticalOptions, rdt.criticalOptions);
+    });
+
+    test('the mock takes no flag from the screen, and judges answers', () async {
+      final db = MockDatabaseService();
+      await db.saveLabTest(const LabTest(id: 't-rdt', code: 'RDT', name: 'Malaria RDT', category: 'Parasitology', components: [rdt]));
+      final id = await db.addLabRequest(LabActionOrder(
+        id: '',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        createdAt: DateTime.utc(2026, 9, 29, 7),
+        updatedAt: DateTime.utc(2026, 9, 29, 7),
+        status: 'received',
+        tests: const ['RDT', 'Note'],
+      ));
+      final order = (await db.getLabRequestsForPatientStream('p1').first).single;
+      final catalog = await db.getLabCatalog();
+      final saved = catalog.firstWhere((t) => t.code == 'RDT').components.single;
+      await db.recordLabResults(
+        order: order.copyWith(testResults: {'RDT': 'P. falciparum', 'Note': 'seen'}),
+        results: [
+          result('rdt', actionId: id, componentId: saved.id).copyWith(textValue: 'P. falciparum'),
+          // Sent as critical with nothing to judge it by: not taken.
+          result('note', actionId: id, flag: LabResultFlag.criticalHigh).copyWith(textValue: 'seen'),
+        ],
+      );
+      final rows = await db.getLabResultsForActionStream(id).first;
+      final film = rows.singleWhere((r) => r.componentCode == 'rdt');
+      expect(film.flag, LabResultFlag.criticalHigh);
+      expect(film.awaitsSecondCheck, isTrue);
+      expect(rows.singleWhere((r) => r.componentCode == 'note').flag, LabResultFlag.normal);
+    });
+  });
 }
