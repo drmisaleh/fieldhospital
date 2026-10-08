@@ -21,6 +21,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 import '../controllers/dashboard_controller.dart';
+import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/er_visit_card.dart';
 import '../widgets/schedule_visit_dialog.dart';
 
@@ -58,6 +59,9 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
       if (mounted) setState(() => _now = DateTime.now());
     });
     _loadClock();
+    // Each card's orders - new results, unseen and overdue orders, a
+    // disposition waiting to be carried out - while the board is on screen.
+    WardOrderSignalsController.retain(ServiceType.er);
   }
 
   Future<void> _loadClock() async {
@@ -87,6 +91,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
 
   @override
   void dispose() {
+    WardOrderSignalsController.release(ServiceType.er);
     _tick?.cancel();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();

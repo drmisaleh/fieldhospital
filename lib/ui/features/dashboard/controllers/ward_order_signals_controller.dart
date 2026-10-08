@@ -10,13 +10,15 @@ import '../../../../data/services/database_service.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'dashboard_controller.dart';
 
-/// What waits on each inpatient's orders, for the ward list: new results,
-/// orders nursing has not seen, standing orders overdue.
+/// What waits on each open visit's orders, for the ward list and the ER
+/// board: new results, orders nursing has not seen, standing orders overdue.
 ///
-/// Registered by the ward list while it is on screen, and removed with it,
-/// so its live queries run only then. It follows the admissions still open
-/// - their orders and standing-order checks, in queries of a hundred - and
-/// counts again every minute, since obs fall due with nobody touching a row.
+/// Registered by a list while it is on screen, and removed with the last
+/// one, so its live queries run only then. It follows the open visits of
+/// the kinds those lists show - admissions for the ward, ER visits for the
+/// ER board - their orders and standing-order checks, in queries of a
+/// hundred, and counts again every minute, since obs fall due with nobody
+/// touching a row.
 class WardOrderSignalsController extends GetxController {
   final _actions = <ClinicalAction>[].obs;
   final _checks = <StandingOrderCheck>[].obs;
@@ -48,23 +50,40 @@ class WardOrderSignalsController extends GetxController {
     return _actions.toList();
   }
 
-  /// Ward lists on screen - more than one when several workspace tabs hold
-  /// one. The controller lives while any does.
-  static int _holders = 0;
+  /// Lists on screen, by the kind of visit each shows - more than one when
+  /// several workspace tabs hold one. The controller lives while any does,
+  /// and follows the kinds held.
+  static final Map<ServiceType, int> _holders = {};
 
-  /// A ward list coming on screen.
-  static void retain() {
-    _holders++;
+  /// A list of [type] visits coming on screen.
+  static void retain([ServiceType type = ServiceType.admission]) {
+    _holders.update(type, (n) => n + 1, ifAbsent: () => 1);
     if (!Get.isRegistered<WardOrderSignalsController>()) {
       Get.put(WardOrderSignalsController());
+    } else {
+      Get.find<WardOrderSignalsController>()._refollow();
     }
   }
 
-  /// A ward list leaving the screen; the last one closes the live queries.
-  static void release() {
-    if (_holders > 0) _holders--;
-    if (_holders == 0 && Get.isRegistered<WardOrderSignalsController>()) {
+  /// A list leaving the screen; the last one closes the live queries.
+  static void release([ServiceType type = ServiceType.admission]) {
+    final held = (_holders[type] ?? 0) - 1;
+    if (held > 0) {
+      _holders[type] = held;
+    } else {
+      _holders.remove(type);
+    }
+    if (!Get.isRegistered<WardOrderSignalsController>()) return;
+    if (_holders.isEmpty) {
       Get.delete<WardOrderSignalsController>();
+    } else {
+      Get.find<WardOrderSignalsController>()._refollow();
+    }
+  }
+
+  void _refollow() {
+    if (Get.isRegistered<DashboardController>()) {
+      _follow(Get.find<DashboardController>().allEncounters);
     }
   }
 
@@ -83,11 +102,13 @@ class WardOrderSignalsController extends GetxController {
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => _tick.value++);
   }
 
-  /// Binds the live queries to the admissions still open, when they change.
+  /// Binds the live queries to the open visits of the kinds held, when they
+  /// change.
   void _follow(List<ClinicalService> encounters) {
+    final kinds = _holders.isEmpty ? const {ServiceType.admission} : _holders.keys.toSet();
     final ids = {
       for (final e in encounters)
-        if (e.type.name == 'admission' && e.isOpen) e.id,
+        if (kinds.contains(e.type) && e.isOpen) e.id,
     };
     if (ids.length == _boundIds.length && ids.containsAll(_boundIds)) return;
     _boundIds = ids;

@@ -13,7 +13,11 @@ import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/ward_order_signals_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/er_visit_card.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
@@ -23,7 +27,13 @@ void main() {
 
   late MockDatabaseService db;
 
-  Future<void> pumpCard(WidgetTester tester, ClinicalService visit, {String as = 'admin@icrc-hospital.org'}) async {
+  Future<void> pumpCard(
+    WidgetTester tester,
+    ClinicalService visit, {
+    String as = 'admin@icrc-hospital.org',
+    Future<void> Function()? seed,
+    bool signals = false,
+  }) async {
     final auth = MockAuthService();
     Get.put<AuthService>(auth);
     final authCtrl = Get.put(AuthController(AuthRepository(auth)));
@@ -32,9 +42,14 @@ void main() {
     await tester.runAsync(() async {
       await auth.login(as, 'pw');
       await authCtrl.loadRolesCache();
+      await seed?.call();
     });
     Get.put(PatientController(PatientRepository(db)));
     Get.put(DashboardController());
+    if (signals) {
+      WardOrderSignalsController.retain(ServiceType.er);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    }
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.lightTheme,
       home: Scaffold(
@@ -105,5 +120,54 @@ void main() {
     });
     expect(stored.seenAt, isNotNull);
     expect(stored.seenByName, isNotNull);
+  });
+
+  testWidgets('an open visit shows a disposition waiting, critical vitals, and their age', (tester) async {
+    final v = visit(triage: ErTriageLevel.immediate);
+    await pumpCard(tester, v, signals: true, seed: () async {
+      await db.addEncounter(v);
+      await db.addVitalEntry(VitalEntry(
+        id: '',
+        patientId: 'p1',
+        encounterId: 'v1',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 20)),
+        spo2: 78,
+        heartRate: 150,
+      ));
+      await db.createClinicalPlanWithActions(
+        plan: ClinicalPlan(
+          id: 'plan1',
+          patientId: 'p1',
+          encounterId: 'v1',
+          title: 'Disposition',
+          planType: PlanType.dispositionPlan,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+        actions: [
+          DispositionActionOrder(
+            id: 'd1',
+            patientId: 'p1',
+            encounterId: 'v1',
+            planId: 'plan1',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+            disposition: EncounterDisposition.inpatientAdmission,
+          ),
+        ],
+      );
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('er-awaiting-v1')), findsOneWidget);
+    expect(find.byKey(const Key('er-critical-vitals-v1')), findsOneWidget);
+    expect(find.textContaining('Vitals 2'), findsOneWidget);
+    // The board lets the feed go when it leaves the screen.
+    WardOrderSignalsController.release(ServiceType.er);
+    expect(Get.isRegistered<WardOrderSignalsController>(), isFalse);
+  });
+
+  testWidgets('a visit with no vitals says so', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
+    expect(find.byKey(const Key('er-no-vitals-v1')), findsOneWidget);
   });
 }

@@ -20,6 +20,10 @@ import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../design_system/design_system.dart';
 import 'er_move_room_dialog.dart';
+import '../../../../data/models/clinical_value_interpretation.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import 'order_signals_chips.dart';
+import '../controllers/ward_order_signals_controller.dart';
 import '../../../../data/models/er_board.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 
@@ -428,6 +432,10 @@ class ErVisitCard extends StatelessWidget {
                               ],
                             ),
                           ),
+                          if (isVisitActive) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            _ErCardSignals(visit: visit, now: clock),
+                          ],
                           const SizedBox(height: 12),
 
                           if (isVisitActive) ...[
@@ -860,4 +868,74 @@ class ErVisitCard extends StatelessWidget {
   // yet" is the one to see before the first dose.
   Widget _buildAllergiesBadge(BuildContext context, Patient patient) =>
       AllergyBannerChip(patient: patient);
+}
+
+/// What waits on an open ER visit, from the board's live feeds: its orders'
+/// new results, unseen orders and overdue ones; a disposition ordered and
+/// not yet carried out (the patient is waiting for a bed, a transfer, or
+/// to go); and its vitals - how long ago they were taken, and whether the
+/// latest are critical. Nothing for a feed the board has not opened.
+class _ErCardSignals extends StatelessWidget {
+  final ClinicalService visit;
+  final DateTime now;
+
+  const _ErCardSignals({required this.visit, required this.now});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final signals = Get.isRegistered<WardOrderSignalsController>()
+        ? Get.find<WardOrderSignalsController>()
+        : null;
+    final patients = Get.find<PatientController>();
+    return Obx(() {
+      final awaiting = signals
+          ?.actionsFor(visit.id)
+          .whereType<DispositionActionOrder>()
+          .where((o) => o.isOpen)
+          .firstOrNull;
+      VitalEntry? latest;
+      for (final v in patients.allVitals) {
+        if (v.encounterId != visit.id) continue;
+        if (latest == null || v.timestamp.isAfter(latest.timestamp)) latest = v;
+      }
+      final critical = latest != null && VitalCriticality.isCritical(latest);
+      return Wrap(
+        key: Key('er-signals-${visit.id}'),
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (awaiting != null)
+            AppBadge(
+              key: Key('er-awaiting-${visit.id}'),
+              icon: LucideIcons.doorOpen,
+              label: 'Ordered: ${awaiting.disposition.displayName}, not yet carried out',
+              color: colors.info,
+            ),
+          if (critical)
+            AppBadge(
+              key: Key('er-critical-vitals-${visit.id}'),
+              icon: LucideIcons.triangleAlert,
+              label: 'Critical vitals: ${VitalCriticality.summarise(latest) ?? ''}'.trim(),
+              color: colors.danger,
+            ),
+          if (latest == null)
+            AppBadge(
+              key: Key('er-no-vitals-${visit.id}'),
+              icon: LucideIcons.heartPulse,
+              label: 'No vitals yet',
+              color: colors.warning,
+              outlined: true,
+            )
+          else
+            Text(
+              'Vitals ${ErBoard.formatStay(now.difference(latest.timestamp).isNegative ? Duration.zero : now.difference(latest.timestamp))} ago',
+              style: context.text.caption,
+            ),
+          OrderSignalsChips(encounterId: visit.id),
+        ],
+      );
+    });
+  }
 }
