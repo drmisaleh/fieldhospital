@@ -129,6 +129,62 @@ void main() {
     });
   });
 
+  group('Dispensing keeps to the ledger (20261220200004)', () {
+    late MockDatabaseService db;
+    late String batch;
+    late String orderId;
+    setUp(() async {
+      db = MockDatabaseService();
+      batch = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 100);
+      orderId = await checkedOrder(db, order());
+    });
+
+    test('a product the pharmacy holds is issued from a batch, not a typed batch number', () async {
+      await expectLater(
+        db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 10, unit: 'tablet', batchNumber: 'TYPED'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('choose the batch'))),
+      );
+      await db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 10, unit: 'tablet', stockItemId: batch);
+    });
+
+    test('a free-text order takes no batch, and a ward shelf is not the pharmacy', () async {
+      final freeText = await checkedOrder(db, order(drugProductId: null));
+      await expectLater(
+        db.dispenseMedication(orderId: freeText, kind: DispenseKind.initial, quantity: 1, unit: 'tablet', stockItemId: batch),
+        throwsStateError,
+      );
+      final onWard = await db.transferStock(stockItemId: batch, toLocation: wardLocation('ward_1'), quantity: 5);
+      await expectLater(
+        db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 1, unit: 'tablet', stockItemId: onWard),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('not in the pharmacy'))),
+      );
+    });
+
+    test('a return goes back into the batch it came from, or onto no shelf with a reason', () async {
+      final other = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-2', expiryDate: nextYear, quantity: 50);
+      await db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 10, unit: 'tablet', stockItemId: batch);
+      await expectLater(
+        db.dispenseMedication(orderId: orderId, kind: DispenseKind.returned, quantity: 2, unit: 'tablet'),
+        throwsStateError,
+        reason: 'it came from a batch, so it says which',
+      );
+      await expectLater(
+        db.dispenseMedication(orderId: orderId, kind: DispenseKind.returned, quantity: 2, unit: 'tablet', stockItemId: other),
+        throwsStateError,
+      );
+      await db.dispenseMedication(orderId: orderId, kind: DispenseKind.returned, quantity: 2, unit: 'tablet', stockItemId: batch);
+      await expectLater(
+        db.dispenseMedication(orderId: orderId, kind: DispenseKind.returned, quantity: 2, unit: 'tablet', reusable: false),
+        throwsStateError,
+        reason: 'not fit to use again needs a reason',
+      );
+      await db.dispenseMedication(
+          orderId: orderId, kind: DispenseKind.returned, quantity: 2, unit: 'tablet', reusable: false, unfitReason: 'Opened');
+      final items = await db.getStockItemsStream().first;
+      expect(items.firstWhere((i) => i.id == batch).quantityOnHand, 92, reason: '100 - 10 + 2; the unfit two are on no shelf');
+    });
+  });
+
   group('MockDatabaseService stock', () {
     test('a receipt creates the batch, and a second adds to it with its running balance', () async {
       final db = MockDatabaseService();

@@ -23,6 +23,11 @@ class DispenseRequest {
   /// The pharmacy batch it comes off (or goes back into), if any.
   final String? stockItemId;
 
+  /// A return that can be used again goes back into its batch; one that
+  /// cannot goes onto no shelf, and [unfitReason] says why.
+  final bool reusable;
+  final String? unfitReason;
+
   /// The witness's badge-and-PIN check (attestWitness, purpose 'pharmacy');
   /// a controlled drug needs one.
   final String? witnessAttestationId;
@@ -39,6 +44,8 @@ class DispenseRequest {
     this.settle = false,
     this.stockItemId,
     this.witnessAttestationId,
+    this.reusable = true,
+    this.unfitReason,
   });
 }
 
@@ -302,6 +309,8 @@ class PharmacyController extends GetxController {
           settle: request.settle,
           stockItemId: request.stockItemId,
           witnessAttestationId: request.witnessAttestationId,
+          reusable: request.reusable,
+          unfitReason: request.unfitReason,
           dispensedBy: _user.name,
           dispensedById: _user.uid,
         ),

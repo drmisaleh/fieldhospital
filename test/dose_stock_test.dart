@@ -64,9 +64,11 @@ void main() {
       .where((i) => i.location == wardLocation(ward))
       .fold<double>(0, (sum, i) => sum + i.quantityOnHand);
 
-  Future<void> stockTheWard(double quantity) async {
+  /// The pharmacy's batch, with [quantity] of it moved to the ward's shelf.
+  Future<String> stockTheWard(double quantity) async {
     final id = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 100);
     await db.transferStock(stockItemId: id, toLocation: wardLocation(ward), quantity: quantity);
+    return id;
   }
 
   Future<double?> supplyOf(String orderId) async =>
@@ -86,9 +88,10 @@ void main() {
   });
 
   test("a dose from the patient's own supply leaves the ward shelf alone", () async {
-    await stockTheWard(20);
+    final pharmacyBatch = await stockTheWard(20);
     final orderId = await paracetamol();
-    await db.dispenseMedication(orderId: orderId, kind: DispenseKind.initial, quantity: 10, unit: 'tablet');
+    await db.dispenseMedication(
+        orderId: orderId, kind: DispenseKind.initial, quantity: 10, unit: 'tablet', stockItemId: pharmacyBatch);
     final adminId = await give(orderId);
     expect(await supplyOf(orderId), 8);
     expect(await onShelf(), 20);

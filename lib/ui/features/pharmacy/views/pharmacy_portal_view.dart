@@ -239,15 +239,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     bool takeHome = false,
   }) async {
     final today = DateTime.now();
+    // A return goes back into a batch the order was supplied from
+    // (20261220200004): the in-date pharmacy batches its issues name.
     final batches = returning
-        ? (_ctrl.stockItems
-            .where((s) =>
-                order.drugProductId != null &&
-                s.drugProductId == order.drugProductId &&
-                s.isPharmacy &&
-                !s.isExpiredOn(today))
-            .toList()
-          ..sort(StockItem.compare))
+        ? _returnBatches(order, today)
         : ProductStock.dispensable(_ctrl.stockItems, order.drugProductId, today);
     // A prescription's whole course, worked out; the pharmacist can change it.
     final estimate = takeHome && order.isPrescription ? PrescriptionQuantity.estimate(order, product) : null;
@@ -279,6 +274,21 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
                   : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'),
       failed: error != null,
     );
+  }
+
+  List<StockItem> _returnBatches(MedicationOrder order, DateTime today) {
+    if (order.drugProductId == null) return const [];
+    final inDate = _ctrl.stockItems
+        .where((s) => s.drugProductId == order.drugProductId && s.isPharmacy && !s.isExpiredOn(today))
+        .toList()
+      ..sort(StockItem.compare);
+    final lineage = {order.id, ?order.parentOrderId};
+    final issued = {
+      for (final e in _ctrl.recentEvents)
+        if (lineage.contains(e.medicationOrderId) && e.kind != DispenseKind.returned && e.batchNumber != null)
+          e.batchNumber!,
+    };
+    return inDate.where((s) => issued.contains(s.batchNumber)).toList();
   }
 
   /// The counters over the queue; each one shows its orders when pressed.
@@ -1226,6 +1236,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
   DateTime? _expiry;
   bool _settle = false;
   StockItem? _stock;
+  bool _reusable = true;
+  final _unfitReason = TextEditingController();
   /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
@@ -1241,7 +1253,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
   @override
   void initState() {
     super.initState();
-    if (!widget.returning && widget.batches.isNotEmpty) _stock = widget.batches.first;
+    // A product the pharmacy holds comes off, or goes back into, a batch.
+    if (widget.batches.isNotEmpty) _stock = widget.batches.first;
     final supplyUnit = _order.supply?.unit;
     _quantity = TextEditingController(text: widget.initialQuantity == null ? '' : _qty(widget.initialQuantity!));
     _days = TextEditingController(text: widget.initialDays?.toString() ?? '');
@@ -1256,7 +1269,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
 
   @override
   void dispose() {
-    for (final c in [_quantity, _unit, _days, _batch, _received, _notes]) {
+    for (final c in [_quantity, _unit, _days, _batch, _received, _notes, _unfitReason]) {
       c.dispose();
     }
     super.dispose();
@@ -1284,7 +1297,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
     final unit = _unit.text.trim();
     final daysText = _days.text.trim();
     final days = daysText.isEmpty ? null : int.tryParse(daysText);
-    final stock = _stock;
+    final stock = widget.returning && !_reusable ? null : _stock;
     String? error;
     if (quantity == null || quantity < 0) {
       error = 'Enter the quantity as a number.';
@@ -1295,6 +1308,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
         error = 'Enter how much came back, or tick that nothing more will.';
       } else if (quantity > _onWard) {
         error = 'Only ${_order.supply?.quantityLabel ?? '0 $unit'} was issued to the ward.';
+      } else if (!_reusable && _unfitReason.text.trim().isEmpty) {
+        error = 'Say why it cannot be used again.';
       }
     } else if (quantity == 0) {
       error = 'Enter the quantity dispensed.';
@@ -1302,6 +1317,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
       error = 'Days covered must be a whole number above zero.';
     } else if (stock != null && quantity > stock.quantityOnHand) {
       error = 'Only ${stock.quantityLabel} of batch ${stock.batchNumber} is in stock.';
+    } else if (stock == null && widget.controlled) {
+      error = 'A controlled drug is supplied from a pharmacy batch, and none is in stock.';
     }
     if (error == null && widget.controlled && _witnessId == null) {
       error = 'A controlled drug needs a witness: ask them to scan their badge.';
@@ -1323,6 +1340,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
       settle: widget.returning && _settle,
       stockItemId: stock?.id,
       witnessAttestationId: _witnessId,
+      reusable: !widget.returning || _reusable,
+      unfitReason: widget.returning && !_reusable ? _unfitReason.text.trim() : null,
     ));
   }
 
@@ -1362,10 +1381,13 @@ class _DispenseDialogState extends State<DispenseDialog> {
             isExpanded: true,
             value: _stock?.id ?? '',
             items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(widget.returning ? 'Not back into stock' : 'Not from pharmacy stock'),
-              ),
+              // A product the pharmacy holds is taken from a batch: the
+              // choice of none was a supply the ledger never saw.
+              if (_stock == null)
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(widget.returning ? 'Not back into stock' : 'Not from pharmacy stock'),
+                ),
               for (final b in widget.batches)
                 DropdownMenuItem(
                   value: b.id,
@@ -1373,7 +1395,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
                 ),
             ],
             onChanged: (v) => setState(() {
-              _stock = widget.batches.firstWhereOrNull((b) => b.id == v);
+              _stock = widget.batches.firstWhereOrNull((b) => b.id == v) ?? _stock;
               if (_stock != null) _unit.text = _stock!.unit;
             }),
           ),
@@ -1383,7 +1405,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
   @override
   Widget build(BuildContext context) {
     final returning = widget.returning;
-    final fromStock = _stock != null;
+    final fromStock = _stock != null && !(returning && !_reusable);
     final unverified = !returning &&
         (_order.verificationStatus == VerificationStatus.pending ||
             _order.verificationStatus == VerificationStatus.queried);
@@ -1414,7 +1436,26 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600),
                 ),
               ],
-              if (widget.batches.isNotEmpty) ...[
+              if (returning)
+                CheckboxListTile(
+                  key: const Key('dispense-reusable'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Fit to use again (sealed, in date, kept as it should be)'),
+                  value: _reusable,
+                  onChanged: (v) => setState(() => _reusable = v ?? true),
+                ),
+              if (returning && !_reusable) ...[
+                const SizedBox(height: 12),
+                _field(
+                  _unfitReason,
+                  'Why it cannot be used again *',
+                  key: const Key('dispense-unfit-reason'),
+                  helper: 'It goes onto no shelf: opened, damaged, expired, or not kept cold.',
+                ),
+              ],
+              if (widget.batches.isNotEmpty && !(returning && !_reusable)) ...[
                 const SizedBox(height: 12),
                 _batchPicker(),
               ],

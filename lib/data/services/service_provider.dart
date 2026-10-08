@@ -950,12 +950,16 @@ class DelegatingDatabaseService implements DatabaseService {
     bool settle = false,
     String? stockItemId,
     String? witnessAttestationId,
+    bool reusable = true,
+    String? unfitReason,
     String? dispensedBy,
     String? dispensedById,
   }) =>
       _sp.db.dispenseMedication(
         stockItemId: stockItemId,
         witnessAttestationId: witnessAttestationId,
+        reusable: reusable,
+        unfitReason: unfitReason,
         orderId: orderId,
         kind: kind,
         quantity: quantity,

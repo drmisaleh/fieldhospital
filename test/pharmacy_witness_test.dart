@@ -79,7 +79,20 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () async => request = await showDialog<DispenseRequest>(
               context: context,
-              builder: (_) => DispenseDialog(order: order, controlled: true),
+              builder: (_) => DispenseDialog(
+                order: order,
+                controlled: true,
+                batches: [
+                  StockItem(
+                    id: 'mor-1',
+                    drugProductId: 'dp_4',
+                    batchNumber: 'MOR-1',
+                    expiryDate: nextYear,
+                    quantityOnHand: 10,
+                    unit: 'ampoule',
+                  ),
+                ],
+              ),
             ),
             child: const Text('open'),
           ),
@@ -89,7 +102,6 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('dispense-quantity')), '2');
-    await tester.enterText(find.byKey(const Key('dispense-unit')), 'ampoule');
     await tester.tap(find.byKey(const Key('dispense-submit')));
     await tester.pumpAndSettle();
     expect(find.text('A controlled drug needs a witness: ask them to scan their badge.'), findsOneWidget);
@@ -110,5 +122,6 @@ void main() {
     await tester.tap(find.byKey(const Key('dispense-submit')));
     await tester.pumpAndSettle();
     expect(request?.witnessAttestationId, isNotNull);
+    expect(request?.stockItemId, 'mor-1', reason: 'a controlled drug comes off a pharmacy batch');
   });
 }

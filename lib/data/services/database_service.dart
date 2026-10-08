@@ -700,6 +700,8 @@ abstract class DatabaseService {
     bool settle = false,
     String? stockItemId,
     String? witnessAttestationId,
+    bool reusable = true,
+    String? unfitReason,
     String? dispensedBy,
     String? dispensedById,
   });
@@ -5357,6 +5359,8 @@ class MockDatabaseService implements DatabaseService {
     bool settle = false,
     String? stockItemId,
     String? witnessAttestationId,
+    bool reusable = true,
+    String? unfitReason,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -5372,13 +5376,46 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) throw StateError('Medication order $orderId was not found.');
     final order = _medicationOrders[idx];
 
+    // The batches this order, or the one it replaced, was supplied from
+    // (20261220200004).
+    final lineage = _orderLineage(order);
+    final eventIds = {
+      for (final e in _dispenseEvents)
+        if (lineage.contains(e.medicationOrderId) && e.kind != DispenseKind.returned) e.id,
+    };
+    final issuedBatches = {
+      for (final m in _stockMovements)
+        if (m.kind == StockMovementKind.dispense && eventIds.contains(m.referenceId)) m.stockItemId,
+    };
+    final unfit = isReturn && !reusable;
+    final unfitWhy = unfitReason?.trim() ?? '';
+    if (unfit) {
+      if (unfitWhy.isEmpty) throw StateError('Say why it cannot be used again.');
+      if (stockItemId != null) throw StateError('A return that cannot be used again goes into no batch.');
+    }
+
     StockItem? item;
     if (stockItemId != null) {
       final itemIdx = _stockItems.indexWhere((i) => i.id == stockItemId);
       if (itemIdx == -1) throw StateError('Stock batch $stockItemId was not found.');
       item = _stockItems[itemIdx];
-      if (order.drugProductId != null && item.drugProductId != order.drugProductId) {
+      if (order.drugProductId == null) {
+        throw StateError('This order names no formulary product; it is supplied without a pharmacy batch.');
+      }
+      if (item.drugProductId != order.drugProductId) {
         throw StateError('That batch is a different product from the one prescribed.');
+      }
+      if (!item.isPharmacy) {
+        throw StateError('Batch ${item.batchNumber} is on ${item.location}, not in the pharmacy.');
+      }
+      if (isReturn) {
+        if (!issuedBatches.contains(item.id)) {
+          throw StateError('A return goes back into a batch this order was supplied from.');
+        }
+        if (item.isExpiredOn(today)) {
+          throw StateError('Batch ${item.batchNumber} expired on ${stockDate(item.expiryDate)}; '
+              'return it as not fit to use again.');
+        }
       }
       if (!isReturn && quantity > item.quantityOnHand) {
         throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
@@ -5386,6 +5423,16 @@ class MockDatabaseService implements DatabaseService {
     }
     final cleanUnit = item?.unit ?? unit.trim();
     if (cleanUnit.isEmpty) throw StateError('Enter the unit dispensed.');
+    if (!isReturn && item == null && order.drugProductId != null) {
+      final product = _drugProducts.firstWhereOrNull((p) => p.id == order.drugProductId);
+      if (product?.isControlled ?? false) throw StateError('A controlled drug is supplied from a pharmacy batch.');
+      if (ProductStock.dispensable(_stockItems, order.drugProductId, today).isNotEmpty) {
+        throw StateError('The pharmacy holds this product: choose the batch it comes from.');
+      }
+    }
+    if (isReturn && !unfit && item == null && issuedBatches.isNotEmpty && quantity > 0) {
+      throw StateError('Say which batch it goes back into, or that it cannot be used again.');
+    }
     final expiry = item?.expiryDate ?? expiryDate;
     if (!isReturn && expiry != null && expiry.isBefore(today)) {
       throw StateError('That batch expired on ${stockDate(expiry)}.');
@@ -5402,6 +5449,11 @@ class MockDatabaseService implements DatabaseService {
     }
     if (!isReturn && order.verificationStatus == VerificationStatus.pending) {
       throw StateError('Verify this order before supplying it.');
+    }
+    if ((kind == DispenseKind.initial || kind == DispenseKind.refill) &&
+        onWard > 0 &&
+        (order.supply?.unit ?? cleanUnit).trim().toLowerCase() != cleanUnit.toLowerCase()) {
+      throw StateError('The ward holds ${order.supply!.quantityLabel} of this order; refill it in ${order.supply!.unit}.');
     }
     if (isReturn && quantity > onWard) {
       throw StateError('Only ${order.supply?.quantityLabel ?? '0 $cleanUnit'} is on the ward to return.');
@@ -5427,7 +5479,7 @@ class MockDatabaseService implements DatabaseService {
       dispensedById: dispensedById,
       dispensedAt: now,
       receivedBy: clean(receivedBy),
-      notes: clean(notes),
+      notes: clean([if (unfit) 'Not fit to use again: $unfitWhy', ?clean(notes)].join('. ')),
       witnessName: witnessName,
     );
     _dispenseEvents.add(event);
@@ -5489,6 +5541,24 @@ class MockDatabaseService implements DatabaseService {
       if (u.uid == id) return u.name;
     }
     return null;
+  }
+
+  /// medication_order_lineage: [order] and the orders it replaced, and
+  /// those that replaced it.
+  Set<String> _orderLineage(MedicationOrder order) {
+    final ids = <String>{order.id};
+    var parent = order.parentOrderId;
+    while (parent != null && ids.add(parent)) {
+      parent = _medicationOrders.firstWhereOrNull((o) => o.id == parent)?.parentOrderId;
+    }
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final o in _medicationOrders) {
+        if (o.parentOrderId != null && ids.contains(o.parentOrderId) && ids.add(o.id)) grew = true;
+      }
+    }
+    return ids;
   }
 
   /// pharmacy_check_witness: a controlled drug needs someone else to witness.

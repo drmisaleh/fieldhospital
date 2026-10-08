@@ -2257,6 +2257,8 @@ class SupabaseDatabaseService implements DatabaseService {
     bool settle = false,
     String? stockItemId,
     String? witnessAttestationId,
+    bool reusable = true,
+    String? unfitReason,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -2281,6 +2283,8 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_received_by': receivedBy,
         'p_notes': notes,
         'p_settle': settle,
+        'p_reusable': reusable,
+        'p_unfit_reason': unfitReason,
       },
     );
     return id as String;
