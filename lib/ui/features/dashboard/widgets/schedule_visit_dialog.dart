@@ -128,6 +128,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   late DateTime _visitDateTime;
   final TextEditingController _icrcIdCtrl = TextEditingController();
 
+  /// Why the patient came: on the board's card, and searched there.
+  final TextEditingController _complaintCtrl = TextEditingController();
+
   // Vitals Controllers
   final TextEditingController _tempCtrl = TextEditingController();
   final TextEditingController _hrCtrl = TextEditingController();
@@ -230,6 +233,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     _nationalIdCtrl.dispose();
     _phoneCtrl.dispose();
     _icrcIdCtrl.dispose();
+    _complaintCtrl.dispose();
     _tempCtrl.dispose();
     _hrCtrl.dispose();
     _bpCtrl.dispose();
@@ -594,6 +598,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         timestamp: _visitDateTime,
         createdBy: currentUserId,
         icrcId: icrcId,
+        chiefComplaint: _complaintCtrl.text.trim().isEmpty ? null : _complaintCtrl.text.trim(),
         triageLevel: _canTriage ? _triageLevel : null,
         casualtyTag: _selectedPatient!.isUnidentified
             ? (_casualtyTag ?? _selectedPatient!.nationalId)
@@ -1538,6 +1543,19 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+
+            TextFormField(
+              key: const Key('er-chief-complaint'),
+              controller: _complaintCtrl,
+              textCapitalization: TextCapitalization.sentences,
+              maxLines: null,
+              decoration: const InputDecoration(
+                labelText: 'Chief complaint',
+                hintText: 'Why the patient came, e.g. chest pain since this morning',
+                prefixIcon: Icon(LucideIcons.messageSquareText, size: 18),
+              ),
             ),
             const SizedBox(height: 16),
 

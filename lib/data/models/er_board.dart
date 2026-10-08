@@ -232,6 +232,7 @@ class ErBoard {
       patient?.name,
       e.icrcId,
       e.casualtyTag,
+      e.chiefComplaint,
     ].any((s) => s != null && s.toLowerCase().contains(q));
   }
 

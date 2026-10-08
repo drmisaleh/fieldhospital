@@ -378,6 +378,16 @@ class ErVisitCard extends StatelessWidget {
                               ],
                             ),
                           ],
+                          // Why the patient came, said before anything
+                          // else about the visit.
+                          if ((visit.chiefComplaint ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              visit.chiefComplaint!.trim(),
+                              key: Key('er-complaint-${visit.id}'),
+                              style: context.text.body.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ],
                           const SizedBox(height: 14),
 
                           // How long the patient has been in the ER, on

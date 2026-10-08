@@ -101,6 +101,8 @@ void main() {
     expect(_ids(visits, const ErBoardQuery(line: 'general')), ['a']);
     expect(_ids(visits, const ErBoardQuery(search: 'halima'), patients: patients), ['b']);
     expect(_ids(visits, const ErBoardQuery(search: '26.001'), patients: patients), ['a']);
+    final withComplaint = [visits.first.copyWith(chiefComplaint: 'Chest pain since dawn'), visits.last];
+    expect(_ids(withComplaint, const ErBoardQuery(search: 'chest'), patients: patients), ['a']);
   });
 
   test('counts who is untriaged, who has been here four hours, who is in and who left', () {

@@ -170,4 +170,10 @@ void main() {
     await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
     expect(find.byKey(const Key('er-no-vitals-v1')), findsOneWidget);
   });
+
+  testWidgets('the card says why the patient came', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent).copyWith(chiefComplaint: 'Burns to both hands'));
+    expect(find.byKey(const Key('er-complaint-v1')), findsOneWidget);
+    expect(find.text('Burns to both hands'), findsOneWidget);
+  });
 }

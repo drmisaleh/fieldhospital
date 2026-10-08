@@ -264,6 +264,10 @@ class ClinicalService {
   /// 20261222200003). Apart from [referredHospitalName], which is only where
   /// the patient was sent on to at discharge.
   final String? referringFacility;
+
+  /// Why the patient came, in the words taken at the ER desk or at
+  /// mass-casualty intake (chief_complaint, 20261222200006).
+  final String? chiefComplaint;
   final EncounterDisposition? disposition;
   final String? dischargedById;
   final String? followUpEncounterId;
@@ -376,6 +380,7 @@ class ClinicalService {
     this.icrcId,
     this.referredHospitalName,
     this.referringFacility,
+    this.chiefComplaint,
     this.disposition,
     this.dischargedById,
     this.followUpEncounterId,
@@ -480,6 +485,7 @@ class ClinicalService {
     String? icrcId,
     String? referredHospitalName,
     String? referringFacility,
+    String? chiefComplaint,
     EncounterDisposition? disposition,
     String? dischargedById,
     String? followUpEncounterId,
@@ -546,6 +552,7 @@ class ClinicalService {
           ? null
           : (referredHospitalName ?? this.referredHospitalName),
       referringFacility: referringFacility ?? this.referringFacility,
+      chiefComplaint: chiefComplaint ?? this.chiefComplaint,
       disposition: clearDisposition
           ? null
           : (disposition ?? this.disposition),
@@ -607,6 +614,7 @@ class ClinicalService {
       'icrcId': icrcId,
       'referredHospitalName': referredHospitalName,
       'referringFacility': referringFacility,
+      'chiefComplaint': chiefComplaint,
       'disposition': disposition?.name,
       'dischargedById': dischargedById,
       'followUpEncounterId': followUpEncounterId,
@@ -695,6 +703,7 @@ class ClinicalService {
       icrcId: map['icrcId'],
       referredHospitalName: map['referredHospitalName'],
       referringFacility: map['referringFacility'],
+      chiefComplaint: map['chiefComplaint'] as String?,
       disposition: EncounterDisposition.fromString(
         map['disposition'] ?? map['dischargeType'],
       ),

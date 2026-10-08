@@ -88,4 +88,9 @@ void main() {
     expect(visit.referredHospitalName, isNull);
     expect(ClinicalService.fromMap(visit.toMap(), docId: id).referringFacility, 'Al Noor');
   });
+
+  test('the desk takes why the patient came', () async {
+    final id = await db.startErVisit(visit: _visit('p1').copyWith(chiefComplaint: 'Fall from a roof'));
+    expect((await stored('p1', id)).chiefComplaint, 'Fall from a roof');
+  });
 }

@@ -302,7 +302,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               Expanded(
                 child: AppSearchField(
                   controller: _searchCtrl,
-                  hintText: 'Search by patient, ICRC ID or casualty tag',
+                  hintText: 'Search by patient, complaint, ICRC ID or casualty tag',
                   onChanged: _onSearch,
                 ),
               ),
