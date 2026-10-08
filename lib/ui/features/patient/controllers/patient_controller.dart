@@ -6,6 +6,7 @@ import '../../../../data/models/drug.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/allergen_catalog.dart';
 import 'package:get/get.dart';
+import '../../../../data/models/ward_board.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/ward.dart';
@@ -899,6 +900,30 @@ class PatientController extends GetxController {
         selectedPatientEncounters.insert(0, saved);
       }
       selectedPatientEncounters.refresh();
+    }
+  }
+
+  /// Moves a patient in a bed to [bed] on [wardId], keeping the move
+  /// (move_bed). Says so either way; throws when refused, so the dialog
+  /// stays open.
+  Future<void> moveBed({
+    required String encounterId,
+    required String wardId,
+    String? bed,
+    String? reason,
+  }) async {
+    try {
+      await _patientRepo.moveBed(encounterId: encounterId, wardId: wardId, bed: bed, reason: reason);
+      final placed = WardBoard.normaliseBed(bed);
+      _mergeEncounterChanges(encounterId, {'wardId': wardId, 'wardNumber': wardId, 'bedNumber': placed});
+      final ward = wards.firstWhereOrNull((w) => w.id == wardId);
+      _showNotification(
+        'Moved',
+        '${ward?.name ?? 'Ward'}${placed == null ? ', no bed yet' : (placed == WardBoard.overflow ? ', overflow' : ', bed $placed')}.',
+      );
+    } catch (e) {
+      _showNotification('Not moved', '$e'.replaceFirst('Bad state: ', ''));
+      rethrow;
     }
   }
 

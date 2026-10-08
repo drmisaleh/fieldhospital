@@ -1,3 +1,4 @@
+import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_service.dart';
 import 'patient.dart';
 import 'ward.dart';
@@ -126,4 +127,42 @@ class WardBoard {
     return [patient?.name, e.icrcId, e.bedNumber]
         .any((s) => s != null && s.toLowerCase().contains(q));
   }
+}
+
+/// A patient moved between beds or wards (bed_moves, 20261224200001): by
+/// Move bed, or by an internal transfer carried out from its order.
+class BedMove {
+  final String id;
+  final String encounterId;
+  final String? fromWardId;
+  final String? fromBed;
+  final String? toWardId;
+  final String? toBed;
+  final String? reason;
+  final DateTime movedAt;
+  final String movedByName;
+
+  const BedMove({
+    required this.id,
+    required this.encounterId,
+    this.fromWardId,
+    this.fromBed,
+    this.toWardId,
+    this.toBed,
+    this.reason,
+    required this.movedAt,
+    this.movedByName = 'Staff',
+  });
+
+  factory BedMove.fromMap(Map<String, dynamic> map, {String? docId}) => BedMove(
+        id: docId ?? map['id'] as String,
+        encounterId: map['encounterId'] as String,
+        fromWardId: map['fromWardId'] as String?,
+        fromBed: map['fromBed'] as String?,
+        toWardId: map['toWardId'] as String?,
+        toBed: map['toBed'] as String?,
+        reason: map['reason'] as String?,
+        movedAt: AppDateTimeUtils.parseToLocalRequired(map['movedAt']),
+        movedByName: (map['movedByName'] as String?) ?? 'Staff',
+      );
 }

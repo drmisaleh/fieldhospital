@@ -19,6 +19,7 @@ import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
+import '../models/ward_board.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
@@ -320,6 +321,19 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> markErSeen(String encounterId) => _sp.db.markErSeen(encounterId);
+
+  @override
+  Future<void> moveBed({
+    required String encounterId,
+    required String wardId,
+    String? bed,
+    String? reason,
+  }) =>
+      _sp.db.moveBed(encounterId: encounterId, wardId: wardId, bed: bed, reason: reason);
+
+  @override
+  Stream<List<BedMove>> getBedMovesStream(String encounterId) =>
+      _sp.db.getBedMovesStream(encounterId);
 
   @override
   Future<String> startErVisit({

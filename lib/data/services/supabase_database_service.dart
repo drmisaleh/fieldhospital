@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/anthropometric_measurement.dart';
+import '../models/ward_board.dart';
 import '../models/clinical_action_models.dart';
 import '../models/staff_credentials.dart';
 import '../models/surgical_dossier_models.dart';
@@ -742,6 +743,37 @@ class SupabaseDatabaseService implements DatabaseService {
       if (e.hint == 'room_full') throw ErRoomFull(e.message);
       throw StateError(e.message);
     }
+  }
+
+  @override
+  Future<void> moveBed({
+    required String encounterId,
+    required String wardId,
+    String? bed,
+    String? reason,
+  }) async {
+    try {
+      await _db.rpc('move_bed', params: {
+        'p_encounter_id': encounterId,
+        'p_ward_id': wardId,
+        'p_bed': bed,
+        'p_reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<BedMove>> getBedMovesStream(String encounterId) {
+    // Moves are never updated, so a realtime filter cannot go stale.
+    return _db
+        .from('bed_moves')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map((rows) => [
+              for (final r in rows) BedMove.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.movedAt.compareTo(b.movedAt)));
   }
 
   @override

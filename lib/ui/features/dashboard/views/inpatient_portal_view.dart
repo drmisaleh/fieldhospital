@@ -16,6 +16,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/ward_stock_card.dart';
+import '../widgets/move_bed_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -1624,6 +1625,18 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               const SizedBox(width: 6),
               OrderSignalsChips(encounterId: admission.id, compact: true),
               const SizedBox(width: 6),
+              // A bed or ward changes only by a move, which is kept
+              // (move_bed); an unplaced patient is given a bed from here.
+              if (authCtrl.can(AppPermissions.editEncounter))
+                IconButton(
+                  key: Key('ward-move-bed-${admission.id}'),
+                  tooltip: isOverflow ? 'Give a bed' : 'Move bed',
+                  icon: Icon(
+                    isOverflow ? LucideIcons.bedSingle : LucideIcons.arrowLeftRight,
+                    size: AppDimensions.iconSm,
+                  ),
+                  onPressed: () => showMoveBedDialog(context, admission),
+                ),
               SizedBox(
                 height: 32,
                 width: 36,

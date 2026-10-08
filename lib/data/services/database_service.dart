@@ -443,6 +443,20 @@ abstract class DatabaseService {
   /// The visit's room moves, oldest first.
   Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId);
 
+  /// Moves an admission whose patient is in a bed to [bed] (a number, or
+  /// Overflow, or null for none yet) on [wardId], keeping the move
+  /// (move_bed, 20261224200001). A bed already held, past the ward's beds
+  /// or not a bed is refused, as on admission.
+  Future<void> moveBed({
+    required String encounterId,
+    required String wardId,
+    String? bed,
+    String? reason,
+  });
+
+  /// The admission's bed moves, oldest first.
+  Stream<List<BedMove>> getBedMovesStream(String encounterId);
+
   /// Records that the signed-in clinician has seen the patient of an open
   /// ER visit (mark_er_seen, 20261222200005); a second time leaves the
   /// first.
@@ -1843,6 +1857,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ServiceLine> _serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
   final RxList<ErRoomMove> _erRoomMoves = <ErRoomMove>[].obs;
+  final RxList<BedMove> _bedMoves = <BedMove>[].obs;
   final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
   final RxList<LabourRecord> _labourRecords = <LabourRecord>[].obs;
   final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
@@ -7209,6 +7224,51 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> moveBed({
+    required String encounterId,
+    required String wardId,
+    String? bed,
+    String? reason,
+  }) async {
+    // As move_bed (20261224200001).
+    _requireCan('edit_encounter', 'move a patient between beds');
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId not found');
+    final enc = _encounters[idx];
+    if (!WardBoard.inBed(enc)) {
+      throw StateError('Only a patient in a bed is moved: this admission is closed or not yet arrived.');
+    }
+    final ward = _wards.firstWhereOrNull((w) => w.id == wardId);
+    if (ward == null || !ward.isActive) throw StateError('That ward is not in use.');
+    final to = WardBoard.normaliseBed(bed);
+    if (enc.isOnWard(ward) && WardBoard.normaliseBed(enc.bedNumber) == to) return;
+    final moved = _takeBed(ClinicalService.fromMap(
+      {...enc.toMap(), 'wardId': ward.id, 'wardNumber': ward.id, 'bedNumber': to},
+      docId: encounterId,
+    ).copyWith(moduleReasons: enc.moduleReasons));
+    _encounters[idx] = moved;
+    _encounters.refresh();
+    _bedMoves.add(BedMove(
+      id: 'bedmove_${_bedMoves.length + 1}',
+      encounterId: encounterId,
+      fromWardId: enc.wardId,
+      fromBed: enc.bedNumber,
+      toWardId: ward.id,
+      toBed: moved.bedNumber,
+      reason: (reason ?? '').trim().isEmpty ? null : reason!.trim(),
+      movedAt: DateTime.now(),
+      movedByName: _mockUserName ?? 'Staff',
+    ));
+  }
+
+  @override
+  Stream<List<BedMove>> getBedMovesStream(String encounterId) async* {
+    List<BedMove> of() => _bedMoves.where((m) => m.encounterId == encounterId).toList();
+    yield of();
+    yield* _bedMoves.stream.map((_) => of());
+  }
+
+  @override
   Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId) async* {
     List<ErRoomMove> of() => _erRoomMoves.where((m) => m.encounterId == encounterId).toList();
     yield of();
@@ -9919,11 +9979,31 @@ class MockDatabaseService implements DatabaseService {
 
     if (disposition == EncounterDisposition.internalTransfer) {
       if (encIdx >= 0) {
-        _encounters[encIdx] = _encounters[encIdx].copyWith(
-          wardNumber: wardName ?? targetDepartment ?? wardId,
-          bedNumber: bedNumber,
-        );
+        // As execute_encounter_discharge (20261224200001): to another ward
+        // the old bed is not a bed there, and the move is kept.
+        final from = _encounters[encIdx];
+        final key = wardName ?? targetDepartment ?? wardId;
+        final ward = _wards.firstWhereOrNull(
+            (w) => w.id == wardId || w.id == key || w.name.toLowerCase() == key?.toLowerCase());
+        final otherWard = ward != null && !from.isOnWard(ward);
+        final moved = _takeBed(ClinicalService.fromMap({
+          ...from.toMap(),
+          'wardNumber': key ?? from.wardNumber,
+          'wardId': ward?.id ?? from.wardId,
+          'bedNumber': otherWard ? bedNumber : (bedNumber ?? from.bedNumber),
+        }, docId: from.id).copyWith(moduleReasons: from.moduleReasons));
+        _encounters[encIdx] = moved;
         _encounters.refresh();
+        _bedMoves.add(BedMove(
+          id: 'bedmove_${_bedMoves.length + 1}',
+          encounterId: from.id,
+          fromWardId: from.wardId,
+          fromBed: from.bedNumber,
+          toWardId: moved.wardId,
+          toBed: moved.bedNumber,
+          reason: (transferReason ?? '').trim().isEmpty ? 'Internal transfer' : transferReason!.trim(),
+          movedAt: now,
+        ));
       }
 
       final handoverContent = StringBuffer();
