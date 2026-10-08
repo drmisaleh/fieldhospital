@@ -7006,13 +7006,42 @@ class MockDatabaseService implements DatabaseService {
     return id;
   }
 
+  /// What a laboratory order's functions write, kept as they wrote it on a
+  /// save from the app (lab_order_server_keys, 20261221200002).
+  static const _labServerKeys = [
+    'collectedAt', 'sentAt', 'receivedAt',
+    'rejectedAt', 'rejectedBy', 'rejectionReason', 'rejectionNotes', 'rejectionHistory',
+    'processingStartedAt', 'processingStartedBy',
+    'criticalCallbackTo', 'criticalCallbackAt', 'criticalCallbackBy',
+    'criticalCallbackReadBack', 'criticalCallbackNotes',
+    'testResults', 'result', 'technicianNotes', 'preliminaryTests', 'incompleteTests',
+    'completedAt', 'isExternal', 'externalFacility', 'externalCollectedAt',
+    'correctedAt', 'correctedBy', 'correctionReason', 'corrections', 'secondCheckDue',
+  ];
+
   @override
   Future<void> updateLabRequest(LabActionOrder request) async {
     await Future.delayed(const Duration(milliseconds: 300));
     final idx = _labRequests.indexWhere((r) => r.id == request.id);
-    if (idx != -1) {
-      _labRequests[idx] = request;
+    if (idx == -1) return;
+    final current = _labRequests[idx];
+    // As guard_lab_order keeps them: the specimen, the results, the
+    // call-back and the check are the functions' to write, the status moves
+    // with them, and completing it without a result is refused.
+    if (request.status != current.status &&
+        const ['completed', 'reported'].contains(request.status.toLowerCase())) {
+      throw StateError('A laboratory order is completed by its results, entered in the laboratory.');
     }
+    final held = current.toMap();
+    _labRequests[idx] = LabActionOrder.fromMap({
+      for (final e in request.toMap().entries)
+        if (!_labServerKeys.contains(e.key)) e.key: e.value,
+      for (final k in _labServerKeys)
+        if (held.containsKey(k)) k: held[k],
+      'status': current.status,
+      'requestedById': current.requestedById,
+      ...?current.resultReview?.toMap(),
+    });
   }
 
   @override
@@ -7197,6 +7226,7 @@ class MockDatabaseService implements DatabaseService {
     final checkDue = _labResults.any((l) => l.actionId == current.id && l.awaitsSecondCheck);
     final entered = LabActionOrder.fromMap({
       ...current.toMap(),
+      ...?current.resultReview?.toMap(),
       'secondCheckDue': checkDue,
       if (correcting) ...{
         'correctionReason': reason,

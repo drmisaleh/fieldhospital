@@ -484,6 +484,18 @@ class ResultReview {
       criticalResponse: map['resultReviewCriticalResponse']?.toString(),
     );
   }
+
+  /// The review as an order's map holds it, for the mock database to keep
+  /// it across a save. The app never writes it: review_result does, and
+  /// guard_result_review keeps it.
+  Map<String, dynamic> toMap() => {
+        'resultReviewedAt': AppDateTimeUtils.toUtcIso(reviewedAt),
+        'resultReviewedById': ?reviewedById,
+        'resultReviewedBy': ?reviewedBy,
+        if (reviewedFor != null) 'resultReviewedFor': AppDateTimeUtils.toUtcIso(reviewedFor),
+        if (backfilled) 'resultReviewBackfilled': true,
+        'resultReviewCriticalResponse': ?criticalResponse,
+      };
 }
 
 // 1. Lab Request Action
