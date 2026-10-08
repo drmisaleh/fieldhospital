@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -7,6 +8,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/encounter/consulting_teams.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
+import '../../../../data/models/ward_board.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -170,7 +172,12 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
       final canViewAll =
           authCtrl.can(AppPermissions.viewAllWards) || (user?.isAdmin ?? false);
       final allWards = patientCtrl.wards;
-      final accessibleWards = _scopeToLine(_getAccessibleWards(allWards, canViewAll));
+      // Active wards only, of the service line when the board is narrowed
+      // to one (WardBoard.wardsOnBoard).
+      final accessibleWards = WardBoard.wardsOnBoard(
+        _getAccessibleWards(allWards, canViewAll),
+        lineId: _lineFilter,
+      );
 
       // Resolve effective ward selection purely without mutating state inside Obx
       final effectiveAllWardsMode = canViewAll && isAllWardsMode;
@@ -180,35 +187,21 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
           ? (accessibleWards.isNotEmpty ? accessibleWards.first.id : null)
           : selectedWardId;
 
-      // Active admissions filtered by search query
-      final allActiveAdmissions = dashCtrl.allEncounters.where((e) {
-        if (e.type.name != 'admission' || e.dischargeDateTime != null) {
-          return false;
-        }
-        // Scoped to a service line: the census counts that line's wards.
-        if (_lineFilter != null && !accessibleWards.any(e.isOnWard)) {
-          return false;
-        }
-        if (_searchQuery.isNotEmpty) {
-          final q = _searchQuery.toLowerCase();
-          final patient = patientCtrl.patients.firstWhereOrNull(
-            (p) => p.id == e.patientId,
-          );
-          final name = patient?.name.toLowerCase() ?? '';
-          final icrc = e.icrcId?.toLowerCase() ?? '';
-          return name.contains(q) || icrc.contains(q);
-        }
-        return true;
-      }).toList();
+      // The patients in a bed (WardBoard.inBed): not an admission closed,
+      // opened in error, missed or booked for later. The search narrows
+      // what is listed below, never what is counted.
+      final encounters = dashCtrl.allEncounters.toList();
+      final patientsById = patientCtrl.patientsById;
+      final allActiveAdmissions = encounters.where(WardBoard.inBed).toList();
+      bool listed(ClinicalService e) =>
+          WardBoard.matches(e, patientsById[e.patientId], _searchQuery);
 
       final selectedWard = accessibleWards.firstWhereOrNull(
         (w) => w.id == effectiveWardId,
       );
 
       final wardAdmissions = selectedWard != null
-          ? allActiveAdmissions
-              .where((adm) => adm.isOnWard(selectedWard))
-              .toList()
+          ? WardBoard.inWard(encounters, selectedWard)
           : <ClinicalService>[];
 
       return SingleChildScrollView(
@@ -263,8 +256,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               _buildHospitalCensusView(
                 theme,
                 isDark,
-                allWards,
-                allActiveAdmissions,
+                accessibleWards,
+                WardBoard.census(allActiveAdmissions, accessibleWards),
               ),
             ] else if (selectedWard != null) ...[
               // Isolated Ward Station (Bed Grid Board + Patient List + Stock)
@@ -273,6 +266,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 isDark,
                 selectedWard,
                 wardAdmissions,
+                listed: wardAdmissions.where(listed).toList(),
+                expected: WardBoard.expectedOn(encounters, selectedWard),
               ),
             ],
           ],
@@ -408,12 +403,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         );
       },
     );
-  }
-
-  /// [wards] narrowed to the service line being viewed, if any.
-  List<Ward> _scopeToLine(List<Ward> wards) {
-    if (_lineFilter == null) return wards;
-    return wards.where((w) => (w.serviceLineId ?? 'general') == _lineFilter).toList();
   }
 
   /// Service-line chips leading the scope bar; none until lines exist.
@@ -619,17 +608,12 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     ThemeData theme,
     bool isDark,
     List<Ward> wards,
-    List<ClinicalService> admissions,
+    WardCensus census,
   ) {
-    final totalCapacity = wards.fold<int>(0, (sum, w) => sum + w.capacity);
-    final totalAdmitted = admissions.length;
-    final overallOccupancyRate = totalCapacity > 0
-        ? (totalAdmitted / totalCapacity).clamp(0.0, 1.0)
-        : 0.0;
-    final highOccupancyCount = wards.where((w) {
-      final count = admissions.where((a) => a.isOnWard(w)).length;
-      return w.capacity > 0 && (count / w.capacity) >= 0.85;
-    }).length;
+    final totalCapacity = census.capacity;
+    final totalAdmitted = census.occupied + census.unplaced;
+    final overallOccupancyRate = census.occupancy.clamp(0.0, 1.0);
+    final highOccupancyCount = census.highLoadWards;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -651,7 +635,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 _buildKpiCard(
                   title: 'Total Inpatients',
                   value: '$totalAdmitted',
-                  subtitle: 'Currently admitted patients',
+                  subtitle: census.unplaced > 0
+                      ? '${census.unplaced} on no ward listed here'
+                      : 'Currently admitted patients',
                   icon: LucideIcons.users,
                   accentColor: const Color(0xFF0D9488),
                   isDark: isDark,
@@ -667,8 +653,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 _buildKpiCard(
                   title: 'Overall Occupancy',
                   value: '${(overallOccupancyRate * 100).toStringAsFixed(0)}%',
-                  subtitle:
-                      '${totalCapacity - totalAdmitted} Available beds hospital-wide',
+                  subtitle: census.overCapacity > 0
+                      ? '${census.available} beds free · ${census.overCapacity} over capacity'
+                      : '${census.available} beds free hospital-wide',
                   icon: LucideIcons.pieChart,
                   accentColor: overallOccupancyRate >= 0.85
                       ? Colors.orange
@@ -727,13 +714,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
               itemCount: wards.length,
               itemBuilder: (context, index) {
                 final ward = wards[index];
-                final wardAdms =
-                    admissions.where((a) => a.isOnWard(ward)).toList();
-                final occupied = wardAdms.length;
-                final occRate = ward.capacity > 0
-                    ? (occupied / ward.capacity).clamp(0.0, 1.0)
-                    : 0.0;
-                final isOverloaded = occRate >= 0.85;
+                final count = census.wards[index];
+                final occupied = count.occupied;
+                final occRate = count.occupancy.clamp(0.0, 1.0);
+                final isOverloaded = count.isHighLoad;
 
                 Color barColor = const Color(0xFF0D9488);
                 if (isOverloaded) barColor = Colors.orange;
@@ -815,7 +799,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                                 ),
                               ),
                               Text(
-                                '${ward.capacity - occupied} Avail',
+                                count.overCapacity > 0
+                                    ? '${count.overCapacity} over'
+                                    : '${count.available} Avail',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: isDark
@@ -943,8 +929,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     ThemeData theme,
     bool isDark,
     Ward ward,
-    List<ClinicalService> admissions,
-  ) {
+    List<ClinicalService> admissions, {
+    required List<ClinicalService> listed,
+    required List<ClinicalService> expected,
+  }) {
+    final count = WardCount(ward: ward, occupied: admissions.length);
     // Calculate overdue vitals count across this ward's admissions
     final now = DateTime.now();
     int overdueVitalsCount = 0;
@@ -975,10 +964,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
           child: LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth > 700;
-              final occRate = ward.capacity > 0
-                  ? (admissions.length / ward.capacity).clamp(0.0, 1.0)
-                  : 0.0;
-              final isHighOccupancy = occRate >= 0.85;
+              final occRate = count.occupancy.clamp(0.0, 1.0);
+              final isHighOccupancy = count.isHighLoad;
 
               return Flex(
                 direction: isWide ? Axis.horizontal : Axis.vertical,
@@ -1044,7 +1031,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${admissions.length} Occupied of ${ward.capacity} Beds (${(occRate * 100).toStringAsFixed(0)}% Occupancy) • ${ward.capacity - admissions.length} Available',
+                        '${admissions.length} Occupied of ${ward.capacity} Beds (${(occRate * 100).toStringAsFixed(0)}% Occupancy) • '
+                        '${count.overCapacity > 0 ? '${count.overCapacity} over capacity' : '${count.available} Available'}'
+                        '${expected.isEmpty ? '' : ' • ${expected.length} expected'}',
                         style:
                             const TextStyle(color: Colors.grey, fontSize: 13),
                       ),
@@ -1155,15 +1144,21 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
 
         const SizedBox(height: 24),
 
-        // 3. Render Active Tab View
+        if (expected.isNotEmpty) ...[
+          _ExpectedAdmissions(expected: expected, patientsById: patientCtrl.patientsById),
+          const SizedBox(height: 16),
+        ],
+
+        // 3. Render Active Tab View. Every bed is drawn whatever the search;
+        // the lists show the patients it finds.
         switch (_currentWardTab) {
           WardStationTab.bedMatrix =>
-            _buildBedMatrixTab(theme, isDark, ward, admissions),
+            _buildBedMatrixTab(theme, isDark, ward, admissions, listed),
           WardStationTab.tasksAndMar =>
-            _buildWardTasksAndMarTab(theme, isDark, ward, admissions),
+            _buildWardTasksAndMarTab(theme, isDark, ward, listed),
           WardStationTab.wardStock => _buildWardStockTab(theme, isDark, ward),
           WardStationTab.handover =>
-            _buildShiftHandoverTab(theme, isDark, ward, admissions),
+            _buildShiftHandoverTab(theme, isDark, ward, listed),
         },
       ],
     );
@@ -1253,6 +1248,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     bool isDark,
     Ward ward,
     List<ClinicalService> admissions,
+    List<ClinicalService> listed,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1296,9 +1292,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
         ),
         const SizedBox(height: 16),
         if (isBedGridView)
-          _buildBedGrid(theme, isDark, ward, admissions)
+          _buildBedGrid(theme, isDark, ward, admissions, listed.toSet())
         else
-          _buildPatientListView(theme, isDark, admissions),
+          _buildPatientListView(theme, isDark, listed),
       ],
     );
   }
@@ -1308,8 +1304,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
     bool isDark,
     Ward ward,
     List<ClinicalService> admissions,
+    Set<ClinicalService> listed,
   ) {
-    final capacity = ward.capacity > 0 ? ward.capacity : admissions.length;
+    // A ward with no beds set up shows its patients as unplaced; it used to
+    // invent a bed for each, and free ones beside them.
+    final capacity = ward.capacity;
 
     // Map admissions to numeric bed slots (1..capacity)
     final slotToAdmission = <int, ClinicalService>{};
@@ -1355,12 +1354,16 @@ class _InpatientPortalTabState extends State<InpatientPortalTab>
                 : unassigned[bedNumber - capacity - 1];
 
             if (admission != null) {
-              return _buildOccupiedBedCard(
-                theme,
-                isDark,
-                bedNumber,
-                admission,
-                isOverflow,
+              // A bed the search does not find is drawn faint, never free.
+              return Opacity(
+                opacity: listed.contains(admission) ? 1 : 0.35,
+                child: _buildOccupiedBedCard(
+                  theme,
+                  isDark,
+                  bedNumber,
+                  admission,
+                  isOverflow,
+                ),
               );
             } else {
               return _buildAvailableBedCard(theme, isDark, bedNumber);
@@ -3198,3 +3201,45 @@ BoxConstraints _fieldIconBox(BuildContext context, double height) =>
       minHeight: height,
       maxHeight: height,
     );
+
+/// The admissions booked for a ward and not yet arrived, soonest first: they
+/// hold no bed until the patient comes.
+class _ExpectedAdmissions extends StatelessWidget {
+  final List<ClinicalService> expected;
+  final Map<String, Patient> patientsById;
+
+  const _ExpectedAdmissions({required this.expected, required this.patientsById});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('ward-expected'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Expected admissions · ${expected.length}', style: context.text.cardTitle),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final e in expected)
+                ActionChip(
+                  key: Key('ward-expected-${e.id}'),
+                  avatar: const Icon(LucideIcons.calendarClock, size: AppDimensions.iconXs),
+                  label: Text(
+                    '${patientsById[e.patientId]?.name ?? 'Unknown patient'} · '
+                    '${DateFormat('d MMM, HH:mm').format(e.bookedFor ?? e.timestamp)}',
+                  ),
+                  onPressed: () => context.go(
+                    AppLinks.encounter(e.id),
+                    extra: {'patient': patientsById[e.patientId], 'encounter': e},
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

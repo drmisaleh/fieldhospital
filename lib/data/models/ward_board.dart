@@ -1,0 +1,109 @@
+import 'clinical_service.dart';
+import 'patient.dart';
+import 'ward.dart';
+
+// The inpatient board as pure rules over the visits the app holds - who is
+// in a bed, who is expected, and what each ward and the hospital count -
+// so the portal only draws it and the rules are tested directly.
+//
+// The board used to take every admission without a discharge as a patient
+// in a bed: an admission opened in error, a no-show and an admission booked
+// for next week all filled one. Its search fed the counts, so typing a name
+// changed the occupancy and showed the other patients' beds as free; and
+// the census counted inactive wards, ignored the service-line filter, and
+// let "available" go below nothing.
+
+/// One ward's numbers, from the admissions in its beds.
+class WardCount {
+  final Ward ward;
+
+  /// Admissions in the ward's beds.
+  final int occupied;
+
+  const WardCount({required this.ward, required this.occupied});
+
+  int get capacity => ward.capacity;
+
+  /// Beds free; never below nothing.
+  int get available => capacity > occupied ? capacity - occupied : 0;
+
+  /// Patients beyond the ward's beds.
+  int get overCapacity => capacity > 0 && occupied > capacity ? occupied - capacity : 0;
+
+  /// Of the beds, how full; 0 for a ward with none set up.
+  double get occupancy => capacity > 0 ? occupied / capacity : 0;
+
+  /// At or past the board's high-load mark.
+  bool get isHighLoad => capacity > 0 && occupancy >= WardBoard.highLoad;
+}
+
+/// The hospital's numbers, over the wards on the board.
+class WardCensus {
+  final List<WardCount> wards;
+
+  /// Admissions in a bed on none of the wards counted - no ward recorded,
+  /// or one not on the board.
+  final int unplaced;
+
+  const WardCensus({required this.wards, required this.unplaced});
+
+  int get capacity => wards.fold(0, (sum, w) => sum + w.capacity);
+  int get occupied => wards.fold(0, (sum, w) => sum + w.occupied);
+  int get available => wards.fold(0, (sum, w) => sum + w.available);
+  int get overCapacity => wards.fold(0, (sum, w) => sum + w.overCapacity);
+  int get highLoadWards => wards.where((w) => w.isHighLoad).length;
+  double get occupancy => capacity > 0 ? occupied / capacity : 0;
+}
+
+class WardBoard {
+  WardBoard._();
+
+  /// A ward this full or more is shown as under high load.
+  static const highLoad = 0.85;
+
+  /// In a bed: an open admission the patient has arrived for. Not one
+  /// closed, opened in error or missed, nor one booked for later.
+  static bool inBed(ClinicalService e) =>
+      e.type == ServiceType.admission && e.isOpen && e.isAdmissionScheduled != true;
+
+  /// Booked and not yet arrived.
+  static bool expected(ClinicalService e) =>
+      e.type == ServiceType.admission && e.isOpen && e.isAdmissionScheduled == true;
+
+  /// The wards the board shows: active ones, of [lineId] when the board is
+  /// narrowed to a service line ('general' for wards of none).
+  static List<Ward> wardsOnBoard(Iterable<Ward> wards, {String? lineId}) => [
+        for (final w in wards)
+          if (w.isActive &&
+              (lineId == null || (w.serviceLineId ?? 'general') == lineId))
+            w,
+      ];
+
+  /// The admissions in [ward]'s beds.
+  static List<ClinicalService> inWard(Iterable<ClinicalService> encounters, Ward ward) =>
+      [for (final e in encounters) if (inBed(e) && e.isOnWard(ward)) e];
+
+  /// The admissions booked for [ward], soonest first.
+  static List<ClinicalService> expectedOn(Iterable<ClinicalService> encounters, Ward ward) =>
+      [for (final e in encounters) if (expected(e) && e.isOnWard(ward)) e]
+        ..sort((a, b) => (a.bookedFor ?? a.timestamp).compareTo(b.bookedFor ?? b.timestamp));
+
+  static WardCensus census(Iterable<ClinicalService> encounters, Iterable<Ward> wards) {
+    final inBeds = encounters.where(inBed).toList();
+    final counts = [
+      for (final w in wards) WardCount(ward: w, occupied: inBeds.where((e) => e.isOnWard(w)).length),
+    ];
+    final unplaced = inBeds.where((e) => !wards.any(e.isOnWard)).length;
+    return WardCensus(wards: counts, unplaced: unplaced);
+  }
+
+  /// Whether [e] answers the board's search: the patient's name, the ICRC
+  /// ID, or the bed. The search narrows what is listed; it never changes
+  /// what is counted.
+  static bool matches(ClinicalService e, Patient? patient, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return [patient?.name, e.icrcId, e.bedNumber]
+        .any((s) => s != null && s.toLowerCase().contains(q));
+  }
+}

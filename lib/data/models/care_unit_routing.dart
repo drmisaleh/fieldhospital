@@ -223,7 +223,8 @@ class CareUnitRouter {
     final wardList = wards.toList();
     final counts = <String, int>{};
     for (final e in encounters) {
-      if (e.type != ServiceType.admission || !e.isOpen) continue;
+      // In a bed: not one booked for later (WardBoard.inBed).
+      if (e.type != ServiceType.admission || !e.isOpen || e.isAdmissionScheduled == true) continue;
       final ward = _first(wardList, e.isOnWard);
       if (ward != null) counts.update(ward.id, (n) => n + 1, ifAbsent: () => 1);
     }

@@ -295,6 +295,8 @@ void main() {
       final occ = CareUnitRouter.wardOccupancy([
         _enc(ServiceType.admission, wardId: 'maternity'),
         _enc(ServiceType.admission, wardId: 'maternity', discharged: true),
+        // Booked for later: no bed held until the patient comes.
+        _enc(ServiceType.admission, wardId: 'maternity').copyWith(isAdmissionScheduled: true),
         _enc(ServiceType.admission, wardId: 'female'),
         _enc(ServiceType.er, wardId: 'female'),
       ], wards);
