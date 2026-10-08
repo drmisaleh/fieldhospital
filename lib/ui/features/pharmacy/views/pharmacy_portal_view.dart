@@ -105,9 +105,11 @@ class PharmacyPortalTab extends StatefulWidget {
 }
 
 class _PharmacyPortalTabState extends State<PharmacyPortalTab>
-    with TickerProviderStateMixin, RemembersPortalView {
+    with RemembersPortalView {
   late final PharmacyController _ctrl;
-  late final TabController _tabCtrl;
+  /// The tab shown, and the formulary's own tab.
+  late _PortalView _view;
+  int _formularyTab = 0;
   late final PatientController _patients;
   final _search = TextEditingController();
   final Set<String> _busy = {};
@@ -127,16 +129,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
   @override
   void initState() {
     super.initState();
-    final initialIndex =
-        (_PortalView.fromSlug(widget.initialTabSlug) ?? _PortalView.queue).index;
-    _tabCtrl = TabController(length: _PortalView.values.length, vsync: this, initialIndex: initialIndex);
-    _tabCtrl.addListener(() {
-      if (!_tabCtrl.indexIsChanging) {
-        final next = _PortalView.values[_tabCtrl.index];
-        setState(() {});
-        _navigate(_location(next), replace: false);
-      }
-    });
+    _view = _PortalView.fromSlug(widget.initialTabSlug) ?? _PortalView.queue;
     // The portal's own controller goes with it: its live reads stayed open
     // for the rest of the session after the portal closed.
     _ownsController = !Get.isRegistered<PharmacyController>();
@@ -174,7 +167,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
 
   void _setFilter(PharmacyQueueFilter filter) {
     setState(() => _filter = filter);
-    _navigate(_location(_PortalView.values[_tabCtrl.index]), replace: true);
+    _navigate(_location(_view), replace: true);
   }
 
   /// Go to [target], if the router knows it: one built for a test may hold
@@ -208,7 +201,6 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
   @override
   void dispose() {
     _midnight?.cancel();
-    _tabCtrl.dispose();
     _search.dispose();
     if (_ownsController) Get.delete<PharmacyController>();
     super.dispose();
@@ -311,6 +303,23 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     return inDate.where((s) => issued.contains(s.batchNumber)).toList();
   }
 
+  void _show(_PortalView view) {
+    if (view == _view) return;
+    setState(() => _view = view);
+    _navigate(_location(view), replace: false);
+  }
+
+  static const _tabLabels = {
+    _PortalView.queue: 'Queue',
+    _PortalView.prescriptions: 'Prescriptions',
+    _PortalView.discharges: 'Discharges',
+    _PortalView.stock: 'Stock',
+    _PortalView.requisitions: 'Requisitions',
+    _PortalView.reports: 'Reports',
+    _PortalView.log: 'Dispensing log',
+    _PortalView.formulary: 'Formulary',
+  };
+
   /// The counters over the queue; each one shows its orders when pressed.
   Widget _counters(BuildContext context, Map<PharmacyQueueFilter, int> counts) {
     final colors = context.colors;
@@ -325,7 +334,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
         padding: AppInsets.card,
         onTap: () {
           _setFilter(filter);
-          _tabCtrl.animateTo(_PortalView.queue.index);
+          _show(_PortalView.queue);
         },
       );
     }
@@ -349,10 +358,6 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final border = context.colors.border;
-
     return Obx(() {
       final patients = {for (final p in _patients.patients) p.id: p};
       final names = {for (final p in patients.values) p.id: p.name};
@@ -380,151 +385,123 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
               icon: LucideIcons.pill,
             ),
             const SizedBox(height: AppSpacing.lg),
-            _counters(context, counts),
-            const SizedBox(height: 16),
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: border),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: TabBar(
-                controller: _tabCtrl,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
-                unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-                indicator: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  borderRadius: BorderRadius.circular(9),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(isDark ? 80 : 15),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                tabs: const [
-                  Tab(text: 'Queue'),
-                  Tab(text: 'Prescriptions'),
-                  Tab(text: 'Discharges'),
-                  Tab(text: 'Stock'),
-                  Tab(text: 'Requisitions'),
-                  Tab(text: 'Reports'),
-                  Tab(text: 'Dispensing log'),
-                  Tab(text: 'Formulary'),
-                ],
-              ),
+            // The counters are the queue's: on the other tabs they took the
+            // room a phone at large text needs for the tab itself.
+            if (_view == _PortalView.queue) ...[
+              _counters(context, counts),
+              const SizedBox(height: AppSpacing.lg),
+            ],
+            AppTabBar<_PortalView>(
+              tabKey: const Key('pharmacy-tabs'),
+              isScrollable: true,
+              selectedValue: _view,
+              items: [for (final v in _PortalView.values) AppTabItem(value: v, label: _tabLabels[v]!)],
+              onSelected: _show,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Expanded(
-              child: TabBarView(
-                controller: _tabCtrl,
-                children: [
-                  // Built as it scrolls: the whole hospital's queue was laid
-                  // out at once.
-                  Builder(builder: (context) {
-                    final rows = _queue(context, allItems, counts, patients);
-                    return ListView.builder(
-                      key: const Key('pharmacy-queue-list'),
-                      controller: rememberedScroll('queue'),
-                      padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xl),
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) => rows[i](context),
-                    );
-                  }),
-                  SingleChildScrollView(
-                    controller: rememberedScroll('prescriptions'),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyPrescriptionsView(
-                      canDispense: _canDispense,
-                      onSupply: (order, product) => _takeHome(context, order, product),
-                      canVerify: _canVerify,
-                      onVerify: (order) => _record(order, VerificationStatus.verified),
-                      onQuery: (order) => _query(context, order),
-                    ),
-                  ),
-                  SingleChildScrollView(
-                    controller: rememberedScroll('discharges'),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyDischargesView(
-                      canDispense: _canDispense,
-                      onTakeHome: (order, product) => _takeHome(context, order, product),
-                      canVerify: _canVerify,
-                      onVerify: (order) => _record(order, VerificationStatus.verified),
-                      onQuery: (order) => _query(context, order),
-                    ),
-                  ),
-                  SingleChildScrollView(
-                    controller: rememberedScroll('stock'),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyStockView(canManage: _canManageStock),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyRequisitionsView(canManage: _canManageStock),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyReportsView(),
-                  ),
-                  SingleChildScrollView(
-                    controller: rememberedScroll('log'),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: _log(names, encounters, places, isDark, border),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: DefaultTabController(
-                      length: 3,
-                      child: Column(
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: border),
-                            ),
-                            padding: const EdgeInsets.all(3),
-                            child: TabBar(
-                              indicatorSize: TabBarIndicatorSize.tab,
-                              dividerColor: Colors.transparent,
-                              labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
-                              unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                              indicator: BoxDecoration(
-                                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              tabs: const [Tab(text: 'Drugs'), Tab(text: 'Fluids'), Tab(text: 'Allergens')],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: TabBarView(
-                              children: [
-                                SingleChildScrollView(child: const DrugFormularyPanel()),
-                                SingleChildScrollView(child: const FluidFormularyPanel()),
-                                SingleChildScrollView(child: const AllergenCatalogPanel()),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+              child: KeyedSubtree(
+                key: ValueKey('pharmacy-view-${_view.slug}'),
+                child: _body(context, allItems, counts, patients, names, encounters, places),
               ),
             ),
           ],
         ),
       );
     });
+  }
+
+  /// The tab's content. Each keeps its own scroll position between visits.
+  Widget _body(
+    BuildContext context,
+    List<PharmacyQueueItem> allItems,
+    Map<PharmacyQueueFilter, int> counts,
+    Map<String, Patient> patients,
+    Map<String, String> names,
+    List<ClinicalService> encounters,
+    PharmacyPlaces places,
+  ) {
+    const gap = EdgeInsets.only(bottom: AppSpacing.xl);
+    switch (_view) {
+      case _PortalView.queue:
+        // Built as it scrolls: the whole hospital's queue was laid out at
+        // once.
+        final rows = _queue(context, allItems, counts, patients);
+        return ListView.builder(
+          key: const Key('pharmacy-queue-list'),
+          controller: rememberedScroll('queue'),
+          padding: gap,
+          itemCount: rows.length,
+          itemBuilder: (context, i) => rows[i](context),
+        );
+      case _PortalView.prescriptions:
+        return SingleChildScrollView(
+          controller: rememberedScroll('prescriptions'),
+          padding: gap,
+          child: PharmacyPrescriptionsView(
+            canDispense: _canDispense,
+            onSupply: (order, product) => _takeHome(context, order, product),
+            canVerify: _canVerify,
+            onVerify: (order) => _record(order, VerificationStatus.verified),
+            onQuery: (order) => _query(context, order),
+          ),
+        );
+      case _PortalView.discharges:
+        return SingleChildScrollView(
+          controller: rememberedScroll('discharges'),
+          padding: gap,
+          child: PharmacyDischargesView(
+            canDispense: _canDispense,
+            onTakeHome: (order, product) => _takeHome(context, order, product),
+            canVerify: _canVerify,
+            onVerify: (order) => _record(order, VerificationStatus.verified),
+            onQuery: (order) => _query(context, order),
+          ),
+        );
+      case _PortalView.stock:
+        return SingleChildScrollView(
+          controller: rememberedScroll('stock'),
+          padding: gap,
+          child: PharmacyStockView(canManage: _canManageStock),
+        );
+      case _PortalView.requisitions:
+        return Padding(padding: gap, child: PharmacyRequisitionsView(canManage: _canManageStock));
+      case _PortalView.reports:
+        return const Padding(padding: gap, child: PharmacyReportsView());
+      case _PortalView.log:
+        return SingleChildScrollView(
+          controller: rememberedScroll('log'),
+          padding: gap,
+          child: _log(context, names, encounters, places),
+        );
+      case _PortalView.formulary:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTabBar<int>(
+              tabKey: const Key('pharmacy-formulary-tabs'),
+              selectedValue: _formularyTab,
+              items: const [
+                AppTabItem(value: 0, label: 'Drugs'),
+                AppTabItem(value: 1, label: 'Fluids'),
+                AppTabItem(value: 2, label: 'Allergens'),
+              ],
+              onSelected: (i) => setState(() => _formularyTab = i),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: gap,
+                child: switch (_formularyTab) {
+                  1 => const FluidFormularyPanel(),
+                  2 => const AllergenCatalogPanel(),
+                  _ => const DrugFormularyPanel(),
+                },
+              ),
+            ),
+          ],
+        );
+    }
   }
 
   /// The queue's rows, each built only when it scrolls into view: the
@@ -956,17 +933,18 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
       e.description,
       ?batch,
       'by ${e.dispensedBy}${e.receivedBy == null ? '' : ', received by ${e.receivedBy}'}'
-          '${e.witnessName == null ? '' : ', witnessed by ${e.witnessName}'}',
+          '${e.witnessName == null ? '' : ', witnessed by ${e.witnessName}'}'
+          '${e.counselled == true ? ', patient counselled' : ''}',
     ].join('  ·  ');
   }
 
   Widget _log(
+    BuildContext context,
     Map<String, String> names,
     List<ClinicalService> encounters,
     PharmacyPlaces places,
-    bool isDark,
-    Color border,
   ) {
+    final colors = context.colors;
     final day = _ctrl.logDay.value;
     final today = DateTime.now();
     final isToday = day.year == today.year && day.month == today.month && day.day == today.day;
@@ -987,72 +965,39 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
       ],
     ].join('\n');
 
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(isDark ? 80 : 15),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: const Key('pharmacy-log-prev'),
-                      tooltip: 'Previous day',
-                      icon: const Icon(LucideIcons.chevronLeft, size: 18),
-                      onPressed: () => _ctrl.showLogFor(day.subtract(const Duration(days: 1))),
-                    ),
-                    IconButton(
-                      key: const Key('pharmacy-log-next'),
-                      tooltip: 'Next day',
-                      icon: const Icon(LucideIcons.chevronRight, size: 18),
-                      onPressed: isToday ? null : () => _ctrl.showLogFor(day.add(const Duration(days: 1))),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.calendar, size: 18, color: Color(0xFF0284C7)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        title,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
+              Wrap(
+                spacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  IconButton.outlined(
+                    key: const Key('pharmacy-log-prev'),
+                    tooltip: 'Previous day',
+                    icon: const Icon(LucideIcons.chevronLeft, size: AppDimensions.iconSm),
+                    onPressed: () => _ctrl.showLogFor(day.subtract(const Duration(days: 1))),
+                  ),
+                  IconButton.outlined(
+                    key: const Key('pharmacy-log-next'),
+                    tooltip: 'Next day',
+                    icon: const Icon(LucideIcons.chevronRight, size: AppDimensions.iconSm),
+                    onPressed: isToday ? null : () => _ctrl.showLogFor(day.add(const Duration(days: 1))),
+                  ),
+                  Text(title, style: context.text.sectionTitle),
+                ],
               ),
               FilledButton.tonalIcon(
                 key: const Key('pharmacy-log-copy'),
-                icon: const Icon(LucideIcons.copy, size: 15),
+                icon: const Icon(LucideIcons.copy, size: AppDimensions.iconSm),
                 label: const Text('Copy text'),
-                style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: plainText));
                   _toast('Dispensing log copied.');
@@ -1060,96 +1005,37 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
               ),
             ],
           ),
-          const Divider(height: 32),
+          const SizedBox(height: AppSpacing.lg),
           if (_ctrl.logError.value != null)
             AppErrorState(title: 'The day\'s log could not be loaded', message: _ctrl.logError.value)
           else if (!_ctrl.logLoaded.value)
             const AppLoadingState()
           else if (_ctrl.dayEvents.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(LucideIcons.fileClock, size: 36, color: Colors.grey.withAlpha(120)),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Nothing was dispensed or returned on this day.',
-                      style: TextStyle(color: Colors.grey, fontSize: 13.5),
-                    ),
-                  ],
-                ),
-              ),
-            )
+            const AppEmptyState(icon: LucideIcons.fileClock, title: 'Nothing was dispensed or returned on this day')
           else
             for (final ward in wards) ...[
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md, bottom: AppSpacing.sm),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Icon(LucideIcons.building, size: 13, color: Color(0xFF64748B)),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${ward.toUpperCase()} (${groups[ward]!.length})',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        color: isDark ? Colors.white70 : const Color(0xFF475569),
-                      ),
-                    ),
+                    Icon(LucideIcons.building, size: AppDimensions.iconSm, color: colors.textMuted),
+                    AppBadge(label: '$ward (${groups[ward]!.length})', color: colors.textSecondary, uppercase: true),
                   ],
                 ),
               ),
               for (final e in groups[ward]!)
-                Container(
+                Padding(
                   key: ValueKey('dispense-event-${e.id}'),
-                  margin: const EdgeInsets.symmetric(vertical: 3),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: (e.kind == DispenseKind.returned ? const Color(0xFF3B82F6) : Colors.transparent)
-                        .withAlpha(isDark ? 20 : 10),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: (e.kind == DispenseKind.returned
-                                  ? const Color(0xFF3B82F6)
-                                  : const Color(0xFF10B981))
-                              .withAlpha(isDark ? 40 : 25),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          e.kind == DispenseKind.returned ? LucideIcons.undo2 : LucideIcons.check,
-                          size: 11,
-                          color: e.kind == DispenseKind.returned
-                              ? const Color(0xFF3B82F6)
-                              : const Color(0xFF10B981),
-                        ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  child: AppInset(
+                    child: Text(
+                      _eventLine(e, names, encounterById[e.encounterId]),
+                      style: context.text.bodySmall.copyWith(
+                        color: e.kind == DispenseKind.returned ? colors.infoStrong : null,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _eventLine(e, names, encounterById[e.encounterId]),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: e.kind == DispenseKind.returned
-                                ? const Color(0xFF2563EB)
-                                : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
             ],
@@ -1191,22 +1077,20 @@ class _PharmacyQueryDialogState extends State<PharmacyQueryDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Query ${widget.medicationName}'),
-      content: SizedBox(
-        width: 440,
-        child: TextField(
-          key: const Key('pharmacy-query-note'),
-          controller: _note,
-          autofocus: true,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: 'Question for the prescriber *',
-            helperText: 'They are notified, and the chart shows the query until the order is checked again.',
-            helperMaxLines: 2,
-            errorText: _error,
-            border: const OutlineInputBorder(),
-          ),
+    return AppDialog(
+      title: 'Query ${widget.medicationName}',
+      icon: LucideIcons.messageSquare,
+      child: TextField(
+        key: const Key('pharmacy-query-note'),
+        controller: _note,
+        autofocus: true,
+        minLines: 3,
+        maxLines: null,
+        decoration: InputDecoration(
+          labelText: 'Question for the prescriber *',
+          helperText: 'They are notified, and the chart shows the query until the order is checked again.',
+          helperMaxLines: 3,
+          errorText: _error,
         ),
       ),
       actions: [
@@ -1405,9 +1289,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
         decoration: InputDecoration(
           labelText: label,
           helperText: helper,
-          helperMaxLines: 2,
-          border: const OutlineInputBorder(),
-          isDense: true,
+          helperMaxLines: 3,
         ),
       );
 
@@ -1416,7 +1298,6 @@ class _DispenseDialogState extends State<DispenseDialog> {
           labelText: widget.returning ? 'Back into pharmacy stock' : 'From pharmacy stock',
           border: const OutlineInputBorder(),
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(
@@ -1452,31 +1333,48 @@ class _DispenseDialogState extends State<DispenseDialog> {
     final unverified = !returning &&
         (_order.verificationStatus == VerificationStatus.pending ||
             _order.verificationStatus == VerificationStatus.queried);
-    Widget pair(Widget a, Widget b) => Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)],
+    final colors = context.colors;
+    // Side by side when there is room, one under the other on a phone or
+    // at a large text size.
+    Widget pair(Widget a, Widget b) => LayoutBuilder(
+          builder: (context, c) => c.maxWidth >= AppDimensions.dialogSmall && AppDimensions.textFactor(context) <= 1.3
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Expanded(child: a), const SizedBox(width: AppSpacing.md), Expanded(child: b)],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [a, const SizedBox(height: AppSpacing.md), b],
+                ),
         );
-    return AlertDialog(
-      title: Text('${_kind.label} ${_order.medicationName}'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
+    return AppDialog(
+      title: '${_kind.label} ${_order.medicationName}',
+      icon: returning ? LucideIcons.undo2 : LucideIcons.package,
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('dispense-submit'),
+          onPressed: _submit,
+          child: Text(returning ? 'Record return' : 'Dispense'),
+        ),
+      ],
+      child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 '${_order.dose} ${_order.unit} · ${_order.route} · ${_order.frequency}',
-                style: const TextStyle(fontSize: 13, color: Colors.grey),
+                style: context.text.bodySmall,
               ),
               if (unverified) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
                 Text(
                   _order.verificationStatus == VerificationStatus.queried
                       ? 'This order is queried: ${_order.verificationNote ?? ''}'
                       : 'This order has not been verified yet.',
                   key: const Key('dispense-unverified'),
-                  style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600),
+                  style: context.text.bodySmall.copyWith(color: colors.warningStrong, fontWeight: FontWeight.w600),
                 ),
               ],
               if (returning)
@@ -1490,7 +1388,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   onChanged: (v) => setState(() => _reusable = v ?? true),
                 ),
               if (returning && !_reusable) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 _field(
                   _unfitReason,
                   'Why it cannot be used again *',
@@ -1499,10 +1397,10 @@ class _DispenseDialogState extends State<DispenseDialog> {
                 ),
               ],
               if (widget.batches.isNotEmpty && !(returning && !_reusable)) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 _batchPicker(),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               pair(
                 _field(
                   _quantity,
@@ -1522,7 +1420,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
                 ),
               ),
               if (!returning) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 _field(
                   _days,
                   'Days covered',
@@ -1533,13 +1431,13 @@ class _DispenseDialogState extends State<DispenseDialog> {
                       : 'Sets when the ward runs out and is reminded to reorder.',
                 ),
                 if (!fromStock) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                   pair(
                     _field(_batch, 'Batch', key: const Key('dispense-batch')),
                     OutlinedButton.icon(
                       key: const Key('dispense-expiry'),
                       onPressed: _pickExpiry,
-                      icon: const Icon(LucideIcons.calendar, size: 16),
+                      icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconSm),
                       label: Text(_expiry == null ? 'Expiry date' : 'Exp ${DateFormat('d MMM yyyy').format(_expiry!)}'),
                     ),
                   ),
@@ -1566,7 +1464,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   onChanged: (v) => setState(() => _counselled = v ?? false),
                 ),
               if (widget.controlled) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 WitnessBadgeCheck(
                   key: const Key('dispense-witness'),
                   orderId: _order.id,
@@ -1575,7 +1473,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   onChanged: (a) => setState(() => _witnessId = a?.id),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               _field(
                 _received,
                 returning
@@ -1583,24 +1481,14 @@ class _DispenseDialogState extends State<DispenseDialog> {
                     : (widget.takeHome ? 'Given to (patient or carer)' : 'Received on the ward by'),
                 key: const Key('dispense-received-by'),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               _field(_notes, 'Notes', key: const Key('dispense-notes')),
               if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+                const SizedBox(height: AppSpacing.md),
+                Text(_error!, key: const Key('dispense-error'), style: context.text.error),
               ],
             ],
           ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
-          key: const Key('dispense-submit'),
-          onPressed: _submit,
-          child: Text(returning ? 'Record return' : 'Dispense'),
-        ),
-      ],
     );
   }
 }
