@@ -23,6 +23,7 @@ import 'pharmacy_discharges_view.dart';
 import 'pharmacy_reports_view.dart';
 import 'pharmacy_requisitions_view.dart';
 import 'pharmacy_stock_view.dart';
+import '../../patient/widgets/witness_badge_check.dart';
 import '../../dashboard/widgets/drug_formulary_panel.dart';
 import '../../dashboard/widgets/fluid_formulary_panel.dart';
 import '../../dashboard/widgets/allergen_catalog_panel.dart';
@@ -85,9 +86,6 @@ class PharmacyPortalTab extends StatefulWidget {
   /// permission.
   final bool? canManageStock;
 
-  /// The staff who can witness a controlled drug; loaded when null.
-  final List<StaffRef>? witnesses;
-
   /// Raw slug from the /pharmacy-portal/:tab route segment; parsed to a
   /// _PortalView at init time so deep links land on the right view.
   final String? initialTabSlug;
@@ -97,7 +95,6 @@ class PharmacyPortalTab extends StatefulWidget {
     this.canVerify,
     this.canDispense,
     this.canManageStock,
-    this.witnesses,
     this.initialTabSlug,
   });
 
@@ -118,16 +115,12 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
   /// the tab, so they stay folded across a tab switch.
   Set<String> get _collapsedPlaces => portalMemory.folded;
   bool _restored = false;
-  List<StaffRef>? _witnessCache;
 
   bool _can(String permission) =>
       Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
   bool get _canVerify => widget.canVerify ?? _can(AppPermissions.verifyMedicationOrder);
   bool get _canDispense => widget.canDispense ?? _can(AppPermissions.dispenseMedication);
   bool get _canManageStock => widget.canManageStock ?? _can(AppPermissions.manageStock);
-
-  Future<List<StaffRef>> _witnesses() async =>
-      widget.witnesses ?? (_witnessCache ??= await _ctrl.witnessCandidates());
 
   @override
   void initState() {
@@ -259,8 +252,6 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     // A prescription's whole course, worked out; the pharmacist can change it.
     final estimate = takeHome && order.isPrescription ? PrescriptionQuantity.estimate(order, product) : null;
     final controlled = product?.isControlled ?? false;
-    final witnesses = controlled ? await _witnesses() : const <StaffRef>[];
-    if (!context.mounted) return;
     final request = await showDialog<DispenseRequest>(
       context: context,
       builder: (_) => DispenseDialog(
@@ -270,7 +261,6 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
         takeHome: takeHome,
         batches: batches,
         controlled: controlled,
-        witnesses: witnesses,
         initialQuantity: estimate?.quantity,
         initialDays: estimate?.days,
       ),
@@ -434,11 +424,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
                   SingleChildScrollView(
                     controller: rememberedScroll('stock'),
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
+                    child: PharmacyStockView(canManage: _canManageStock),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    child: PharmacyRequisitionsView(canManage: _canManageStock, loadWitnesses: _witnesses),
+                    child: PharmacyRequisitionsView(canManage: _canManageStock),
                   ),
                   const Padding(
                     padding: EdgeInsets.only(top: 8, bottom: 24),
@@ -1193,9 +1183,8 @@ class DispenseDialog extends StatefulWidget {
   /// date, first to expire first) or, for a return, to put back into.
   final List<StockItem> batches;
 
-  /// A controlled drug: someone must witness it.
+  /// A controlled drug: someone else checks it with their badge and PIN.
   final bool controlled;
-  final List<StaffRef> witnesses;
 
   /// What to start the quantity and days at: a prescription's course.
   final double? initialQuantity;
@@ -1209,7 +1198,6 @@ class DispenseDialog extends StatefulWidget {
     this.takeHome = false,
     this.batches = const [],
     this.controlled = false,
-    this.witnesses = const [],
     this.initialQuantity,
     this.initialDays,
   });
@@ -1228,6 +1216,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
   DateTime? _expiry;
   bool _settle = false;
   StockItem? _stock;
+  /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
 
@@ -1305,7 +1294,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
       error = 'Only ${stock.quantityLabel} of batch ${stock.batchNumber} is in stock.';
     }
     if (error == null && widget.controlled && _witnessId == null) {
-      error = 'A controlled drug needs a witness.';
+      error = 'A controlled drug needs a witness: ask them to scan their badge.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -1323,7 +1312,7 @@ class _DispenseDialogState extends State<DispenseDialog> {
       notes: _text(_notes),
       settle: widget.returning && _settle,
       stockItemId: stock?.id,
-      witnessId: _witnessId,
+      witnessAttestationId: _witnessId,
     ));
   }
 
@@ -1474,11 +1463,12 @@ class _DispenseDialogState extends State<DispenseDialog> {
                 ),
               if (widget.controlled) ...[
                 const SizedBox(height: 12),
-                WitnessField(
+                WitnessBadgeCheck(
                   key: const Key('dispense-witness'),
-                  witnesses: widget.witnesses,
-                  value: _witnessId,
-                  onChanged: (v) => setState(() => _witnessId = v),
+                  orderId: _order.id,
+                  purpose: 'pharmacy',
+                  required: true,
+                  onChanged: (a) => setState(() => _witnessId = a?.id),
                 ),
               ],
               const SizedBox(height: 12),

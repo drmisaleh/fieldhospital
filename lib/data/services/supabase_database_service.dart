@@ -2256,7 +2256,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? notes,
     bool settle = false,
     String? stockItemId,
-    String? witnessId,
+    String? witnessAttestationId,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -2265,7 +2265,7 @@ class SupabaseDatabaseService implements DatabaseService {
         'dispense_medication_order',
         params: {
           'p_stock_item_id': stockItemId,
-          'p_witness_id': witnessId,
+          'p_witness_attestation_id': witnessAttestationId,
           'p_order_id': orderId,
           'p_kind': kind.dbValue,
           'p_quantity': quantity,
@@ -3021,7 +3021,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? unit,
     String location = pharmacyLocation,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -3033,7 +3033,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_unit': unit,
       'p_location': location,
       'p_reason': reason,
-      'p_witness_id': witnessId,
+      'p_witness_attestation_id': witnessAttestationId,
     });
     return id as String;
   }
@@ -3044,7 +3044,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required StockMovementKind kind,
     required double quantity,
     required String reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -3053,7 +3053,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_kind': kind.dbValue,
       'p_quantity': quantity,
       'p_reason': reason,
-      'p_witness_id': witnessId,
+      'p_witness_attestation_id': witnessAttestationId,
     });
   }
 
@@ -3063,7 +3063,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required String toLocation,
     required double quantity,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -3072,7 +3072,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_to_location': toLocation,
       'p_quantity': quantity,
       'p_reason': reason,
-      'p_witness_id': witnessId,
+      'p_witness_attestation_id': witnessAttestationId,
     });
     return id as String;
   }
@@ -3083,19 +3083,6 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_drug_product_id': drugProductId,
       'p_level': level,
     });
-  }
-
-  @override
-  Future<List<StaffRef>> getWitnessCandidates() async {
-    final rows = await _pharmacyRpc('pharmacy_witness_candidates', {});
-    return [
-      for (final r in (rows as List? ?? const []).whereType<Map>())
-        StaffRef(
-          id: r['id'] as String,
-          name: r['name']?.toString() ?? '',
-          role: r['role']?.toString(),
-        ),
-    ];
   }
 
   // --- Ward stock and requisitions (20260915100000) -----------------------
@@ -3244,12 +3231,12 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,
-    String? witnessId,
+    String? witnessAttestationId,
   }) async {
     await _pharmacyRpc('deliver_stock_requisition', {
       'p_requisition_id': id,
       'p_deliveries': [for (final d in deliveries) d.toMap()],
-      'p_witness_id': witnessId,
+      'p_witness_attestation_id': witnessAttestationId,
     });
   }
 

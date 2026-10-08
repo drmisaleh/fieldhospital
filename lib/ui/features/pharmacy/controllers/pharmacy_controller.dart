@@ -23,8 +23,9 @@ class DispenseRequest {
   /// The pharmacy batch it comes off (or goes back into), if any.
   final String? stockItemId;
 
-  /// Who witnessed it; a controlled drug needs someone.
-  final String? witnessId;
+  /// The witness's badge-and-PIN check (attestWitness, purpose 'pharmacy');
+  /// a controlled drug needs one.
+  final String? witnessAttestationId;
 
   const DispenseRequest({
     required this.kind,
@@ -37,7 +38,7 @@ class DispenseRequest {
     this.notes,
     this.settle = false,
     this.stockItemId,
-    this.witnessId,
+    this.witnessAttestationId,
   });
 }
 
@@ -50,7 +51,7 @@ class ReceiveStockRequest {
   final String unit;
   final String location;
   final String? reason;
-  final String? witnessId;
+  final String? witnessAttestationId;
 
   const ReceiveStockRequest({
     required this.drugProductId,
@@ -60,7 +61,7 @@ class ReceiveStockRequest {
     required this.unit,
     this.location = pharmacyLocation,
     this.reason,
-    this.witnessId,
+    this.witnessAttestationId,
   });
 }
 
@@ -69,9 +70,9 @@ class AdjustStockRequest {
   final StockMovementKind kind;
   final double quantity;
   final String reason;
-  final String? witnessId;
+  final String? witnessAttestationId;
 
-  const AdjustStockRequest({required this.kind, required this.quantity, required this.reason, this.witnessId});
+  const AdjustStockRequest({required this.kind, required this.quantity, required this.reason, this.witnessAttestationId});
 }
 
 /// A move of part of a batch to another location.
@@ -79,9 +80,9 @@ class TransferStockRequest {
   final String toLocation;
   final double quantity;
   final String? reason;
-  final String? witnessId;
+  final String? witnessAttestationId;
 
-  const TransferStockRequest({required this.toLocation, required this.quantity, this.reason, this.witnessId});
+  const TransferStockRequest({required this.toLocation, required this.quantity, this.reason, this.witnessAttestationId});
 }
 
 /// Feeds the pharmacy portal (docs/pharmacy-portal-design.md §4): the
@@ -263,16 +264,6 @@ class PharmacyController extends GetxController {
   /// The ledger for [stockItemIds], oldest first.
   Stream<List<StockMovement>> movementsFor(List<String> stockItemIds) => _db.getStockMovementsStream(stockItemIds);
 
-  /// The staff who can witness a controlled drug; empty if they can't be
-  /// loaded.
-  Future<List<StaffRef>> witnessCandidates() async {
-    try {
-      return await _db.getWitnessCandidates();
-    } catch (_) {
-      return const [];
-    }
-  }
-
   Future<String?> _attempt(Future<void> Function() action) async {
     try {
       await action();
@@ -310,7 +301,7 @@ class PharmacyController extends GetxController {
           notes: request.notes,
           settle: request.settle,
           stockItemId: request.stockItemId,
-          witnessId: request.witnessId,
+          witnessAttestationId: request.witnessAttestationId,
           dispensedBy: _user.name,
           dispensedById: _user.uid,
         ),
@@ -325,7 +316,7 @@ class PharmacyController extends GetxController {
           unit: r.unit,
           location: r.location,
           reason: r.reason,
-          witnessId: r.witnessId,
+          witnessAttestationId: r.witnessAttestationId,
           performedBy: _user.name,
           performedById: _user.uid,
         ),
@@ -337,7 +328,7 @@ class PharmacyController extends GetxController {
           kind: r.kind,
           quantity: r.quantity,
           reason: r.reason,
-          witnessId: r.witnessId,
+          witnessAttestationId: r.witnessAttestationId,
           performedBy: _user.name,
           performedById: _user.uid,
         ),
@@ -349,7 +340,7 @@ class PharmacyController extends GetxController {
           toLocation: r.toLocation,
           quantity: r.quantity,
           reason: r.reason,
-          witnessId: r.witnessId,
+          witnessAttestationId: r.witnessAttestationId,
           performedBy: _user.name,
           performedById: _user.uid,
         ),
@@ -367,9 +358,9 @@ class PharmacyController extends GetxController {
   /// Delivers [deliveries] of a requisition's lines to its ward, each from a
   /// named batch or the pharmacy's in-date stock first to expire.
   Future<String?> deliver(StockRequisition r, List<StockRequisitionDelivery> deliveries,
-          {String? witnessId}) =>
+          {String? witnessAttestationId}) =>
       _attempt(
-        () => _db.deliverStockRequisition(id: r.id, deliveries: deliveries, witnessId: witnessId),
+        () => _db.deliverStockRequisition(id: r.id, deliveries: deliveries, witnessAttestationId: witnessAttestationId),
       );
 
   @override

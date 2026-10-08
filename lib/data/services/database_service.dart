@@ -699,7 +699,7 @@ abstract class DatabaseService {
     String? notes,
     bool settle = false,
     String? stockItemId,
-    String? witnessId,
+    String? witnessAttestationId,
     String? dispensedBy,
     String? dispensedById,
   });
@@ -709,8 +709,10 @@ abstract class DatabaseService {
 
   // --- Pharmacy stock (docs/pharmacy-portal-design.md §3.4) --------------
   //
-  // A controlled drug's every movement needs [witnessId]: someone else on
-  // the staff. Each call throws [StateError] with the reason it was refused.
+  // A controlled drug's every movement needs [witnessAttestationId]: someone
+  // else's badge-and-PIN check (attestWitness, purpose 'pharmacy', about the
+  // order, product, batch or requisition). Each call throws [StateError]
+  // with the reason it was refused.
   // performedBy/performedById are for the mock; the database takes them
   // from the session.
 
@@ -890,7 +892,7 @@ abstract class DatabaseService {
     String? unit,
     String location = pharmacyLocation,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   });
@@ -903,7 +905,7 @@ abstract class DatabaseService {
     required StockMovementKind kind,
     required double quantity,
     required String reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   });
@@ -915,7 +917,7 @@ abstract class DatabaseService {
     required String toLocation,
     required double quantity,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   });
@@ -923,8 +925,6 @@ abstract class DatabaseService {
   /// Sets or clears a product's reorder level.
   Future<void> setReorderLevel(String drugProductId, double? level);
 
-  /// The staff who can witness, less the current user.
-  Future<List<StaffRef>> getWitnessCandidates();
 
   // --- Ward stock and requisitions (20260915100000) -----------------------
   //
@@ -957,7 +957,7 @@ abstract class DatabaseService {
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,
-    String? witnessId,
+    String? witnessAttestationId,
   });
 
   /// Takes [units] dispensing units of the product off the ward the
@@ -5364,7 +5364,7 @@ class MockDatabaseService implements DatabaseService {
     String? notes,
     bool settle = false,
     String? stockItemId,
-    String? witnessId,
+    String? witnessAttestationId,
     String? dispensedBy,
     String? dispensedById,
   }) async {
@@ -5407,6 +5407,7 @@ class MockDatabaseService implements DatabaseService {
     if (isReturn && quantity > onWard) {
       throw StateError('Only ${order.supply?.quantityLabel ?? '0 $cleanUnit'} is on the ward to return.');
     }
+    final witnessId = _consumeWitness(witnessAttestationId, orderId, 'pharmacy');
     final witnessName = _checkWitness(item?.drugProductId ?? order.drugProductId, witnessId, dispensedById);
 
     String? clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
@@ -5499,7 +5500,7 @@ class MockDatabaseService implements DatabaseService {
     }
     final name = witnessId == null || witnessId.isEmpty ? null : (_staffName(witnessId) ?? witnessId);
     if (!(product?.isControlled ?? false)) return name;
-    if (name == null) throw StateError('A controlled drug needs a witness.');
+    if (name == null) throw StateError('A controlled drug needs a witness: ask them to scan their badge.');
     if (witnessId == performedById) throw StateError('The witness must be someone else.');
     return name;
   }
@@ -5582,7 +5583,7 @@ class MockDatabaseService implements DatabaseService {
     String? unit,
     String location = pharmacyLocation,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -5602,6 +5603,7 @@ class MockDatabaseService implements DatabaseService {
     if (!product.isActive) throw StateError('${product.label} is archived; reactivate it before receiving stock.');
     final loc = _stockLocationCode(location.trim().isEmpty ? pharmacyLocation : location);
     final cleanUnit = unit == null || unit.trim().isEmpty ? product.dispensingUnit : unit.trim();
+    final witnessId = _consumeWitness(witnessAttestationId, drugProductId, 'pharmacy');
     final witnessName = _checkWitness(product.id, witnessId, performedById);
 
     final item = _batchAt(product.id, loc, batch, expiryDate, cleanUnit);
@@ -5624,7 +5626,7 @@ class MockDatabaseService implements DatabaseService {
     required StockMovementKind kind,
     required double quantity,
     required String reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -5645,6 +5647,7 @@ class MockDatabaseService implements DatabaseService {
       if (quantity <= 0) throw StateError('Enter a quantity above zero.');
       delta = -quantity;
     }
+    final witnessId = _consumeWitness(witnessAttestationId, stockItemId, 'pharmacy');
     final witnessName = _checkWitness(item.drugProductId, witnessId, performedById);
     _moveStock(item.id, kind, delta,
         reason: reason.trim(),
@@ -5660,7 +5663,7 @@ class MockDatabaseService implements DatabaseService {
     required String toLocation,
     required double quantity,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) async {
@@ -5676,6 +5679,7 @@ class MockDatabaseService implements DatabaseService {
     if (quantity > item.quantityOnHand) {
       throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
     }
+    final witnessId = _consumeWitness(witnessAttestationId, stockItemId, 'pharmacy');
     final witnessName = _checkWitness(item.drugProductId, witnessId, performedById);
     final target = _batchAt(item.drugProductId, to, item.batchNumber, item.expiryDate, item.unit);
     final ref = 'tr_${DateTime.now().microsecondsSinceEpoch}';
@@ -5705,12 +5709,6 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) throw StateError('Product $drugProductId was not found.');
     _drugProducts[idx] = _drugProducts[idx].copyWith(reorderLevel: level);
   }
-
-  @override
-  Future<List<StaffRef>> getWitnessCandidates() async => [
-        for (final u in MockAuthService.mockStaff)
-          if (u.isActive) StaffRef(id: u.uid, name: u.name, role: u.roleDisplayName ?? u.role),
-      ];
 
   // --- Ward stock and requisitions (20260915100000) -----------------------
 
@@ -5872,7 +5870,7 @@ class MockDatabaseService implements DatabaseService {
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,
-    String? witnessId,
+    String? witnessAttestationId,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
     final rIdx = _stockRequisitions.indexWhere((r) => r.id == id);
@@ -5883,6 +5881,7 @@ class MockDatabaseService implements DatabaseService {
     }
     if (deliveries.isEmpty) throw StateError('Nothing to deliver.');
     final to = req.location;
+    final witnessId = _consumeWitness(witnessAttestationId, id, 'pharmacy');
 
     for (final d in deliveries) {
       final lIdx = _stockRequisitionLines.indexWhere((l) => l.id == d.lineId && l.requisitionId == id);
@@ -5895,7 +5894,7 @@ class MockDatabaseService implements DatabaseService {
         throw StateError('That line asked for ${line.quantity}; delivering more would take it past that.');
       }
 
-      final witnessName = _checkWitness(line.drugProductId, witnessId, null);
+      final witnessName = _checkWitness(line.drugProductId, witnessId, _mockUserId);
       var left = qty;
       while (left > 0) {
         StockItem source;

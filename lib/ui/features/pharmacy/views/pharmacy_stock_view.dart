@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/drug_product.dart';
+import '../../patient/widgets/witness_badge_check.dart';
 import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -38,13 +39,10 @@ class PharmacyStockView extends StatefulWidget {
   /// Whether this user may change stock (manage_stock).
   final bool canManage;
 
-  /// The staff who can witness a controlled drug.
-  final Future<List<StaffRef>> Function() loadWitnesses;
-
   /// The day to judge expiry by; today when null.
   final DateTime? today;
 
-  const PharmacyStockView({super.key, required this.canManage, required this.loadWitnesses, this.today});
+  const PharmacyStockView({super.key, required this.canManage, this.today});
 
   @override
   State<PharmacyStockView> createState() => _PharmacyStockViewState();
@@ -92,19 +90,13 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     }
   }
 
-  Future<List<StaffRef>> _witnessesFor(DrugProduct product) async =>
-      product.isControlled ? widget.loadWitnesses() : const <StaffRef>[];
-
   Future<void> _receive(DrugProduct? product) async {
     final products = DrugFormulary.offered(_patients.drugProducts);
-    final witnesses = await widget.loadWitnesses();
-    if (!mounted) return;
     final request = await showDialog<ReceiveStockRequest>(
       context: context,
       builder: (_) => ReceiveStockDialog(
         products: products,
         initialProduct: product,
-        witnesses: witnesses,
         locations: _ctrl.locations,
       ),
     );
@@ -116,15 +108,12 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
   }
 
   Future<void> _adjust(ProductStock s, StockItem item, StockMovementKind kind) async {
-    final witnesses = await _witnessesFor(s.product);
-    if (!mounted) return;
     final request = await showDialog<AdjustStockRequest>(
       context: context,
       builder: (_) => AdjustStockDialog(
         item: item,
         product: s.product,
         initialKind: kind,
-        witnesses: witnesses,
         locations: _ctrl.locations,
       ),
     );
@@ -136,14 +125,11 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
   }
 
   Future<void> _transfer(ProductStock s, StockItem item) async {
-    final witnesses = await _witnessesFor(s.product);
-    if (!mounted) return;
     final request = await showDialog<TransferStockRequest>(
       context: context,
       builder: (_) => TransferStockDialog(
         item: item,
         product: s.product,
-        witnesses: witnesses,
         locations: _ctrl.locations,
       ),
     );
@@ -426,41 +412,6 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
 
 // --- Shared pieces ----------------------------------------------------------
 
-/// Who witnessed a controlled drug's movement: another member of staff.
-class WitnessField extends StatelessWidget {
-  final List<StaffRef> witnesses;
-  final String? value;
-  final ValueChanged<String?> onChanged;
-
-  const WitnessField({super.key, required this.witnesses, required this.value, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: 'Witness *',
-        helperText: witnesses.isEmpty
-            ? 'No other member of staff could be found to witness.'
-            : 'Controlled drug: another member of staff watches, and is recorded.',
-        helperMaxLines: 2,
-        border: const OutlineInputBorder(),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          isExpanded: true,
-          isDense: true,
-          value: value,
-          hint: const Text('Choose who witnessed it'),
-          items: [for (final w in witnesses) DropdownMenuItem(value: w.id, child: Text(w.label))],
-          onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-}
-
 Widget _field(
   TextEditingController c,
   String label, {
@@ -539,7 +490,6 @@ class LocationField extends StatelessWidget {
 class ReceiveStockDialog extends StatefulWidget {
   final List<DrugProduct> products;
   final DrugProduct? initialProduct;
-  final List<StaffRef> witnesses;
 
   /// Every registered location. Only the ones still in use are offered.
   final List<StockLocation> locations;
@@ -548,7 +498,6 @@ class ReceiveStockDialog extends StatefulWidget {
     super.key,
     required this.products,
     this.initialProduct,
-    this.witnesses = const [],
     this.locations = const [],
   });
 
@@ -564,6 +513,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
   final _reference = TextEditingController();
   String? _productId;
   String? _location;
+  /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
 
@@ -611,7 +561,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
     } else if (_location == null) {
       error = 'Choose where the stock is going.';
     } else if (product.isControlled && _witnessId == null) {
-      error = 'A controlled drug needs a witness.';
+      error = 'A controlled drug needs a witness: ask them to scan their badge.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -625,7 +575,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
       unit: _unit.text.trim(),
       location: _location!,
       reason: _text(_reference),
-      witnessId: _witnessId,
+      witnessAttestationId: _witnessId,
     ));
   }
 
@@ -688,11 +638,13 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
               _field(_reference, 'Supplier or delivery note', key: const Key('stock-reference')),
               if (product?.isControlled ?? false) ...[
                 const SizedBox(height: 12),
-                WitnessField(
-                  key: const Key('stock-witness'),
-                  witnesses: widget.witnesses,
-                  value: _witnessId,
-                  onChanged: (v) => setState(() => _witnessId = v),
+                WitnessBadgeCheck(
+                  // About this product or batch: a new product needs a new check.
+                  key: ValueKey('stock-witness-${product!.id}'),
+                  orderId: product!.id,
+                  purpose: 'pharmacy',
+                  required: true,
+                  onChanged: (a) => setState(() => _witnessId = a?.id),
                 ),
               ],
               _errorText(_error),
@@ -713,7 +665,6 @@ class AdjustStockDialog extends StatefulWidget {
   final StockItem item;
   final DrugProduct product;
   final StockMovementKind initialKind;
-  final List<StaffRef> witnesses;
 
   /// Every registered location, to name where the batch is.
   final List<StockLocation> locations;
@@ -723,7 +674,6 @@ class AdjustStockDialog extends StatefulWidget {
     required this.item,
     required this.product,
     this.initialKind = StockMovementKind.adjustment,
-    this.witnesses = const [],
     this.locations = const [],
   });
 
@@ -735,6 +685,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
   final _quantity = TextEditingController();
   final _reason = TextEditingController();
   late StockMovementKind _kind;
+  /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
 
@@ -770,7 +721,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
     } else if (_reason.text.trim().isEmpty) {
       error = 'Give a reason.';
     } else if (widget.product.isControlled && _witnessId == null) {
-      error = 'A controlled drug needs a witness.';
+      error = 'A controlled drug needs a witness: ask them to scan their badge.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -780,7 +731,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
       kind: _kind,
       quantity: quantity!,
       reason: _reason.text.trim(),
-      witnessId: _witnessId,
+      witnessAttestationId: _witnessId,
     ));
   }
 
@@ -827,11 +778,13 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
               ),
               if (widget.product.isControlled) ...[
                 const SizedBox(height: 12),
-                WitnessField(
+                WitnessBadgeCheck(
+                  // About this product or batch: a new product needs a new check.
                   key: const Key('stock-witness'),
-                  witnesses: widget.witnesses,
-                  value: _witnessId,
-                  onChanged: (v) => setState(() => _witnessId = v),
+                  orderId: widget.item.id,
+                  purpose: 'pharmacy',
+                  required: true,
+                  onChanged: (a) => setState(() => _witnessId = a?.id),
                 ),
               ],
               _errorText(_error),
@@ -855,7 +808,6 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
 class TransferStockDialog extends StatefulWidget {
   final StockItem item;
   final DrugProduct product;
-  final List<StaffRef> witnesses;
 
   /// Every registered location. Where the batch already is, and anywhere
   /// retired, is not offered as a destination.
@@ -865,7 +817,6 @@ class TransferStockDialog extends StatefulWidget {
     super.key,
     required this.item,
     required this.product,
-    this.witnesses = const [],
     this.locations = const [],
   });
 
@@ -877,6 +828,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
   final _quantity = TextEditingController();
   final _reason = TextEditingController();
   String? _to;
+  /// The witness's badge-and-PIN check, for a controlled drug.
   String? _witnessId;
   String? _error;
 
@@ -904,7 +856,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
     } else if (quantity > widget.item.quantityOnHand) {
       error = 'Only ${widget.item.quantityLabel} is in this batch.';
     } else if (widget.product.isControlled && _witnessId == null) {
-      error = 'A controlled drug needs a witness.';
+      error = 'A controlled drug needs a witness: ask them to scan their badge.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -914,7 +866,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
       toLocation: to!,
       quantity: quantity!,
       reason: _text(_reason),
-      witnessId: _witnessId,
+      witnessAttestationId: _witnessId,
     ));
   }
 
@@ -949,11 +901,13 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
               _field(_reason, 'Reason', key: const Key('stock-reason')),
               if (widget.product.isControlled) ...[
                 const SizedBox(height: 12),
-                WitnessField(
+                WitnessBadgeCheck(
+                  // About this product or batch: a new product needs a new check.
                   key: const Key('stock-witness'),
-                  witnesses: widget.witnesses,
-                  value: _witnessId,
-                  onChanged: (v) => setState(() => _witnessId = v),
+                  orderId: widget.item.id,
+                  purpose: 'pharmacy',
+                  required: true,
+                  onChanged: (a) => setState(() => _witnessId = a?.id),
                 ),
               ],
               _errorText(_error),

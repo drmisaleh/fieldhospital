@@ -470,7 +470,7 @@ class WitnessCheckResult {
             : 'That PIN is not right - $attemptsLeft '
                 '${attemptsLeft == 1 ? 'attempt' : 'attempts'} left before it locks.',
         'same_person' => 'That is your own badge. The witness must be someone else.',
-        'not_permitted' => '${name ?? 'They'} may not give medication, so cannot witness it.',
+        'not_permitted' => '${name ?? 'They'} may not witness this.',
         _ => 'The witness could not be checked.',
       };
 }

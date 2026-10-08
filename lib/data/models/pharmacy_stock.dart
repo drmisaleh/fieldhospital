@@ -172,17 +172,6 @@ class StockMovement {
       );
 }
 
-/// A member of staff who can witness a controlled drug's movement.
-class StaffRef {
-  final String id;
-  final String name;
-  final String? role;
-
-  const StaffRef({required this.id, required this.name, this.role});
-
-  String get label => role == null || role!.isEmpty ? name : '$name ($role)';
-}
-
 /// One product's stock, for the portal's Stock view.
 class ProductStock {
   final DrugProduct product;

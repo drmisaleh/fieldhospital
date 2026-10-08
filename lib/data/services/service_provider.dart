@@ -949,13 +949,13 @@ class DelegatingDatabaseService implements DatabaseService {
     String? notes,
     bool settle = false,
     String? stockItemId,
-    String? witnessId,
+    String? witnessAttestationId,
     String? dispensedBy,
     String? dispensedById,
   }) =>
       _sp.db.dispenseMedication(
         stockItemId: stockItemId,
-        witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         orderId: orderId,
         kind: kind,
         quantity: quantity,
@@ -1293,7 +1293,7 @@ class DelegatingDatabaseService implements DatabaseService {
     String? unit,
     String location = pharmacyLocation,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) =>
@@ -1305,7 +1305,7 @@ class DelegatingDatabaseService implements DatabaseService {
         unit: unit,
         location: location,
         reason: reason,
-        witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         performedBy: performedBy,
         performedById: performedById,
       );
@@ -1316,7 +1316,7 @@ class DelegatingDatabaseService implements DatabaseService {
     required StockMovementKind kind,
     required double quantity,
     required String reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) =>
@@ -1325,7 +1325,7 @@ class DelegatingDatabaseService implements DatabaseService {
         kind: kind,
         quantity: quantity,
         reason: reason,
-        witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         performedBy: performedBy,
         performedById: performedById,
       );
@@ -1336,7 +1336,7 @@ class DelegatingDatabaseService implements DatabaseService {
     required String toLocation,
     required double quantity,
     String? reason,
-    String? witnessId,
+    String? witnessAttestationId,
     String? performedBy,
     String? performedById,
   }) =>
@@ -1345,7 +1345,7 @@ class DelegatingDatabaseService implements DatabaseService {
         toLocation: toLocation,
         quantity: quantity,
         reason: reason,
-        witnessId: witnessId,
+        witnessAttestationId: witnessAttestationId,
         performedBy: performedBy,
         performedById: performedById,
       );
@@ -1354,8 +1354,6 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> setReorderLevel(String drugProductId, double? level) =>
       _sp.db.setReorderLevel(drugProductId, level);
 
-  @override
-  Future<List<StaffRef>> getWitnessCandidates() => _sp.db.getWitnessCandidates();
 
   @override
   Stream<List<StockLocation>> getStockLocationsStream() => _sp.db.getStockLocationsStream();
@@ -1384,9 +1382,9 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> deliverStockRequisition({
     required String id,
     required List<StockRequisitionDelivery> deliveries,
-    String? witnessId,
+    String? witnessAttestationId,
   }) =>
-      _sp.db.deliverStockRequisition(id: id, deliveries: deliveries, witnessId: witnessId);
+      _sp.db.deliverStockRequisition(id: id, deliveries: deliveries, witnessAttestationId: witnessAttestationId);
 
   @override
   Future<void> administerMedicationStock({

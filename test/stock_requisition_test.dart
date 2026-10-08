@@ -37,7 +37,7 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: PharmacyRequisitionsView(canManage: true, loadWitnesses: () async => const []),
+        body: const PharmacyRequisitionsView(canManage: true),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));

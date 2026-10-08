@@ -13,15 +13,17 @@ import '../../common/widgets/scan_field.dart';
 /// and backup code - and enter their PIN on this device. The nurse giving
 /// the drug stays signed in; nobody is switched. The database checks the
 /// badge and PIN as a badge sign-in does, with the same lockout, refuses the
-/// giver's own badge and anyone who may not give medication, and answers
-/// with a one-time attestation for [orderId] (attest_witness).
+/// giver's own badge and anyone who may not witness it, and answers with a
+/// one-time attestation for [orderId] (attest_witness). For a pharmacy step
+/// [orderId] is what it is about: the order dispensed, the product
+/// received, the batch counted or moved, or the requisition delivered.
 ///
 /// It used to be a name picked from every member of staff, or for blood a
 /// badge read without its PIN: one person could record a two-person check.
 class WitnessBadgeCheck extends StatefulWidget {
   final String orderId;
 
-  /// 'medication' or 'transfusion'.
+  /// 'medication', 'transfusion' or 'pharmacy'.
   final String purpose;
 
   /// Whether the dose cannot go ahead without it.

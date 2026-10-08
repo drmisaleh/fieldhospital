@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -212,23 +213,29 @@ void main() {
       expect(items.firstWhere((i) => i.id == id).location, pharmacyLocation);
     });
 
-    test('a controlled drug needs a witness who is someone else', () async {
+    test('a controlled drug needs a badge-and-PIN witness, used once, for this', () async {
       final db = MockDatabaseService();
-      await expectLater(
-        db.receiveStock(drugProductId: 'dp_4', batchNumber: 'MOR-1', expiryDate: nextYear, quantity: 10),
-        throwsStateError,
-      );
-      await expectLater(
-        db.receiveStock(
-            drugProductId: 'dp_4', batchNumber: 'MOR-1', expiryDate: nextYear, quantity: 10,
-            witnessId: 'u1', performedById: 'u1'),
-        throwsStateError,
-      );
-      final id = await db.receiveStock(
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'u2', name: 'Pharmacist Two', pin: '4826', roleName: 'Pharmacist', mayGive: true);
+      Future<String> attest(String subject) async => (await db.attestWitness(
+            orderId: subject,
+            purpose: 'pharmacy',
+            credential: const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop'),
+            pin: '4826',
+          ))
+              .attestation!
+              .id;
+      Future<String> receive(String? attestation) => db.receiveStock(
           drugProductId: 'dp_4', batchNumber: 'MOR-1', expiryDate: nextYear, quantity: 10,
-          witnessId: 'u2', performedById: 'u1');
+          witnessAttestationId: attestation);
+
+      await expectLater(receive(null), throwsStateError);
+      await expectLater(receive(await attest('dp_2')), throwsStateError, reason: 'a check about another product');
+      final check = await attest('dp_4');
+      final id = await receive(check);
       final ledger = await db.getStockMovementsStream([id]).first;
       expect(ledger.single.witnessId, 'u2');
+      await expectLater(receive(check), throwsStateError, reason: 'a check is used once');
     });
 
     test('a dispense comes off its batch, and a return goes back into it', () async {
@@ -301,13 +308,13 @@ void main() {
   });
 
   group('PharmacyStockView', () {
-    const witnesses = [StaffRef(id: 'nurse9', name: 'Nurse Amal', role: 'Nurse')];
-
     Future<MockDatabaseService> pumpView(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1400, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final db = MockDatabaseService();
+      db.debugWitnessBadges['B-0042'] =
+          (userId: 'nurse9', name: 'Nurse Amal', pin: '4826', roleName: 'Nurse', mayGive: true);
       Get.put<DatabaseService>(db);
       Get.put(PatientController(PatientRepository(db)));
       Get.put(PharmacyController(db: db));
@@ -315,7 +322,7 @@ void main() {
         home: Scaffold(
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: PharmacyStockView(canManage: true, loadWitnesses: () async => witnesses),
+            child: PharmacyStockView(canManage: true),
           ),
         ),
       ));
@@ -460,12 +467,20 @@ void main() {
       await tester.enterText(find.byKey(const Key('stock-quantity')), '10');
       await tester.tap(find.byKey(const Key('stock-submit')));
       await tester.pumpAndSettle();
-      expect(find.text('A controlled drug needs a witness.'), findsOneWidget);
+      expect(find.text('A controlled drug needs a witness: ask them to scan their badge.'), findsOneWidget);
 
-      await tester.tap(find.text('Choose who witnessed it'));
+      // Nobody is chosen from a list: they scan their badge and enter their PIN.
+      expect(find.text('Choose who witnessed it'), findsNothing);
+      final badge = find.byKey(const Key('scan-input-Witness badge'));
+      await tester.ensureVisible(badge);
+      await tester.enterText(badge, const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop').encode());
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Nurse Amal (Nurse)').last);
+      await tester.enterText(find.byKey(const Key('witness-pin')), '4826');
+      await tester.ensureVisible(find.byKey(const Key('witness-confirm')));
+      await tester.tap(find.byKey(const Key('witness-confirm')));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Checked by Nurse Amal'), findsOneWidget);
       await tester.tap(find.byKey(const Key('stock-submit')));
       await tester.pumpAndSettle();
       expect(find.textContaining('In the pharmacy: 10 ampoule'), findsOneWidget);

@@ -3,11 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
-import 'pharmacy_stock_view.dart' show WitnessField;
+import '../../patient/widgets/witness_badge_check.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 const _red = Color(0xFFDC2626);
@@ -40,10 +39,7 @@ class PharmacyRequisitionsView extends StatefulWidget {
   /// Whether this user may decide and deliver (manage_stock).
   final bool canManage;
 
-  /// Loads the staff who can witness a controlled drug's movement.
-  final Future<List<StaffRef>> Function() loadWitnesses;
-
-  const PharmacyRequisitionsView({super.key, required this.canManage, required this.loadWitnesses});
+  const PharmacyRequisitionsView({super.key, required this.canManage});
 
   @override
   State<PharmacyRequisitionsView> createState() => _PharmacyRequisitionsViewState();
@@ -294,19 +290,17 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
     final pending = r.lines.where((l) => l.isPending).toList();
     final controlled = pending.any((l) =>
         _patients.drugProducts.firstWhereOrNull((p) => p.id == l.drugProductId)?.isControlled ?? false);
-    final witnesses = controlled ? await widget.loadWitnesses() : const <StaffRef>[];
-    if (!mounted) return;
     final result = await showDialog<(List<StockRequisitionDelivery>, String?)>(
       context: context,
       builder: (dialog) => _DeliverDialog(
         requisition: r,
         pending: pending,
-        witnesses: witnesses,
+        controlled: controlled,
         locationName: _ctrl.locationName(r.location),
       ),
     );
     if (result == null) return;
-    final error = await _ctrl.deliver(r, result.$1, witnessId: result.$2);
+    final error = await _ctrl.deliver(r, result.$1, witnessAttestationId: result.$2);
     if (!mounted || error == null) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(error), backgroundColor: _red),
@@ -320,7 +314,10 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
 class _DeliverDialog extends StatefulWidget {
   final StockRequisition requisition;
   final List<StockRequisitionLine> pending;
-  final List<StaffRef> witnesses;
+
+  /// Whether a line is a controlled drug: the delivery is then witnessed
+  /// with a badge and PIN.
+  final bool controlled;
 
   /// What to call the ward this is going to.
   final String locationName;
@@ -328,7 +325,7 @@ class _DeliverDialog extends StatefulWidget {
   const _DeliverDialog({
     required this.requisition,
     required this.pending,
-    required this.witnesses,
+    required this.controlled,
     required this.locationName,
   });
 
@@ -338,6 +335,7 @@ class _DeliverDialog extends StatefulWidget {
 
 class _DeliverDialogState extends State<_DeliverDialog> {
   late final List<TextEditingController> _quantities;
+  /// The witness's badge-and-PIN check.
   String? _witness;
   String? _error;
 
@@ -359,7 +357,6 @@ class _DeliverDialogState extends State<_DeliverDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final witnessNeeded = widget.witnesses.isNotEmpty;
     return AlertDialog(
       title: Text('Deliver to ${widget.locationName}'),
       content: SizedBox(
@@ -394,9 +391,15 @@ class _DeliverDialogState extends State<_DeliverDialog> {
                   ],
                 ),
               ),
-            if (witnessNeeded) ...[
+            if (widget.controlled) ...[
               const SizedBox(height: 8),
-              WitnessField(witnesses: widget.witnesses, value: _witness, onChanged: (v) => setState(() => _witness = v)),
+              WitnessBadgeCheck(
+                key: const Key('deliver-witness'),
+                orderId: widget.requisition.id,
+                purpose: 'pharmacy',
+                required: true,
+                onChanged: (a) => setState(() => _witness = a?.id),
+              ),
             ],
             if (_error != null)
               Padding(
@@ -436,6 +439,10 @@ class _DeliverDialogState extends State<_DeliverDialog> {
         return;
       }
       deliveries.add(StockRequisitionDelivery(lineId: widget.pending[i].id, quantity: qty));
+    }
+    if (widget.controlled && _witness == null) {
+      setState(() => _error = 'A controlled drug needs a witness: ask them to scan their badge.');
+      return;
     }
     Navigator.pop(context, (deliveries, _witness));
   }
