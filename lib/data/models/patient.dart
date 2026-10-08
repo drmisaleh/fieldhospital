@@ -1,6 +1,9 @@
 import '../../app/utils/app_datetime_utils.dart';
 import '../services/allergy_check_service.dart';
+import 'medical_record_number.dart';
 import 'patient_allergy.dart';
+
+export 'medical_record_number.dart';
 
 enum Gender {
   male,
@@ -40,6 +43,11 @@ enum Gender {
 
 class Patient {
   final String id;
+
+  /// The medical record number the database issued (20261223100000): what
+  /// a wristband, a label and a clinician say. Null only for a patient not
+  /// yet saved. The app never writes it.
+  final String? mrn;
   final String name;
   final DateTime dateOfBirth;
   final String nationalId;
@@ -88,6 +96,7 @@ class Patient {
 
   Patient({
     required this.id,
+    this.mrn,
     required this.name,
     required this.dateOfBirth,
     required this.nationalId,
@@ -117,6 +126,20 @@ class Patient {
     this.mciIncidentId,
     this.createdBy,
   });
+
+  /// `MRN 10000011`, the one way a record number is printed.
+  String get mrnLabel => MedicalRecordNumber.label(mrn);
+
+  /// Whether a directory search for [query] finds this patient: by name,
+  /// national ID, or record number (typed with or without spaces/hyphens).
+  bool matchesSearch(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (name.toLowerCase().contains(q)) return true;
+    if (nationalId.toLowerCase().contains(q)) return true;
+    final digits = MedicalRecordNumber.digitsOf(q);
+    return digits != null && (mrn?.contains(digits) ?? false);
+  }
 
   String get displayIdentifier =>
       isUnidentified && (unidentifiedLabel?.isNotEmpty ?? false)
@@ -206,6 +229,7 @@ class Patient {
 
   Patient copyWith({
     String? id,
+    String? mrn,
     String? name,
     DateTime? dateOfBirth,
     String? nationalId,
@@ -237,6 +261,7 @@ class Patient {
   }) {
     return Patient(
       id: id ?? this.id,
+      mrn: mrn ?? this.mrn,
       name: name ?? this.name,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       nationalId: nationalId ?? this.nationalId,
@@ -271,6 +296,7 @@ class Patient {
   Map<String, dynamic> toMap() {
     final map = <String, dynamic>{
       'id': id,
+      'mrn': mrn,
       'name': name,
       'dateOfBirth': AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
       'nationalId': nationalId,
@@ -308,6 +334,7 @@ class Patient {
     final rawDob = map['dateOfBirth'] ?? map['date_of_birth'];
     return Patient(
       id: docId ?? map['id'] ?? '',
+      mrn: map['mrn'] as String?,
       name: map['name'] ?? '',
       dateOfBirth: rawDob != null
           ? AppDateTimeUtils.parseDateOnlyRequired(rawDob)

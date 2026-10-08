@@ -31,6 +31,12 @@ abstract final class SmartLinkCatalog {
       description: 'The name on the record, or the unidentified label',
     ),
     SmartLinkToken(
+      code: 'MRN',
+      title: 'Medical Record Number',
+      category: 'Patient',
+      description: 'The hospital record number, e.g. 10000011',
+    ),
+    SmartLinkToken(
       code: 'AGE',
       title: 'Patient Age',
       category: 'Patient',

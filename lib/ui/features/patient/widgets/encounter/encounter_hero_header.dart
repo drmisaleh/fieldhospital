@@ -178,7 +178,7 @@ class EncounterAppBarTitle extends StatelessWidget {
                     ),
                     const SizedBox(width: AppSpacing.xsPlus),
                     Text(
-                      'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8).toUpperCase() : patient.id}',
+                      patient.mrnLabel,
                       style: meta.copyWith(color: colors.textSecondary),
                     ),
                     if (encounter.icrcId != null &&

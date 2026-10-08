@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +9,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/surgery_controller.dart';
@@ -635,17 +635,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'MRN: ${patient.nationalId.isNotEmpty ? patient.nationalId : patient.id.substring(0, 8)}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                            ),
-                          ),
+                          AppBadge.neutral(context, patient.mrnLabel),
                         ],
                       ],
                     ),

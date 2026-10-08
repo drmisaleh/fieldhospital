@@ -347,27 +347,27 @@ class CommandPaletteController extends GetxController {
     final matchingPatients = _cachedPatients.where((p) {
       if (p.createdViaRapidIntake) return false;
       if (cleanQuery.isEmpty) return true;
-      final name = p.name.toLowerCase();
-      final nationalId = p.nationalId.toLowerCase();
-      final id = p.id.toLowerCase();
-      return name.contains(lower) || nationalId.contains(lower) || id.contains(lower);
+      return p.matchesSearch(lower) || p.id.toLowerCase().contains(lower);
     }).take(CommandPaletteConfig.maxPatientSearchResults).toList();
 
     final BuildContext? context = AppRouter.rootNavigatorKey.currentContext;
 
     return matchingPatients.map((p) {
       final genderAge = '${p.gender.displayName}, ${p.age} yrs';
-      final nationalIdDisplay = p.nationalId.isNotEmpty ? 'ID: ${p.nationalId}' : 'ID: ${p.id.length >= 6 ? p.id.substring(0, 6) : p.id}';
+      final identifiers = [
+        p.mrnLabel,
+        if (p.nationalId.isNotEmpty) 'ID: ${p.nationalId}',
+      ].join(' • ');
 
       return CommandItem(
         id: 'patient_${p.id}',
         title: p.name,
-        subtitle: '$genderAge • $nationalIdDisplay',
+        subtitle: '$genderAge • $identifiers',
         icon: LucideIcons.userCheck,
         category: CommandCategory.patient,
         trailingBadge: 'Patient',
         badgeColor: const Color(0xFF14B8A6),
-        keywords: [p.name, p.nationalId, p.id],
+        keywords: [p.name, p.nationalId, if (p.mrn != null) p.mrn!, p.id],
         onExecute: () {
           if (context != null) {
             context.push(AppLinks.patient(p.id));

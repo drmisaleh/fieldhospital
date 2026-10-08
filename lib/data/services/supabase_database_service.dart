@@ -564,10 +564,12 @@ class SupabaseDatabaseService implements DatabaseService {
     await _db.from('patients').update(row).eq('id', patient.id);
   }
 
-  // What a patient row never takes from the app: its id, and the allergy
+  // What a patient row never takes from the app: its id, its record number
+  // (issued on insert, never changed: 20261223100000), and the allergy
   // status the database derives from patient_allergies (20260928100000).
   static const Set<String> _patientServerKeys = {
     'id',
+    'mrn',
     'allergyStatus',
     'allergyHighRisk',
     'allergyReviewedAt',

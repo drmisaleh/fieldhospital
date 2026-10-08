@@ -102,6 +102,11 @@ abstract final class SmartLinkResolver {
           }
           return p.name.isEmpty ? 'Unknown Name' : p.name;
 
+        case 'MRN':
+          final p = context.patient;
+          if (p == null) return 'MRN unknown';
+          return MedicalRecordNumber.value(p.mrn);
+
         case 'AGE':
           final p = context.patient;
           if (p == null) return 'Age unknown';

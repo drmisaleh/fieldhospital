@@ -196,8 +196,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
   bool _matches(Patient? patient, String extra) {
     if (_query.isEmpty) return true;
     final q = _query.toLowerCase();
-    return (patient?.name.toLowerCase().contains(q) ?? false) ||
-        patient?.nationalId.toLowerCase().contains(q) == true ||
+    return (patient?.matchesSearch(q) ?? false) ||
         extra.toLowerCase().contains(q);
   }
 

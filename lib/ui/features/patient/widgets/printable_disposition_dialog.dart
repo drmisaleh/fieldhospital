@@ -67,7 +67,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
     buffer.writeln('   ICRC FIELD HOSPITAL — PATIENT DISCHARGE SUMMARY');
     buffer.writeln('========================================================');
     buffer.writeln('Patient Name: ${patient.name}');
-    buffer.writeln('ICRC / Hospital ID: ${patient.id}');
+    buffer.writeln('MRN: ${MedicalRecordNumber.value(patient.mrn)}');
     buffer.writeln('Age / Gender: ${patient.ageString} • ${patient.gender.displayName}');
     buffer.writeln('Blood Group: ${patient.bloodGroup ?? "Unknown"}');
     buffer.writeln('Admission Date: ${df.format(encounter.admissionDateTime ?? encounter.timestamp)}');
@@ -253,7 +253,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                           runSpacing: 10,
                           children: [
                             _buildInfoItem('Patient Name', patient.name),
-                            _buildInfoItem('ICRC Patient ID', patient.id.substring(0, patient.id.length.clamp(0, 8))),
+                            _buildInfoItem('MRN', MedicalRecordNumber.value(patient.mrn)),
                             _buildInfoItem('Age / Gender', '${patient.ageString} • ${patient.gender.displayName}'),
                             _buildInfoItem('Blood Group', patient.bloodGroup ?? 'Unknown'),
                             _buildInfoItem('Admission Date', df.format(encounter.admissionDateTime ?? encounter.timestamp)),
@@ -752,7 +752,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                           runSpacing: 10,
                           children: [
                             _buildInfoItem('Patient Name', patient.name),
-                            _buildInfoItem('ICRC ID', patient.id.substring(0, patient.id.length.clamp(0, 8))),
+                            _buildInfoItem('MRN', MedicalRecordNumber.value(patient.mrn)),
                             _buildInfoItem('Age / Gender', '${patient.ageString} • ${patient.gender.displayName}'),
                             _buildInfoItem('Blood Group', patient.bloodGroup ?? 'Unknown'),
                             _buildInfoItem('Transfer Date', df.format(transferDateTime)),

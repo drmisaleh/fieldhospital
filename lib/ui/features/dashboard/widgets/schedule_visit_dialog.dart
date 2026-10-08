@@ -687,11 +687,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     if (_searchQuery.isEmpty) {
       return patientCtrl.patients;
     }
-    return patientCtrl.patients.where((p) {
-      final nameMatch = p.name.toLowerCase().contains(_searchQuery);
-      final idMatch = p.nationalId.toLowerCase().contains(_searchQuery);
-      return nameMatch || idMatch;
-    }).toList();
+    return patientCtrl.patients.where((p) => p.matchesSearch(_searchQuery)).toList();
   }
 
   @override
@@ -1366,7 +1362,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
           TextField(
             controller: _searchCtrl,
             decoration: InputDecoration(
-              hintText: 'Search by Patient Name or National ID...',
+              hintText: 'Search by Patient Name, MRN or National ID...',
               prefixIcon: const Icon(LucideIcons.search, size: 18),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
@@ -2454,11 +2450,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     if (_searchQuery.isEmpty) {
       return patientCtrl.patients;
     }
-    return patientCtrl.patients.where((p) {
-      final nameMatch = p.name.toLowerCase().contains(_searchQuery);
-      final idMatch = p.nationalId.toLowerCase().contains(_searchQuery);
-      return nameMatch || idMatch;
-    }).toList();
+    return patientCtrl.patients.where((p) => p.matchesSearch(_searchQuery)).toList();
   }
 
   @override
@@ -2907,7 +2899,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           TextField(
             controller: _searchCtrl,
             decoration: InputDecoration(
-              hintText: 'Search by Patient Name or National ID...',
+              hintText: 'Search by Patient Name, MRN or National ID...',
               prefixIcon: const Icon(LucideIcons.search, size: 18),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(

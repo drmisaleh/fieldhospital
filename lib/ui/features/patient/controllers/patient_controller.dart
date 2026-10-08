@@ -744,22 +744,12 @@ class PatientController extends GetxController {
     } else if (visiblePatients.length > 30) {
       final list = visiblePatients;
       final filtered = await runOffThread(() {
-        return list
-            .where(
-              (p) =>
-                  p.name.toLowerCase().contains(query) ||
-                  p.nationalId.toLowerCase().contains(query),
-            )
-            .toList();
+        return list.where((p) => p.matchesSearch(query)).toList();
       });
       filteredPatients.assignAll(filtered);
     } else {
       filteredPatients.assignAll(
-        visiblePatients.where(
-          (p) =>
-              p.name.toLowerCase().contains(query) ||
-              p.nationalId.toLowerCase().contains(query),
-        ),
+        visiblePatients.where((p) => p.matchesSearch(query)),
       );
     }
   }
@@ -799,13 +789,16 @@ class PatientController extends GetxController {
       );
 
       final patientId = await _patientRepo.addPatient(newPatient);
-      final registered = newPatient.copyWith(id: patientId);
 
-      // Immediately add to reactive local state and select
+      // Immediately add to reactive local state. When the stream has already
+      // delivered the row, it is the server's - with the record number the
+      // database issued - and the local copy, which has none, must not
+      // replace it.
       final existingIndex = patients.indexWhere((p) => p.id == patientId);
-      if (existingIndex >= 0) {
-        patients[existingIndex] = registered;
-      } else {
+      final registered = existingIndex >= 0
+          ? patients[existingIndex]
+          : newPatient.copyWith(id: patientId);
+      if (existingIndex < 0) {
         patients.insert(0, registered);
       }
       patients.refresh();

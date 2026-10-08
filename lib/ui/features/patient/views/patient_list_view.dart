@@ -143,7 +143,7 @@ class _PatientListViewState extends State<PatientListView> {
               },
               decoration: InputDecoration(
                 hintText:
-                    'Search patients by name, Hospital ID, or National ID...',
+                    'Search patients by name, MRN, or National ID...',
                 prefixIcon: const Icon(LucideIcons.search, size: 20),
                 suffixIcon: Obx(
                   () => patientCtrl.searchQuery.value.isNotEmpty

@@ -470,7 +470,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     final facts = [
       '${patient.age}y / ${patient.gender.displayName}',
       if (patient.bloodGroup != null) patient.bloodGroup!,
-      'MRN ${patient.id.length > 8 ? patient.id.substring(0, 8) : patient.id}',
+      patient.mrnLabel,
     ].join(' · ');
 
     return AppBar(

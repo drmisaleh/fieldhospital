@@ -69,9 +69,9 @@ class ClinicalHelpCatalog {
       category: HelpCategory.smartTools,
       description:
           'Type "@" to pull real-time patient demographics, vitals, allergies, or medications directly from the chart.',
-      syntax: '@name, @age, @gender, @mrn, @vitals, @allergies, @meds',
+      syntax: '@NAME@, @AGE@, @GENDER@, @MRN@, @VITALS@, @ALLERGIES@, @MEDS@',
       snippetToInsert:
-          '@name is a @age @gender with MRN @mrn.\nVitals: @vitals\nAllergies: @allergies',
+          '@NAME@ is a @AGE@ @GENDER@ with MRN @MRN@.\nVitals: @VITALS@\nAllergies: @ALLERGIES@',
       explanation:
           'No manual copy-pasting required; values update dynamically to reflect the latest charted data.',
       icon: LucideIcons.atSign,
