@@ -718,6 +718,38 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  }) async {
+    try {
+      await _db.rpc('move_er_room', params: {
+        'p_encounter_id': encounterId,
+        'p_room_id': roomId,
+        'p_reason': reason,
+        'p_allow_full': allowFull,
+      });
+    } on PostgrestException catch (e) {
+      if (e.hint == 'room_full') throw ErRoomFull(e.message);
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId) {
+    // Moves are never updated, so a realtime filter cannot go stale.
+    return _db
+        .from('er_room_moves')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map((rows) => [
+              for (final r in rows) ErRoomMove.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.movedAt.compareTo(b.movedAt)));
+  }
+
+  @override
   Future<String> startErVisit({
     required ClinicalService visit,
     VitalEntry? vitals,

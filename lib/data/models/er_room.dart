@@ -118,3 +118,46 @@ class ErRoom {
 
   factory ErRoom.fromJson(String source) => ErRoom.fromMap(json.decode(source));
 }
+
+/// A patient moved from one ER room to another (er_room_moves,
+/// 20261222200004): who moved them, when and why. A room of null is "not
+/// assigned".
+class ErRoomMove {
+  final String id;
+  final String encounterId;
+  final String? fromRoomId;
+  final String? toRoomId;
+  final String? reason;
+  final DateTime movedAt;
+  final String movedByName;
+
+  const ErRoomMove({
+    required this.id,
+    required this.encounterId,
+    this.fromRoomId,
+    this.toRoomId,
+    this.reason,
+    required this.movedAt,
+    this.movedByName = 'Staff',
+  });
+
+  factory ErRoomMove.fromMap(Map<String, dynamic> map, {String? docId}) => ErRoomMove(
+        id: docId ?? map['id'] as String,
+        encounterId: map['encounterId'] as String,
+        fromRoomId: map['fromRoomId'] as String?,
+        toRoomId: map['toRoomId'] as String?,
+        reason: map['reason'] as String?,
+        movedAt: AppDateTimeUtils.parseToLocalRequired(map['movedAt']),
+        movedByName: (map['movedByName'] as String?) ?? 'Staff',
+      );
+}
+
+/// The room is full (move_er_room, hint room_full): the desk is asked
+/// whether to move the patient there anyway.
+class ErRoomFull implements Exception {
+  final String message;
+  const ErRoomFull(this.message);
+
+  @override
+  String toString() => message;
+}

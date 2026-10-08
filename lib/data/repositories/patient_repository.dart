@@ -73,6 +73,19 @@ class PatientRepository {
     return _db.addEncounter(encounter);
   }
 
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  }) =>
+      _db.moveErRoom(
+        encounterId: encounterId,
+        roomId: roomId,
+        reason: reason,
+        allowFull: allowFull,
+      );
+
   Future<String> startErVisit({
     required ClinicalService visit,
     VitalEntry? vitals,

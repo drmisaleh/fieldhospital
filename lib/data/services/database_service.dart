@@ -419,6 +419,19 @@ abstract class DatabaseService {
   Future<String> addErRoom(ErRoom room);
   Future<void> updateErRoom(ErRoom room);
 
+  /// Moves an open ER visit to [roomId] (null: not assigned), keeping the
+  /// move (move_er_room, 20261222200004). Throws [ErRoomFull] when the room
+  /// is full, unless [allowFull] says the desk knows.
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  });
+
+  /// The visit's room moves, oldest first.
+  Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId);
+
   // --- Maternity: pregnancies and labour (20260915700000) -----------------
 
   Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId);
@@ -1813,6 +1826,7 @@ class MockDatabaseService implements DatabaseService {
       <ClinicalModuleRecord>[].obs;
   final RxList<ServiceLine> _serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
+  final RxList<ErRoomMove> _erRoomMoves = <ErRoomMove>[].obs;
   final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
   final RxList<LabourRecord> _labourRecords = <LabourRecord>[].obs;
   final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
@@ -2914,8 +2928,6 @@ class MockDatabaseService implements DatabaseService {
       throw StateError("ICRC ID $icrcId is already another patient's.");
     }
   }
-
-  final Map<String, String> _erVisitRequests = {};
 
   @override
   Future<String> startErVisit({
@@ -6980,6 +6992,57 @@ class MockDatabaseService implements DatabaseService {
     await for (final _ in _erRooms.stream) {
       yield _erRooms;
     }
+  }
+
+  @override
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  }) async {
+    // As move_er_room (20261222200004).
+    _requireCan('edit_encounter', 'move a patient between rooms');
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId not found');
+    final enc = _encounters[idx];
+    if (enc.type != ServiceType.er) throw StateError('Only an ER visit is in an ER room.');
+    if (enc.isClosed) throw StateError('This visit is closed and is kept as it closed.');
+    if (enc.erRoomId == roomId) return;
+    if (roomId != null) {
+      final room = _erRooms.firstWhereOrNull((r) => r.id == roomId);
+      if (room == null || !room.isActive) throw StateError('That room is not in use.');
+      if (room.serviceLineId != null && room.serviceLineId != enc.serviceLineId) {
+        throw StateError('${room.name} is kept for another service line.');
+      }
+      final taken = _encounters
+          .where((e) => e.id != encounterId && e.type == ServiceType.er && e.isOpen && e.erRoomId == roomId)
+          .length;
+      if (room.capacity > 0 && taken >= room.capacity && !allowFull) {
+        throw ErRoomFull('${room.name} is full.');
+      }
+    }
+    _encounters[idx] = ClinicalService.fromMap(
+      {...enc.toMap(), 'erRoomId': roomId},
+      docId: encounterId,
+    ).copyWith(moduleReasons: enc.moduleReasons);
+    _encounters.refresh();
+    _erRoomMoves.add(ErRoomMove(
+      id: 'move_${_erRoomMoves.length + 1}',
+      encounterId: encounterId,
+      fromRoomId: enc.erRoomId,
+      toRoomId: roomId,
+      reason: (reason ?? '').trim().isEmpty ? null : reason!.trim(),
+      movedAt: DateTime.now(),
+      movedByName: _mockUserName ?? 'Staff',
+    ));
+  }
+
+  @override
+  Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId) async* {
+    List<ErRoomMove> of() => _erRoomMoves.where((m) => m.encounterId == encounterId).toList();
+    yield of();
+    yield* _erRoomMoves.stream.map((_) => of());
   }
 
   @override

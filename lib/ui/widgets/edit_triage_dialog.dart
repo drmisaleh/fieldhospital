@@ -9,11 +9,13 @@ import '../../data/services/database_service.dart';
 import '../features/auth/controllers/auth_controller.dart';
 import '../features/common/widgets/app_toast.dart';
 import '../features/patient/controllers/patient_controller.dart';
+import '../features/dashboard/widgets/er_move_room_dialog.dart';
+import '../../data/models/care_unit_routing.dart';
 
-void showEditTriageDialog(
+Future<void> showEditTriageDialog(
   BuildContext context,
   ClinicalService encounter,
-) {
+) async {
   final authCtrl = Get.isRegistered<AuthController>()
       ? Get.find<AuthController>()
       : null;
@@ -27,9 +29,40 @@ void showEditTriageDialog(
     return;
   }
 
-  showDialog(
+  final level = await showDialog<ErTriageLevel>(
     context: context,
     builder: (dialogContext) => EditTriageDialogWidget(encounter: encounter),
+  );
+  if (level == null || !context.mounted) return;
+  await _offerRoomForTriage(context, encounter.id, level);
+}
+
+/// After a re-triage, offers the room meant for the new triage when the
+/// patient is somewhere else: a patient re-triaged Red stayed listed in the
+/// Green room. Nothing is moved without the desk saying so.
+Future<void> _offerRoomForTriage(
+  BuildContext context,
+  String encounterId,
+  ErTriageLevel level,
+) async {
+  if (!Get.isRegistered<PatientController>()) return;
+  final patients = Get.find<PatientController>();
+  final visit = patients.allEncounters.firstWhereOrNull((e) => e.id == encounterId);
+  if (visit == null || visit.type != ServiceType.er || !visit.isOpen) return;
+  final auth = Get.find<AuthController>();
+  if (!auth.can(AppPermissions.editEncounter)) return;
+  final room = CareUnitRouter.suggestErRoom(
+    serviceLineId: visit.serviceLineId,
+    triage: level,
+    rooms: patients.erRooms,
+    occupancy: CareUnitRouter.erRoomOccupancy(patients.allEncounters),
+  );
+  if (room == null || room.id == visit.erRoomId || room.defaultTriage != level) return;
+  await showErMoveRoomDialog(
+    context,
+    visit,
+    suggestedRoomId: room.id,
+    reason: 'Re-triaged ${level.shortName}',
   );
 }
 
@@ -353,8 +386,11 @@ class _EditTriageDialogWidgetState extends State<EditTriageDialogWidget> {
                                 reason: _reasonController.text.trim(),
                               );
                               if (context.mounted) {
-                                Navigator.of(context).pop();
+                                Navigator.of(context).pop(_selectedLevel);
                               }
+                            } catch (_) {
+                              // Said by retriageEncounter; the dialog stays
+                              // open with the choice made.
                             } finally {
                               if (context.mounted) {
                                 setState(() => _isSaving = false);

@@ -909,6 +909,33 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Moves an open ER visit to [roomId] (null: not assigned) and keeps the
+  /// move (move_er_room). [ErRoomFull] is passed on without a toast: the
+  /// desk is asked whether to move the patient there anyway.
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  }) async {
+    try {
+      await _patientRepo.moveErRoom(
+        encounterId: encounterId,
+        roomId: roomId,
+        reason: reason,
+        allowFull: allowFull,
+      );
+      _mergeEncounterChanges(encounterId, {'erRoomId': roomId});
+      final room = erRooms.firstWhereOrNull((r) => r.id == roomId);
+      _showNotification('Moved', room == null ? 'Not assigned to a room.' : 'Now in ${room.name}.');
+    } on ErRoomFull {
+      rethrow;
+    } catch (e) {
+      _showNotification('Not moved', '$e'.replaceFirst('Bad state: ', ''));
+      rethrow;
+    }
+  }
+
   /// Registers an ER visit with the vitals and measurements taken at the
   /// desk, all in one save (start_er_visit). [OpenErVisitExists] is passed
   /// on without a toast: the desk asks whether to open that visit instead.

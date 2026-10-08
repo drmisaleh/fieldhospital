@@ -20,6 +20,7 @@ import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
+import 'er_move_room_dialog.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -480,6 +481,15 @@ class ErVisitCard extends StatelessWidget {
                                             );
                                           }
                                         },
+                                      ),
+                                      TextButton.icon(
+                                        key: Key('er-move-room-${visit.id}'),
+                                        icon: const Icon(
+                                          LucideIcons.doorOpen,
+                                          size: 14,
+                                        ),
+                                        label: const Text('Move room'),
+                                        onPressed: () => showErMoveRoomDialog(context, visit),
                                       ),
                                       if (patient?.isUnidentified == true)
                                         OutlinedButton.icon(

@@ -301,6 +301,24 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.addEncounter(encounter);
 
   @override
+  Future<void> moveErRoom({
+    required String encounterId,
+    required String? roomId,
+    String? reason,
+    bool allowFull = false,
+  }) =>
+      _sp.db.moveErRoom(
+        encounterId: encounterId,
+        roomId: roomId,
+        reason: reason,
+        allowFull: allowFull,
+      );
+
+  @override
+  Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId) =>
+      _sp.db.getErRoomMovesStream(encounterId);
+
+  @override
   Future<String> startErVisit({
     required ClinicalService visit,
     VitalEntry? vitals,
