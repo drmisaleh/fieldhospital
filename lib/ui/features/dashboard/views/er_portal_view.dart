@@ -149,6 +149,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
             query: _query,
             now: _now,
             offset: _offset,
+            me: Get.find<AuthController>().user.value?.uid,
           );
           final entries = _entries(rows, encounters);
 
@@ -323,6 +324,27 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _chip(
+                key: const Key('er-filter-mine'),
+                label: 'My patients',
+                color: colors.accent,
+                selected: _query.mine,
+                onTap: () => _setQuery(_query.copyWith(mine: !_query.mine)),
+              ),
+              _chip(
+                key: const Key('er-filter-not-seen'),
+                label: 'Not yet seen',
+                color: colors.warning,
+                selected: _query.notSeen,
+                onTap: () => _setQuery(_query.copyWith(notSeen: !_query.notSeen)),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,

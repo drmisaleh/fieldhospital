@@ -165,4 +165,21 @@ void main() {
     expect(s.medianToDoctor, const Duration(minutes: 30));
     expect(s.medianStay, const Duration(hours: 1));
   });
+
+  test('"My patients" keeps the visits I am the attending of; "Not yet seen" the open ones nobody saw', () {
+    final at = _now.subtract(const Duration(hours: 1));
+    final visits = [
+      _er('mine', at: at).copyWith(attendingId: 'u1'),
+      _er('theirs', at: at).copyWith(attendingId: 'u2', seenAt: at.add(const Duration(minutes: 9))),
+    ];
+    List<String> ids(ErBoardQuery q, {String? me}) =>
+        ErBoard.rows(visits, patientsById: const {}, query: q, now: _now, me: me)
+            .map((r) => r.encounter.id)
+            .toList();
+    expect(ids(const ErBoardQuery(mine: true), me: 'u1'), ['mine']);
+    expect(ids(const ErBoardQuery(mine: true)), isEmpty, reason: 'nobody signed in owns nothing');
+    expect(ids(const ErBoardQuery(notSeen: true)), ['mine']);
+    final back = ErBoardQuery.fromParams(const ErBoardQuery(mine: true, notSeen: true).toParams());
+    expect([back.mine, back.notSeen], [true, true]);
+  });
 }

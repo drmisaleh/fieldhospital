@@ -42,6 +42,12 @@ class ErBoardQuery {
   final String? line;
   final String search;
 
+  /// Only the visits whose attending is the signed-in user.
+  final bool mine;
+
+  /// Only the open visits no clinician has marked seen.
+  final bool notSeen;
+
   const ErBoardQuery({
     this.view = ErBoardView.now,
     this.day,
@@ -49,10 +55,17 @@ class ErBoardQuery {
     this.room,
     this.line,
     this.search = '',
+    this.mine = false,
+    this.notSeen = false,
   });
 
   bool get isNarrowed =>
-      triage != null || room != null || line != null || search.trim().isNotEmpty;
+      triage != null ||
+      room != null ||
+      line != null ||
+      mine ||
+      notSeen ||
+      search.trim().isNotEmpty;
 
   ErBoardQuery copyWith({
     ErBoardView? view,
@@ -64,6 +77,8 @@ class ErBoardQuery {
     String? line,
     bool clearLine = false,
     String? search,
+    bool? mine,
+    bool? notSeen,
   }) =>
       ErBoardQuery(
         view: view ?? this.view,
@@ -72,6 +87,8 @@ class ErBoardQuery {
         room: clearRoom ? null : (room ?? this.room),
         line: clearLine ? null : (line ?? this.line),
         search: search ?? this.search,
+        mine: mine ?? this.mine,
+        notSeen: notSeen ?? this.notSeen,
       );
 
   /// The view and day only: every filter let go.
@@ -83,6 +100,8 @@ class ErBoardQuery {
         if (triage != null) 'triage': triage!.name,
         'room': ?room,
         'line': ?line,
+        if (mine) 'mine': '1',
+        if (notSeen) 'unseen': '1',
       };
 
   /// From the URL. A link carrying only a date (the board's old links)
@@ -97,6 +116,8 @@ class ErBoardQuery {
       room: params['room'],
       line: params['line'],
       search: search,
+      mine: params['mine'] == '1',
+      notSeen: params['unseen'] == '1',
     );
   }
 
@@ -205,11 +226,12 @@ class ErBoard {
     required ErBoardQuery query,
     required DateTime now,
     Duration? offset,
+    String? me,
   }) {
     final q = query.search.trim().toLowerCase();
     final rows = <CasualtyRow>[
       for (final e in inView(encounters, view: query.view, day: query.day, now: now, offset: offset))
-        if (_passes(e, query, patientsById[e.patientId], q))
+        if (_passes(e, query, patientsById[e.patientId], q, me))
           CasualtyRow(encounter: e, patient: patientsById[e.patientId], waiting: stay(e, now)),
     ];
     if (query.view == ErBoardView.now) {
@@ -223,7 +245,9 @@ class ErBoard {
     return rows;
   }
 
-  static bool _passes(ClinicalService e, ErBoardQuery query, Patient? patient, String q) {
+  static bool _passes(ClinicalService e, ErBoardQuery query, Patient? patient, String q, String? me) {
+    if (query.mine && (me == null || e.attendingId != me)) return false;
+    if (query.notSeen && (!e.isOpen || e.seenAt != null)) return false;
     if (query.triage != null && e.triageLevel != query.triage) return false;
     if (query.room != null && (e.erRoomId ?? 'none') != query.room) return false;
     if (query.line != null && (e.serviceLineId ?? 'general') != query.line) return false;
