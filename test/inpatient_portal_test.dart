@@ -78,6 +78,7 @@ void main() {
     Size size = const Size(1200, 2400),
     String as = 'admin@icrc-hospital.org',
     bool onShift = false,
+    bool census = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -140,7 +141,9 @@ void main() {
     Get.put(PatientController(PatientRepository(db)));
     Get.put(DashboardController());
 
-    final router = GoRouter(initialLocation: '${Routes.INPATIENT_PORTAL}?wardId=$wardId', routes: [
+    final router = GoRouter(
+        initialLocation: census ? '${Routes.INPATIENT_PORTAL}?view=all' : '${Routes.INPATIENT_PORTAL}?wardId=$wardId',
+        routes: [
       GoRoute(path: Routes.INPATIENT_PORTAL, builder: (_, _) => const Scaffold(body: InpatientPortalTab())),
     ]);
     await tester.pumpWidget(MaterialApp.router(
@@ -274,4 +277,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Quiet night; bed 30 needs cultures.'), findsOneWidget);
   });
+
+  // Every tab of the ward station, and the census, at twice the text size on
+  // a phone and on a tablet: nothing overflows. A RenderFlex overflow is an
+  // exception the test sees.
+  for (final (name, size) in [('phone', Size(390, 2400)), ('tablet', Size(820, 2400))]) {
+    testWidgets('the ward station holds at 200% text on a $name', (tester) async {
+      await pumpWard(tester, scale: 2.0, size: size);
+      expect(tester.takeException(), isNull, reason: 'bed grid');
+
+      await tester.tap(find.textContaining('Patient List'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull, reason: 'patient list');
+
+      for (final tab in ['Nursing Tasks', 'Ward Stock', 'Shift Handover']) {
+        await tester.tap(find.textContaining(tab).first);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull, reason: tab);
+      }
+    });
+
+    testWidgets('the hospital census holds at 200% text on a $name', (tester) async {
+      await pumpWard(tester, scale: 2.0, size: size, census: true);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Ward Capacity & Occupancy Matrix'), findsOneWidget);
+    });
+  }
 }

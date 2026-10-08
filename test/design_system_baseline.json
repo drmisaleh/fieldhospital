@@ -103,11 +103,6 @@
     "fontSizes": 40,
     "radii": 21
   },
-  "lib/ui/features/dashboard/views/inpatient_portal_view.dart": {
-    "colours": 160,
-    "fontSizes": 69,
-    "radii": 50
-  },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
     "colours": 18,
     "fontSizes": 9,
