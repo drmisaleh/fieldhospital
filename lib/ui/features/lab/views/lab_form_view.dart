@@ -23,6 +23,7 @@ import '../../patient/widgets/order_reason_dialog.dart';
 import '../../../widgets/attachment_section.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
+import '../../dashboard/widgets/lab_specimen_print.dart';
 
 /// The value entered for [componentCode] of [orderedTest], from the field the
 /// form keeps it in.
@@ -1241,9 +1242,22 @@ class _LabFormViewState extends State<LabFormView> {
                       spacing: 12,
                       runSpacing: 4,
                       children: [
+                        // The specimen's number and a second identifier, to
+                        // match the tube to the patient before a value goes in.
+                        if (req?.accessionNumber != null)
+                          Text(
+                            req!.accessionNumber!,
+                            key: const Key('lab-form-accession'),
+                            style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w700),
+                          ),
                         Text(
                           'ICRC ID: ${encounter.icrcId ?? "N/A"}',
                           style: const TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                        Text(
+                          labPatientIdentifier(patient),
+                          key: const Key('lab-form-identifier'),
+                          style: context.text.bodySmall,
                         ),
                         Text(
                           '•  ${encounter.type.name.toUpperCase()}',

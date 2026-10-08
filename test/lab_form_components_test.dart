@@ -174,6 +174,8 @@ void main() {
           planId: 'plan1',
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
+          // On the bench: a result is for a specimen the laboratory has.
+          status: 'received',
           tests: const ['LFT'],
         ));
         request = (await db.getAllLabRequestsStream().first).firstWhere((r) => r.id == id);

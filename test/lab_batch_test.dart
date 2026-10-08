@@ -15,7 +15,9 @@ LabActionOrder request(
   List<String> tests = const ['CBC'],
   Map<String, String> results = const {},
   ActionPriority priority = ActionPriority.routine,
-  String status = 'requested',
+  // On the bench: a result is filed only for a specimen recorded as drawn
+  // or received (record_lab_results, 20261221200008).
+  String status = 'received',
   DateTime? at,
 }) {
   final t = at ?? now;
@@ -81,15 +83,16 @@ void main() {
       expect(byTest['CBC']!.first.item.request.id, 'stat');
     });
 
-    test('shows the stage but does not filter on it', () {
-      // A laboratory that never presses "collected" must still get a batch.
+    test('takes any specimen the laboratory has, and none it does not', () {
+      // A specimen drawn, sent or received is in the run, whatever step the
+      // ward last pressed; one never recorded as drawn or received has
+      // nothing to have been tested, and record_lab_results refuses it.
       final byTest = LabBatch.pendingByTest(worklist([
         request('a', status: 'requested'),
-        request('b', status: 'received'),
+        request('b', status: 'collected'),
+        request('c', status: 'received'),
       ]));
-      expect(byTest['CBC'], hasLength(2));
-      expect(byTest['CBC']!.map((r) => r.stage),
-          containsAll([LabSpecimenStage.requested, LabSpecimenStage.received]));
+      expect(byTest['CBC']!.map((r) => r.item.request.id), unorderedEquals(['b', 'c']));
     });
 
     test('a previous value for the test is shown rather than hidden', () {

@@ -9,6 +9,7 @@ import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import 'lab_critical_callback_dialog.dart';
+import 'lab_specimen_print.dart';
 
 /// One laboratory request on the portal's worklist.
 ///
@@ -302,6 +303,7 @@ class LabRequestCard extends StatelessWidget {
   Widget _header(BuildContext context, AppSurfaces surfaces, Color statusTone) {
     final r = item.request;
     final identity = [
+      ?r.accessionNumber,
       ?_ageSex,
       if (item.encounter.icrcId?.trim().isNotEmpty ?? false)
         'ICRC ${item.encounter.icrcId!.trim()}',
@@ -416,7 +418,9 @@ class LabRequestCard extends StatelessWidget {
     final reject = open && (canEnterResults || canCollect);
     final group = item.isBloodBank && (canEnterResults || canBloodBank);
 
-    final hasAnyAction = quick || reject || group || allowPatient || allowEncounter;
+    // A numbered specimen's tube label, for whoever handles the tube.
+    final label = item.request.accessionNumber != null && (canCollect || canEnterResults);
+    final hasAnyAction = quick || reject || group || label || allowPatient || allowEncounter;
     if (!hasAnyAction) return const SizedBox.shrink();
 
     return PopupMenuButton<VoidCallback>(
@@ -454,6 +458,15 @@ class LabRequestCard extends StatelessWidget {
             key: Key('lab-encounter-$id'),
             value: onOpenEncounter!,
             child: const _MenuRow(LucideIcons.clipboardList, 'Open encounter'),
+          ),
+        if (label)
+          PopupMenuItem(
+            key: Key('lab-print-label-$id'),
+            value: () => printLabTubeLabels(
+              [item],
+              patients: {if (patient != null) item.request.patientId: patient!},
+            ),
+            child: const _MenuRow(LucideIcons.tag, 'Print tube label'),
           ),
         if (allowPatient)
           PopupMenuItem(

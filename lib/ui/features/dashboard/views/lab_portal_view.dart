@@ -315,6 +315,7 @@ class _LabPortalTabState extends State<LabPortalTab>
                           items: shownOpen,
                           date: DateTime.now(),
                           bench: _q.bench,
+                          patients: patientsById,
                         ),
                       )
                     : null,

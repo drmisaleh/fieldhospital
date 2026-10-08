@@ -7017,8 +7017,19 @@ class MockDatabaseService implements DatabaseService {
     'testResults', 'result', 'technicianNotes', 'preliminaryTests', 'incompleteTests',
     'completedAt', 'isExternal', 'externalFacility', 'externalCollectedAt',
     'correctedAt', 'correctedBy', 'correctionReason', 'corrections', 'secondCheckDue',
-    'criticalResult',
+    'criticalResult', 'accessionNumber',
   ];
+
+  /// The day's specimen count, as next_lab_accession keeps it.
+  final Map<String, int> _accessions = {};
+  String _nextAccession() {
+    final now = DateTime.now();
+    final day = '${(now.year % 100).toString().padLeft(2, '0')}'
+        '${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final n = (_accessions[day] ?? 0) + 1;
+    _accessions[day] = n;
+    return 'L$day-${n.toString().padLeft(4, '0')}';
+  }
 
   @override
   Future<void> updateLabRequest(LabActionOrder request) async {
@@ -7165,6 +7176,8 @@ class MockDatabaseService implements DatabaseService {
         throw StateError('This request was stopped, so it takes no results.');
       case 'held':
         throw StateError('This request is on hold; it takes results once it is released.');
+      case 'requested':
+        throw StateError('This specimen has not been recorded as drawn or received. Mark it received first.');
     }
     if (basedOn != null &&
         (basedOn.length != current.testResults.length ||
@@ -7860,9 +7873,12 @@ class MockDatabaseService implements DatabaseService {
         updatedAt: now,
         collectedAt: now,
         clearRejection: true,
+        // A redraw is a new specimen, with a number of its own.
+        accessionNumber: _nextAccession(),
         rejectionHistory: [
           ...request.rejectionHistory,
           {
+            'accessionNumber': request.accessionNumber,
             'rejectedAt': request.rejectedAt?.toUtc().toIso8601String(),
             'rejectedBy': request.rejectedBy,
             'rejectionReason': request.rejectionReason,
@@ -7883,6 +7899,12 @@ class MockDatabaseService implements DatabaseService {
       collectedAt: to == LabSpecimenStage.collected ? now : null,
       sentAt: to == LabSpecimenStage.sent ? now : null,
       receivedAt: to == LabSpecimenStage.received ? now : null,
+      // As advance_lab_specimen numbers it: when drawn, or when received if
+      // the laboratory drew it.
+      accessionNumber: to == LabSpecimenStage.collected ||
+              (to == LabSpecimenStage.received && request.accessionNumber == null)
+          ? _nextAccession()
+          : null,
     );
   }
 

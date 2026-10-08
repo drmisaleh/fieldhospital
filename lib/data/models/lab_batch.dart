@@ -52,8 +52,10 @@ class LabBatch {
   ) {
     final byTest = <String, List<LabBatchRow>>{};
     for (final item in items) {
-      // A refused specimen has no result to enter until it is redrawn.
-      if (item.isCompleted || item.isRejected) continue;
+      // A refused specimen has no result to enter until it is redrawn, nor
+      // one never recorded as drawn or received (record_lab_results
+      // refuses it, 20261221200008).
+      if (item.isCompleted || item.isRejected || item.stage == LabSpecimenStage.requested) continue;
       for (final test in item.request.tests) {
         final name = test.trim();
         // A grouping is a determination from its specimen, checked against

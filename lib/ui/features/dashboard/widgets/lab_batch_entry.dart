@@ -7,6 +7,7 @@ import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
+import 'lab_specimen_print.dart';
 
 /// Entering a run of results at once: pick the test the bench just ran, and
 /// type down the column. A test with several parameters gets a field per
@@ -297,14 +298,11 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          Flexible(
-            child: Text(row.patientName,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
+        Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          // The whole name, never cut: with the second identifier below it,
+          // what a value is matched to the right patient by.
+          Text(row.patientName, style: const TextStyle(fontWeight: FontWeight.bold)),
           if (priority != null) ...[
-            const SizedBox(width: 6),
             Text(priority,
                 style: TextStyle(
                     fontSize: 10,
@@ -316,8 +314,12 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
         Text(
           // The stage is shown and never enforced: a bench that does
           // not use the steps must still be able to type a result.
-          '${row.stage.label} · ${row.item.waitedLabel}'
-          '${patient == null ? '' : ' · ${patient.age} y, ${patient.gender.name}'}',
+          [
+            ?row.item.request.accessionNumber,
+            if (labPatientIdentifier(patient).isNotEmpty) labPatientIdentifier(patient),
+            row.stage.label,
+            row.item.waitedLabel,
+          ].join(' · '),
           style: const TextStyle(fontSize: 11, color: Colors.grey),
         ),
       ],

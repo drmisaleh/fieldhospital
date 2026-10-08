@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/lab_worklist.dart';
+import '../../../../data/models/patient.dart';
+import 'lab_specimen_print.dart';
 
 /// Printable daily laboratory bench sheet dialog for paper-based redundancy and offline bench tracking.
 class LabBenchSheetDialog extends StatelessWidget {
@@ -12,11 +14,15 @@ class LabBenchSheetDialog extends StatelessWidget {
   final DateTime date;
   final LabBenchCategory bench;
 
+  /// For each patient's second identifier on the printed sheet.
+  final Map<String, Patient> patients;
+
   const LabBenchSheetDialog({
     super.key,
     required this.items,
     required this.date,
     required this.bench,
+    this.patients = const {},
   });
 
   @override
@@ -57,11 +63,13 @@ class LabBenchSheetDialog extends StatelessWidget {
                 Row(
                   children: [
                     OutlinedButton.icon(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('Bench sheet ready. Use browser print (Ctrl+P / Cmd+P) to output.'),
-                        ));
-                      },
+                      key: const Key('lab-bench-sheet-print'),
+                      onPressed: () => printLabBenchSheet(
+                        items,
+                        printedAt: date,
+                        section: bench.label,
+                        patients: patients,
+                      ),
                       icon: const Icon(LucideIcons.printer, size: 16),
                       label: const Text('Print Sheet'),
                     ),

@@ -626,6 +626,11 @@ class LabActionOrder extends ClinicalAction {
   /// judged them (record_lab_results, 20261221200005).
   final bool criticalResult;
 
+  /// The specimen's number - "L261008-0042" - given when it was drawn, or
+  /// received if the laboratory drew it (advance_lab_specimen,
+  /// 20261221200008). On the tube, the bench sheet, the card and the form.
+  final String? accessionNumber;
+
   /// A critical value the laboratory has not yet phoned through.
   bool get criticalCallbackPending => criticalResult && criticalCallbackAt == null;
 
@@ -711,6 +716,7 @@ class LabActionOrder extends ClinicalAction {
     this.resultReview,
     this.secondCheckDue = false,
     this.criticalResult = false,
+    this.accessionNumber,
     this.patientIdentity,
     this.correctionReason,
     this.correctedAt,
@@ -848,6 +854,7 @@ class LabActionOrder extends ClinicalAction {
       'criticalCallbackNotes': criticalCallbackNotes,
       if (secondCheckDue) 'secondCheckDue': true,
       if (criticalResult) 'criticalResult': true,
+      'accessionNumber': ?accessionNumber,
       if (correctionReason != null) 'correctionReason': correctionReason,
       if (correctedAt != null) 'correctedAt': AppDateTimeUtils.toUtcIso(correctedAt),
       if (correctedBy != null) 'correctedBy': correctedBy,
@@ -908,6 +915,7 @@ class LabActionOrder extends ClinicalAction {
     String? criticalCallbackNotes,
     bool? secondCheckDue,
     bool? criticalResult,
+    String? accessionNumber,
     bool? isExternal,
     String? externalFacility,
     DateTime? externalCollectedAt,
@@ -959,6 +967,7 @@ class LabActionOrder extends ClinicalAction {
       resultReview: resultReview,
       secondCheckDue: secondCheckDue ?? this.secondCheckDue,
       criticalResult: criticalResult ?? this.criticalResult,
+      accessionNumber: accessionNumber ?? this.accessionNumber,
       patientIdentity: patientIdentity,
       correctionReason: correctionReason,
       correctedAt: correctedAt,
@@ -1051,6 +1060,7 @@ class LabActionOrder extends ClinicalAction {
       resultReview: ResultReview.fromMap(map),
       secondCheckDue: (map['secondCheckDue'] ?? details?['secondCheckDue']) == true,
       criticalResult: (map['criticalResult'] ?? details?['criticalResult']) == true,
+      accessionNumber: (map['accessionNumber'] ?? details?['accessionNumber'])?.toString(),
       patientIdentity: switch (map['patient'] ?? details?['patient']) {
         final Map p => Map<String, dynamic>.from(p),
         _ => null,
