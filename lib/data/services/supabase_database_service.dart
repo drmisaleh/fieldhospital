@@ -2260,34 +2260,30 @@ class SupabaseDatabaseService implements DatabaseService {
     String? dispensedBy,
     String? dispensedById,
   }) async {
-    try {
-      final id = await _db.rpc(
-        'dispense_medication_order',
-        params: {
-          'p_stock_item_id': stockItemId,
-          'p_witness_attestation_id': witnessAttestationId,
-          'p_order_id': orderId,
-          'p_kind': kind.dbValue,
-          'p_quantity': quantity,
-          'p_unit': unit,
-          'p_days_supply': daysSupply,
-          'p_batch_number': batchNumber,
-          'p_expiry_date': expiryDate == null
-              ? null
-              : DateTime(
-                  expiryDate.year,
-                  expiryDate.month,
-                  expiryDate.day,
-                ).toIso8601String().substring(0, 10),
-          'p_received_by': receivedBy,
-          'p_notes': notes,
-          'p_settle': settle,
-        },
-      );
-      return id as String;
-    } on PostgrestException catch (e) {
-      throw StateError(e.message);
-    }
+    final id = await _pharmacyWrite(
+      'dispense_medication_order',
+      {
+        'p_stock_item_id': stockItemId,
+        'p_witness_attestation_id': witnessAttestationId,
+        'p_order_id': orderId,
+        'p_kind': kind.dbValue,
+        'p_quantity': quantity,
+        'p_unit': unit,
+        'p_days_supply': daysSupply,
+        'p_batch_number': batchNumber,
+        'p_expiry_date': expiryDate == null
+            ? null
+            : DateTime(
+                expiryDate.year,
+                expiryDate.month,
+                expiryDate.day,
+              ).toIso8601String().substring(0, 10),
+        'p_received_by': receivedBy,
+        'p_notes': notes,
+        'p_settle': settle,
+      },
+    );
+    return id as String;
   }
 
   @override
@@ -2315,6 +2311,31 @@ class SupabaseDatabaseService implements DatabaseService {
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
+  }
+
+  /// A pharmacy step the database takes at most once (pharmacy_requests,
+  /// 20261220200001): sent with a request id, and asked again with the same
+  /// id when the answer was lost rather than refused, which returns what
+  /// the first one did instead of receiving, issuing or moving stock twice.
+  Future<dynamic> _pharmacyWrite(
+    String function,
+    Map<String, dynamic> params,
+  ) {
+    final withId = {...params, 'p_request_id': _newRequestId()};
+    Future<dynamic> send() => _db.rpc(function, params: withId);
+    return () async {
+      try {
+        try {
+          return await send();
+        } on PostgrestException {
+          rethrow;
+        } catch (_) {
+          return await send();
+        }
+      } on PostgrestException catch (e) {
+        throw StateError(e.message);
+      }
+    }();
   }
 
   @override
@@ -3025,7 +3046,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    final id = await _pharmacyRpc('receive_stock', {
+    final id = await _pharmacyWrite('receive_stock', {
       'p_drug_product_id': drugProductId,
       'p_batch_number': batchNumber,
       'p_expiry_date': stockDate(expiryDate),
@@ -3048,7 +3069,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    await _pharmacyRpc('adjust_stock', {
+    await _pharmacyWrite('adjust_stock', {
       'p_stock_item_id': stockItemId,
       'p_kind': kind.dbValue,
       'p_quantity': quantity,
@@ -3067,7 +3088,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    final id = await _pharmacyRpc('transfer_stock', {
+    final id = await _pharmacyWrite('transfer_stock', {
       'p_stock_item_id': stockItemId,
       'p_to_location': toLocation,
       'p_quantity': quantity,
@@ -3205,7 +3226,7 @@ class SupabaseDatabaseService implements DatabaseService {
     RequisitionPriority priority = RequisitionPriority.routine,
     String? note,
   }) async {
-    final id = await _pharmacyRpc('create_stock_requisition', {
+    final id = await _pharmacyWrite('create_stock_requisition', {
       'p_location': location,
       'p_lines': [for (final l in lines) l.toMap()],
       'p_priority': priority.dbValue,
@@ -3220,7 +3241,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required bool approve,
     String? note,
   }) async {
-    await _pharmacyRpc('decide_stock_requisition', {
+    await _pharmacyWrite('decide_stock_requisition', {
       'p_requisition_id': id,
       'p_approve': approve,
       'p_note': note,
@@ -3233,7 +3254,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required List<StockRequisitionDelivery> deliveries,
     String? witnessAttestationId,
   }) async {
-    await _pharmacyRpc('deliver_stock_requisition', {
+    await _pharmacyWrite('deliver_stock_requisition', {
       'p_requisition_id': id,
       'p_deliveries': [for (final d in deliveries) d.toMap()],
       'p_witness_attestation_id': witnessAttestationId,
