@@ -12,6 +12,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encount
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/consulting_teams.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/er_board.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
@@ -32,8 +33,12 @@ import '../controllers/patient_session_controller.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
 import '../widgets/encounter/encounter_chart_panel.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
+import '../widgets/encounter/notes/encounter_note_row.dart';
+import '../../../widgets/allergy_banner_chip.dart';
+import '../../../widgets/edit_allergies_dialog.dart';
+import '../../../../data/models/lab_models.dart';
+import '../../../../data/services/shared_stream.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
-import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
 import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/consents/encounter_consents_card.dart';
@@ -80,6 +85,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   PatientSessionController? _boundSession;
   Stream<List<ClinicalPlan>>? _plansStream;
   Stream<List<ClinicalAction>>? _actionsStream;
+
+  /// The visit's lab results, for the order tracker's values and flags.
+  /// Shared: the tracker is built once in either layout, and crossing the
+  /// breakpoint listens again.
+  Stream<List<LabResult>>? _labResultsStream;
 
   Timer? _clockTimer;
 
@@ -129,6 +139,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final db = Get.find<DatabaseService>();
       _plansStream = db.getPlansForEncounterStream(targetId);
       _actionsStream = db.getActionsForEncounterStream(targetId);
+      final encounterId = targetId;
+      _labResultsStream = SharedReplayStream(
+        () => db.getLabResultsForEncounterStream(encounterId),
+      ).stream;
 
       session.bindEncounterVitals(targetId);
       session.bindEncounterClinicalEntries(targetId);
@@ -156,6 +170,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             ? Get.find<DiagnosisController>()
             : Get.put(DiagnosisController());
         diagCtrl.initEncounter(targetId, targetPatientId);
+        // The STAT doses ordered here, and whether each has been given.
+        session.medications.bindEncounter(
+          patientId: targetPatientId,
+          encounterId: targetId,
+        );
       }
     }
   }
@@ -166,21 +185,17 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     super.dispose();
   }
 
-  String _formatElapsedTime(DateTime start) {
-    final diff = DateTime.now().difference(start);
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes}m';
-    }
-    final hours = diff.inHours;
-    final mins = diff.inMinutes % 60;
-    return '${hours}h ${mins}m';
-  }
+  /// The time-in-ER pill: ErBoard's bands, as the board's cards show them.
+  String _formatElapsedTime(ClinicalService encounter) =>
+      ErBoard.formatStay(ErBoard.stay(encounter, DateTime.now()));
 
-  Color _getElapsedColor(DateTime start) {
-    final diff = DateTime.now().difference(start);
-    if (diff.inHours >= 4) return const Color(0xFFDC2626); // > 4 hours
-    if (diff.inHours >= 2) return const Color(0xFFEA580C); // 2-4 hours
-    return const Color(0xFF10B981); // < 2 hours
+  Color _getElapsedColor(ClinicalService encounter) {
+    final colors = context.colors;
+    return switch (ErBoard.stayBand(ErBoard.stay(encounter, DateTime.now()))) {
+      ErStayBand.overLimit => colors.danger,
+      ErStayBand.long => colors.warning,
+      ErStayBand.short => colors.success,
+    };
   }
 
   Color _getTriageColor(ErTriageLevel? level) {
@@ -262,8 +277,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final canEdit = mayEditEncounter && !encounter.isClosed;
 
       final triageColor = _getTriageColor(encounter.triageLevel);
-      final elapsed = _formatElapsedTime(encounter.timestamp);
-      final elapsedColor = _getElapsedColor(encounter.timestamp);
+      final elapsed = _formatElapsedTime(encounter);
+      final elapsedColor = _getElapsedColor(encounter);
 
       final panel = widget.panel;
 
@@ -347,6 +362,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       canEdit,
                                     ),
                                     const SizedBox(height: 16),
+                                    _buildRecentNotes(encounter),
+                                    const SizedBox(height: 16),
                                     ..._buildSpecialtySections(
                                       encounter,
                                       activePatient,
@@ -354,12 +371,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       canEdit,
                                     ),
                                     const SizedBox(height: 16),
-                                    ErStatOrdersPanel(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      actions: actions,
-                                      plans: plans,
-                                      canEdit: canEdit,
+                                    _buildOrdersPanel(
+                                      encounter,
+                                      activePatient,
+                                      actions,
+                                      plans,
+                                      canEdit,
                                     ),
                                   ],
                                 ),
@@ -410,6 +427,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                             canEdit,
                                           ),
                                           const SizedBox(height: 16),
+                                          _buildRecentNotes(encounter),
+                                          const SizedBox(height: 16),
                                           ..._buildSpecialtySections(
                                             encounter,
                                             activePatient,
@@ -426,12 +445,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                   Expanded(
                                     flex: 5,
                                     child: SingleChildScrollView(
-                                      child: ErStatOrdersPanel(
-                                        encounter: encounter,
-                                        patient: activePatient,
-                                        actions: actions,
-                                        plans: plans,
-                                        canEdit: canEdit,
+                                      child: _buildOrdersPanel(
+                                        encounter,
+                                        activePatient,
+                                        actions,
+                                        plans,
+                                        canEdit,
                                       ),
                                     ),
                                   ),
@@ -553,6 +572,21 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   Text(
                     'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8) : patient.id}',
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  ),
+                  // Before anything is given: the allergy record, tapped to
+                  // review it, as on the clinic sheet and the full chart.
+                  const SizedBox(width: AppSpacing.sm),
+                  AllergyBannerChip(
+                    key: const Key('er-allergy-chip'),
+                    patient: patient,
+                    compact: true,
+                    onTap: canEdit
+                        ? () => showEditAllergiesDialog(
+                            context,
+                            patient,
+                            encounter: encounter,
+                          )
+                        : null,
                   ),
                   if (encounter.casualtyTag != null &&
                       encounter.casualtyTag!.isNotEmpty) ...[
@@ -891,6 +925,40 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       ),
     );
   }
+
+  /// The STAT order packs and the visit's orders, each with its result.
+  Widget _buildOrdersPanel(
+    ClinicalService encounter,
+    Patient patient,
+    List<ClinicalAction> actions,
+    List<ClinicalPlan> plans,
+    bool canEdit,
+  ) => StreamBuilder<List<LabResult>>(
+    stream: _labResultsStream,
+    builder: (context, labs) => ErStatOrdersPanel(
+      encounter: encounter,
+      patient: patient,
+      actions: actions,
+      plans: plans,
+      canEdit: canEdit,
+      labResults: labs.data ?? const [],
+    ),
+  );
+
+  /// The visit's other notes - the nurse's, a consult, an addendum - under
+  /// the assessment written here. The assessment's own draft is in the
+  /// composer above, so it is not listed twice.
+  Widget _buildRecentNotes(ClinicalService encounter) => EncounterRecentNotes(
+    encounterId: encounter.id,
+    exclude: (n) =>
+        n.type == ClinicalEntryType.initialAssessment &&
+        n.status == ClinicalNoteStatus.draft,
+    onOpenNotes: () => openEncounterPanel(
+      context,
+      encounter.id,
+      const ChartTab(EncounterTab.notes),
+    ),
+  );
 
   Widget _buildGeneralAssessmentCard(
     BuildContext context,

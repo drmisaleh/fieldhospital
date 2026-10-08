@@ -81,4 +81,10 @@ void main() {
     expect(find.text('Edit Clinical'), findsNothing);
     expect(find.byKey(const Key('er-retriage-v1')), findsNothing);
   });
+
+  testWidgets('the card shows how long the patient has been in the ER', (tester) async {
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
+    expect(find.text('In the ER 60 min'), findsNothing);
+    expect(find.textContaining('In the ER 1 h 0'), findsOneWidget);
+  });
 }

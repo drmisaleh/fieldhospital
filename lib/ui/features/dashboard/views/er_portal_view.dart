@@ -202,7 +202,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
     final rooms = patientCtrl.erRooms.toList()
       ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
     if (_query.room != null || !rooms.any((r) => r.isActive)) {
-      return [for (final r in rows) _RowEntry(r)];
+      return [for (final r in rows) _RowEntry(r, _now)];
     }
     final occupancy = CareUnitRouter.erRoomOccupancy(encounters);
     final entries = <_Entry>[];
@@ -216,12 +216,12 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
         occupied: occupancy[room.id] ?? 0,
         capacity: room.capacity,
       ));
-      entries.addAll(inRoom.map(_RowEntry.new));
+      entries.addAll(inRoom.map((r) => _RowEntry(r, _now)));
     }
     final unassigned = rows.where((r) => !rooms.any((room) => room.id == r.encounter.erRoomId)).toList();
     if (unassigned.isNotEmpty) {
       entries.add(_RoomHeader(name: 'Not assigned to a room', color: null, visits: unassigned.length));
-      entries.addAll(unassigned.map(_RowEntry.new));
+      entries.addAll(unassigned.map((r) => _RowEntry(r, _now)));
     }
     return entries;
   }
@@ -524,13 +524,14 @@ sealed class _Entry {
 
 class _RowEntry extends _Entry {
   final CasualtyRow row;
-  const _RowEntry(this.row);
+  final DateTime now;
+  const _RowEntry(this.row, this.now);
 
   @override
   Widget build(BuildContext context, bool phone) => Padding(
         key: ValueKey('er-row-${row.encounter.id}'),
         padding: const EdgeInsets.only(bottom: AppSpacing.md),
-        child: ErVisitCard(visit: row.encounter, patient: row.patient, isMobile: phone),
+        child: ErVisitCard(visit: row.encounter, patient: row.patient, isMobile: phone, now: now),
       );
 }
 

@@ -137,4 +137,12 @@ void main() {
       expect(ErBoardQuery.fromParams(const {'date': '2026-10-01'}).view, ErBoardView.day);
     });
   });
+
+  test('a stay is banded as the ER reads it: under two hours, to four, and past', () {
+    expect(ErBoard.stayBand(const Duration(minutes: 119)), ErStayBand.short);
+    expect(ErBoard.stayBand(const Duration(hours: 2)), ErStayBand.long);
+    expect(ErBoard.stayBand(const Duration(hours: 4)), ErStayBand.overLimit);
+    expect(ErBoard.formatStay(const Duration(minutes: 45)), '45 min');
+    expect(ErBoard.formatStay(const Duration(hours: 2, minutes: 5)), '2 h 05 min');
+  });
 }

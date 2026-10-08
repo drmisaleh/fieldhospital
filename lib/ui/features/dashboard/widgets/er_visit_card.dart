@@ -20,6 +20,7 @@ import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../design_system/design_system.dart';
 import 'er_move_room_dialog.dart';
+import '../../../../data/models/er_board.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 
 class ErVisitCard extends StatelessWidget {
@@ -27,11 +28,15 @@ class ErVisitCard extends StatelessWidget {
   final Patient? patient;
   final bool isMobile;
 
+  /// The board's clock, which moves each minute; the card's own when null.
+  final DateTime? now;
+
   const ErVisitCard({
     super.key,
     required this.visit,
     required this.patient,
     required this.isMobile,
+    this.now,
   });
 
   @override
@@ -44,6 +49,8 @@ class ErVisitCard extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
 
     final isVisitActive = visit.isOpen;
+    final clock = now ?? DateTime.now();
+    final stay = ErBoard.stay(visit, clock);
     final canEdit = authCtrl.can(AppPermissions.editEncounter);
 
     final isUnidentified = patient?.isUnidentified == true ||
@@ -369,61 +376,35 @@ class ErVisitCard extends StatelessWidget {
                           ],
                           const SizedBox(height: 14),
 
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF0F172A)
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isDark
-                                    ? const Color(
-                                        0xFF334155,
-                                      ).withValues(alpha: 0.5)
-                                    : const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          // How long the patient has been in the ER, on
+                          // the clock the board moves each minute; the
+                          // same bands as the canvas's pill.
+                          AppInset(
+                            child: Wrap(
+                              spacing: AppSpacing.md,
+                              runSpacing: AppSpacing.xs,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.clock,
-                                      size: 12,
-                                      color: Colors.grey[500],
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Arrived: ${DateFormat('HH:mm').format(visit.timestamp)}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.grey[600],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 16),
-                                    Icon(
-                                      LucideIcons.userCheck,
-                                      size: 12,
-                                      color: Colors.grey[500],
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        'Created By: ${authCtrl.getUserName(visit.createdBy)}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.grey[600],
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
+                                AppBadge(
+                                  key: Key('er-stay-${visit.id}'),
+                                  icon: LucideIcons.clock,
+                                  label: '${isVisitActive ? 'In the ER' : 'Stayed'} '
+                                      '${ErBoard.formatStay(stay)}',
+                                  color: isVisitActive
+                                      ? switch (ErBoard.stayBand(stay)) {
+                                          ErStayBand.overLimit => context.colors.danger,
+                                          ErStayBand.long => context.colors.warning,
+                                          ErStayBand.short => context.colors.success,
+                                        }
+                                      : context.colors.textMuted,
+                                ),
+                                Text(
+                                  'Arrived ${DateFormat(_sameDay(visit.timestamp, clock) ? 'HH:mm' : 'd MMM, HH:mm').format(visit.timestamp)}',
+                                  style: context.text.caption,
+                                ),
+                                Text(
+                                  'By ${authCtrl.getUserName(visit.createdBy)}',
+                                  style: context.text.caption,
                                 ),
                               ],
                             ),
@@ -717,6 +698,9 @@ class ErVisitCard extends StatelessWidget {
       ),
     );
   }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
 
   Widget _buildUnidentifiedBadge(ClinicalService visit, Patient? patient) {
     final tag = (visit.casualtyTag != null && visit.casualtyTag!.isNotEmpty)

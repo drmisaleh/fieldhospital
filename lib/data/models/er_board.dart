@@ -104,6 +104,11 @@ class ErBoardQuery {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }
 
+/// How long a stay has gone on, as the ER reads it: under two hours, two
+/// to four, or past the four-hour standard. The card's clock and the
+/// canvas's pill both use it.
+enum ErStayBand { short, long, overLimit }
+
 /// What the board counts for the visits in view.
 class ErBoardSummary {
   final int total;
@@ -146,6 +151,16 @@ class ErBoard {
     final end = encounter.dischargeDateTime ?? encounter.cancelledAt ?? now;
     final d = end.difference(encounter.timestamp);
     return d.isNegative ? Duration.zero : d;
+  }
+
+  static ErStayBand stayBand(Duration stay) => stay >= longStay
+      ? ErStayBand.overLimit
+      : (stay >= const Duration(hours: 2) ? ErStayBand.long : ErStayBand.short);
+
+  /// "45 min", "2 h 05 min".
+  static String formatStay(Duration stay) {
+    if (stay.inMinutes < 60) return '${stay.inMinutes} min';
+    return '${stay.inHours} h ${(stay.inMinutes % 60).toString().padLeft(2, '0')} min';
   }
 
   /// The ER visits [view] covers, before any filter.
