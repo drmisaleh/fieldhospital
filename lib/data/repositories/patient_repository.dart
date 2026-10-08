@@ -73,6 +73,8 @@ class PatientRepository {
     return _db.addEncounter(encounter);
   }
 
+  Future<void> markErSeen(String encounterId) => _db.markErSeen(encounterId);
+
   Future<void> moveErRoom({
     required String encounterId,
     required String? roomId,

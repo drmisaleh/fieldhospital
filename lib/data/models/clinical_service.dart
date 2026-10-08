@@ -342,6 +342,15 @@ class ClinicalService {
   final DateTime? cancelledAt;
   final String? cancelReason;
 
+  /// When an ER visit was first given a triage level, and when a clinician
+  /// first saw the patient, who and their name (20261222200005): the
+  /// database's own, set by the triage and by mark_er_seen. Door to triage
+  /// and door to doctor are measured from [timestamp].
+  final DateTime? triagedAt;
+  final DateTime? seenAt;
+  final String? seenBy;
+  final String? seenByName;
+
   /// OPD: when the patient was roomed and ready for the clinician, and the
   /// room. Set only by set_opd_visit_state.
   final DateTime? readyAt;
@@ -393,6 +402,10 @@ class ClinicalService {
     this.consultStartedAt,
     this.cancelledAt,
     this.cancelReason,
+    this.triagedAt,
+    this.seenAt,
+    this.seenBy,
+    this.seenByName,
     this.readyAt,
     this.opdRoom,
     this.noShowAt,
@@ -493,6 +506,10 @@ class ClinicalService {
     DateTime? consultStartedAt,
     DateTime? cancelledAt,
     String? cancelReason,
+    DateTime? triagedAt,
+    DateTime? seenAt,
+    String? seenBy,
+    String? seenByName,
     DateTime? readyAt,
     String? opdRoom,
     DateTime? noShowAt,
@@ -563,6 +580,10 @@ class ClinicalService {
           : (consultStartedAt ?? this.consultStartedAt),
       cancelledAt: clearCancellation ? null : (cancelledAt ?? this.cancelledAt),
       cancelReason: clearCancellation ? null : (cancelReason ?? this.cancelReason),
+      triagedAt: triagedAt ?? this.triagedAt,
+      seenAt: seenAt ?? this.seenAt,
+      seenBy: seenBy ?? this.seenBy,
+      seenByName: seenByName ?? this.seenByName,
       readyAt: clearReady ? null : (readyAt ?? this.readyAt),
       opdRoom: clearReady ? null : (opdRoom ?? this.opdRoom),
       noShowAt: noShowAt ?? this.noShowAt,
@@ -610,6 +631,11 @@ class ClinicalService {
       'consultStartedAt': AppDateTimeUtils.toUtcIso(consultStartedAt),
       'cancelledAt': AppDateTimeUtils.toUtcIso(cancelledAt),
       'cancelReason': cancelReason,
+      // The database's own; the Supabase service never writes them.
+      'triagedAt': AppDateTimeUtils.toUtcIso(triagedAt),
+      'seenAt': AppDateTimeUtils.toUtcIso(seenAt),
+      'seenBy': seenBy,
+      'seenByName': seenByName,
       'readyAt': AppDateTimeUtils.toUtcIso(readyAt),
       'opdRoom': opdRoom,
       'noShowAt': AppDateTimeUtils.toUtcIso(noShowAt),
@@ -693,6 +719,10 @@ class ClinicalService {
       consultStartedAt: AppDateTimeUtils.parseToLocal(map['consultStartedAt']),
       cancelledAt: AppDateTimeUtils.parseToLocal(map['cancelledAt']),
       cancelReason: map['cancelReason'],
+      triagedAt: AppDateTimeUtils.parseToLocal(map['triagedAt']),
+      seenAt: AppDateTimeUtils.parseToLocal(map['seenAt']),
+      seenBy: map['seenBy'] as String?,
+      seenByName: map['seenByName'] as String?,
       readyAt: AppDateTimeUtils.parseToLocal(map['readyAt']),
       opdRoom: map['opdRoom'],
       noShowAt: AppDateTimeUtils.parseToLocal(map['noShowAt']),

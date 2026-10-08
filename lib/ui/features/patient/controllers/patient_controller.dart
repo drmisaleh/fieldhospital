@@ -909,6 +909,26 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Records that the signed-in clinician has seen the patient of an open
+  /// ER visit (mark_er_seen): the door-to-doctor time.
+  Future<void> markErSeen(String encounterId) async {
+    try {
+      await _patientRepo.markErSeen(encounterId);
+      final now = DateTime.now();
+      final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+      for (final list in [allEncounters, if (Get.isRegistered<PatientSessionRegistry>()) selectedPatientEncounters]) {
+        final i = list.indexWhere((e) => e.id == encounterId);
+        if (i != -1 && list[i].seenAt == null) {
+          list[i] = list[i].copyWith(seenAt: now, seenBy: user?.uid, seenByName: user?.name);
+          list.refresh();
+        }
+      }
+    } catch (e) {
+      _showNotification('Not recorded', '$e'.replaceFirst('Bad state: ', ''));
+      rethrow;
+    }
+  }
+
   /// Moves an open ER visit to [roomId] (null: not assigned) and keeps the
   /// move (move_er_room). [ErRoomFull] is passed on without a toast: the
   /// desk is asked whether to move the patient there anyway.

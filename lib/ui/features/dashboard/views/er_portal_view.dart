@@ -433,6 +433,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
 
   Widget _stats(ErBoardSummary s, {required bool phone}) {
     final colors = context.colors;
+    String median(Duration? d) => d == null ? '—' : ErBoard.formatStay(d);
     final tiles = _query.view == ErBoardView.now
         ? [
             AppStatCard(
@@ -441,6 +442,13 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               value: '${s.total}',
               icon: LucideIcons.activity,
               color: colors.danger,
+            ),
+            AppStatCard(
+              key: const Key('er-stat-not-seen'),
+              title: 'Not yet seen',
+              value: '${s.notSeen}',
+              icon: LucideIcons.stethoscope,
+              color: colors.warning,
             ),
             AppStatCard(
               key: const Key('er-stat-untriaged'),
@@ -464,19 +472,20 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               value: '${s.total}',
               icon: LucideIcons.doorOpen,
               color: colors.info,
+              subtitle: '${s.stillIn} still in, ${s.left} left',
             ),
             AppStatCard(
-              key: const Key('er-stat-still-in'),
-              title: 'Still in the ER',
-              value: '${s.stillIn}',
-              icon: LucideIcons.activity,
-              color: colors.danger,
+              key: const Key('er-stat-to-doctor'),
+              title: 'Door to doctor (median)',
+              value: median(s.medianToDoctor),
+              icon: LucideIcons.stethoscope,
+              color: colors.warning,
             ),
             AppStatCard(
-              key: const Key('er-stat-left'),
-              title: 'Left the ER',
-              value: '${s.left}',
-              icon: LucideIcons.logOut,
+              key: const Key('er-stat-stay'),
+              title: 'Stay of those who left (median)',
+              value: median(s.medianStay),
+              icon: LucideIcons.hourglass,
               color: colors.success,
             ),
           ];

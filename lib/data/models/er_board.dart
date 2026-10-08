@@ -119,12 +119,26 @@ class ErBoardSummary {
   final int stillIn;
   final int left;
 
+  /// Open visits no clinician has marked seen yet.
+  final int notSeen;
+
+  /// The middle wait from arrival to a clinician, of the visits seen; null
+  /// when none was.
+  final Duration? medianToDoctor;
+
+  /// The middle length of stay of the visits that have left; null when none
+  /// has.
+  final Duration? medianStay;
+
   const ErBoardSummary({
     required this.total,
     required this.untriaged,
     required this.longStays,
     required this.stillIn,
     required this.left,
+    this.notSeen = 0,
+    this.medianToDoctor,
+    this.medianStay,
   });
 }
 
@@ -222,14 +236,21 @@ class ErBoard {
   }
 
   static ErBoardSummary summary(Iterable<CasualtyRow> rows) {
-    var untriaged = 0, longStays = 0, stillIn = 0, left = 0;
+    var untriaged = 0, longStays = 0, stillIn = 0, left = 0, notSeen = 0;
+    final toDoctor = <Duration>[];
+    final stays = <Duration>[];
     for (final r in rows) {
-      if (r.encounter.isOpen) {
+      final e = r.encounter;
+      final seen = doorToDoctor(e);
+      if (seen != null) toDoctor.add(seen);
+      if (e.isOpen) {
         stillIn++;
-        if (r.encounter.triageLevel == null) untriaged++;
+        if (e.triageLevel == null) untriaged++;
+        if (e.seenAt == null) notSeen++;
         if (r.waiting >= longStay) longStays++;
       } else {
         left++;
+        if (e.dischargeDateTime != null) stays.add(r.waiting);
       }
     }
     return ErBoardSummary(
@@ -238,7 +259,25 @@ class ErBoard {
       longStays: longStays,
       stillIn: stillIn,
       left: left,
+      notSeen: notSeen,
+      medianToDoctor: _median(toDoctor),
+      medianStay: _median(stays),
     );
+  }
+
+  /// From arrival to the first clinician, once one has seen the patient.
+  static Duration? doorToDoctor(ClinicalService e) {
+    final seen = e.seenAt;
+    if (seen == null) return null;
+    final d = seen.difference(e.timestamp);
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  static Duration? _median(List<Duration> values) {
+    if (values.isEmpty) return null;
+    final sorted = [...values]..sort();
+    final mid = sorted.length ~/ 2;
+    return sorted.length.isOdd ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) ~/ 2;
   }
 
   /// How many visits each view holds, before the filters: for the view

@@ -696,6 +696,11 @@ class SupabaseDatabaseService implements DatabaseService {
     'noShowAt',
     'modules',
     'moduleSources',
+    // When it was triaged and seen (20261222200005): the database's.
+    'triagedAt',
+    'seenAt',
+    'seenBy',
+    'seenByName',
   };
 
   /// An insert may name the attending (the booking dialog does); the
@@ -733,6 +738,15 @@ class SupabaseDatabaseService implements DatabaseService {
       });
     } on PostgrestException catch (e) {
       if (e.hint == 'room_full') throw ErRoomFull(e.message);
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> markErSeen(String encounterId) async {
+    try {
+      await _db.rpc('mark_er_seen', params: {'p_encounter_id': encounterId});
+    } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
   }

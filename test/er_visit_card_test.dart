@@ -21,11 +21,13 @@ void main() {
   setUp(Get.reset);
   tearDown(Get.reset);
 
+  late MockDatabaseService db;
+
   Future<void> pumpCard(WidgetTester tester, ClinicalService visit, {String as = 'admin@icrc-hospital.org'}) async {
     final auth = MockAuthService();
     Get.put<AuthService>(auth);
     final authCtrl = Get.put(AuthController(AuthRepository(auth)));
-    final db = MockDatabaseService();
+    db = MockDatabaseService();
     Get.put<DatabaseService>(db);
     await tester.runAsync(() async {
       await auth.login(as, 'pw');
@@ -86,5 +88,22 @@ void main() {
     await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
     expect(find.text('In the ER 60 min'), findsNothing);
     expect(find.textContaining('In the ER 1 h 0'), findsOneWidget);
+  });
+
+  testWidgets('a clinician says they have seen the patient, once', (tester) async {
+    late ClinicalService stored;
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
+    await tester.runAsync(() async {
+      final id = await db.addEncounter(visit(triage: ErTriageLevel.urgent).copyWith(id: 'v1'));
+      expect(id, 'v1');
+    });
+    expect(find.byKey(const Key('er-not-seen-v1')), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('er-seen-v1')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      stored = (await db.getEncountersStream('p1').first).single;
+    });
+    expect(stored.seenAt, isNotNull);
+    expect(stored.seenByName, isNotNull);
   });
 }

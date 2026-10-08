@@ -406,6 +406,25 @@ class ErVisitCard extends StatelessWidget {
                                   'By ${authCtrl.getUserName(visit.createdBy)}',
                                   style: context.text.caption,
                                 ),
+                                // Door to doctor: who saw the patient and
+                                // how long after arrival, or that nobody
+                                // has yet.
+                                if (visit.seenAt != null)
+                                  Text(
+                                    'Seen ${DateFormat('HH:mm').format(visit.seenAt!)}'
+                                    '${visit.seenByName == null ? '' : ' by ${visit.seenByName}'}'
+                                    ' · ${ErBoard.formatStay(ErBoard.doorToDoctor(visit)!)} after arrival',
+                                    key: Key('er-seen-line-${visit.id}'),
+                                    style: context.text.caption,
+                                  )
+                                else if (isVisitActive)
+                                  AppBadge(
+                                    key: Key('er-not-seen-${visit.id}'),
+                                    label: 'Not yet seen',
+                                    icon: LucideIcons.stethoscope,
+                                    color: context.colors.warning,
+                                    outlined: true,
+                                  ),
                               ],
                             ),
                           ),
@@ -467,6 +486,18 @@ class ErVisitCard extends StatelessWidget {
                                           }
                                         },
                                       ),
+                                      // The clinician who sees the patient
+                                      // says so: the door-to-doctor time.
+                                      if (visit.seenAt == null &&
+                                          authCtrl.can(AppPermissions.createClinicalPlan))
+                                        TextButton.icon(
+                                          key: Key('er-seen-${visit.id}'),
+                                          icon: const Icon(LucideIcons.stethoscope, size: 14),
+                                          label: const Text('Seen'),
+                                          onPressed: () => patientCtrl
+                                              .markErSeen(visit.id)
+                                              .catchError((Object _) {}),
+                                        ),
                                       if (authCtrl.can(AppPermissions.triagePatient))
                                         TextButton.icon(
                                           key: Key('er-retriage-${visit.id}'),

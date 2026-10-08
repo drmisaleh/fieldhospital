@@ -432,6 +432,11 @@ abstract class DatabaseService {
   /// The visit's room moves, oldest first.
   Stream<List<ErRoomMove>> getErRoomMovesStream(String encounterId);
 
+  /// Records that the signed-in clinician has seen the patient of an open
+  /// ER visit (mark_er_seen, 20261222200005); a second time leaves the
+  /// first.
+  Future<void> markErSeen(String encounterId);
+
   // --- Maternity: pregnancies and labour (20260915700000) -----------------
 
   Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId);
@@ -2890,10 +2895,17 @@ class MockDatabaseService implements DatabaseService {
     if (icrcId != null && icrcId.isNotEmpty) {
       _requireIcrcIdIsTheirs(icrcId, encounter.patientId);
     }
-    final encounterWithId = encounter.copyWith(
-      id: newId,
+    final encounterWithId = ClinicalService.fromMap({
+      ...encounter.toMap(),
+      // The database's own (encounters_keep_er_milestones).
+      'seenAt': null,
+      'seenBy': null,
+      'seenByName': null,
+      'triagedAt': encounter.triageLevel == null ? null : DateTime.now().toUtc().toIso8601String(),
+    }, docId: newId).copyWith(
       attendingId: encounter.attendingId ?? opener,
       icrcId: icrcId,
+      moduleReasons: encounter.moduleReasons,
     );
     _encounters.insert(0, encounterWithId);
 
@@ -3173,6 +3185,10 @@ class MockDatabaseService implements DatabaseService {
     'noShowAt',
     'modules',
     'moduleSources',
+    'triagedAt',
+    'seenAt',
+    'seenBy',
+    'seenByName',
   };
 
   @override
@@ -7036,6 +7052,24 @@ class MockDatabaseService implements DatabaseService {
       movedAt: DateTime.now(),
       movedByName: _mockUserName ?? 'Staff',
     ));
+  }
+
+  @override
+  Future<void> markErSeen(String encounterId) async {
+    // As mark_er_seen (20261222200005).
+    _requireCan('create_clinical_plan', 'record that a patient was seen');
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId not found');
+    final enc = _encounters[idx];
+    if (enc.type != ServiceType.er) throw StateError('Only an ER visit is marked seen.');
+    if (enc.isClosed) throw StateError('This visit is closed and is kept as it closed.');
+    if (enc.seenAt != null) return;
+    _encounters[idx] = enc.copyWith(
+      seenAt: DateTime.now(),
+      seenBy: _mockUserId,
+      seenByName: _mockUserName ?? 'Clinician',
+    );
+    _encounters.refresh();
   }
 
   @override
@@ -12996,7 +13030,10 @@ class MockDatabaseService implements DatabaseService {
       prevLevel = old.triageLevel;
       patId = old.patientId;
       incidentId = old.mciIncidentId;
-      _encounters[encIdx] = old.copyWith(triageLevel: newLevel);
+      _encounters[encIdx] = old.copyWith(
+        triageLevel: newLevel,
+        triagedAt: old.triagedAt ?? DateTime.now(),
+      );
       _encounters.refresh();
     } else {
       patId = 'pat_unknown';

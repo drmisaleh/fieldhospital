@@ -145,4 +145,22 @@ void main() {
     expect(ErBoard.formatStay(const Duration(minutes: 45)), '45 min');
     expect(ErBoard.formatStay(const Duration(hours: 2, minutes: 5)), '2 h 05 min');
   });
+
+  test('counts who is not yet seen, and the middle door-to-doctor and stay', () {
+    final arrived = _now.subtract(const Duration(hours: 6));
+    final visits = [
+      _er('a', at: arrived).copyWith(seenAt: arrived.add(const Duration(minutes: 20))),
+      _er('b', at: arrived).copyWith(seenAt: arrived.add(const Duration(minutes: 40))),
+      _er('c', at: arrived, discharged: true).copyWith(seenAt: arrived.add(const Duration(minutes: 30))),
+      _er('d', at: _now.subtract(const Duration(minutes: 5))),
+    ];
+    final s = ErBoard.summary(ErBoard.rows(visits,
+        patientsById: const {},
+        query: const ErBoardQuery(view: ErBoardView.day),
+        now: _now,
+        offset: Duration.zero));
+    expect(s.notSeen, 1);
+    expect(s.medianToDoctor, const Duration(minutes: 30));
+    expect(s.medianStay, const Duration(hours: 1));
+  });
 }
