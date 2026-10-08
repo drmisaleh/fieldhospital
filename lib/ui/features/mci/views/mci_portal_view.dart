@@ -131,6 +131,13 @@ class _MciPortalTabState extends State<MciPortalTab> {
           combined[e.id] = e;
           continue;
         }
+        // Everyone still in the ER, whatever day they came, as the ER board
+        // shows them: a casualty who arrived before midnight did not leave
+        // the board at midnight.
+        if (e.type == ServiceType.er && e.isOpen) {
+          combined[e.id] = e;
+          continue;
+        }
         final visitDate = e.timestamp;
         if (visitDate.year == _selectedDate.year &&
             visitDate.month == _selectedDate.month &&
@@ -151,7 +158,11 @@ class _MciPortalTabState extends State<MciPortalTab> {
         final name = patient?.name.toLowerCase() ?? '';
         final icrc = e.icrcId?.toLowerCase() ?? '';
         final casualty = e.casualtyTag?.toLowerCase() ?? '';
-        return name.contains(q) || icrc.contains(q) || casualty.contains(q);
+        final complaint = e.chiefComplaint?.toLowerCase() ?? '';
+        return name.contains(q) ||
+            icrc.contains(q) ||
+            casualty.contains(q) ||
+            complaint.contains(q);
       }
 
       return true;

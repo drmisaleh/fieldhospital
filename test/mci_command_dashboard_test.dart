@@ -82,7 +82,10 @@ void main() {
     expect(find.text('BLUE'), findsOneWidget);
 
     // Verify Bottleneck Alarm for Blood Bank (O-Neg < 4)
-    expect(find.text('BLOOD BANK CRITICAL'), findsOneWidget);
+    // The blood bank is not open in this test: the reserve is not known,
+    // and no alarm sounds on a made-up figure (it used to read 3).
+    expect(find.text('BLOOD BANK CRITICAL'), findsNothing);
+    expect(find.text('Not known'), findsOneWidget);
 
     // Toggle Wallboard TV Mode
     final tvButton = find.text('Wallboard TV Mode');

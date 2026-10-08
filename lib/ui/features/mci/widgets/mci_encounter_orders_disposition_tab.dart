@@ -55,7 +55,6 @@ class _MciEncounterOrdersDispositionTabState
       widget.canEdit &&
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
-  bool _isUpdatingDisposition = false;
 
   /// A transfusion or fluid shortcut: the fluid form, opened on it, so the
   /// blood bank sees a blood order and the fluid balance counts the bolus.
@@ -262,9 +261,12 @@ class _MciEncounterOrdersDispositionTabState
     }
   }
 
-  Future<void> _setDisposition(EncounterDisposition disposition, String label) async {
-    if (_isUpdatingDisposition) return;
-    // A closed visit is read-only; reverting the discharge reopens it.
+  /// Ends the casualty's visit the one way there is: carries out its open
+  /// disposition order, or opens the plan form to order it. The grid that
+  /// stood here wrote the disposition and discharge straight onto the
+  /// encounter; the database refuses that, and the tab said "Disposition
+  /// Updated" all the same.
+  Future<void> _endVisit() async {
     if (widget.encounter.isClosed) {
       AppToast.warning(
         'This visit is closed',
@@ -272,67 +274,11 @@ class _MciEncounterOrdersDispositionTabState
       );
       return;
     }
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(LucideIcons.arrowRightCircle, color: AppTheme.action),
-            const SizedBox(width: 8),
-            Text('Set Disposition: $label'),
-          ],
-        ),
-        content: Text(
-          'Confirm casualty disposition for ${widget.encounter.casualtyTag ?? widget.patient.name}:\n\nDestination: $label\n\nThis will update the casualty tracking board and chart status.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.action,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm Disposition'),
-          ),
-        ],
-      ),
+    await DischargeEncounterDialog.begin(
+      context,
+      encounter: widget.encounter,
+      patient: widget.patient,
     );
-
-    if (confirm != true) return;
-
-    setState(() => _isUpdatingDisposition = true);
-    try {
-      final patientCtrl = Get.find<PatientController>();
-      final updated = widget.encounter.copyWith(
-        disposition: disposition,
-        dischargeDateTime: disposition == EncounterDisposition.dischargeHome ||
-                disposition == EncounterDisposition.deceased
-            ? DateTime.now()
-            : null,
-      );
-      await patientCtrl.updateEncounter(updated, before: widget.encounter);
-
-      AppToast.snackbar(
-        'Disposition Updated',
-        'Casualty destination set to "$label"',
-        backgroundColor: const Color(0xFF10B981),
-        colorText: Colors.white,
-      );
-    } catch (e) {
-      AppToast.snackbar(
-        'Error',
-        'Failed to update disposition: $e',
-        backgroundColor: Colors.red,
-        colorText: Colors.white,
-      );
-    } finally {
-      if (mounted) setState(() => _isUpdatingDisposition = false);
-    }
   }
 
   @override
@@ -422,83 +368,16 @@ class _MciEncounterOrdersDispositionTabState
             ],
           ),
           const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 700;
-              final buttons = [
-                _dispositionCard(
-                  title: 'Operating Theater (OR)',
-                  subtitle: 'Immediate Surgical Resuscitation',
-                  icon: LucideIcons.scissors,
-                  color: const Color(0xFFDC2626),
-                  isActive: currentDisp == EncounterDisposition.inpatientAdmission,
-                  onTap: () => _setDisposition(
-                    EncounterDisposition.inpatientAdmission,
-                    'Operating Theater (OR)',
-                  ),
-                ),
-                _dispositionCard(
-                  title: 'Trauma Resus / ICU',
-                  subtitle: 'Critical Intensive Monitoring',
-                  icon: LucideIcons.shieldAlert,
-                  color: const Color(0xFFEA580C),
-                  isActive: currentDisp == EncounterDisposition.internalTransfer,
-                  onTap: () => _setDisposition(
-                    EncounterDisposition.internalTransfer,
-                    'Trauma Resus / ICU',
-                  ),
-                ),
-                _dispositionCard(
-                  title: 'Inpatient Ward',
-                  subtitle: 'Step-Down Hospital Bed',
-                  icon: LucideIcons.hotel,
-                  color: const Color(0xFF3B82F6),
-                  isActive: currentDisp == EncounterDisposition.inpatientAdmission,
-                  onTap: () => _setDisposition(
-                    EncounterDisposition.inpatientAdmission,
-                    'Inpatient Ward',
-                  ),
-                ),
-                _dispositionCard(
-                  title: 'Minor Care / Discharge',
-                  subtitle: 'Outpatient / Walking Wounded',
-                  icon: LucideIcons.checkCircle,
-                  color: const Color(0xFF10B981),
-                  isActive: currentDisp == EncounterDisposition.dischargeHome,
-                  onTap: () => _setDisposition(
-                    EncounterDisposition.dischargeHome,
-                    'Discharge Home / Minor Care',
-                  ),
-                ),
-                _dispositionCard(
-                  title: 'Morgue / Deceased',
-                  subtitle: 'Expectant / Black Tag Protocol',
-                  icon: LucideIcons.heartCrack,
-                  color: const Color(0xFF475569),
-                  isActive: currentDisp == EncounterDisposition.deceased,
-                  onTap: () => _setDisposition(
-                    EncounterDisposition.deceased,
-                    'Morgue / Deceased',
-                  ),
-                ),
-              ];
-
-              if (isWide) {
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: buttons
-                      .map((b) => SizedBox(width: (constraints.maxWidth - 24) / 3, child: b))
-                      .toList(),
-                );
-              } else {
-                return Column(
-                  children: buttons
-                      .map((b) => Padding(padding: const EdgeInsets.only(bottom: 8), child: b))
-                      .toList(),
-                );
-              }
-            },
+          Text(
+            'The casualty leaves the ER when its disposition order is carried out: to theatre, a ward, home or the morgue.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            key: const Key('mci-end-visit'),
+            onPressed: widget.encounter.isClosed ? null : _endVisit,
+            icon: const Icon(LucideIcons.doorOpen, size: 16),
+            label: const Text('Order or carry out the disposition'),
           ),
           const SizedBox(height: 12),
           Align(
@@ -514,68 +393,6 @@ class _MciEncounterOrdersDispositionTabState
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _dispositionCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: _isUpdatingDisposition ? null : onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isActive ? color.withValues(alpha: 0.15) : color.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isActive ? color : color.withValues(alpha: 0.3),
-            width: isActive ? 2 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: color,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-            if (isActive)
-              Icon(LucideIcons.check, color: color, size: 16)
-            else
-              Icon(LucideIcons.chevronRight, color: color.withValues(alpha: 0.5), size: 16),
-          ],
-        ),
       ),
     );
   }

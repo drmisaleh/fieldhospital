@@ -36,7 +36,6 @@ void main() {
     'lib/ui/widgets/anthropometric_trend_chart.dart': 1, // weight
     'lib/ui/widgets/attachment_section.dart': 1, // gallery
     'lib/ui/widgets/vitals_trend_chart.dart': 1, // SpO2
-    'mci/widgets/mci_encounter_orders_disposition_tab.dart': 1, // step-down bed
     'mci/widgets/previous_mci_card.dart': 1, // road traffic incident
     'patient/views/anthropometrics_form_view.dart': 1, // weight
     'patient/views/encounter_form_view.dart': 2, // inpatient, future

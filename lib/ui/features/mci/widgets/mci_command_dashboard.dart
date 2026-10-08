@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/blood_unit.dart';
-import '../../../../data/models/clinical_service.dart';
 import '../../bloodbank/controllers/blood_bank_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
+import '../../patient/controllers/patient_controller.dart';
+import '../../../../data/models/er_board.dart';
+import '../../../../data/models/er_room.dart';
 import '../controllers/mci_controller.dart';
 import 'mci_theme.dart';
 import 'declare_mci_dialog.dart';
@@ -43,26 +45,33 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
       final blue = mciCtrl.blueCount;
       final black = mciCtrl.blackCount;
 
-      // Blood Bank O-Neg uncrossmatched reserve
-      final oNegCount = bloodCtrl != null
-          ? bloodCtrl.units
-              .where((u) =>
-                  u.abo == AboGroup.o &&
-                  u.rh == RhD.negative &&
-                  u.status == BloodUnitStatus.available)
-              .length
-          : 3; // Fallback demo threshold for alarm demonstration if not bound
+      // Blood Bank O-Neg uncrossmatched reserve. Not known when the blood
+      // bank is not open on this device: it used to read 3, a made-up
+      // figure that sounded the alarm.
+      final int? oNegCount = bloodCtrl?.units
+          .where((u) =>
+              u.abo == AboGroup.o &&
+              u.rh == RhD.negative &&
+              u.status == BloodUnitStatus.available)
+          .length;
 
-      final isBloodAlarm = oNegCount < 4;
+      final isBloodAlarm = oNegCount != null && oNegCount < 4;
 
-      // Active ER bays & Surgical backlog
-      final activeErEncounters = dashCtrl?.allEncounters
-              .where((e) => e.type == ServiceType.er && e.isOpen)
-              .length ??
-          total;
-      const int erCapacity = 12;
-      final double erSaturation = (activeErEncounters / erCapacity).clamp(0.0, 1.5);
-      final isTentSaturated = erSaturation >= 0.8;
+      // Everyone in the ER now, as the ER board counts them, against the
+      // places its rooms are set up with. The capacity was a fixed 12; with
+      // no room places set it is not known, and nothing is saturated.
+      final activeErEncounters = dashCtrl == null
+          ? total
+          : ErBoard.inView(dashCtrl.allEncounters, view: ErBoardView.now, now: DateTime.now()).length;
+      final places = (Get.isRegistered<PatientController>()
+              ? Get.find<PatientController>().erRooms
+              : const <ErRoom>[])
+          .where((r) => r.isActive)
+          .fold<int>(0, (sum, r) => sum + r.capacity);
+      final int? erCapacity = places > 0 ? places : null;
+      final double? erSaturation =
+          erCapacity == null ? null : (activeErEncounters / erCapacity).clamp(0.0, 1.5);
+      final isTentSaturated = erSaturation != null && erSaturation >= 0.8;
 
       // Surgical Backlog: Red patients needing OT
       final surgicalBacklog = red;
@@ -237,11 +246,11 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
 
   Widget _buildBottleneckAlerts({
     required bool isBloodAlarm,
-    required int oNegCount,
+    required int? oNegCount,
     required bool isTentSaturated,
-    required double erSaturation,
+    required double? erSaturation,
     required int activeEr,
-    required int erCapacity,
+    required int? erCapacity,
     required int surgicalBacklog,
   }) {
     return Container(
@@ -287,7 +296,7 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
                   icon: Icons.local_hospital,
                   title: 'ER HOLDING SATURATION',
                   message:
-                      '$activeEr / $erCapacity bays full (${(erSaturation * 100).toInt()}%)',
+                      '$activeEr / $erCapacity bays full (${((erSaturation ?? 0) * 100).toInt()}%)',
                   color: const Color(0xFFF57C00),
                 ),
               if (surgicalBacklog > 2)
@@ -473,11 +482,11 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
   }
 
   Widget _buildResourceCardsRow({
-    required int oNegCount,
+    required int? oNegCount,
     required bool isBloodAlarm,
     required int activeEr,
-    required int erCapacity,
-    required double erSaturation,
+    required int? erCapacity,
+    required double? erSaturation,
     required int surgicalBacklog,
   }) {
     final cardBg = _isWallboardMode ? const Color(0xFF1E293B) : Colors.white;
@@ -488,20 +497,26 @@ class _MciCommandDashboardState extends State<MciCommandDashboard> {
 
       final card1 = _buildStatCard(
         title: 'O-NEG BLOOD UNITS',
-        value: '$oNegCount Units',
-        subtitle: isBloodAlarm ? 'CRITICAL RESERVE' : 'Stock Safe (>= 4)',
+        value: oNegCount == null ? 'Not known' : '$oNegCount Units',
+        subtitle: oNegCount == null
+            ? 'Blood bank not open on this device'
+            : (isBloodAlarm ? 'CRITICAL RESERVE' : 'Stock Safe (>= 4)'),
         icon: Icons.bloodtype,
-        color: isBloodAlarm ? const Color(0xFFD32F2F) : const Color(0xFF2E7D32),
+        color: oNegCount == null
+            ? textCol.withValues(alpha: 0.6)
+            : (isBloodAlarm ? const Color(0xFFD32F2F) : const Color(0xFF2E7D32)),
         bg: cardBg,
         textColor: textCol,
       );
 
       final card2 = _buildStatCard(
         title: 'ER STRETCHER OCCUPANCY',
-        value: '$activeEr / $erCapacity',
-        subtitle: '${(erSaturation * 100).toInt()}% Capacity',
+        value: erCapacity == null ? '$activeEr in the ER' : '$activeEr / $erCapacity',
+        subtitle: erSaturation == null
+            ? 'Room places not set up'
+            : '${(erSaturation * 100).toInt()}% Capacity',
         icon: Icons.hotel_rounded,
-        color: erSaturation >= 0.8
+        color: (erSaturation ?? 0) >= 0.8
             ? const Color(0xFFF57C00)
             : const Color(0xFF1976D2),
         bg: cardBg,

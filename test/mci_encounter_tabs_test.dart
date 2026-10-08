@@ -258,13 +258,12 @@ void main() {
     expect(find.text('Cefazolin 2g IV (Open Trauma)'), findsOneWidget);
     expect(find.text('eFAST Ultrasound Scan'), findsOneWidget);
 
-    // Verify Rapid Disposition Section and Buttons
+    // The casualty leaves through its disposition order: the grid that
+    // wrote the disposition onto the encounter, which the database refuses,
+    // is gone.
     expect(find.text('Rapid Disposition & Casualty Routing'), findsOneWidget);
-    expect(find.text('Operating Theater (OR)'), findsOneWidget);
-    expect(find.text('Trauma Resus / ICU'), findsOneWidget);
-    expect(find.text('Inpatient Ward'), findsOneWidget);
-    expect(find.text('Minor Care / Discharge'), findsOneWidget);
-    expect(find.text('Morgue / Deceased'), findsOneWidget);
+    expect(find.byKey(const Key('mci-end-visit')), findsOneWidget);
+    expect(find.text('Morgue / Deceased'), findsNothing);
   });
 
   testWidgets('MciEncounterResuscitationTab removes Merge / Identify button when patient is already identified or merged', (tester) async {
