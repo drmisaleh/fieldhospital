@@ -140,7 +140,14 @@ class _LabPortalTabState extends State<LabPortalTab>
   Widget build(BuildContext context) {
     return Obx(() {
       final now = DateTime.now();
-      final patientsById = {for (final p in patientCtrl.patients) p.id: p};
+      final known = {for (final p in patientCtrl.patients) p.id: p};
+      // The app's own patient list, else the identity the worklist read with
+      // each order: a patient past the list used to read "Unknown Patient",
+      // with no age or sex, and could not have results entered.
+      final patientsById = {
+        for (final r in dashCtrl.allLabRequests)
+          r.patientId: ?labPatientFor(r, known[r.patientId]),
+      };
       final encounterIds = {for (final e in dashCtrl.allEncounters) e.id};
       final wards = patientCtrl.wards.toList();
       final catalog = patientCtrl.labCatalog.toList();
@@ -149,7 +156,7 @@ class _LabPortalTabState extends State<LabPortalTab>
       // longest wait leads; completed newest first: see LabWorklist.build.
       final items = LabWorklist.build(
         requests: dashCtrl.allLabRequests,
-        patientNames: {for (final p in patientCtrl.patients) p.id: p.name},
+        patientNames: {for (final e in patientsById.entries) e.key: e.value.name},
         encounters: dashCtrl.allEncounters,
         now: now,
       );

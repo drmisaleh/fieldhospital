@@ -1,4 +1,5 @@
 import 'clinical_action_models.dart';
+import 'patient.dart';
 import 'clinical_service.dart';
 import 'lab_models.dart';
 import 'ward.dart';
@@ -426,6 +427,20 @@ class LabWorklistItem {
     final hours = d.inHours.remainder(24);
     return hours == 0 ? '${d.inDays}d' : '${d.inDays}d ${hours}h';
   }
+}
+
+/// The patient [request] is for: [known] when the app's own lists hold
+/// them, else as the worklist read them with the order
+/// (LabActionOrder.patientIdentity). Null only when neither has them.
+Patient? labPatientFor(LabActionOrder request, Patient? known) {
+  if (known != null) return known;
+  final identity = request.patientIdentity;
+  if (identity == null || (identity['name'] ?? '').toString().isEmpty) return null;
+  return Patient.fromMap({
+    ...identity,
+    'created_at': identity['created_at'] ?? request.createdAt.toUtc().toIso8601String(),
+    'updated_at': identity['updated_at'] ?? request.updatedAt.toUtc().toIso8601String(),
+  }, docId: request.patientId);
 }
 
 class LabWorklist {

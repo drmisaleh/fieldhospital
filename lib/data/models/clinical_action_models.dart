@@ -629,6 +629,12 @@ class LabActionOrder extends ClinicalAction {
   /// A critical value the laboratory has not yet phoned through.
   bool get criticalCallbackPending => criticalResult && criticalCallbackAt == null;
 
+  /// Who the order is for - name, sex, date of birth, casualty label - as
+  /// the worklist reads it with the order (lab_live_orders,
+  /// 20261221200006), so a patient outside the app's own lists is still
+  /// named. Read only; never saved with the order.
+  final Map<String, dynamic>? patientIdentity;
+
   /// The last correction of a released value: why, when and by whom. Each
   /// correction, with the values before and after it, is on [corrections],
   /// kept whole as [rejectionHistory] is.
@@ -705,6 +711,7 @@ class LabActionOrder extends ClinicalAction {
     this.resultReview,
     this.secondCheckDue = false,
     this.criticalResult = false,
+    this.patientIdentity,
     this.correctionReason,
     this.correctedAt,
     this.correctedBy,
@@ -952,6 +959,7 @@ class LabActionOrder extends ClinicalAction {
       resultReview: resultReview,
       secondCheckDue: secondCheckDue ?? this.secondCheckDue,
       criticalResult: criticalResult ?? this.criticalResult,
+      patientIdentity: patientIdentity,
       correctionReason: correctionReason,
       correctedAt: correctedAt,
       correctedBy: correctedBy,
@@ -1043,6 +1051,10 @@ class LabActionOrder extends ClinicalAction {
       resultReview: ResultReview.fromMap(map),
       secondCheckDue: (map['secondCheckDue'] ?? details?['secondCheckDue']) == true,
       criticalResult: (map['criticalResult'] ?? details?['criticalResult']) == true,
+      patientIdentity: switch (map['patient'] ?? details?['patient']) {
+        final Map p => Map<String, dynamic>.from(p),
+        _ => null,
+      },
       correctionReason:
           map['correctionReason']?.toString() ?? details?['correctionReason']?.toString(),
       correctedAt: AppDateTimeUtils.parseToLocal(map['correctedAt'] ?? details?['correctedAt']),

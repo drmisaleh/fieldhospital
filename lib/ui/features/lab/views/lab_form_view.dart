@@ -317,9 +317,16 @@ class _LabFormViewState extends State<LabFormView> {
     final patientCtrl = Get.find<PatientController>();
     final request = dashCtrl.allLabRequests.firstWhereOrNull((r) => r.id == id);
     if (request == null) return null;
-    final encounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == request.encounterId);
-    final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == request.patientId);
-    if (encounter == null || patient == null) return null;
+    // The encounter and patient the app holds, else what the worklist read
+    // with the order: an order on an encounter outside the working set, or
+    // a patient past the patient list, still opens.
+    final encounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == request.encounterId) ??
+        LabWorklist.placeholderEncounter(request);
+    final patient = labPatientFor(
+      request,
+      patientCtrl.patients.firstWhereOrNull((p) => p.id == request.patientId),
+    );
+    if (patient == null) return null;
     return (request: request, encounter: encounter, patient: patient);
   }
 

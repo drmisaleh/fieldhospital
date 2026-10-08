@@ -4448,19 +4448,33 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<LabActionOrder>> getAllLabRequestsStream() {
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('category', 'laboratory')
-        .map((rows) {
-          final list = rows
-              .map((r) => _actionFromRow(r) as LabActionOrder)
-              .toList();
-          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return list;
-        });
-  }
+  Stream<List<LabActionOrder>> getAllLabRequestsStream() => _labWorklist.stream;
+
+  /// The laboratory orders the app works from (lab_live_orders,
+  /// 20261221200006): open ones, finished ones still needing the
+  /// laboratory or a sign-off, the working set's encounters and the last
+  /// few days, each with its patient's identity - filtered by the database,
+  /// read in pages and again when actions change. It streamed every
+  /// laboratory order ever placed, cut short at 1000 rows, and the
+  /// dashboard and the patient controller each opened their own copy; one
+  /// query now serves both.
+  late final SharedReplayStream<List<LabActionOrder>> _labWorklist = SharedReplayStream(
+    () => _liveQuery(['actions'], () async {
+      final rows = await _allPages(
+        (from, to) async => await _db.rpc('lab_live_orders').range(from, to) as List,
+      );
+      return [
+        for (final r in rows)
+          _actionFromRow({
+            ...r,
+            'details': {
+              ...?(r['details'] as Map?)?.cast<String, dynamic>(),
+              'patient': r['patient'],
+            },
+          }) as LabActionOrder,
+      ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }),
+  );
 
   @override
   Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(

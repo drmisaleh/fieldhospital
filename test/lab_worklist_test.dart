@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -823,6 +824,39 @@ void main() {
           reason: 'the search stays out of the address');
     });
 
+    testWidgets('a patient outside the app\'s own list is named from the order, and can be resulted',
+        (tester) async {
+      late String id;
+      await pumpPortal(tester, more: (patientId, encounterId) async {
+        // Past the patient list (a whole-table read held 1000): the
+        // worklist reads who the order is for with it (lab_live_orders).
+        final order = request(
+          '',
+          patientId: 'p-unlisted',
+          encounterId: encounterId,
+          tests: ['Amylase'],
+          status: 'received',
+          at: DateTime.now().subtract(const Duration(minutes: 30)),
+        );
+        id = await db.addLabRequest(LabActionOrder.fromMap({
+          ...order.toMap(),
+          'patient': {
+            'id': 'p-unlisted',
+            'name': 'Rahma Unlisted',
+            'gender': 'female',
+            'date_of_birth': '1990-05-01',
+          },
+        }));
+      });
+
+      final card = find.byKey(ValueKey(id));
+      expect(card, findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Rahma Unlisted')), findsOneWidget);
+      expect(find.text('Unknown Patient'), findsNothing);
+      expect(find.byKey(Key('lab-enter-$id')), findsOneWidget,
+          reason: 'results are entered for a patient known only from the order');
+    });
+
     testWidgets('an old link to the blood filter lands on the Blood bank bench',
         (tester) async {
       final router = await pumpPortal(
@@ -1045,6 +1079,37 @@ void main() {
           .widget<Text>(find.byKey(const Key('lab-quick-form-only')))
           .data!;
       expect(note, contains(LabTest.labelFor('CBC', BuiltInLabCatalog.standard)));
+    });
+  });
+
+  group('who an order is for', () {
+    final order = LabActionOrder.fromMap({
+      'id': 'o1',
+      'patientId': 'p9',
+      'encounterId': 'e1',
+      'planId': 'plan1',
+      'actionCategory': 'laboratory',
+      'createdAt': '2026-10-08T08:00:00.000Z',
+      'updatedAt': '2026-10-08T08:00:00.000Z',
+      'tests': ['K'],
+      'patient': {'id': 'p9', 'name': 'Omar Haddad', 'gender': 'male', 'date_of_birth': '1980-01-02'},
+    });
+
+    test('is read with the order, and stands in for a patient the app does not hold', () {
+      final p = labPatientFor(order, null)!;
+      expect(p.id, 'p9');
+      expect(p.name, 'Omar Haddad');
+      expect(p.gender, Gender.male);
+      expect(p.dateOfBirth, DateTime(1980, 1, 2));
+    });
+
+    test('the app\'s own record wins, and nobody is invented', () {
+      final known = labPatientFor(order, null)!.copyWith(name: 'Omar H. Haddad');
+      expect(labPatientFor(order, known)!.name, 'Omar H. Haddad');
+      expect(labPatientFor(order.copyWith(), null), isNotNull, reason: 'kept across a copy');
+      final bare = LabActionOrder.fromMap({...order.toMap()});
+      expect(bare.patientIdentity, isNull, reason: 'never saved with the order');
+      expect(labPatientFor(bare, null), isNull);
     });
   });
 }
