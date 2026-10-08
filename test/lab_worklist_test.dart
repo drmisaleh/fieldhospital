@@ -1112,4 +1112,31 @@ void main() {
       expect(labPatientFor(bare, null), isNull);
     });
   });
+
+  group('when an order is late', () {
+    final at = DateTime(2026, 10, 8, 9);
+
+    test('a timed draw is late an hour after its time, as the ward judges it', () {
+      final draw = LabActionOrder.fromMap({
+        ...request('t1', at: DateTime(2026, 10, 7, 20)).toMap(),
+        'drawAt': DateTime(2026, 10, 8, 7, 30).toUtc().toIso8601String(),
+      });
+      final item = LabWorklist.build(requests: [draw], now: at).single;
+      expect(item.waited, const Duration(minutes: 90), reason: 'from its draw time, not its ordering');
+      expect(item.isOverdue, isTrue, reason: 'a routine draw used to wait a whole day');
+    });
+
+    test('a rejected specimen waits from its rejection, can be late, and leads its priority', () {
+      final rejected = LabActionOrder.fromMap({
+        ...request('r1', priority: ActionPriority.stat, status: 'rejected', at: DateTime(2026, 10, 8, 6)).toMap(),
+        'rejectedAt': DateTime(2026, 10, 8, 8).toUtc().toIso8601String(),
+      });
+      final waiting = request('w1', priority: ActionPriority.stat, at: DateTime(2026, 10, 8, 7));
+      final items = LabWorklist.build(requests: [waiting, rejected], now: at);
+      expect(items.first.request.id, 'r1');
+      final r = items.firstWhere((i) => i.request.id == 'r1');
+      expect(r.waited, const Duration(hours: 1));
+      expect(r.isOverdue, isTrue, reason: 'a STAT redraw an hour old is late');
+    });
+  });
 }

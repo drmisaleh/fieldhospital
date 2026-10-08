@@ -226,4 +226,24 @@ void main() {
       expect(actions.firstWhere((a) => a.id == 'due').status, 'requested');
     });
   });
+
+  group('the hospital\'s clock', () {
+    test('a zone as hospital_settings keeps it is read back to its offset', () {
+      expect(facilityOffsetForZone('UTC'), Duration.zero);
+      expect(facilityOffsetForZone('Etc/GMT-3'), const Duration(hours: 3));
+      expect(facilityOffsetForZone('Etc/GMT+5'), const Duration(hours: -5));
+      expect(facilityOffsetForZone('Asia/Baghdad'), isNull);
+      for (final h in [-5, 0, 3, 9]) {
+        expect(facilityOffsetForZone(facilityZoneForOffset(Duration(hours: h))), Duration(hours: h));
+      }
+    });
+
+    test('the hospital\'s day, not the server\'s or the device\'s', () {
+      // 22:30 UTC on the 7th is 01:30 on the 8th at UTC+3.
+      final at = DateTime.utc(2026, 10, 7, 22, 30);
+      final now = DateTime.utc(2026, 10, 8, 6);
+      expect(LabCompletedGroup.of(at, now, offset: const Duration(hours: 3)), LabCompletedGroup.today);
+      expect(LabCompletedGroup.of(at, now, offset: Duration.zero), LabCompletedGroup.yesterday);
+    });
+  });
 }

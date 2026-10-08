@@ -169,16 +169,24 @@ enum LabCompletedGroup {
   const LabCompletedGroup(this.label);
 
   /// The group for something finished [at], seen from [now]. A time after
-  /// [now] - a clock a little ahead - counts as today.
-  static LabCompletedGroup of(DateTime at, DateTime now) {
+  /// [now] - a clock a little ahead - counts as today. The days are the
+  /// hospital's when [offset] is its offset from UTC
+  /// (hospital_settings.time_zone), else the device's.
+  static LabCompletedGroup of(DateTime at, DateTime now, {Duration? offset}) {
+    final n = onHospitalClock(now, offset);
+    final a = onHospitalClock(at, offset);
     // Built from the calendar date, not by subtracting hours, so a daylight
     // saving change or the end of a month cannot move a boundary.
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = DateTime(now.year, now.month, now.day - 1);
-    final weekStart = DateTime(now.year, now.month, now.day - 6);
-    if (!at.isBefore(today)) return LabCompletedGroup.today;
-    if (!at.isBefore(yesterday)) return LabCompletedGroup.yesterday;
-    if (!at.isBefore(weekStart)) return LabCompletedGroup.thisWeek;
+    DateTime day(int back) => offset == null
+        ? DateTime(n.year, n.month, n.day - back)
+        : DateTime.utc(n.year, n.month, n.day - back);
+    final today = day(0);
+    final yesterday = day(1);
+    final weekStart = day(6);
+    final at_ = a;
+    if (!at_.isBefore(today)) return LabCompletedGroup.today;
+    if (!at_.isBefore(yesterday)) return LabCompletedGroup.yesterday;
+    if (!at_.isBefore(weekStart)) return LabCompletedGroup.thisWeek;
     return LabCompletedGroup.earlier;
   }
 }
@@ -402,14 +410,22 @@ class LabWorklistItem {
   String? get priorityLabel =>
       isUrgent ? request.priority.displayName.toUpperCase() : null;
 
-  /// How long this order may wait before it is overdue.
-  Duration get target =>
-      labTurnaroundTargets[request.priority] ?? const Duration(hours: 24);
+  /// How long this order may wait before it is overdue. A timed draw not
+  /// yet taken is judged as the ward judges it (LabDrawDue): overdue an hour
+  /// after its time, whatever its priority - the portal used to wait a day
+  /// for a routine one the ward had flagged since 07:00.
+  Duration get target {
+    if (request.drawAt != null && !isRejected && stage == LabSpecimenStage.requested) {
+      return LabDrawDue.grace;
+    }
+    return labTurnaroundTargets[request.priority] ?? const Duration(hours: 24);
+  }
 
   /// Still outstanding, and past its target. A completed order is never
   /// overdue however long it took — that is a turnaround report, not a
-  /// worklist.
-  bool get isOverdue => !isCompleted && !isRejected && waited > target;
+  /// worklist. A rejected one is: its wait runs from the rejection, and a
+  /// STAT redraw nobody takes is as late as any.
+  bool get isOverdue => !isCompleted && waited > target;
 
   /// Whether this order is the blood bank's work rather than the bench's.
   bool get isBloodBank => request.tests.any(_bloodBankTest.hasMatch);
@@ -486,10 +502,9 @@ class LabWorklist {
           encounter: encounterById[r.encounterId] ?? placeholderEncounter(r),
           patientName: patientNames[r.patientId] ?? 'Unknown Patient',
           // A timed draw has waited from its draw time, not from when it
-          // was ordered the evening before.
-          waited: at.isAfter(r.drawAt ?? r.timestamp)
-              ? at.difference(r.drawAt ?? r.timestamp)
-              : Duration.zero,
+          // was ordered the evening before; a rejected specimen from its
+          // rejection, which is when the redraw was asked for.
+          waited: at.isAfter(_waitingSince(r)) ? at.difference(_waitingSince(r)) : Duration.zero,
           hasCriticalResult: criticalActionIds.contains(r.id),
         ),
     ];
@@ -503,11 +518,19 @@ class LabWorklist {
       if (a.priorityRank != b.priorityRank) {
         return a.priorityRank.compareTo(b.priorityRank);
       }
-      final byTime = a.request.timestamp.compareTo(b.request.timestamp);
+      // Within a priority, a redraw waits on the ward and comes first; then
+      // the longest wait, measured as the wait is.
+      if (a.isRejected != b.isRejected) return a.isRejected ? -1 : 1;
+      final byTime = _waitingSince(a.request).compareTo(_waitingSince(b.request));
       return byTime != 0 ? byTime : a.request.id.compareTo(b.request.id);
     });
     return items;
   }
+
+  /// When [r] began waiting: its rejection for a redraw, its draw time for a
+  /// timed draw, else when it was ordered.
+  static DateTime _waitingSince(LabActionOrder r) =>
+      (r.isRejected ? r.rejectedAt : null) ?? r.drawAt ?? r.timestamp;
 
   static int _newestCompletedFirst(LabWorklistItem a, LabWorklistItem b) {
     final byTime = b.completedAt!.compareTo(a.completedAt!);
@@ -540,12 +563,13 @@ class LabWorklist {
   static Map<LabCompletedGroup, List<LabWorklistItem>> completedGroups(
     Iterable<LabWorklistItem> items, {
     DateTime? now,
+    Duration? offset,
   }) {
     final at = now ?? DateTime.now();
     final groups = {for (final g in LabCompletedGroup.values) g: <LabWorklistItem>[]};
     for (final i in items) {
       if (!i.isCompleted) continue;
-      groups[LabCompletedGroup.of(i.completedAt!, at)]!.add(i);
+      groups[LabCompletedGroup.of(i.completedAt!, at, offset: offset)]!.add(i);
     }
     for (final list in groups.values) {
       list.sort(_newestCompletedFirst);
@@ -553,20 +577,23 @@ class LabWorklist {
     return groups;
   }
 
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static bool _sameDay(DateTime a, DateTime b, Duration? offset) {
+    final x = onHospitalClock(a, offset), y = onHospitalClock(b, offset);
+    return x.year == y.year && x.month == y.month && x.day == y.day;
+  }
 
   /// How many of [items] were completed on [day] - by when they finished,
-  /// whenever they were ordered.
-  static int completedOn(Iterable<LabWorklistItem> items, DateTime day) =>
-      items.where((i) => i.isCompleted && _sameDay(i.completedAt!, day)).length;
+  /// whenever they were ordered - by the hospital's days when [offset] is
+  /// given.
+  static int completedOn(Iterable<LabWorklistItem> items, DateTime day, {Duration? offset}) =>
+      items.where((i) => i.isCompleted && _sameDay(i.completedAt!, day, offset)).length;
 
   /// The median turnaround of the orders completed on [day], or null when
   /// none finished that day with a turnaround to measure.
-  static Duration? medianTurnaround(Iterable<LabWorklistItem> items, DateTime day) {
+  static Duration? medianTurnaround(Iterable<LabWorklistItem> items, DateTime day, {Duration? offset}) {
     final times = [
       for (final i in items)
-        if (i.isCompleted && _sameDay(i.completedAt!, day) && i.turnaround != null)
+        if (i.isCompleted && _sameDay(i.completedAt!, day, offset) && i.turnaround != null)
           i.turnaround!,
     ]..sort();
     if (times.isEmpty) return null;

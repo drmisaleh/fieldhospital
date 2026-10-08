@@ -133,8 +133,10 @@ void main() {
         now: testNow,
       );
 
-      expect(items[0].isRejected, false);
-      expect(items[1].isRejected, true);
+      // A redraw waits on the ward, so it leads its priority.
+      expect(items.firstWhere((i) => i.request.id == 'ord-1').isRejected, false);
+      expect(items.firstWhere((i) => i.request.id == 'ord-2').isRejected, true);
+      expect(items.first.request.id, 'ord-2');
 
       final rejectedItems = LabWorklist.apply(
         items,

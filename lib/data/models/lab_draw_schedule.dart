@@ -190,6 +190,22 @@ List<DrawRound> drawRounds(
 /// the sign the other way round in those names. A field hospital's devices
 /// keep its clock, and it has no summer time; an offset that is not whole
 /// hours has no such name, and stays UTC.
+/// The hospital's offset from UTC for [zone], as hospital_settings keeps it
+/// ('UTC', or 'Etc/GMT-3' for UTC+3): the inverse of
+/// [facilityZoneForOffset]. Null for a zone of any other kind.
+Duration? facilityOffsetForZone(String zone) {
+  if (zone == 'UTC') return Duration.zero;
+  final m = RegExp(r'^Etc/GMT([+-])(\d{1,2})$').firstMatch(zone);
+  if (m == null) return null;
+  final hours = int.parse(m.group(2)!);
+  return Duration(hours: m.group(1) == '-' ? hours : -hours);
+}
+
+/// [t] as the hospital's clock reads it: with [offset], a UTC time whose
+/// fields are the hospital's wall clock; without, the device's own.
+DateTime onHospitalClock(DateTime t, Duration? offset) =>
+    offset == null ? t.toLocal() : t.toUtc().add(offset);
+
 String facilityZoneForOffset(Duration offset) {
   if (offset.inMinutes % 60 != 0 || offset.inHours == 0) return 'UTC';
   final hours = offset.inHours;

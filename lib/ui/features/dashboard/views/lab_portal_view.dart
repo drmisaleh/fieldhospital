@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -9,6 +11,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/lab_draw_schedule.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
@@ -51,6 +54,34 @@ class _LabPortalTabState extends State<LabPortalTab>
   LabWorklistQuery _q = const LabWorklistQuery();
   final TextEditingController _searchCtrl = TextEditingController();
   bool _urlSynced = false;
+
+  /// The time the worklist is judged at, moved on every minute: a 06:00 draw
+  /// comes onto the bench at 05:30, and a wait becomes too long, without
+  /// waiting for some other change to rebuild the list.
+  DateTime _now = DateTime.now();
+  Timer? _tick;
+
+  /// The hospital's offset from UTC (hospital_settings.time_zone), for
+  /// "Today" and "Yesterday"; the device's until it has loaded.
+  Duration? _offset;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+    _loadClock();
+  }
+
+  Future<void> _loadClock() async {
+    try {
+      final zone = await Get.find<DatabaseService>().getFacilityTimeZone();
+      if (mounted) setState(() => _offset = facilityOffsetForZone(zone));
+    } catch (_) {
+      // The device's day stands in; it keeps the hospital's clock.
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -112,6 +143,7 @@ class _LabPortalTabState extends State<LabPortalTab>
 
   @override
   void dispose() {
+    _tick?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -139,7 +171,7 @@ class _LabPortalTabState extends State<LabPortalTab>
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final now = DateTime.now();
+      final now = _now;
       final known = {for (final p in patientCtrl.patients) p.id: p};
       // The app's own patient list, else the identity the worklist read with
       // each order: a patient past the list used to read "Unknown Patient",
@@ -316,7 +348,7 @@ class _LabPortalTabState extends State<LabPortalTab>
                 )
               else
                 LabCompletedList(
-                  groups: LabWorklist.completedGroups(completed, now: now),
+                  groups: LabWorklist.completedGroups(completed, now: now, offset: _offset),
                   query: _q.query,
                   cardBuilder: card,
                 ),
@@ -339,8 +371,8 @@ class _LabPortalTabState extends State<LabPortalTab>
     final surfaces = AppSurfaces.of(context);
     final openCount = items.where((i) => !i.isCompleted).length;
     final overdue = items.where((i) => i.isOverdue).length;
-    final doneToday = LabWorklist.completedOn(items, now);
-    final median = LabWorklist.medianTurnaround(items, now);
+    final doneToday = LabWorklist.completedOn(items, now, offset: _offset);
+    final median = LabWorklist.medianTurnaround(items, now, offset: _offset);
     final warn = LabResultFlag.abnormal.color;
     final muted = TextStyle(fontSize: 12, color: surfaces.mutedText);
 
