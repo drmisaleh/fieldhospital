@@ -1,21 +1,32 @@
 import 'dart:async';
+
+import 'package:board_datetime_picker/board_datetime_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:board_datetime_picker/board_datetime_picker.dart';
 
-import '../controllers/dashboard_controller.dart';
-import '../../workspace/widgets/remembers_portal_view.dart';
-import '../../patient/controllers/patient_controller.dart';
-import '../../../../data/models/clinical_service.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../widgets/schedule_visit_dialog.dart';
-import '../widgets/er_visit_card.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/care_unit_routing.dart';
+import '../../../../data/models/casualty_board.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/er_board.dart';
+import '../../../../data/models/lab_draw_schedule.dart' show facilityOffsetForZone;
+import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
+import '../../auth/controllers/auth_controller.dart';
+import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
+import '../../workspace/widgets/remembers_portal_view.dart';
+import '../controllers/dashboard_controller.dart';
+import '../widgets/er_visit_card.dart';
+import '../widgets/schedule_visit_dialog.dart';
 
+/// The ER board: everyone in the ER now, sickest first, or one day's
+/// arrivals. Which visits, in what order and what is counted are ErBoard's
+/// rules; this draws them.
 class ErPortalTab extends StatefulWidget {
   const ErPortalTab({super.key});
 
@@ -23,798 +34,543 @@ class ErPortalTab extends StatefulWidget {
   State<ErPortalTab> createState() => _ErPortalTabState();
 }
 
-class _ErPortalTabState extends State<ErPortalTab>
-    with RemembersPortalView {
+class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
-  late DateTime selectedDate;
-  ErTriageLevel? selectedTriageFilter;
-
-  // Room ('none' = not assigned) and service line ('general' = on none)
-  // filters; null shows all.
-  String? _roomFilter;
-  String? _lineFilter;
+  ErBoardQuery _query = const ErBoardQuery();
   final TextEditingController _searchCtrl = TextEditingController();
-  String _searchQuery = '';
+  Timer? _searchDebounce;
   bool _urlSynced = false;
 
-  Timer? _searchDebounce;
+  /// The board's clock: stays and "today" move on each minute.
+  DateTime _now = DateTime.now();
+  Timer? _tick;
+
+  /// The hospital's offset from UTC (hospital_settings.time_zone); until it
+  /// is read, the device's clock stands in.
+  Duration? _offset;
 
   @override
   void initState() {
     super.initState();
-    selectedDate = dashCtrl.erSelectedDate;
-    selectedTriageFilter = dashCtrl.erSelectedTriageFilter;
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+    _loadClock();
+  }
+
+  Future<void> _loadClock() async {
+    try {
+      final zone = await Get.find<DatabaseService>().getFacilityTimeZone();
+      if (mounted) setState(() => _offset = facilityOffsetForZone(zone));
+    } catch (_) {
+      // The device's day stands in; it keeps the hospital's clock.
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_urlSynced) {
-      _urlSynced = true;
-      // The search box is not in the URL: it is usually a patient's name.
-      _searchCtrl.text = portalMemory.search;
-      _searchQuery = portalMemory.search.trim();
-      try {
-        final queryParams = GoRouterState.of(context).uri.queryParameters;
-        if (queryParams.containsKey('date')) {
-          final parsed = DateTime.tryParse(queryParams['date']!);
-          if (parsed != null) {
-            selectedDate = parsed;
-            dashCtrl.erSelectedDate = parsed;
-          }
-        }
-        if (queryParams.containsKey('triage')) {
-          final triageName = queryParams['triage'];
-          final match = ErTriageLevel.values.firstWhereOrNull((t) => t.name == triageName);
-          if (match != null) {
-            selectedTriageFilter = match;
-            dashCtrl.erSelectedTriageFilter = match;
-          }
-        }
-        _roomFilter = queryParams['room'];
-        _lineFilter = queryParams['line'];
-      } catch (_) {}
+    if (_urlSynced) return;
+    _urlSynced = true;
+    // The search box is not in the URL: it is usually a patient's name.
+    _searchCtrl.text = portalMemory.search;
+    var params = const <String, String>{};
+    try {
+      params = GoRouterState.of(context).uri.queryParameters;
+    } catch (_) {
+      // Not under a route (a widget test).
     }
-  }
-
-  void _updateUrl() {
-    final params = <String, String>{};
-    params['date'] = DateFormat('yyyy-MM-dd').format(selectedDate);
-    if (selectedTriageFilter != null) {
-      params['triage'] = selectedTriageFilter!.name;
-    }
-    if (_roomFilter != null) params['room'] = _roomFilter!;
-    if (_lineFilter != null) params['line'] = _lineFilter!;
-
-    final uri = Uri(path: Routes.ER_PORTAL, queryParameters: params);
-    context.replace(uri.toString());
+    _query = ErBoardQuery.fromParams(params, search: portalMemory.search.trim());
   }
 
   @override
   void dispose() {
+    _tick?.cancel();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showBoardDateTimePicker(
-      context: context,
-      pickerType: DateTimePickerType.date,
-      initialDate: selectedDate,
-    );
-    if (picked != null && picked != selectedDate) {
-      setState(() {
-        selectedDate = picked;
-        dashCtrl.erSelectedDate = picked;
-      });
-      _updateUrl();
+  void _setQuery(ErBoardQuery query) {
+    setState(() => _query = query);
+    final params = query.toParams();
+    try {
+      context.replace(
+        Uri(path: Routes.ER_PORTAL, queryParameters: params.isEmpty ? null : params).toString(),
+      );
+    } catch (_) {
+      // Not under a router (a widget test): the board still narrows.
     }
   }
 
-  List<ClinicalService> _getFilteredVisits() {
-    final patientsById = patientCtrl.patientsById;
-    final q = _searchQuery.toLowerCase();
-
-    final erVisits = dashCtrl.allEncounters.where((e) {
-      if (e.type != ServiceType.er) return false;
-      final visitDate = e.timestamp;
-      final isDateMatch =
-          visitDate.year == selectedDate.year &&
-          visitDate.month == selectedDate.month &&
-          visitDate.day == selectedDate.day;
-
-      if (!isDateMatch) return false;
-
-      if (selectedTriageFilter != null &&
-          e.triageLevel != selectedTriageFilter) {
-        return false;
+  void _onSearch(String value) {
+    portalMemory.search = value;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted && value.trim() != _query.search) {
+        setState(() => _query = _query.copyWith(search: value.trim()));
       }
-      if (_roomFilter != null && (e.erRoomId ?? 'none') != _roomFilter) {
-        return false;
-      }
-      if (_lineFilter != null &&
-          (e.serviceLineId ?? 'general') != _lineFilter) {
-        return false;
-      }
+    });
+  }
 
-      if (q.isNotEmpty) {
-        final patient = patientsById[e.patientId];
-        final name = patient?.name.toLowerCase() ?? '';
-        final icrc = e.icrcId?.toLowerCase() ?? '';
-        final casualty = e.casualtyTag?.toLowerCase() ?? '';
-        return name.contains(q) || icrc.contains(q) || casualty.contains(q);
-      }
-
-      return true;
-    }).toList();
-
-    erVisits.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    return erVisits;
+  Future<void> _pickDay() async {
+    final today = ErBoard.today(_now, _offset);
+    final picked = await showBoardDateTimePicker(
+      context: context,
+      pickerType: DateTimePickerType.date,
+      initialDate: _query.day ?? today,
+      maximumDate: today,
+    );
+    if (picked != null) {
+      _setQuery(_query.copyWith(day: DateTime(picked.year, picked.month, picked.day)));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 640;
-        final isMobileMetrics = constraints.maxWidth < 850;
+        final phone = constraints.maxWidth < AppBreakpoints.phone;
+        return Obx(() {
+          final encounters = dashCtrl.allEncounters.toList();
+          final patientsById = Map.of(patientCtrl.patientsById);
+          final today = ErBoard.today(_now, _offset);
+          final day = _query.day ?? today;
+          final rows = ErBoard.rows(
+            encounters,
+            patientsById: patientsById,
+            query: _query,
+            now: _now,
+            offset: _offset,
+          );
+          final entries = _entries(rows, encounters);
 
-        return SingleChildScrollView(
-          controller: rememberedScroll('page'),
-          padding: EdgeInsets.all(isMobile ? 16 : 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── 1. TOP HEADER & NEW ADMISSION ACTION ─────────────────────
-              _buildTopHeader(context, theme, isDark),
-              const SizedBox(height: 20),
-
-              // ── 2. SEARCH & TRIAGE FILTER TOOLBAR ───────────────────────
-              _buildFilterToolbar(context, theme, isDark),
-              const SizedBox(height: 20),
-
-                // A maternity line's view leads with who is in labour.
-                if (patientCtrl.serviceLineById(_lineFilter)?.usesMaternityRecords == true) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 20),
-                    child: LabourBoard(),
-                  ),
-                ],
-
-                // ── 3. METRICS CARDS ─────────────────────────────────────────
-                Obx(() {
-                  final visits = _getFilteredVisits();
-                  final totalVisits = visits.length;
-                  final activeVisits = visits
-                      .where((e) => e.isOpen)
-                      .length;
-                  final dischargedVisits = visits
-                      .where((e) => e.dischargeDateTime != null)
-                      .length;
-
-                  final card1 = _buildMetricCard(
-                    theme,
-                    isDark,
-                    title: 'Total ER Admissions',
-                    value: totalVisits.toString(),
-                    icon: LucideIcons.shieldAlert,
-                    color: const Color(0xFFEF4444),
-                  );
-                  final card2 = _buildMetricCard(
-                    theme,
-                    isDark,
-                    title: 'Active ER Cases',
-                    value: activeVisits.toString(),
-                    icon: LucideIcons.activity,
-                    color: const Color(0xFFF59E0B),
-                  );
-                  final card3 = _buildMetricCard(
-                    theme,
-                    isDark,
-                    title: 'Discharged / Referred',
-                    value: dischargedVisits.toString(),
-                    icon: LucideIcons.doorOpen,
-                    color: const Color(0xFF10B981),
-                  );
-
-                  if (isMobileMetrics) {
-                    return Column(
-                      children: [
-                        card1,
-                        const SizedBox(height: 10),
-                        card2,
-                        const SizedBox(height: 10),
-                        card3,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: card1),
-                      const SizedBox(width: 16),
-                      Expanded(child: card2),
-                      const SizedBox(width: 16),
-                      Expanded(child: card3),
-                    ],
-                  );
-                }),
-                SizedBox(height: isMobile ? 20 : 28),
-
-                // ── 4. SECTION TITLE WITH DATE SELECTION ─────────────────────
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          return CustomScrollView(
+            controller: rememberedScroll('page'),
+            slivers: [
+              SliverPadding(
+                padding: AppInsets.pageFor(constraints.maxWidth).copyWith(bottom: 0),
+                sliver: SliverList.list(
                   children: [
-                    Expanded(
-                      child: Text(
-                        'ER Consultations for ${DateFormat('MMMM dd, yyyy').format(selectedDate)}',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    _header(),
+                    const SizedBox(height: AppSpacing.lg),
+                    _toolbar(
+                      phone: phone,
+                      counts: ErBoard.viewCounts(encounters, day: day, now: _now, offset: _offset),
+                      day: day,
+                      today: today,
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _selectDate(context),
-                      icon: const Icon(LucideIcons.calendar, size: 16),
-                      label: Text(
-                        DateFormat('MMM dd, yyyy').format(selectedDate),
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
+                    const SizedBox(height: AppSpacing.lg),
+                    // A maternity line's view leads with who is in labour.
+                    if (patientCtrl.serviceLineById(_query.line)?.usesMaternityRecords == true) ...[
+                      const LabourBoard(),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    _stats(ErBoard.summary(rows), phone: phone),
+                    const SizedBox(height: AppSpacing.xl),
+                    Text(
+                      _query.view == ErBoardView.now
+                          ? 'In the ER now, sickest first'
+                          : 'Arrivals on ${DateFormat('EEEE d MMMM yyyy').format(day)}',
+                      style: context.text.sectionTitle,
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (rows.isEmpty) _empty(),
                   ],
                 ),
-
-                const SizedBox(height: 16),
-                Obx(() {
-                  final visits = _getFilteredVisits();
-                  if (visits.isEmpty) {
-                    return _buildEmptyState(theme, isDark);
-                  }
-                  return _buildVisitList(theme, isDark, visits, isMobile);
-                }),
-              ],
-            ),
-          );
-        },
-      );
-    }
-
-  // ── 1. TOP HEADER ─────────────────────────────────────────────────────────
-  Widget _buildTopHeader(BuildContext context, ThemeData theme, bool isDark) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 640;
-        final titleWidget = Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(
-                LucideIcons.shieldAlert,
-                color: Color(0xFFEF4444),
-                size: 24,
+              SliverPadding(
+                padding: AppInsets.pageFor(constraints.maxWidth).copyWith(top: 0),
+                sliver: SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (context, i) => entries[i].build(context, phone),
+                ),
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Emergency Room (ER) Portal',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: isMobile ? 20 : 24,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Manage ER admissions, triage prioritization, and active emergency consultations.',
-                    style: TextStyle(color: Colors.grey, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-
-        final actionBtn = ElevatedButton.icon(
-          onPressed: () => showScheduleVisitDialog(
-            context,
-            initialServiceType: ServiceType.er,
-          ),
-          icon: const Icon(LucideIcons.plus, size: 18),
-          label: const Text('New ER Admission'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFEF4444),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            elevation: 2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        );
-
-        if (isMobile) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              titleWidget,
-              const SizedBox(height: 16),
-              SizedBox(width: double.infinity, child: actionBtn),
             ],
           );
-        }
-
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: titleWidget),
-            const SizedBox(width: 16),
-            actionBtn,
-          ],
-        );
+        });
       },
     );
   }
 
-  // ── 2. FILTER & TOOLBAR ───────────────────────────────────────────────────
-  Widget _buildFilterToolbar(
-    BuildContext context,
-    ThemeData theme,
-    bool isDark,
-  ) {
-    final hasActiveFilter = selectedTriageFilter != null ||
-        _searchQuery.isNotEmpty ||
-        _roomFilter != null ||
-        _lineFilter != null;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (val) {
-                    portalMemory.search = val;
-                    _searchDebounce?.cancel();
-                    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
-                      final query = val.trim();
-                      if (mounted && query != _searchQuery) {
-                        setState(() {
-                          _searchQuery = query;
-                        });
-                      }
-                    });
-                  },
-                  decoration: InputDecoration(
-                    hintText:
-                        'Search by patient name, ICRC ID, complaint, or diagnosis...',
-                    hintStyle: TextStyle(fontSize: 13, color: Colors.grey[400]),
-                    prefixIcon: const Icon(LucideIcons.search, size: 18),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(LucideIcons.x, size: 16),
-                            onPressed: () {
-                              _searchDebounce?.cancel();
-                              _searchCtrl.clear();
-                              setState(() {
-                                _searchQuery = '';
-                                portalMemory.search = '';
-                              });
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (hasActiveFilter) ...[
-                const SizedBox(width: 10),
-                TextButton.icon(
-                  onPressed: () {
-                    _searchDebounce?.cancel();
-                    _searchCtrl.clear();
-                    setState(() {
-                      _searchQuery = '';
-                      selectedTriageFilter = null;
-                      _roomFilter = null;
-                      _lineFilter = null;
-                      portalMemory.search = '';
-                      dashCtrl.erSelectedTriageFilter = null;
-                    });
-                    _updateUrl();
-                  },
-                  icon: const Icon(LucideIcons.rotateCcw, size: 14),
-                  label: const Text('Reset', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _buildTriageFilterChip(
-                  label: 'All Triage',
-                  isSelected: selectedTriageFilter == null,
-                  onTap: () {
-                    setState(() {
-                      selectedTriageFilter = null;
-                      dashCtrl.erSelectedTriageFilter = null;
-                    });
-                    _updateUrl();
-                  },
-                  isDark: isDark,
-                ),
-                const SizedBox(width: 8),
-                ...ErTriageLevel.values.map((triage) {
-                  final isSelected = selectedTriageFilter == triage;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _buildTriageFilterChip(
-                      label: '${triage.shortName} (${triage.displayName})',
-                      isSelected: isSelected,
-                      color: triage.color,
-                      onTap: () {
-                        setState(() {
-                          selectedTriageFilter = isSelected ? null : triage;
-                          dashCtrl.erSelectedTriageFilter = selectedTriageFilter;
-                        });
-                        _updateUrl();
-                      },
-                      isDark: isDark,
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          _buildCareUnitFilters(isDark),
-        ],
-      ),
-    );
-  }
-
-  /// Room and service-line filters; nothing until either is configured.
-  Widget _buildCareUnitFilters(bool isDark) {
-    final rooms = patientCtrl.erRooms.where((r) => r.isActive).toList()
-      ..sort((a, b) => a.sortOrder != b.sortOrder
-          ? a.sortOrder.compareTo(b.sortOrder)
-          : a.name.compareTo(b.name));
-    final lines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    if (rooms.isEmpty && lines.isEmpty) return const SizedBox.shrink();
-
-    Widget chip(String label, bool selected, Color? color, VoidCallback onTap) {
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: color == null
-            ? _buildTriageFilterChip(
-                label: label, isSelected: selected, onTap: onTap, isDark: isDark)
-            : _buildTriageFilterChip(
-                label: label,
-                isSelected: selected,
-                color: color,
-                onTap: onTap,
-                isDark: isDark),
-      );
-    }
-
-    void setRoom(String? value) {
-      setState(() => _roomFilter = value);
-      _updateUrl();
-    }
-
-    void setLine(String? value) {
-      setState(() => _lineFilter = value);
-      _updateUrl();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            if (rooms.isNotEmpty) ...[
-              chip('All Rooms', _roomFilter == null, null, () => setRoom(null)),
-              for (final r in rooms)
-                chip(r.name, _roomFilter == r.id, r.displayColor,
-                    () => setRoom(_roomFilter == r.id ? null : r.id)),
-              chip('Not assigned', _roomFilter == 'none', null,
-                  () => setRoom(_roomFilter == 'none' ? null : 'none')),
-            ],
-            if (rooms.isNotEmpty && lines.isNotEmpty)
-              const SizedBox(height: 24, child: VerticalDivider(width: 16)),
-            if (lines.isNotEmpty) ...[
-              chip('All Lines', _lineFilter == null, null, () => setLine(null)),
-              chip('General', _lineFilter == 'general', null,
-                  () => setLine(_lineFilter == 'general' ? null : 'general')),
-              for (final l in lines)
-                chip(l.name, _lineFilter == l.id, l.displayColor,
-                    () => setLine(_lineFilter == l.id ? null : l.id)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The day's visits, grouped by ER room once rooms are configured.
-  Widget _buildVisitList(
-    ThemeData theme,
-    bool isDark,
-    List<ClinicalService> visits,
-    bool isMobile,
-  ) {
-    Widget card(ClinicalService visit) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: ErVisitCard(
-            visit: visit,
-            patient: patientCtrl.patients.firstWhereOrNull(
-              (p) => p.id == visit.patientId,
-            ),
-            isMobile: isMobile,
-          ),
-        );
-
+  /// The rows as the list draws them: under a header per room once rooms
+  /// are set up (and the board is not narrowed to one), in the board's
+  /// order within each.
+  List<_Entry> _entries(List<CasualtyRow> rows, List<ClinicalService> encounters) {
     final rooms = patientCtrl.erRooms.toList()
-      ..sort((a, b) => a.sortOrder != b.sortOrder
-          ? a.sortOrder.compareTo(b.sortOrder)
-          : a.name.compareTo(b.name));
-    if (_roomFilter != null || !rooms.any((r) => r.isActive)) {
-      return Column(children: visits.map(card).toList());
+      ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
+    if (_query.room != null || !rooms.any((r) => r.isActive)) {
+      return [for (final r in rows) _RowEntry(r)];
     }
-
-    final occupancy = CareUnitRouter.erRoomOccupancy(patientCtrl.allEncounters);
-    final sections = <Widget>[];
+    final occupancy = CareUnitRouter.erRoomOccupancy(encounters);
+    final entries = <_Entry>[];
     for (final room in rooms) {
-      final inRoom = visits.where((v) => v.erRoomId == room.id).toList();
+      final inRoom = rows.where((r) => r.encounter.erRoomId == room.id).toList();
       if (inRoom.isEmpty) continue;
-      sections.add(_buildRoomHeader(
-        isDark,
+      entries.add(_RoomHeader(
         name: room.name,
         color: room.displayColor,
         visits: inRoom.length,
         occupied: occupancy[room.id] ?? 0,
         capacity: room.capacity,
       ));
-      sections.addAll(inRoom.map(card));
+      entries.addAll(inRoom.map(_RowEntry.new));
     }
-    final unassigned = visits
-        .where((v) => v.erRoomId == null || !rooms.any((r) => r.id == v.erRoomId))
-        .toList();
+    final unassigned = rows.where((r) => !rooms.any((room) => room.id == r.encounter.erRoomId)).toList();
     if (unassigned.isNotEmpty) {
-      sections.add(_buildRoomHeader(isDark,
-          name: 'Not assigned to a room', color: null, visits: unassigned.length));
-      sections.addAll(unassigned.map(card));
+      entries.add(_RoomHeader(name: 'Not assigned to a room', color: null, visits: unassigned.length));
+      entries.addAll(unassigned.map(_RowEntry.new));
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: sections);
+    return entries;
   }
 
-  Widget _buildRoomHeader(
-    bool isDark, {
-    required String name,
-    required Color? color,
-    required int visits,
-    int occupied = 0,
-    int capacity = 0,
-  }) {
-    final accent = color ?? Colors.grey;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+  Widget _header() {
+    final canRegister = Get.find<AuthController>().can(AppPermissions.createEncounter);
+    return AppPageHeader(
+      title: 'Emergency Room (ER)',
+      subtitle: 'Who is in the ER now, sickest first, and each day\'s arrivals.',
+      icon: LucideIcons.shieldAlert,
+      color: context.colors.danger,
+      actions: [
+        // Only for whoever may open an encounter: the database refuses
+        // anybody else.
+        if (canRegister)
+          FilledButton.icon(
+            key: const Key('er-new-admission'),
+            onPressed: () => showScheduleVisitDialog(context, initialServiceType: ServiceType.er),
+            icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+            label: const Text('New ER Admission'),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              name,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
-              ),
+      ],
+    );
+  }
+
+  Widget _toolbar({
+    required bool phone,
+    required Map<ErBoardView, int> counts,
+    required DateTime day,
+    required DateTime today,
+  }) {
+    final colors = context.colors;
+    final viewSwitch = AppTabBar<ErBoardView>(
+      tabKey: const Key('er-view'),
+      fitContent: !phone,
+      selectedValue: _query.view,
+      items: [
+        for (final v in ErBoardView.values)
+          AppTabItem(
+            value: v,
+            label: v.label,
+            customTab: Text(
+              v == ErBoardView.day ? v.label : '${v.label} · ${counts[v] ?? 0}',
+              key: Key('er-view-${v.name}'),
             ),
           ),
+      ],
+      onSelected: (v) => _setQuery(_query.copyWith(view: v)),
+    );
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.md,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              viewSwitch,
+              if (_query.view == ErBoardView.day)
+                OutlinedButton.icon(
+                  key: const Key('er-pick-day'),
+                  onPressed: _pickDay,
+                  icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconSm),
+                  label: Text(day == today ? 'Today' : DateFormat('d MMM yyyy').format(day)),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: AppSearchField(
+                  controller: _searchCtrl,
+                  hintText: 'Search by patient, ICRC ID or casualty tag',
+                  onChanged: _onSearch,
+                ),
+              ),
+              if (_query.isNarrowed) ...[
+                const SizedBox(width: AppSpacing.sm),
+                TextButton.icon(
+                  key: const Key('er-reset'),
+                  onPressed: () {
+                    _searchDebounce?.cancel();
+                    _searchCtrl.clear();
+                    portalMemory.search = '';
+                    _setQuery(_query.cleared);
+                  },
+                  icon: const Icon(LucideIcons.rotateCcw, size: AppDimensions.iconXs),
+                  label: const Text('Reset'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final t in ErTriageLevel.values)
+                _chip(
+                  key: Key('er-triage-${t.name}'),
+                  label: '${t.shortName} · ${t.displayName}',
+                  color: t.color,
+                  selected: _query.triage == t,
+                  onTap: () => _setQuery(_query.triage == t
+                      ? _query.copyWith(clearTriage: true)
+                      : _query.copyWith(triage: t)),
+                ),
+            ],
+          ),
+          ..._careUnitFilters(colors),
+        ],
+      ),
+    );
+  }
+
+  /// Room and service-line filters; nothing until either is set up.
+  List<Widget> _careUnitFilters(AppColors colors) {
+    final rooms = patientCtrl.erRooms.where((r) => r.isActive).toList()
+      ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
+    final lines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (rooms.isEmpty && lines.isEmpty) return const [];
+
+    void setRoom(String id) =>
+        _setQuery(_query.room == id ? _query.copyWith(clearRoom: true) : _query.copyWith(room: id));
+    void setLine(String id) =>
+        _setQuery(_query.line == id ? _query.copyWith(clearLine: true) : _query.copyWith(line: id));
+
+    return [
+      if (rooms.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.md),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final r in rooms)
+              _chip(
+                key: Key('er-room-${r.id}'),
+                label: r.name,
+                color: r.displayColor ?? colors.textMuted,
+                selected: _query.room == r.id,
+                onTap: () => setRoom(r.id),
+              ),
+            _chip(
+              key: const Key('er-room-none'),
+              label: 'Not assigned',
+              color: colors.textMuted,
+              selected: _query.room == 'none',
+              onTap: () => setRoom('none'),
+            ),
+          ],
+        ),
+      ],
+      if (lines.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.md),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            _chip(
+              key: const Key('er-line-general'),
+              label: 'General',
+              color: colors.textMuted,
+              selected: _query.line == 'general',
+              onTap: () => setLine('general'),
+            ),
+            for (final l in lines)
+              _chip(
+                key: Key('er-line-${l.id}'),
+                label: l.name,
+                color: l.displayColor ?? colors.textMuted,
+                selected: _query.line == l.id,
+                onTap: () => setLine(l.id),
+              ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  /// A filter chip; tapping the chosen one lets it go.
+  Widget _chip({
+    required Key key,
+    required String label,
+    required Color color,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final colors = context.colors;
+    return ChoiceChip(
+      key: key,
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: (_) => onTap(),
+      avatar: Icon(LucideIcons.circle, size: AppDimensions.iconXs, color: color),
+      labelStyle: context.text.bodySmall.copyWith(
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: selected ? colors.textPrimary : colors.textBody,
+      ),
+      color: AppChip.fill(context, selected: color.withValues(alpha: 0.16), unselected: colors.card),
+      side: BorderSide(color: selected ? color : colors.border),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
+  Widget _stats(ErBoardSummary s, {required bool phone}) {
+    final colors = context.colors;
+    final tiles = _query.view == ErBoardView.now
+        ? [
+            AppStatCard(
+              key: const Key('er-stat-in'),
+              title: 'In the ER',
+              value: '${s.total}',
+              icon: LucideIcons.activity,
+              color: colors.danger,
+            ),
+            AppStatCard(
+              key: const Key('er-stat-untriaged'),
+              title: 'Not yet triaged',
+              value: '${s.untriaged}',
+              icon: LucideIcons.circleHelp,
+              color: colors.warning,
+            ),
+            AppStatCard(
+              key: const Key('er-stat-long'),
+              title: 'In the ER over 4 h',
+              value: '${s.longStays}',
+              icon: LucideIcons.hourglass,
+              color: colors.info,
+            ),
+          ]
+        : [
+            AppStatCard(
+              key: const Key('er-stat-arrived'),
+              title: 'Arrived',
+              value: '${s.total}',
+              icon: LucideIcons.doorOpen,
+              color: colors.info,
+            ),
+            AppStatCard(
+              key: const Key('er-stat-still-in'),
+              title: 'Still in the ER',
+              value: '${s.stillIn}',
+              icon: LucideIcons.activity,
+              color: colors.danger,
+            ),
+            AppStatCard(
+              key: const Key('er-stat-left'),
+              title: 'Left the ER',
+              value: '${s.left}',
+              icon: LucideIcons.logOut,
+              color: colors.success,
+            ),
+          ];
+    if (phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppSpacing.sm),
+            tiles[i],
+          ],
+        ],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) const SizedBox(width: AppSpacing.md),
+            Expanded(child: tiles[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _empty() {
+    final now = _query.view == ErBoardView.now;
+    return AppEmptyState.card(
+      icon: LucideIcons.stethoscope,
+      title: _query.isNarrowed
+          ? 'Nobody matches'
+          : (now ? 'Nobody is in the ER' : 'Nobody arrived that day'),
+      message: _query.isNarrowed ? 'Reset the filters to see the whole board.' : null,
+    );
+  }
+}
+
+/// One line of the board's list.
+sealed class _Entry {
+  const _Entry();
+  Widget build(BuildContext context, bool phone);
+}
+
+class _RowEntry extends _Entry {
+  final CasualtyRow row;
+  const _RowEntry(this.row);
+
+  @override
+  Widget build(BuildContext context, bool phone) => Padding(
+        key: ValueKey('er-row-${row.encounter.id}'),
+        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: ErVisitCard(visit: row.encounter, patient: row.patient, isMobile: phone),
+      );
+}
+
+class _RoomHeader extends _Entry {
+  final String name;
+  final Color? color;
+  final int visits;
+  final int occupied;
+  final int capacity;
+
+  const _RoomHeader({
+    required this.name,
+    required this.color,
+    required this.visits,
+    this.occupied = 0,
+    this.capacity = 0,
+  });
+
+  @override
+  Widget build(BuildContext context, bool phone) {
+    final colors = context.colors;
+    final full = capacity > 0 && occupied >= capacity;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: AppSpacing.smPlus),
+      child: Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(LucideIcons.circle, size: AppDimensions.iconXs, color: color ?? colors.textMuted),
+          Text(name, style: context.text.cardTitle),
           Text(
             '$visits visit${visits == 1 ? '' : 's'}'
-            '${capacity > 0 ? '  •  now $occupied/$capacity' : ''}',
-            style: TextStyle(
-              fontSize: 12,
-              color: capacity > 0 && occupied >= capacity ? Colors.redAccent : Colors.grey,
+            '${capacity > 0 ? '  ·  now $occupied/$capacity' : ''}',
+            style: context.text.caption.copyWith(
+              color: full ? colors.danger : colors.textMuted,
               fontWeight: FontWeight.w600,
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTriageFilterChip({
-    required String label,
-    required bool isSelected,
-    Color? color,
-    required VoidCallback onTap,
-    required bool isDark,
-  }) {
-    final chipColor = color ?? const Color(0xFF64748B);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? chipColor
-              : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected
-                ? chipColor
-                : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
-            width: isSelected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected
-                ? Colors.white
-                : (isDark ? Colors.grey[300] : Colors.grey[800]),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMetricCard(
-    ThemeData theme,
-    bool isDark, {
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(ThemeData theme, bool isDark) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40.0),
-        child: Column(
-          children: [
-            Icon(LucideIcons.stethoscope, size: 48, color: Colors.grey[400]),
-            const SizedBox(height: 16),
-            Text(
-              'No ER Consultations',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'There are no emergency room consultations for the selected date/filter.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey),
-            ),
-          ],
-        ),
       ),
     );
   }

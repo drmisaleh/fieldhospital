@@ -61,8 +61,6 @@ class DashboardController extends GetxController {
   StreamSubscription<dynamic>? _authSub;
 
   // Preserved portal state across navigation
-  DateTime erSelectedDate = DateTime.now();
-  ErTriageLevel? erSelectedTriageFilter;
 
   DateTime? otSelectedDay = DateTime.now();
   double otScrollOffset = 0.0;
