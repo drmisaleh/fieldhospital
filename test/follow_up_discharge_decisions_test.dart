@@ -122,7 +122,8 @@ class _SignOffDb extends MockDatabaseService {
   }
 
   @override
-  Future<void> updateEncounter(ClinicalService encounter) async => updatedEncounter = true;
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) async =>
+      updatedEncounter = true;
 }
 
 void main() {

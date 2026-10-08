@@ -64,7 +64,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   bool isDaycare = false;
   late String admissionTiming;
   List<String> attachments = [];
-  ErTriageLevel selectedTriageLevel = ErTriageLevel.urgent;
+  /// Null for an existing visit nobody has triaged: saving it must not
+  /// triage it as Urgent on the way.
+  ErTriageLevel? selectedTriageLevel = ErTriageLevel.urgent;
   String? selectedReferralSource = 'Self-referred';
   String? selectedArrivalMode = 'Walk-in';
   String? selectedArrivalMobility = 'Walking independently';
@@ -154,7 +156,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         isAdmissionScheduled = existingEncounter!.isAdmissionScheduled ?? false;
         admissionTiming = (isAdmissionScheduled == true) ? 'later' : 'now';
         attachments = [];
-        selectedTriageLevel = existingEncounter!.triageLevel ?? ErTriageLevel.urgent;
+        selectedTriageLevel = existingEncounter!.triageLevel;
         
         if (existingEncounter!.referralSource != null) {
           final ref = existingEncounter!.referralSource!;
@@ -488,7 +490,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,
           );
-          await patientCtrl.updateEncounter(updated);
+          await patientCtrl.updateEncounter(updated, before: existingEncounter!);
         } else {
           final enc = ClinicalService(
             id: '',
@@ -521,7 +523,10 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           // the booking and take the booked time as the arrival.
           final visit = existingEncounter!;
           if (icrcId != null && icrcId != visit.icrcId) {
-            await patientCtrl.updateEncounter(visit.copyWith(icrcId: icrcId));
+            await patientCtrl.updateEncounter(
+              visit.copyWith(icrcId: icrcId),
+              before: visit,
+            );
           }
           try {
             await patientCtrl.patientRepo
@@ -554,7 +559,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             arrivalMobility: arrivalMobilityVal,
             accompaniedBy: accompaniedByVal,
           );
-          await patientCtrl.updateEncounter(updated);
+          await patientCtrl.updateEncounter(updated, before: existingEncounter!);
           // What was taken at the desk belongs to the visit being opened.
           if (isCheckingIn) {
             await _recordArrivalEntries(

@@ -202,7 +202,7 @@ void main() {
         final updated = streamList.first.copyWith(
           clinicName: 'Specialized Cardiology',
         );
-        await db.updateEncounter(updated);
+        await db.patchEncounter(updated.id, updated.changesFrom(streamList.first));
         streamList = await db.getEncountersStream('pat_test_temp_id').first;
         expect(streamList.first.clinicName, equals('Specialized Cardiology'));
 

@@ -103,7 +103,7 @@ class _ErFastDispositionBarState extends State<ErFastDispositionBar> {
             : widget.encounter.dischargeDateTime,
       );
 
-      await patientCtrl.updateEncounter(updated);
+      await patientCtrl.updateEncounter(updated, before: widget.encounter);
 
       if (mounted) {
         AppToast.snackbar(

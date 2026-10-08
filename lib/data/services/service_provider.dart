@@ -301,8 +301,8 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.addEncounter(encounter);
 
   @override
-  Future<void> updateEncounter(ClinicalService encounter) =>
-      _sp.db.updateEncounter(encounter);
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) =>
+      _sp.db.patchEncounter(encounterId, changes);
 
   @override
   Future<void> setEncounterAttending(String encounterId, String attendingId) =>

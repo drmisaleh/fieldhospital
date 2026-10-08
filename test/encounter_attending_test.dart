@@ -106,7 +106,7 @@ void main() {
 
     await db.setEncounterAttending(id, 'u2');
     final stale = added.copyWith(wardNumber: 'W2');
-    await db.updateEncounter(stale);
+    await db.patchEncounter(id, stale.toMap());
     final now = (await db.getEncountersStream('p1').first).firstWhere((e) => e.id == id);
     expect(now.attendingId, 'u2');
     expect(now.wardNumber, 'W2');

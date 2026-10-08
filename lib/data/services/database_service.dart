@@ -101,7 +101,12 @@ abstract class DatabaseService {
 
   Stream<List<ClinicalService>> getEncountersStream(String patientId);
   Future<String> addEncounter(ClinicalService encounter);
-  Future<void> updateEncounter(ClinicalService encounter);
+  /// Writes [changes] - [ClinicalService.changesFrom] keys and values, a
+  /// cleared field as null - to the encounter, and nothing else: never a
+  /// whole row read earlier, which would undo what somebody else changed
+  /// since. Triage is refused here: it changes through [retriageEncounter],
+  /// which keeps the reason. Keys the server owns are dropped.
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes);
 
   /// Sets the chart's clinical modules, why each is there ([sources], keyed
   /// by module wire value, removals included) and any clinician's reasons.
@@ -118,7 +123,7 @@ abstract class DatabaseService {
 
   /// Replaces the body-map findings on an encounter.
   ///
-  /// Separate from `updateEncounter` for the same reason as
+  /// Separate from `patchEncounter` for the same reason as
   /// [setEncounterModules]: `toMap` drops nulls, and an empty list here is a
   /// decision ("looked, found none") that must reach the column.
   Future<void> setEncounterAnatomicalInjuries(
@@ -126,7 +131,7 @@ abstract class DatabaseService {
 
   /// Hands encounter [encounterId] over to [attendingId]
   /// (set_encounter_attending), for whoever writes plans. The attending is
-  /// never written through [updateEncounter]. Throws when [attendingId] is
+  /// never written through [patchEncounter]. Throws when [attendingId] is
   /// not an active clinician who writes plans.
   Future<void> setEncounterAttending(String encounterId, String attendingId);
 
@@ -3069,34 +3074,45 @@ class MockDatabaseService implements DatabaseService {
         _encounters[idx].copyWith(anatomicalInjuries: injuries);
   }
 
-  @override
-  Future<void> updateEncounter(ClinicalService encounter) async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    final idx = _encounters.indexWhere((e) => e.id == encounter.id);
-    if (idx != -1) {
-      // The attending is not the app's to write here (set_encounter_attending),
-      // nor the modules (setEncounterModules).
-      final stored = _encounters[idx];
-      _encounters[idx] = ClinicalService.fromMap({
-        ...encounter.toMap(),
-        'attendingId': stored.attendingId,
-        'modules': stored.modules == null
-            ? null
-            : ClinicalModule.toWire(stored.modules!),
-        'moduleSources': ModuleSource.toWireMap(stored.moduleSources),
-        'moduleReasons': stored.moduleReasons,
-      }, docId: encounter.id);
+  /// What [patchEncounter] never writes, as the Supabase service drops it.
+  static const Set<String> _encounterServerKeys = {
+    'id',
+    'isOutlier',
+    'attendingId',
+    'consultStartedAt',
+    'cancelledAt',
+    'cancelReason',
+    'readyAt',
+    'opdRoom',
+    'noShowAt',
+    'modules',
+    'moduleSources',
+  };
 
-      // Update patient updatedAt
-      final patIdx = _patients.indexWhere((p) => p.id == encounter.patientId);
-      if (patIdx != -1) {
-        _patients[patIdx] = _patients[patIdx].copyWith(
-          updatedAt: DateTime.now(),
-        );
-        _patients.refresh();
-      }
-      _encounters.refresh();
+  @override
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) async {
+    if (changes.containsKey('triageLevel')) {
+      throw ArgumentError('Triage changes through retriageEncounter, which keeps the reason.');
     }
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) return;
+    final stored = _encounters[idx];
+    final merged = stored.toMap();
+    changes.forEach((key, value) {
+      if (!_encounterServerKeys.contains(key)) merged[key] = value;
+    });
+    _encounters[idx] = ClinicalService.fromMap({
+      ...merged,
+      'moduleReasons': stored.moduleReasons,
+    }, docId: encounterId);
+
+    final patIdx = _patients.indexWhere((p) => p.id == stored.patientId);
+    if (patIdx != -1) {
+      _patients[patIdx] = _patients[patIdx].copyWith(updatedAt: DateTime.now());
+      _patients.refresh();
+    }
+    _encounters.refresh();
   }
 
   @override

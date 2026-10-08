@@ -195,9 +195,8 @@ class _MciEncounterResuscitationTabState
     if (updated != null && mounted) {
       setState(() => _injuries = updated);
 
-      // Clear the legacy text first. This is a whole-row update built from a
-      // stale encounter, so it has to land before the injury write, not
-      // after it.
+      // Clear the legacy text from the referral; only that field is
+      // written.
       final referral = widget.encounter.referralSource;
       if (referral != null && referral.contains('[Injuries:')) {
         await Get.find<PatientController>().updateEncounter(
@@ -205,6 +204,7 @@ class _MciEncounterResuscitationTabState
             referralSource:
                 AnatomicalInjury.stripLegacyInjuries(referral) ?? '',
           ),
+          before: widget.encounter,
         );
       }
 

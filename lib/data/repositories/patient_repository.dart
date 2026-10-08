@@ -73,8 +73,8 @@ class PatientRepository {
     return _db.addEncounter(encounter);
   }
 
-  Future<void> updateEncounter(ClinicalService encounter) {
-    return _db.updateEncounter(encounter);
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) {
+    return _db.patchEncounter(encounterId, changes);
   }
 
   /// See [DatabaseService.setOpdVisitState].

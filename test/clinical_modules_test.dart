@@ -567,7 +567,7 @@ void main() {
           stale, const [ClinicalModule.trauma, ClinicalModule.mhpss],
           patient: man);
 
-      await db.updateEncounter(stale.copyWith(bedNumber: '4'));
+      await db.patchEncounter(id, stale.copyWith(bedNumber: '4').toMap());
       expect((await stored(id)).modules,
           unorderedEquals(const [ClinicalModule.trauma, ClinicalModule.mhpss]),
           reason: 'a stale copy of the row must not undo a module somebody '

@@ -972,19 +972,34 @@ class PatientController extends GetxController {
     }
   }
 
-  Future<void> updateEncounter(ClinicalService encounter) async {
+  /// Saves what [updated] changes from [before] - the copy the edit began
+  /// from - and nothing else, so a field somebody else changed since is
+  /// kept (ClinicalService.changesFrom). A triage change goes through
+  /// [retriageEncounter] with [triageReason], which keeps the history.
+  ///
+  /// Throws when the save is refused, after saying so: the caller keeps
+  /// the form open rather than dropping what was typed.
+  Future<void> updateEncounter(
+    ClinicalService updated, {
+    required ClinicalService before,
+    String? triageReason,
+  }) async {
+    final changes = updated.changesFrom(before);
+    changes.remove('triageLevel');
+    final triageChanged = updated.triageLevel != before.triageLevel;
+    if (changes.isEmpty && !triageChanged) return;
     try {
       isLoading.value = true;
-      await _patientRepo.updateEncounter(encounter);
-      final encIdx = allEncounters.indexWhere((e) => e.id == encounter.id);
-      if (encIdx != -1) {
-        allEncounters[encIdx] = encounter;
-        allEncounters.refresh();
+      if (changes.isNotEmpty) {
+        await _patientRepo.patchEncounter(updated.id, changes);
+        _mergeEncounterChanges(updated.id, changes);
       }
-      final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == encounter.id);
-      if (selIdx != -1) {
-        selectedPatientEncounters[selIdx] = encounter;
-        selectedPatientEncounters.refresh();
+      if (triageChanged && updated.triageLevel != null) {
+        await retriageEncounter(
+          encounterId: updated.id,
+          newLevel: updated.triageLevel!,
+          reason: triageReason,
+        );
       }
       _showNotification(
         'Success',
@@ -993,10 +1008,31 @@ class PatientController extends GetxController {
     } catch (e) {
       _showNotification(
         'Error',
-        'Failed to update encounter: $e',
+        'Failed to update encounter: ${'$e'.replaceFirst('Bad state: ', '')}',
       );
+      rethrow;
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// Applies saved [changes] to the copies held here, keeping every other
+  /// field as the live copy has it.
+  void _mergeEncounterChanges(String id, Map<String, dynamic> changes) {
+    ClinicalService merged(ClinicalService current) => ClinicalService.fromMap(
+          {...current.toMap(), ...changes},
+          docId: id,
+        ).copyWith(moduleReasons: current.moduleReasons);
+    final encIdx = allEncounters.indexWhere((e) => e.id == id);
+    if (encIdx != -1) {
+      allEncounters[encIdx] = merged(allEncounters[encIdx]);
+      allEncounters.refresh();
+    }
+    if (!Get.isRegistered<PatientSessionRegistry>()) return;
+    final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == id);
+    if (selIdx != -1) {
+      selectedPatientEncounters[selIdx] = merged(selectedPatientEncounters[selIdx]);
+      selectedPatientEncounters.refresh();
     }
   }
 

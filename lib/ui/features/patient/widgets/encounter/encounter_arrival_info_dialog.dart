@@ -519,7 +519,10 @@ void showEncounterEditArrivalInfoDialog(
                   );
 
                   final patientCtrl = Get.find<PatientController>();
-                  await patientCtrl.updateEncounter(updatedEncounter);
+                  await patientCtrl.updateEncounter(
+                    updatedEncounter,
+                    before: encounter,
+                  );
 
                   if (dialogCtx.mounted) {
                     Navigator.pop(dialogCtx);

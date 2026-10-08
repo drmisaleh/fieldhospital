@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -618,6 +620,20 @@ class ClinicalService {
     };
     map.removeWhere((key, value) => value == null);
     return map;
+  }
+
+  /// What this encounter changes from [before], as [toMap] keys and values,
+  /// a cleared field as null: an edit made on a copy read earlier writes
+  /// only this, and leaves whatever somebody else changed since then. A
+  /// whole-row save wrote the stale copy back - undoing a re-triage made in
+  /// the meantime and logging it as a new one.
+  Map<String, dynamic> changesFrom(ClinicalService before) {
+    final after = toMap();
+    final was = before.toMap();
+    return {
+      for (final key in {...after.keys, ...was.keys})
+        if (jsonEncode(after[key]) != jsonEncode(was[key])) key: after[key],
+    };
   }
 
   static Map<String, String> _stringMap(dynamic raw) => raw is Map

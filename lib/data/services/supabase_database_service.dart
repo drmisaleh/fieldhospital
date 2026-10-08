@@ -718,9 +718,13 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updateEncounter(ClinicalService encounter) async {
-    final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
-    await _db.from('encounters').update(row).eq('id', encounter.id);
+  Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) async {
+    if (changes.containsKey('triageLevel')) {
+      throw ArgumentError('Triage changes through retriageEncounter, which keeps the reason.');
+    }
+    final row = _toRow(changes, drop: _encounterReadOnly);
+    if (row.isEmpty) return;
+    await _db.from('encounters').update(row).eq('id', encounterId);
   }
 
   @override

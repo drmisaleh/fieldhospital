@@ -315,7 +315,7 @@ class _MciEncounterOrdersDispositionTabState
             ? DateTime.now()
             : null,
       );
-      await patientCtrl.updateEncounter(updated);
+      await patientCtrl.updateEncounter(updated, before: widget.encounter);
 
       AppToast.snackbar(
         'Disposition Updated',
