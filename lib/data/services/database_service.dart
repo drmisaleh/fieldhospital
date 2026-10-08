@@ -7832,6 +7832,13 @@ class MockDatabaseService implements DatabaseService {
     String? notes,
   }) async {
     await Future.delayed(const Duration(milliseconds: 120));
+    // As advance_lab_specimen refuses: the laboratory receives; the ward
+    // draws and sends.
+    if (to == LabSpecimenStage.received) {
+      _requireCan('enter_lab_results', 'receive a specimen');
+    } else if (!_mockCan('collect_specimen') && !_mockCan('enter_lab_results')) {
+      throw StateError('You do not have permission to record a specimen.');
+    }
     final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
     if (idx == -1) throw StateError('That request no longer exists.');
     final request = _labRequests[idx];
@@ -7882,6 +7889,8 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> startLabRun({required String labRequestId}) async {
     await Future.delayed(const Duration(milliseconds: 120));
+    // As start_lab_run refuses.
+    _requireCan('enter_lab_results', 'start a run');
     final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
     if (idx == -1) throw StateError('That request no longer exists.');
     final request = _labRequests[idx];
@@ -7910,6 +7919,10 @@ class MockDatabaseService implements DatabaseService {
     String? notes,
   }) async {
     await Future.delayed(const Duration(milliseconds: 120));
+    // As reject_lab_specimen refuses.
+    if (!_mockCan('collect_specimen') && !_mockCan('enter_lab_results')) {
+      throw StateError('You do not have permission to reject a specimen.');
+    }
     final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
     if (idx == -1) throw StateError('That request no longer exists.');
     final request = _labRequests[idx];

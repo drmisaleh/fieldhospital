@@ -39,6 +39,13 @@ class DashboardController extends GetxController {
   final Map<String, StreamSubscription<List<ClinicalService>>> _pinSubs = {};
   final Set<String> _requested = {};
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
+
+  /// Whether the laboratory orders have arrived, and why they could not:
+  /// the portal said "Nothing is waiting in the laboratory" while they were
+  /// loading and when they failed, which is the one thing it must not say
+  /// falsely.
+  final RxBool labLoaded = false.obs;
+  final RxnString labError = RxnString();
   final RxList<RadiologyActionOrder> allRadiologyRequests =
       <RadiologyActionOrder>[].obs;
   final RxInt currentTabIndex = 0.obs;
@@ -127,6 +134,26 @@ class DashboardController extends GetxController {
     });
   }
 
+  void _bindLabRequests() {
+    _labSub?.cancel();
+    labLoaded.value = false;
+    labError.value = null;
+    _labSub = _db.getAllLabRequestsStream().listen(
+      (orders) {
+        allLabRequests.assignAll(orders);
+        labLoaded.value = true;
+        labError.value = null;
+      },
+      onError: (Object e, StackTrace s) {
+        debugPrint('DashboardController: lab requests stream error: $e');
+        labError.value = '$e'.replaceFirst('Bad state: ', '');
+      },
+    );
+  }
+
+  /// Opens the laboratory orders again, after they failed to load.
+  void retryLabRequests() => _bindLabRequests();
+
   void _bindDataStreams() {
     _unbindDataStreams();
     _streamsBound = true;
@@ -143,12 +170,7 @@ class DashboardController extends GetxController {
       },
     );
 
-    _labSub = _db.getAllLabRequestsStream().listen(
-      allLabRequests.assignAll,
-      onError: (Object e, StackTrace s) {
-        debugPrint('DashboardController: lab requests stream error: $e');
-      },
-    );
+    _bindLabRequests();
 
     _radiologySub = _db.getAllRadiologyRequestsStream().listen(
       allRadiologyRequests.assignAll,

@@ -28,6 +28,7 @@ import '../widgets/lab_reject_specimen_dialog.dart';
 import '../widgets/lab_request_card.dart';
 import '../widgets/lab_requests_toolbar.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
+import '../../../design_system/design_system.dart';
 
 enum LabPortalMode { requests, batchEntry, catalog }
 
@@ -152,6 +153,9 @@ class _LabPortalTabState extends State<LabPortalTab>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.enterLabResults);
 
+  bool _can(String permission) =>
+      Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
+
   bool get _canViewPatientChart =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.viewPatientChart);
@@ -214,6 +218,8 @@ class _LabPortalTabState extends State<LabPortalTab>
               : '',
           catalog: catalog,
           canEnterResults: _canEnterResults,
+          canCollect: _can(AppPermissions.collectSpecimen),
+          canBloodBank: _can(AppPermissions.manageBloodBank),
           canViewPatientChart: _canViewPatientChart,
           now: now,
           onOpen: _canEnterResults && patient != null
@@ -322,6 +328,18 @@ class _LabPortalTabState extends State<LabPortalTab>
                   patientsById: patientsById,
                   onSaid: (message, {bool isError = false}) =>
                       _say(message, isError: isError),
+                )
+              else if (dashCtrl.labError.value != null && dashCtrl.allLabRequests.isEmpty)
+                AppErrorState(
+                  key: const Key('lab-worklist-error'),
+                  title: 'The laboratory worklist could not be loaded',
+                  message: dashCtrl.labError.value,
+                  onRetry: dashCtrl.retryLabRequests,
+                )
+              else if (!dashCtrl.labLoaded.value)
+                const AppLoadingState(
+                  key: Key('lab-worklist-loading'),
+                  message: 'Loading the laboratory worklist…',
                 )
               else if (_q.view == LabWorklistView.open)
                 if (shownOpen.isEmpty)

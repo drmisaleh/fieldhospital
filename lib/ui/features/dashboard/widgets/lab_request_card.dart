@@ -25,6 +25,8 @@ class LabRequestCard extends StatelessWidget {
     required this.locationLabel,
     required this.catalog,
     required this.canEnterResults,
+    this.canCollect = false,
+    this.canBloodBank = false,
     this.canViewPatientChart = false,
     required this.now,
     required this.onAdvance,
@@ -48,6 +50,14 @@ class LabRequestCard extends StatelessWidget {
   final String locationLabel;
   final List<LabTest> catalog;
   final bool canEnterResults;
+
+  /// May draw and send a specimen (collect_specimen); receiving it, a run,
+  /// a quick result and a call-back are the laboratory's (enter_lab_results).
+  /// Each action is offered only to whoever the database lets take it.
+  final bool canCollect;
+
+  /// May record a blood group as the blood bank (manage_blood_bank).
+  final bool canBloodBank;
   final bool canViewPatientChart;
   final DateTime now;
 
@@ -256,7 +266,9 @@ class LabRequestCard extends StatelessWidget {
                                 '${x.componentName} ${x.textValue}${x.unit == null ? '' : ' ${x.unit}'}',
                           )
                           .join(' · '),
-                      trailing: TextButton(
+                      trailing: !canEnterResults
+                          ? null
+                          : TextButton(
                         key: Key('lab-critical-call-${r.id}'),
                         style: TextButton.styleFrom(foregroundColor: alertColor),
                         onPressed: () => showDialog<bool>(
@@ -398,10 +410,13 @@ class LabRequestCard extends StatelessWidget {
     final allowEncounter = canViewPatientChart && onOpenEncounter != null;
     // Panels and blood groups go through the lab form.
     final quick = open &&
+        canEnterResults &&
         item.request.tests.any((t) => LabTest.takesOneValue(t, catalog));
+    // As reject_lab_specimen and record_blood_group allow.
+    final reject = open && (canEnterResults || canCollect);
+    final group = item.isBloodBank && (canEnterResults || canBloodBank);
 
-    final hasAnyAction =
-        open || item.isBloodBank || allowPatient || allowEncounter;
+    final hasAnyAction = quick || reject || group || allowPatient || allowEncounter;
     if (!hasAnyAction) return const SizedBox.shrink();
 
     return PopupMenuButton<VoidCallback>(
@@ -421,14 +436,14 @@ class LabRequestCard extends StatelessWidget {
             value: onQuickResult,
             child: const _MenuRow(LucideIcons.zap, 'Quick result'),
           ),
-        if (open) ...[
+        if (reject) ...[
           PopupMenuItem(
             key: Key('lab-reject-$id'),
             value: onReject,
             child: const _MenuRow(LucideIcons.ban, 'Reject specimen'),
           ),
         ],
-        if (item.isBloodBank)
+        if (group)
           PopupMenuItem(
             key: Key('lab-group-$id'),
             value: onBloodGroup,
@@ -954,7 +969,11 @@ class LabRequestCard extends StatelessWidget {
       return [?viewResults, ?viewEncounter];
     }
     Widget? step;
-    if (item.isRejected) {
+    // As advance_lab_specimen allows: the ward draws and sends, the
+    // laboratory receives.
+    final mayMove = canCollect || canEnterResults;
+    final next = item.stage.next;
+    if (item.isRejected && mayMove) {
       step = FilledButton.icon(
         key: Key('lab-redraw-$id'),
         style: _primaryButton,
@@ -962,15 +981,18 @@ class LabRequestCard extends StatelessWidget {
         icon: const Icon(LucideIcons.rotateCcw, size: 14),
         label: const Text('Mark redrawn'),
       );
-    } else if (item.stage.next != null) {
+    } else if (!item.isRejected &&
+        next != null &&
+        (next == LabSpecimenStage.received ? canEnterResults : mayMove)) {
       step = FilledButton.icon(
         key: Key('lab-advance-$id'),
         style: _primaryButton,
         onPressed: onAdvance,
         icon: const Icon(LucideIcons.arrowRight, size: 14),
-        label: Text(advanceLabel(item.stage.next!)),
+        label: Text(advanceLabel(next)),
       );
     } else if (canEnterResults &&
+        !item.isRejected &&
         item.stage == LabSpecimenStage.received &&
         !r.isRunning &&
         !r.isPartiallyResulted) {
