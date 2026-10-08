@@ -92,6 +92,18 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
   bool _saving = false;
   String? _error;
 
+  /// What the clinician will do, for a critical laboratory result.
+  final _action = TextEditingController();
+
+  bool get _actionMissing =>
+      widget.notification.needsActionNote && _action.text.trim().isEmpty;
+
+  @override
+  void dispose() {
+    _action.dispose();
+    super.dispose();
+  }
+
   /// Records the acknowledgement, reporting whether the database took it.
   ///
   /// The dialog stays open on failure. An acknowledgement that was never
@@ -103,7 +115,10 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
       _error = null;
     });
     try {
-      await widget.ctrl.acknowledge(widget.notification);
+      await widget.ctrl.acknowledge(
+        widget.notification,
+        action: widget.notification.needsActionNote ? _action.text.trim() : null,
+      );
       return true;
     } catch (_) {
       if (mounted) {
@@ -145,6 +160,22 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
               'Recorded ${DateFormat('d MMM, HH:mm').format(n.createdAt)}',
               style: theme.textTheme.labelSmall,
             ),
+            if (n.needsActionNote) ...[
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('critical-alert-action'),
+                controller: _action,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'What will you do about it?',
+                  hintText: 'e.g. Repeat K+ now, start insulin-dextrose, ECG',
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(
@@ -159,7 +190,7 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
         actions: [
           if (n.actionRoute != null && n.actionRoute!.isNotEmpty)
             TextButton(
-              onPressed: _saving
+              onPressed: _saving || _actionMissing
                   ? null
                   : () async {
                       final route = n.actionRoute!;
@@ -173,7 +204,8 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
               child: const Text('Acknowledge & open chart'),
             ),
           FilledButton(
-            onPressed: _saving
+            key: const Key('critical-alert-acknowledge'),
+            onPressed: _saving || _actionMissing
                 ? null
                 : () async {
                     final navigator = Navigator.of(context);

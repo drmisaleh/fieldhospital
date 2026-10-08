@@ -36,7 +36,11 @@ abstract class NotificationService {
   /// Only meaningful for critical severity, and the one write in this service
   /// that is never optimistic in the UI: the clinician stays in front of the
   /// alert until the database has stored the receipt.
-  Future<void> acknowledge(String notificationId);
+  ///
+  /// A critical laboratory result ([AppNotification.needsActionNote]) is
+  /// acknowledged with [action], what the clinician will do, through
+  /// acknowledge_critical_result; the database refuses it without.
+  Future<void> acknowledge(String notificationId, {String? action});
 
   /// Marks every unread notification for [userId] as read.
   Future<void> markAllRead(String userId);

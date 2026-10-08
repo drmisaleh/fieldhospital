@@ -166,4 +166,24 @@ void main() {
     expect(back.correctionReason, 'Transcription error');
     expect(back.corrections, hasLength(1));
   });
+
+  group('the critical call-back (20261221200004)', () {
+    test('is refused without read-back, and on an order with nothing critical', () async {
+      final order = await place();
+      await record('4.1');
+      await expectLater(
+        db.recordLabCriticalCallback(labRequestId: order.id, recipientName: 'Dr B', readBackConfirmed: true),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('no critical value'))),
+      );
+      await record('6.9', reason: 'Rerun');
+      await expectLater(
+        db.recordLabCriticalCallback(labRequestId: order.id, recipientName: 'Dr B', readBackConfirmed: false),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('read back'))),
+      );
+      await db.recordLabCriticalCallback(labRequestId: order.id, recipientName: ' Dr B ', readBackConfirmed: true);
+      final called = await current();
+      expect(called.criticalCallbackTo, 'Dr B');
+      expect(called.criticalCallbackReadBack, isTrue);
+    });
+  });
 }

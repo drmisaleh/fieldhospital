@@ -7937,14 +7937,25 @@ class MockDatabaseService implements DatabaseService {
     String? notes,
   }) async {
     await Future.delayed(const Duration(milliseconds: 120));
+    // As record_lab_critical_callback refuses (20261221200004).
+    if (recipientName.trim().isEmpty) {
+      throw StateError('Recipient clinician or nurse name is required.');
+    }
+    if (!readBackConfirmed) {
+      throw StateError('A critical value is phoned through with the value read back.');
+    }
+    _requireCan('enter_lab_results', 'record a critical value callback');
     final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
     if (idx == -1) throw StateError('That request no longer exists.');
+    if (!LabResult.latestFor(labRequestId, _labResults).any((r) => r.isCritical)) {
+      throw StateError('This request has no critical value to phone through.');
+    }
     final request = _labRequests[idx];
     final now = DateTime.now();
     _labRequests[idx] = request.copyWith(
       updatedAt: now,
-      criticalCallbackTo: recipientName,
-      criticalCallbackReadBack: readBackConfirmed,
+      criticalCallbackTo: recipientName.trim(),
+      criticalCallbackReadBack: true,
       criticalCallbackNotes: notes,
       criticalCallbackAt: now,
       criticalCallbackBy: 'Staff',

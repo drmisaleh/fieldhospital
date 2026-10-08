@@ -61,6 +61,9 @@ class AppNotification {
   /// the question asked after an adverse event.
   final DateTime? acknowledgedAt;
 
+  /// The table the event came from: 'lab_results' for a critical result.
+  final String? sourceTable;
+
   const AppNotification({
     required this.id,
     required this.recipientId,
@@ -74,6 +77,7 @@ class AppNotification {
     required this.createdAt,
     this.readAt,
     this.acknowledgedAt,
+    this.sourceTable,
   });
 
   bool get isUnread => readAt == null;
@@ -82,6 +86,12 @@ class AppNotification {
   /// rather than waiting in the panel.
   bool get needsAcknowledgement =>
       severity == NotificationSeverity.critical && acknowledgedAt == null;
+
+  /// A critical laboratory result is acknowledged with what the clinician
+  /// will do about it (acknowledge_critical_result, 20261221200004): a bare
+  /// acknowledgement stopped its escalation and said nothing.
+  bool get needsActionNote =>
+      severity == NotificationSeverity.critical && sourceTable == 'lab_results';
 
   AppNotification copyWith({
     String? id,
@@ -96,6 +106,7 @@ class AppNotification {
     DateTime? createdAt,
     DateTime? readAt,
     DateTime? acknowledgedAt,
+    String? sourceTable,
   }) {
     return AppNotification(
       id: id ?? this.id,
@@ -110,6 +121,7 @@ class AppNotification {
       createdAt: createdAt ?? this.createdAt,
       readAt: readAt ?? this.readAt,
       acknowledgedAt: acknowledgedAt ?? this.acknowledgedAt,
+      sourceTable: sourceTable ?? this.sourceTable,
     );
   }
 
@@ -127,6 +139,7 @@ class AppNotification {
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'readAt': AppDateTimeUtils.toUtcIso(readAt),
       'acknowledgedAt': AppDateTimeUtils.toUtcIso(acknowledgedAt),
+      'sourceTable': sourceTable,
     };
   }
 
@@ -153,6 +166,7 @@ class AppNotification {
       acknowledgedAt: AppDateTimeUtils.parseToLocal(
         map['acknowledgedAt'] ?? map['acknowledged_at'],
       ),
+      sourceTable: map['sourceTable']?.toString() ?? map['source_table']?.toString(),
     );
   }
 

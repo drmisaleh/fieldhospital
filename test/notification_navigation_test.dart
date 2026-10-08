@@ -30,7 +30,7 @@ class _FakeSvc implements NotificationService {
   @override
   Future<void> markRead(String id) async {}
   @override
-  Future<void> acknowledge(String id) async {
+  Future<void> acknowledge(String id, {String? action}) async {
     if (failWrites) throw Exception('offline');
     acknowledgements.add(id);
   }

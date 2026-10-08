@@ -62,8 +62,17 @@ class SupabaseNotificationService implements NotificationService {
   }
 
   @override
-  Future<void> acknowledge(String notificationId) async {
+  Future<void> acknowledge(String notificationId, {String? action}) async {
     if (notificationId.isEmpty) return;
+    if (action != null) {
+      // Kept on the alert and on the order (20261221200004), and this
+      // person's other alerts for the same order are answered with it.
+      await _db.rpc('acknowledge_critical_result', params: {
+        'p_notification_id': notificationId,
+        'p_action': action,
+      });
+      return;
+    }
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     // Acknowledging implies reading, so both receipts land in one statement -
     // an acknowledged alert that still counts as unread would be a badge that

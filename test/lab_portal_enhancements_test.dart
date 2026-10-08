@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
@@ -250,8 +251,28 @@ void main() {
 
     test('recordLabCriticalCallback logs clinician communication and readback', () async {
       final db = MockDatabaseService();
-      final order = makeOrder('callback-test-order', status: 'completed');
+      final order = makeOrder('callback-test-order', status: 'received');
       await db.addLabRequest(order);
+      // A call-back is for a critical value (record_lab_critical_callback,
+      // 20261221200004): the potassium of 7.1 it phones through.
+      final at = DateTime.now();
+      await db.recordLabResults(
+        order: order.copyWith(testResults: {for (final t in order.tests) t: '7.1'}),
+        results: [
+          LabResult(
+            id: '',
+            actionId: order.id,
+            patientId: order.patientId,
+            encounterId: order.encounterId,
+            componentId: 'cmp_k',
+            componentCode: 'k',
+            componentName: 'Potassium (K+)',
+            textValue: '7.1',
+            reportedAt: at,
+            createdAt: at,
+          ),
+        ],
+      );
 
       await db.recordLabCriticalCallback(
         labRequestId: 'callback-test-order',

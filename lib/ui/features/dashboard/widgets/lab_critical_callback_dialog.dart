@@ -23,7 +23,9 @@ class LabCriticalCallbackDialog extends StatefulWidget {
 class _LabCriticalCallbackDialogState extends State<LabCriticalCallbackDialog> {
   final TextEditingController _recipientCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
-  bool _readBackConfirmed = true;
+  /// Ticked by whoever made the call, once the value was read back to them;
+  /// never ticked for them (record_lab_critical_callback refuses without).
+  bool _readBackConfirmed = false;
   bool _submitting = false;
 
   @override
@@ -207,7 +209,8 @@ class _LabCriticalCallbackDialogState extends State<LabCriticalCallbackDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton.icon(
-          onPressed: _submitting ? null : _submit,
+          key: const Key('lab-callback-save'),
+          onPressed: _submitting || !_readBackConfirmed ? null : _submit,
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFFDC2626),
             foregroundColor: Colors.white,

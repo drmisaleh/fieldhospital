@@ -324,7 +324,12 @@ class _NotificationTile extends StatelessWidget {
       case 'critical_escalation':
         return LucideIcons.triangleAlert;
       case 'verbal_order':
+      // A critical value with no call-back logged (sweep_critical_lab_
+      // results, 20261221200004).
+      case 'lab_callback_due':
         return LucideIcons.phoneCall;
+      case 'lab_corrected':
+        return LucideIcons.beaker;
       // notify_consent_override (20261117100000).
       case 'consent_override':
         return LucideIcons.siren;

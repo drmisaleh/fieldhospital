@@ -2524,8 +2524,8 @@ class DelegatingNotificationService implements NotificationService {
       _sp.notifications.markRead(notificationId);
 
   @override
-  Future<void> acknowledge(String notificationId) =>
-      _sp.notifications.acknowledge(notificationId);
+  Future<void> acknowledge(String notificationId, {String? action}) =>
+      _sp.notifications.acknowledge(notificationId, action: action);
 
   @override
   Future<void> markAllRead(String userId) =>

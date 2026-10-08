@@ -147,10 +147,10 @@ class NotificationController extends GetxController
   /// is the point: an acknowledgement that was only ever local is exactly the
   /// evidence that will be missing when someone asks whether the alert was
   /// acted on. Rethrows so the dialog can keep itself open.
-  Future<void> acknowledge(AppNotification notification) async {
+  Future<void> acknowledge(AppNotification notification, {String? action}) async {
     if (!notification.needsAcknowledgement) return;
     try {
-      await _service.acknowledge(notification.id);
+      await _service.acknowledge(notification.id, action: action);
     } catch (e) {
       debugPrint('Failed to acknowledge notification: $e');
       error.value = 'Could not record your acknowledgement.';

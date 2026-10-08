@@ -48,7 +48,7 @@ class _FakeNotificationService implements NotificationService {
   }
 
   @override
-  Future<void> acknowledge(String notificationId) async {
+  Future<void> acknowledge(String notificationId, {String? action}) async {
     if (failWrites) throw Exception('offline');
     acknowledgements.add(notificationId);
   }

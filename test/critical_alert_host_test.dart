@@ -20,6 +20,7 @@ class _FakeNotificationService implements NotificationService {
       StreamController<List<AppNotification>>.broadcast();
 
   final List<String> acknowledgements = [];
+  final List<String?> actions = [];
   bool failWrites = false;
 
   @override
@@ -37,9 +38,10 @@ class _FakeNotificationService implements NotificationService {
   Future<void> markRead(String notificationId) async {}
 
   @override
-  Future<void> acknowledge(String notificationId) async {
+  Future<void> acknowledge(String notificationId, {String? action}) async {
     if (failWrites) throw Exception('offline');
     acknowledgements.add(notificationId);
+    actions.add(action);
   }
 
   @override
@@ -167,5 +169,45 @@ void main() {
     // A burst must not lose alerts behind the one that happened to be first.
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(service.acknowledgements, equals(['c1']));
+  });
+
+  testWidgets('a critical lab result is acknowledged with what will be done', (tester) async {
+    service.inbox.add([
+      AppNotification(
+        id: 'k1',
+        recipientId: 'u1',
+        category: 'lab_critical',
+        severity: NotificationSeverity.critical,
+        title: 'Critical result: Amina Yusuf - Electrolytes',
+        body: 'Potassium (K+) 6.9 mmol/L (critical high)',
+        sourceTable: 'lab_results',
+        createdAt: DateTime(2026, 10, 8, 10),
+      ),
+    ]);
+    await pumpHost(tester);
+
+    final acknowledge = find.byKey(const Key('critical-alert-acknowledge'));
+    expect(tester.widget<FilledButton>(acknowledge).onPressed, isNull,
+        reason: 'acknowledging it says what is being done (acknowledge_critical_result)');
+
+    await tester.enterText(find.byKey(const Key('critical-alert-action')), 'Repeat K+ now, ECG');
+    await tester.pump();
+    await tester.tap(acknowledge);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(service.acknowledgements, ['k1']);
+    expect(service.actions, ['Repeat K+ now, ECG']);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('any other critical alert needs no words', (tester) async {
+    service.inbox.add([_alert(id: 'c1')]);
+    await pumpHost(tester);
+    expect(find.byKey(const Key('critical-alert-action')), findsNothing);
+    await tester.tap(find.byKey(const Key('critical-alert-acknowledge')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(service.actions, [null]);
   });
 }

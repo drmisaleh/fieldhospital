@@ -36,7 +36,7 @@ class _FakeNotificationService implements NotificationService {
   Future<void> markRead(String notificationId) async {}
 
   @override
-  Future<void> acknowledge(String notificationId) async {}
+  Future<void> acknowledge(String notificationId, {String? action}) async {}
 
   @override
   Future<void> markAllRead(String userId) async {}
