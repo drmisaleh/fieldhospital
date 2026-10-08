@@ -264,6 +264,14 @@ class _MciEncounterOrdersDispositionTabState
 
   Future<void> _setDisposition(EncounterDisposition disposition, String label) async {
     if (_isUpdatingDisposition) return;
+    // A closed visit is read-only; reverting the discharge reopens it.
+    if (widget.encounter.isClosed) {
+      AppToast.warning(
+        'This visit is closed',
+        'Revert the discharge to change its disposition.',
+      );
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,

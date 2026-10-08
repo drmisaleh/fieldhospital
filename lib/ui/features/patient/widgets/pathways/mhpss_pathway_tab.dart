@@ -69,7 +69,8 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
   final Map<String, MhpssSessionNote> _revealed = {};
   final Set<String> _revealing = {};
 
-  bool get _canRecord => _auth.can(AppPermissions.recordMhpssSession);
+  bool get _canRecord =>
+      !widget.encounter.isClosed && _auth.can(AppPermissions.recordMhpssSession);
 
   /// Whether this user is inside the seal.
   ///

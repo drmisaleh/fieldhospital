@@ -27,11 +27,15 @@ class CareGapsCard extends StatefulWidget {
   /// the WHO EPI baseline.
   final List<EpiDose> schedule;
 
+  /// The visit is closed: what is due is shown, not recorded on it.
+  final bool readOnly;
+
   const CareGapsCard({
     super.key,
     required this.patient,
     this.encounterId,
     this.schedule = epiSchedule,
+    this.readOnly = false,
   });
 
   @override
@@ -112,9 +116,9 @@ class _CareGapsCardState extends State<CareGapsCard> {
     final auth = Get.isRegistered<AuthController>()
         ? Get.find<AuthController>()
         : null;
-    final canRecord =
-        (auth?.can(AppPermissions.recordVitals) ?? false) ||
-        (auth?.can(AppPermissions.enterProgressNote) ?? false);
+    final canRecord = !widget.readOnly &&
+        ((auth?.can(AppPermissions.recordVitals) ?? false) ||
+            (auth?.can(AppPermissions.enterProgressNote) ?? false));
     final overdue = gaps.where((g) => g.level == CareGapLevel.overdue).length;
     // Spaced from what follows here, so nothing is left when it is hidden.
     return Padding(

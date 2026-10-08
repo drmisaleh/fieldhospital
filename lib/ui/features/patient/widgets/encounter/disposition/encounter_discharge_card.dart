@@ -378,7 +378,10 @@ Widget buildEncounterDischargeCard(
                       }
                     },
                   ),
-                  if (authCtrl.can(AppPermissions.createClinicalPlan))
+                  // A closed visit's disposition is changed by reverting
+                  // the discharge, above, not edited in place.
+                  if (!encounter.isClosed &&
+                      authCtrl.can(AppPermissions.createClinicalPlan))
                     FilledButton.icon(
                       icon: const Icon(
                         LucideIcons.pencil,

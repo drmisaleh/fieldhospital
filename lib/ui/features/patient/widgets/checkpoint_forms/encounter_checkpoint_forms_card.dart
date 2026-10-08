@@ -470,7 +470,8 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
   Widget build(BuildContext context) {
     final session = PatientScope.sessionOrFocused(context);
     final patientCtrl = Get.find<PatientController>();
-    final canFill =
+    // A closed visit is read-only (ClinicalService.isClosed).
+    final canFill = !widget.encounter.isClosed &&
         Get.isRegistered<AuthController>() &&
         Get.find<AuthController>().can(AppPermissions.editEncounter);
     final module = widget.module;

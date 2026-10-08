@@ -667,7 +667,8 @@ class ErVisitCard extends StatelessWidget {
                                           ),
                                         ),
                                       ),
-                                    if (canEdit)
+                                    // A closed visit is read-only.
+                                    if (canEdit && !visit.isClosed)
                                       TextButton.icon(
                                         icon: const Icon(
                                           LucideIcons.pencil,

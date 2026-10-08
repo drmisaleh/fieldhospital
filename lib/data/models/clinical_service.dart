@@ -408,6 +408,13 @@ class ClinicalService {
   bool get isOpen =>
       dischargeDateTime == null && cancelledAt == null && isNoShow != true;
 
+  /// Finished: discharged, or cancelled as opened in error. A closed
+  /// encounter is read-only - no new orders, notes or diagnoses, and no
+  /// edits; only addenda to its signed notes and the lifecycle of what it
+  /// already holds. The database refuses the rest (encounter_is_closed,
+  /// 20261222200000). Reverting the discharge reopens it.
+  bool get isClosed => dischargeDateTime != null || cancelledAt != null;
+
   /// How long the encounter stays in the app's working set (active_until,
   /// 20261201100000): far in the future while it is open, else the latest
   /// of its times. As encounter_active_until computes it.

@@ -563,7 +563,10 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                     ? 'Update Record'
                     : 'Save Record',
               ),
-              onPressed: _isSaving ? null : _saveAnthropometrics,
+              // A closed visit is read-only (ClinicalService.isClosed).
+              onPressed: _isSaving || (encounter?.isClosed ?? false)
+                  ? null
+                  : _saveAnthropometrics,
             ),
           ),
         ],

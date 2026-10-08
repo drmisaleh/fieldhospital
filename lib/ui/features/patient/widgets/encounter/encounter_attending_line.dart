@@ -28,7 +28,9 @@ class EncounterAttendingLine extends StatelessWidget {
     final name = id == null || id.isEmpty
         ? 'Not recorded'
         : auth.getUserName(id, fallback: 'Unknown clinician');
-    final canChange = auth.can(AppPermissions.createClinicalPlan);
+    // A closed visit keeps the attending it closed with.
+    final canChange =
+        !encounter.isClosed && auth.can(AppPermissions.createClinicalPlan);
 
     return Wrap(
       spacing: AppSpacing.xs,

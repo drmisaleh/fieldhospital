@@ -230,6 +230,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// Whoever holds the permission enters a verbal or telephone order, as
   /// enter_verbal_order requires.
   bool get _canEnterVerbalOrder =>
+      !_closed &&
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.enterVerbalOrder);
 
@@ -366,6 +367,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// The ward releases held orders when the patient arrives; whoever placed
   /// them may too (release_orders).
   bool get _canRelease =>
+      !_closed &&
       Get.isRegistered<AuthController>() &&
       (Get.find<AuthController>().can(AppPermissions.nursingCarePlans) ||
           Get.find<AuthController>().can(AppPermissions.createClinicalPlan));
@@ -438,8 +440,13 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// Every create button here opens the plan or order form, which is gated
   /// on this permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
+      !_closed &&
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
+
+  /// A closed visit takes no new orders (encounter_is_closed); what it
+  /// already holds still goes through its steps on each row.
+  bool get _closed => widget.encounter?.isClosed ?? false;
 
   void _openCreatePlanDialog(BuildContext context, {ActionCategory initialCategory = ActionCategory.laboratory}) {
     ClinicalPlanFormView.open(

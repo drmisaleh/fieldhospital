@@ -910,7 +910,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                         runSpacing: AppSpacing.xsPlus,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          // Compose Smart Note
+                          // Compose Smart Note. Not on a closed visit,
+                          // which takes no new notes.
+                          if (!widget.encounter.isClosed)
                           FilledButton.icon(
                             key: const Key('btn-compose-note-workspace'),
                             style: AppButtonStyles.dense(),
@@ -1576,9 +1578,10 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       AppEmptyState(
         icon: LucideIcons.fileText,
         title: 'No Clinical Notes Recorded',
-        message:
-            'Document clinical progress, nursing observations, or consultation reports for this encounter.',
-        action: FilledButton.icon(
+        message: widget.encounter.isClosed
+            ? 'None was written before this visit closed.'
+            : 'Document clinical progress, nursing observations, or consultation reports for this encounter.',
+        action: widget.encounter.isClosed ? null : FilledButton.icon(
           icon: const Icon(LucideIcons.penLine, size: AppDimensions.iconSm),
           label: const Text('Compose First Note'),
           onPressed: () {

@@ -1580,17 +1580,38 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
       administrations: _medController.administrations.toList(),
       occurrences: _medController.occurrences.toList(),
       fluidRecords: _medController.fluidRecords.toList(),
-      onChangeBag: (order) =>
-          _openInfusionActionDialog(order, InfusionActionMode.changeBag),
-      onStartBolus: _startBolus,
-      onCompleteBolus: _completeBolus,
-      onPumpReading: _recordPumpReading,
-      onGiveReplacement: _giveReplacement,
+      // Each an infusion event charted: as a dose is, only by whoever may
+      // give medication here (and never on a closed visit).
+      onChangeBag: (order) {
+        if (_mayAdminister()) {
+          _openInfusionActionDialog(order, InfusionActionMode.changeBag);
+        }
+      },
+      onStartBolus: (order) {
+        if (_mayAdminister()) _startBolus(order);
+      },
+      onCompleteBolus: (order) {
+        if (_mayAdminister()) _completeBolus(order);
+      },
+      onPumpReading: (order) {
+        if (_mayAdminister()) _recordPumpReading(order);
+      },
+      onGiveReplacement: (order, dose) {
+        if (_mayAdminister()) _giveReplacement(order, dose);
+      },
       transfusionObservations: _medController.transfusionObservations.toList(),
-      onStartUnit: _startTransfusionUnit,
-      onUnitCheck: _recordTransfusionCheck,
-      onCompleteUnit: _completeTransfusionUnit,
-      onReaction: _recordTransfusionReaction,
+      onStartUnit: (order) {
+        if (_mayAdminister()) _startTransfusionUnit(order);
+      },
+      onUnitCheck: (order, unit) {
+        if (_mayAdminister()) _recordTransfusionCheck(order, unit);
+      },
+      onCompleteUnit: (order, unit) {
+        if (_mayAdminister()) _completeTransfusionUnit(order, unit);
+      },
+      onReaction: (order, unit) {
+        if (_mayAdminister()) _recordTransfusionReaction(order, unit);
+      },
     );
     const gap = SizedBox(height: AppSpacing.lg);
 

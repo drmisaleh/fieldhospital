@@ -29,6 +29,7 @@ import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.d
 import 'package:icrc_fieldhospital/ui/widgets/edit_triage_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
+import '../widgets/encounter/closed_encounter_banner.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../design_system/design_system.dart';
@@ -197,7 +198,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
         : Get.put(DashboardController(), permanent: true);
     final patientCtrl = Get.find<PatientController>();
     final authCtrl = Get.find<AuthController>();
-    final canEdit = authCtrl.can(AppPermissions.editEncounter);
+    final mayEditEncounter = authCtrl.can(AppPermissions.editEncounter);
 
     final routerState = GoRouterState.of(context);
     final routerExtra = routerState.extra as Map<String, dynamic>?;
@@ -246,6 +247,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
+      // A closed visit is read-only whoever is looking (isClosed); the
+      // database refuses what gets past this.
+      final canEdit = mayEditEncounter && !encounter.isClosed;
 
       final triageColor = _getTriageColor(encounter.triageLevel);
       final elapsed = _formatElapsedTime(encounter.timestamp);
@@ -277,6 +281,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
                 return Column(
                   children: [
+                    if (encounter.isClosed)
+                      ClosedEncounterBanner(encounter: encounter),
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
@@ -686,9 +692,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   ],
                 ),
                 ElevatedButton.icon(
-                  onPressed: () {
-                    context.push(AppLinks.encounterVitals(encounter.id));
-                  },
+                  // A closed visit takes no new vitals.
+                  onPressed: encounter.isClosed
+                      ? null
+                      : () => context.push(
+                            AppLinks.encounterVitals(encounter.id),
+                          ),
                   icon: const Icon(LucideIcons.plus, size: 14),
                   label: const Text('Record Vitals'),
                   style: ElevatedButton.styleFrom(
@@ -942,6 +951,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               encounterId: encounter.id,
               type: ClinicalEntryType.initialAssessment,
               canEdit: canEdit,
+              visitClosed: encounter.isClosed,
             ),
           ],
         ),

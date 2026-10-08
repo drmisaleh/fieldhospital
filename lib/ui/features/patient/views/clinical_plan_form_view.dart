@@ -321,6 +321,32 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
         );
       }
 
+      // A closed visit takes no new orders (encounter_is_closed): every way
+      // into this form - a chart button, a link, a refresh - ends here.
+      if (encounter.isClosed) {
+        return Scaffold(
+          backgroundColor: colors.background,
+          appBar: AppBar(
+            title: Text(widget.outsidePlan ? 'New orders' : 'New Clinical Plan'),
+            leading: IconButton(
+              icon: const Icon(LucideIcons.arrowLeft),
+              onPressed: () => context.go(_returnTo(context, encounter.id)),
+            ),
+          ),
+          body: AppEmptyState(
+            key: const ValueKey('plan-form-closed-encounter'),
+            icon: LucideIcons.lock,
+            title: 'This visit is closed',
+            message: 'A closed visit takes no new orders. Revert the '
+                "discharge to reopen it, or order on the patient's current visit.",
+            action: OutlinedButton(
+              onPressed: () => context.go(_returnTo(context, encounter.id)),
+              child: const Text('Back'),
+            ),
+          ),
+        );
+      }
+
       final patient = _patient.value;
 
       Widget form(ClinicalPlan? addingTo) => Scaffold(

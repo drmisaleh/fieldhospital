@@ -155,11 +155,14 @@ class _PediatricsTabState extends State<PediatricsTab> {
                   ),
                   icon: const Icon(LucideIcons.scale, size: 16),
                   label: const Text('Record Anthropometrics'),
-                  onPressed: () => showEditAnthropometricsDialog(
-                    context,
-                    widget.patient,
-                    encounterId: widget.encounter.id,
-                  ),
+                  // A closed visit is read-only.
+                  onPressed: widget.encounter.isClosed
+                      ? null
+                      : () => showEditAnthropometricsDialog(
+                            context,
+                            widget.patient,
+                            encounterId: widget.encounter.id,
+                          ),
                 ),
               ],
             ),

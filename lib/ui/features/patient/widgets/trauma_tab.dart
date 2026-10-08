@@ -148,7 +148,10 @@ class _TraumaTabState extends State<TraumaTab> {
                           )
                         : const Icon(LucideIcons.save, size: 16),
                     label: const Text('Save Changes'),
-                    onPressed: _saving ? null : _saveInjuries,
+                    // A closed visit is read-only.
+                    onPressed: _saving || widget.encounter.isClosed
+                        ? null
+                        : _saveInjuries,
                   ),
               ],
             ),

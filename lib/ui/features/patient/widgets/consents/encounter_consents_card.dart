@@ -320,7 +320,10 @@ class _EncounterConsentsState extends State<EncounterConsents> {
   Widget build(BuildContext context) {
     final session = PatientScope.sessionOrFocused(context);
     final patientCtrl = Get.find<PatientController>();
-    final canRecord = _can(AppPermissions.recordConsent);
+    // A closed visit takes no new consent; an emergency consent it holds
+    // is still cosigned.
+    final canRecord =
+        !widget.encounter.isClosed && _can(AppPermissions.recordConsent);
     final canCosign = _can(AppPermissions.cosignEmergencyConsent);
     final me = Get.isRegistered<AuthController>()
         ? Get.find<AuthController>().user.value?.uid

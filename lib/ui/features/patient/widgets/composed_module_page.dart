@@ -162,7 +162,9 @@ class _ModuleNotes extends StatelessWidget {
     final auth = Get.isRegistered<AuthController>()
         ? Get.find<AuthController>()
         : null;
-    final canWrite = auth != null && auth.can(AppPermissions.editEncounter);
+    final canWrite = auth != null &&
+        !encounter.isClosed &&
+        auth.can(AppPermissions.editEncounter);
     final writable = canWrite
         ? offeredNoteTypes(noteTypes, can: auth.can)
         : const <ClinicalNoteTypeDefinition>[];
@@ -425,6 +427,7 @@ class _ModuleOrderSetsState extends State<_ModuleOrderSets> {
               ),
             ),
           const SizedBox(height: AppSpacing.sm),
+          if (!widget.encounter.isClosed)
           Wrap(
             children: [
               OutlinedButton.icon(

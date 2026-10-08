@@ -125,6 +125,7 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
             encounterId: widget.encounter.id,
             type: ClinicalEntryType.clinicalProgress,
             canEdit: widget.canEdit,
+            visitClosed: widget.encounter.isClosed,
           ),
         ],
       ),

@@ -192,7 +192,10 @@ class EncounterAppBarTitle extends StatelessWidget {
                     if (encounter.triageLevel != null) ...[
                       const SizedBox(width: AppSpacing.xsPlus),
                       GestureDetector(
-                        onTap: () => showEditTriageDialog(context, encounter),
+                        // A closed visit is not re-triaged.
+                        onTap: encounter.isClosed
+                            ? null
+                            : () => showEditTriageDialog(context, encounter),
                         child: AppBadge(
                           label: encounter.triageLevel!.shortName,
                           icon: encounter.triageLevel!.icon,

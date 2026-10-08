@@ -54,7 +54,8 @@ class _PhysioPathwayTabState extends State<PhysioPathwayTab> {
   List<PhysioGoal> _goals = const [];
   Worker? _episodeWorker;
 
-  bool get _canRecord => _auth.can(AppPermissions.recordPhysioSession);
+  bool get _canRecord =>
+      !widget.encounter.isClosed && _auth.can(AppPermissions.recordPhysioSession);
 
   static final _date = DateFormat('d MMM yyyy');
   static final _dateTime = DateFormat('d MMM, HH:mm');

@@ -13,10 +13,15 @@ class DiagnosisManagementWidget extends StatefulWidget {
   final String patientId;
   final String encounterId;
 
+  /// A closed visit's diagnoses are shown, not changed: no adding, editing
+  /// or moving one on (encounter_is_closed).
+  final bool readOnly;
+
   const DiagnosisManagementWidget({
     super.key,
     required this.patientId,
     required this.encounterId,
+    this.readOnly = false,
   });
 
   @override
@@ -86,11 +91,13 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
                   subtitle:
                       'Longitudinal patient conditions, encounter diagnoses & structured clinical reasoning',
                   tintTitle: false,
-                  trailing: FilledButton.icon(
-                    onPressed: () => _openAddDiagnosisDialog(context),
-                    icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
-                    label: const Text('Add Diagnosis'),
-                  ),
+                  trailing: widget.readOnly
+                      ? null
+                      : FilledButton.icon(
+                          onPressed: () => _openAddDiagnosisDialog(context),
+                          icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
+                          label: const Text('Add Diagnosis'),
+                        ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
 
@@ -186,7 +193,9 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
               child: AppEmptyState.card(
                 icon: LucideIcons.clipboardList,
                 title: 'No ${controller.selectedTab.value} diagnoses found',
-                message: 'Click "+ Add Diagnosis" to log structured clinical reasoning.',
+                message: widget.readOnly
+                    ? null
+                    : 'Click "+ Add Diagnosis" to log structured clinical reasoning.',
               ),
             )
           else
@@ -199,6 +208,7 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
                 final diag = filtered[index];
                 return _DiagnosisCard(
                   diagnosis: diag,
+                  readOnly: widget.readOnly,
                   onConfirm: () => controller.confirmDiagnosis(diag.id),
                   onResolve: () => controller.resolveDiagnosis(diag.id),
                   onRuleOut: () => controller.ruleOutDiagnosis(diag.id),
@@ -262,9 +272,11 @@ class _DiagnosisCard extends StatefulWidget {
   final VoidCallback onLinkOrder;
   final VoidCallback onConvertToChronic;
   final VoidCallback onDelete;
+  final bool readOnly;
 
   const _DiagnosisCard({
     required this.diagnosis,
+    required this.readOnly,
     required this.onConfirm,
     required this.onResolve,
     required this.onRuleOut,
@@ -320,6 +332,7 @@ class _DiagnosisCardState extends State<_DiagnosisCard> {
                   ],
                 ),
               ),
+              if (!widget.readOnly)
               PopupMenuButton<String>(
                 icon: const Icon(LucideIcons.moreVertical, size: AppDimensions.iconMd),
                 onSelected: (val) {
@@ -424,6 +437,7 @@ class _DiagnosisCardState extends State<_DiagnosisCard> {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xs,
             children: [
+              if (!widget.readOnly)
               Wrap(
                 spacing: AppSpacing.xsPlus,
                 runSpacing: AppSpacing.xs,

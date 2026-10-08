@@ -168,7 +168,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     final diagCtrl = Get.isRegistered<DiagnosisController>()
         ? Get.find<DiagnosisController>()
         : null;
-    final canEdit = authCtrl.can(AppPermissions.editEncounter);
+    final mayEditEncounter = authCtrl.can(AppPermissions.editEncounter);
     final session = PatientScope.sessionOrFocused(context);
 
     final routerState = GoRouterState.of(context);
@@ -263,6 +263,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       final isOpen = state != OpdVisitState.done &&
           state != OpdVisitState.cancelled &&
           state != OpdVisitState.noShow;
+      // A closed visit is read-only whoever is looking (isClosed); the
+      // database refuses what gets past this.
+      final canEdit = mayEditEncounter && !encounter.isClosed;
 
       return Scaffold(
         appBar: _buildOpdAppBar(context, encounter: encounter, patient: activePatient),
@@ -292,7 +295,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                       encounter: encounter,
                       patient: activePatient,
                       diagnoses: [for (final d in diagnoses) d.diagnosisName],
-                      canEdit: canEdit,
+                      // Restoring a cancelled or missed visit is how it
+                      // reopens, so the banner keeps the permission.
+                      canEdit: mayEditEncounter,
                     ),
                   OpdVitalsIntakeBar(
                     encounter: encounter,
@@ -324,6 +329,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   CareGapsCard(
                     patient: activePatient,
                     encounterId: encounter.id,
+                    readOnly: encounter.isClosed,
                     schedule: patientCtrl.outpatientClinics
                             .firstWhereOrNull((c) => c.id == encounter.clinicId)
                             ?.schedule ??

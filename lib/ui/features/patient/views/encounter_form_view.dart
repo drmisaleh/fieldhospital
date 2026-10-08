@@ -618,6 +618,35 @@ class _EncounterFormViewState extends State<EncounterFormView> {
 
   @override
   Widget build(BuildContext context) {
+    // A closed visit is read-only (ClinicalService.isClosed): its details
+    // are not edited, from the chart, the history or a link.
+    if (existingEncounter?.isClosed ?? false) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text('Edit ${existingEncounter!.type.displayName}'),
+          leading: IconButton(
+            icon: const Icon(LucideIcons.arrowLeft),
+            onPressed: () => context.goBack(
+              fallback: AppLinks.patient(existingEncounter!.patientId),
+            ),
+          ),
+        ),
+        body: AppEmptyState(
+          key: const ValueKey('encounter-form-closed'),
+          icon: LucideIcons.lock,
+          title: 'This visit is closed',
+          message: 'A closed visit\'s details are not changed. Revert the '
+              'discharge to reopen it first.',
+          action: OutlinedButton(
+            onPressed: () => context.goBack(
+              fallback: AppLinks.patient(existingEncounter!.patientId),
+            ),
+            child: const Text('Back'),
+          ),
+        ),
+      );
+    }
+
     final patientCtrl = Get.find<PatientController>();
     final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == patientId) ?? PatientScope.of(context).selectedPatient.value;
     final theme = Theme.of(context);

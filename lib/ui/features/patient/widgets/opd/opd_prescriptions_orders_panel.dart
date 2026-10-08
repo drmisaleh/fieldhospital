@@ -242,6 +242,9 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // The catalogue is for ordering: a closed visit takes no orders, and
+        // keeps only the list of what it had, below.
+        if (!widget.encounter.isClosed)
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -278,7 +281,8 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.mdPlus),
+        if (!widget.encounter.isClosed)
+          const SizedBox(height: AppSpacing.mdPlus),
         _orderList(context),
       ],
     );

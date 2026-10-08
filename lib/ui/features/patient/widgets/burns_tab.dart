@@ -102,7 +102,8 @@ class _BurnsTabState extends State<BurnsTab> {
                         )
                       : const Icon(LucideIcons.save, size: 16),
                   label: const Text('Save'),
-                  onPressed: _saving ? null : _save,
+                  // A closed visit is read-only.
+                  onPressed: _saving || widget.encounter.isClosed ? null : _save,
                 ),
             ],
           ),

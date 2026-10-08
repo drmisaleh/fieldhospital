@@ -126,6 +126,9 @@ class _MciEncounterResuscitationTabState
     return Colors.white;
   }
 
+  /// A closed visit is read-only (ClinicalService.isClosed).
+  bool get _closed => widget.encounter.isClosed;
+
   void _openRetriageDialog() {
     showEditTriageDialog(context, widget.encounter);
   }
@@ -674,7 +677,7 @@ class _MciEncounterResuscitationTabState
                               vertical: 8,
                             ),
                           ),
-                          onPressed: _openRetriageDialog,
+                          onPressed: _closed ? null : _openRetriageDialog,
                         ),
                         Builder(
                           builder: (context) {
@@ -803,7 +806,7 @@ class _MciEncounterResuscitationTabState
                     vertical: 8,
                   ),
                 ),
-                onPressed: _recordQuickVitals,
+                onPressed: _closed ? null : _recordQuickVitals,
               ),
             ],
           ),
@@ -1100,12 +1103,12 @@ class _MciEncounterResuscitationTabState
                   OutlinedButton.icon(
                     icon: const Icon(LucideIcons.edit, size: 14),
                     label: const Text('Update Injuries'),
-                    onPressed: _openInjuryEditor,
+                    onPressed: _closed ? null : _openInjuryEditor,
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(LucideIcons.crosshair, size: 14),
                     label: const Text('Detailed Map'),
-                    onPressed: _openDetailedInjuryMap,
+                    onPressed: _closed ? null : _openDetailedInjuryMap,
                   ),
                 ],
               ),
@@ -1194,6 +1197,7 @@ class _MciEncounterResuscitationTabState
             encounterId: widget.encounter.id,
             type: ClinicalEntryType.clinicalProgress,
             canEdit: widget.canEdit,
+            visitClosed: widget.encounter.isClosed,
           ),
         ],
       ),

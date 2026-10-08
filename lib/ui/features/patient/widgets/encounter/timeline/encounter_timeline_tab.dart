@@ -318,9 +318,11 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                   ),
 
                                 // Order & Procedure Menu. Every item opens the plan form.
-                                if (authCtrl.can(
-                                  AppPermissions.createClinicalPlan,
-                                ))
+                                // Not on a closed visit (canEdit).
+                                if (canEdit &&
+                                    authCtrl.can(
+                                      AppPermissions.createClinicalPlan,
+                                    ))
                                   PopupMenuButton<String>(
                                     tooltip: 'Order / Procedure',
                                     child: Container(

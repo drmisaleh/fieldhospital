@@ -47,12 +47,17 @@ class EmbeddedClinicalNoteComposer extends StatefulWidget {
   final bool canEdit;
   final double height;
 
+  /// The visit is closed (ClinicalService.isClosed): it takes no new note,
+  /// which is said rather than blamed on the viewer's permissions.
+  final bool visitClosed;
+
   const EmbeddedClinicalNoteComposer({
     super.key,
     required this.patientId,
     required this.encounterId,
     required this.type,
     this.canEdit = true,
+    this.visitClosed = false,
     this.height = 560,
   });
 
@@ -187,7 +192,9 @@ class _EmbeddedClinicalNoteComposerState
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Text(
-          'You do not have permission to write notes on this encounter.',
+          widget.visitClosed
+              ? 'This visit is closed and takes no new notes. Its signed notes are on the chart.'
+              : 'You do not have permission to write notes on this encounter.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
         ),
       );

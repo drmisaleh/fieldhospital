@@ -55,8 +55,9 @@ class _OrthopaedicsTabState extends State<OrthopaedicsTab> {
       Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
 
   bool get _canRecord =>
-      (_auth?.can(AppPermissions.recordVitals) ?? false) ||
-      (_auth?.can(AppPermissions.enterProgressNote) ?? false);
+      !widget.encounter.isClosed &&
+      ((_auth?.can(AppPermissions.recordVitals) ?? false) ||
+          (_auth?.can(AppPermissions.enterProgressNote) ?? false));
 
   String? get _me => _auth?.user.value?.name;
 

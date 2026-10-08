@@ -399,7 +399,8 @@ class _RowMenu extends StatelessWidget {
     final items = <(String, String, IconData)>[
       if (canEdit && e.isAdmissionScheduled == true && e.isOpen)
         ('check_in', 'Check In', LucideIcons.userCheck),
-      if (canEdit && e.cancelledAt == null) ('edit', 'Edit Details', LucideIcons.pencil),
+      // A closed visit is read-only (ClinicalService.isClosed).
+      if (canEdit && !e.isClosed) ('edit', 'Edit Details', LucideIcons.pencil),
       if (canEdit && canMarkOpenedInError(e)) ('error', 'Opened in Error', LucideIcons.fileX),
       if (canEdit && e.cancelledAt != null) ('restore', 'Restore', LucideIcons.undo2),
     ];

@@ -50,8 +50,9 @@ class _StomaPathwayTabState extends State<StomaPathwayTab> {
   List<StomaObservation> _observations = const [];
 
   bool get _canRecord =>
-      _auth.can(AppPermissions.recordVitals) ||
-      _auth.can(AppPermissions.enterProgressNote);
+      !widget.encounter.isClosed &&
+      (_auth.can(AppPermissions.recordVitals) ||
+          _auth.can(AppPermissions.enterProgressNote));
 
   static final _date = DateFormat('d MMM yyyy');
   static final _dateTime = DateFormat('d MMM, HH:mm');

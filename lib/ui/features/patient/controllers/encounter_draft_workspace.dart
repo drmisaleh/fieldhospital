@@ -75,10 +75,18 @@ class EncounterDraftWorkspace extends GetxController {
     required this.encounterId,
     required this.db,
     this.checkpointDelay = const Duration(seconds: 20),
-  });
+    bool Function()? isEncounterClosed,
+  }) : isEncounterClosed = isEncounterClosed ?? _never;
 
   final String encounterId;
   final DatabaseService db;
+
+  /// Whether the encounter is closed (ClinicalService.isClosed). A closed
+  /// visit takes no new note and no more writing on a draft left on it;
+  /// an addendum to one of its signed notes is still written.
+  final bool Function() isEncounterClosed;
+
+  static bool _never() => false;
 
   /// Passed through to each composer controller. Tests use [Duration.zero].
   final Duration checkpointDelay;
@@ -247,6 +255,13 @@ class EncounterDraftWorkspace extends GetxController {
     DraftDock? at,
     double? screenWidth,
   }) async {
+    if (isEncounterClosed() && !draft.isAddendum) {
+      AppToast.warning(
+        'This visit is closed',
+        'It takes no new notes. Revert the discharge to reopen it, or write on the patient\'s current visit.',
+      );
+      return false;
+    }
     at ??= defaultDockFor(screenWidth);
     final current = composer.value;
     if (current != null && current.note.id == draft.id) {
@@ -448,7 +463,9 @@ class EncounterDraftWorkspace extends GetxController {
     }
     if (note == null) return;
     _pendingRestoreNoteId = null;
-    if (!note.status.isEditable) {
+    // A draft left on a visit that has since closed stays on the chart as
+    // it is; it is not reopened for writing.
+    if (!note.status.isEditable || (isEncounterClosed() && !note.isAddendum)) {
       EncounterDraftMemory.clear(encounterId);
       return;
     }

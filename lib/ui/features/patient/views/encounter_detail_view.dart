@@ -40,6 +40,7 @@ import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/notes/encounter_notes_tab.dart';
 import '../widgets/encounter/overview/encounter_overview_tab.dart';
 import '../widgets/encounter/disposition/encounter_disposition_tab.dart';
+import '../widgets/encounter/closed_encounter_banner.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
 class EncounterDetailView extends StatefulWidget {
@@ -323,8 +324,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
   /// [body] with [notice] above it. Always the same Column, so the tabs are
   /// not torn down and rebuilt when the notice comes or goes.
-  Widget _withModuleNotice(Widget? notice, Widget body) => Column(
+  Widget _withModuleNotice(
+    Widget? notice,
+    Widget body, {
+    ClinicalService? closed,
+  }) => Column(
         children: [
+          if (closed != null) ClosedEncounterBanner(encounter: closed),
           ?notice,
           Expanded(key: const ValueKey('chart-tabs'), child: body),
         ],
@@ -522,7 +528,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   Widget build(BuildContext context) {
     final patientCtrl = Get.find<PatientController>();
     final authCtrl = Get.find<AuthController>();
-    final canEdit = authCtrl.can(AppPermissions.editEncounter);
+    final mayEditEncounter = authCtrl.can(AppPermissions.editEncounter);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final routerState = GoRouterState.of(context);
@@ -569,6 +575,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         );
       }
       final activePatient = patient;
+      // A closed visit is read-only whoever is looking: every tab below
+      // takes this, and the database refuses what gets past it.
+      final canEdit = mayEditEncounter && !encounter.isClosed;
       final surgeryCtrl = Get.find<SurgeryController>();
 
       final accentColor = encounterAccentColor(encounter);
@@ -1014,6 +1023,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         ),
                       ),
                       body: _withModuleNotice(
+                        closed: encounter.isClosed ? encounter : null,
                         missingModule == null
                             ? null
                             : ModuleNotOnChartBanner(
@@ -1283,6 +1293,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     return DiagnosisManagementWidget(
       patientId: patient.id,
       encounterId: encounter.id,
+      readOnly: encounter.isClosed,
     );
   }
 }

@@ -30,6 +30,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
 
   late Patient patient;
   late ClinicalService encounter;
+
+  /// A closed visit takes no new vitals and no edits (ClinicalService.isClosed).
+  bool _closed = false;
   VitalEntry? existingVital;
 
   final bpCtrl = TextEditingController();
@@ -96,6 +99,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
 
       if (resolvedEncounter != null) {
         encounter = resolvedEncounter;
+        _closed = resolvedEncounter.isClosed;
         // Bound through the scope, not the global shim: the shim
         // resolves to whichever chart is focused, and this screen reads
         // back through PatientScope. Binding one and reading the other
@@ -463,7 +467,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
               label: Text(
                 existingVital != null ? 'Update Vitals' : 'Save Vitals',
               ),
-              onPressed: _isSaving ? null : _saveVitals,
+              onPressed: _isSaving || _closed ? null : _saveVitals,
             ),
           ),
         ],
@@ -2156,7 +2160,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   }
 
   Future<void> _saveVitals() async {
-    if (_isSaving) return;
+    if (_isSaving || _closed) return;
 
     final hr = int.tryParse(hrCtrl.text.trim());
     final bp = bpCtrl.text.trim();

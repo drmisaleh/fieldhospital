@@ -120,6 +120,11 @@ class PatientSessionController extends GetxController {
       db: Get.isRegistered<ServiceProvider>()
           ? Get.find<ServiceProvider>().db
           : Get.find<DatabaseService>(),
+      isEncounterClosed: () =>
+          selectedPatientEncounters
+              .firstWhereOrNull((e) => e.id == encounterId)
+              ?.isClosed ??
+          false,
     );
     ws.onInit();
     draftWorkspaces[encounterId] = ws;

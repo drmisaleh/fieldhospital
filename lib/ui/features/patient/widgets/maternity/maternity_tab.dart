@@ -59,9 +59,12 @@ class _MaternityTabState extends State<MaternityTab> {
   String? _watchedLabourId;
   bool _loaded = false;
 
+  // A closed visit is read-only (ClinicalService.isClosed).
   bool get _canRecord =>
-      _auth.can(AppPermissions.recordVitals) || _auth.can(AppPermissions.enterProgressNote);
-  bool get _canObserve => _auth.can(AppPermissions.recordVitals);
+      !widget.encounter.isClosed &&
+      (_auth.can(AppPermissions.recordVitals) || _auth.can(AppPermissions.enterProgressNote));
+  bool get _canObserve =>
+      !widget.encounter.isClosed && _auth.can(AppPermissions.recordVitals);
 
   @override
   void initState() {

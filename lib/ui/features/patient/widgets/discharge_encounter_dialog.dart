@@ -1115,6 +1115,22 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
     setState(() => _isExecuting = true);
 
+    // A closed visit takes no more writing (encounter_is_closed), so a note
+    // still open on it is saved and put away first; it stays on the chart
+    // as a draft. Not when it could not be saved: closing would lose it.
+    if (Get.isRegistered<PatientSessionRegistry>()) {
+      final draft = PatientScope.sessionFor(widget.patientId)
+          .draftWorkspaces[widget.encounter.id];
+      if (draft != null && draft.hasDraft && !await draft.close()) {
+        if (mounted) setState(() => _isExecuting = false);
+        AppToast.error(
+          'Note not saved',
+          'The note open on this visit could not be saved. Save or close it, then end the visit.',
+        );
+        return;
+      }
+    }
+
     try {
       final ward = patCtrl.wards.firstWhereOrNull((w) => w.id == _selectedWardId);
 
