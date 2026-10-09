@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/immunisation.dart';
@@ -33,6 +34,50 @@ class PatientHistoryFeed extends ChangeNotifier {
     _listen('Medication orders', () => _db.getMedicationOrdersForPatientStream(patientId), (v) => medicines = v);
     _listen('Transfusions', () => _db.getTransfusionObservationsForPatientStream(patientId), (v) => transfusions = v);
     _listen('Patient allergies', () => _db.getPatientAllergiesStream(patientId), (v) => allergies = v);
+    _loadHistoryNote();
+  }
+
+  /// What the last signed history note said, in its own words: shown beside
+  /// the structured record, which it came before.
+  Map<HistorySection, String> noteHistory = const {};
+  DateTime? noteHistoryAt;
+  String? noteHistoryBy;
+
+  Future<void> _loadHistoryNote() async {
+    try {
+      final note = await _db.getLatestHistoryNote(patientId);
+      if (note == null) return;
+      noteHistory = PatientHistoryNoteText.fromNote(note);
+      noteHistoryAt = note.createdAt;
+      noteHistoryBy = note.authorName;
+      _changed();
+    } catch (_) {
+      // Without it the structured record still stands.
+    }
+  }
+
+  /// Every section's contents, read once: to write them into a note.
+  static Future<Map<HistorySection, HistorySectionContent>> contentsOnce(DatabaseService db, String patientId) async {
+    final r = await Future.wait<Object>([
+      db.getPatientHistoryEntriesStream(patientId).first,
+      db.getChronicProblemsForPatientStream(patientId).first,
+      db.getImmunisationsForPatientStream(patientId).first,
+      db.getSurgeriesForPatientStream(patientId).first,
+      db.getEncountersStream(patientId).first,
+      db.getMedicationOrdersForPatientStream(patientId).first,
+      db.getTransfusionObservationsForPatientStream(patientId).first,
+      db.getPatientAllergiesStream(patientId).first,
+    ]);
+    return PatientHistoryContents.build(
+      entries: r[0] as List<PatientHistoryEntry>,
+      problems: r[1] as List<DiagnosisModel>,
+      immunisations: r[2] as List<Immunisation>,
+      surgeries: r[3] as List<SurgeryActionOrder>,
+      encounters: r[4] as List<ClinicalService>,
+      medicines: r[5] as List<MedicationOrder>,
+      transfusions: r[6] as List<TransfusionObservation>,
+      allergies: r[7] as List<PatientAllergy>,
+    );
   }
 
   /// The sections due for review, read once: for a check at sign-off.
@@ -425,5 +470,69 @@ class PatientHistoryContents {
   static String? _join(Iterable<String> parts) {
     final kept = parts.map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
     return kept.isEmpty ? null : kept.join(' · ');
+  }
+}
+
+/// The structured history as a note's text, and a note's free-text history
+/// back as sections.
+class PatientHistoryNoteText {
+  PatientHistoryNoteText._();
+
+  /// The note sections the history can fill, by their payload key.
+  static const noteKeys = ['pastMedicalHistory', 'currentMedications', 'familySocialHistory'];
+
+  /// Markdown for each of [noteKeys], from [contents]. A section with nothing
+  /// recorded says so rather than staying blank.
+  static Map<String, String> build(Map<HistorySection, HistorySectionContent> contents) {
+    String part(String? title, HistorySection s, {bool currentOnly = false}) {
+      final lines = contents[s]?.lines.where((l) => !currentOnly || !l.inactive).toList() ?? const <HistoryLine>[];
+      if (lines.isEmpty) return '';
+      final body = [for (final l in lines) '- ${_line(l)}'].join('\n');
+      return title == null ? body : '**$title**\n$body';
+    }
+
+    String join(List<String> parts, String none) {
+      final kept = parts.where((p) => p.isNotEmpty).toList();
+      return kept.isEmpty ? none : kept.join('\n\n');
+    }
+
+    return {
+      'pastMedicalHistory': join([
+        part(null, HistorySection.pastMedical),
+        part('Operations', HistorySection.pastSurgical),
+        part('Transfusions', HistorySection.transfusions),
+        part('Hospitalisations', HistorySection.hospitalisations),
+      ], 'None recorded.'),
+      'currentMedications': join([
+        part(null, HistorySection.medications, currentOnly: true),
+      ], 'None recorded.'),
+      'familySocialHistory': join([
+        part('Family', HistorySection.family),
+        part('Social', HistorySection.social),
+      ], 'None recorded.'),
+    };
+  }
+
+  static String _line(HistoryLine l) {
+    final extra = [
+      if (l.detail != null) l.detail!,
+      if (l.when != null) l.when!,
+      if (l.reported) 'reported${l.source == null ? '' : ' by ${l.source!.toLowerCase()}'}',
+    ];
+    return extra.isEmpty ? l.title : '${l.title} (${extra.join('; ')})';
+  }
+
+  /// The free-text history a signed note holds, by section; blank parts left out.
+  static Map<HistorySection, String> fromNote(ClinicalEntry note) {
+    final ia = note.initialAssessment;
+    final fx = note.fullHxEx;
+    final pmh = (fx?.pastMedicalHistory ?? ia?.pastMedicalHistory ?? '').trim();
+    final meds = (fx?.currentMedications ?? ia?.currentMedications ?? '').trim();
+    final famSoc = (fx?.familySocialHistory ?? '').trim();
+    return {
+      if (pmh.isNotEmpty) HistorySection.pastMedical: pmh,
+      if (meds.isNotEmpty) HistorySection.medications: meds,
+      if (famSoc.isNotEmpty) HistorySection.social: famSoc,
+    };
   }
 }

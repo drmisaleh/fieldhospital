@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/data/models/immunisation.dart';
@@ -107,6 +108,8 @@ class _FakeDatabase extends Fake implements DatabaseService {
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) => Stream.value(const []);
   @override
   Future<HistoryReviewPolicy> getHistoryReviewPolicy() async => const HistoryReviewPolicy();
+  @override
+  Future<ClinicalEntry?> getLatestHistoryNote(String patientId) async => null;
 }
 
 final _patient = Patient(
@@ -340,6 +343,30 @@ void main() {
       Get.reset();
       await pump(tester, _FakeDatabase(), readOnly: true);
       expect(find.byKey(const Key('history-review-banner')), findsNothing);
+    });
+  });
+
+  group('the history in a note', () {
+    test('each history section of a note, from the record', () {
+      final text = PatientHistoryNoteText.build(_build(
+        entries: [
+          _entry('s', HistorySection.pastSurgical, 'Appendicectomy', on: DateTime(2010), precision: HistoryDatePrecision.year),
+          _entry('m', HistorySection.medications, 'Amlodipine', details: {'dose': '10 mg'}),
+          _entry('x', HistorySection.medications, 'Aspirin', status: HistoryEntryStatus.inactive),
+          _entry('f', HistorySection.family, 'Diabetes', details: {'relation': 'Mother'}),
+        ],
+        problems: [_problem('Hypertension')],
+      ));
+      expect(text['pastMedicalHistory'], contains('- Hypertension'));
+      expect(text['pastMedicalHistory'], contains('**Operations**\n- Appendicectomy (2010; reported by patient)'));
+      // A medicine stopped is not a current one.
+      expect(text['currentMedications'], contains('Amlodipine (10 mg; reported by patient)'));
+      expect(text['currentMedications'], isNot(contains('Aspirin')));
+      expect(text['familySocialHistory'], contains('**Family**\n- Mother: Diabetes'));
+    });
+
+    test('a section with nothing recorded says so', () {
+      expect(PatientHistoryNoteText.build(_build())['familySocialHistory'], 'None recorded.');
     });
   });
 }

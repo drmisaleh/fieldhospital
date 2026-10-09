@@ -1076,6 +1076,9 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<HistoryReviewPolicy> getHistoryReviewPolicy() => _sp.db.getHistoryReviewPolicy();
 
   @override
+  Future<ClinicalEntry?> getLatestHistoryNote(String patientId) => _sp.db.getLatestHistoryNote(patientId);
+
+  @override
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days) => _sp.db.setHistoryReviewDays(days);
 
   @override

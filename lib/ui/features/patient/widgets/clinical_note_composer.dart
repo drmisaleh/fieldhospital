@@ -36,7 +36,8 @@ import '../../../../data/models/patient_allergy.dart';
 import '../../../../data/services/database_service.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import 'allergies/patient_allergy_panel.dart';
-import '../../common/widgets/app_toast.dart';
+import '../../../design_system/design_system.dart';
+import '../controllers/patient_history_feed.dart';
 
 /// One writable section of a note.
 class ComposerSection {
@@ -1741,6 +1742,85 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     }
   }
 
+  /// The note's history headings the structured history can fill
+  /// (PatientHistoryNoteText.noteKeys), with the heading each is under.
+  Map<String, NoteHeading> _historyHeadings(String doc) {
+    final found = <String, NoteHeading>{};
+    for (final h in NoteDocument.keyedHeadings(doc, _specs)) {
+      for (final key in PatientHistoryNoteText.noteKeys) {
+        if (found.containsKey(key)) continue;
+        final title = _sectionTitles[key] ?? key;
+        if (h.sectionKey == key || NoteDocument.titlesMatch(h.title, title)) found[key] = h;
+      }
+    }
+    return found;
+  }
+
+  /// Writes the patient's history into the note's history sections, from
+  /// the structured record (20261229100000). Asks first before replacing
+  /// anything already written there.
+  Future<void> syncHistoryToNote() async {
+    if (!_c.isEditable || !Get.isRegistered<DatabaseService>()) return;
+    Patient? patient;
+    try {
+      patient = PatientScope.sessionOrFocused(context).selectedPatient.value;
+    } catch (_) {}
+    if (patient == null && Get.isRegistered<PatientController>()) {
+      patient = Get.find<PatientController>().selectedPatient.value;
+    }
+    if (patient == null) return;
+
+    final Map<String, String> texts;
+    try {
+      texts = PatientHistoryNoteText.build(
+        await PatientHistoryFeed.contentsOnce(Get.find<DatabaseService>(), patient.id),
+      );
+    } catch (e) {
+      AppToast.error('History not loaded', '$e'.replaceFirst('Bad state: ', ''));
+      return;
+    }
+    if (!mounted) return;
+
+    final doc = _text.text;
+    final headings = _historyHeadings(doc);
+    final regions = NoteDocument.regionsByHeading(doc, _specs);
+    final overwritten = <String>[
+      for (final e in headings.entries)
+        if (regions[e.value.key] case final r?)
+          if (doc.substring(r.start, r.end).trim() case final body when body.isNotEmpty && body != texts[e.key]!.trim())
+            e.value.title,
+    ];
+    if (overwritten.isNotEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Replace what is written?'),
+          content: Text('${overwritten.join(', ')} already has text. Replace it with the patient\'s recorded history?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep')),
+            FilledButton(
+              key: const Key('history-sync-replace'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    var updated = _text.text;
+    for (final e in headings.entries) {
+      updated = NoteDocument.replaceOrInsertSection(updated, e.value.title, texts[e.key]!, template: _specs);
+    }
+    if (updated != _text.text) {
+      _mutate(() {
+        _text.value = TextEditingValue(text: updated, selection: _text.selection);
+      });
+      AppToast.success('History inserted', 'The recorded history is in the note.');
+    }
+  }
+
   Future<void> syncAllergiesToNote() async {
     if (!_c.isEditable) return;
     Patient? patient;
@@ -2572,6 +2652,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                 onUpdate: _handleOpenAllergiesFromEditor,
                 onSync: syncAllergiesToNote,
               );
+            },
+          ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _text,
+            builder: (context, val, _) {
+              if (_historyHeadings(val.text).isEmpty) return const SizedBox.shrink();
+              return _HistorySyncBar(onSync: syncHistoryToNote);
             },
           ),
         ],
@@ -3644,6 +3731,51 @@ class _AllergiesSyncBar extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown while the note has a history section (past medical, medications,
+/// family and social): fills them from the patient's recorded history.
+class _HistorySyncBar extends StatelessWidget {
+  final Future<void> Function() onSync;
+
+  const _HistorySyncBar({required this.onSync});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.smPlus, vertical: AppSpacing.xsPlus),
+      decoration: BoxDecoration(
+        color: AppColors.tint(colors.accent),
+        borderRadius: AppRadius.insetAll,
+        border: Border.all(color: AppColors.tintBorder(colors.accent)),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.history, size: AppDimensions.iconXs, color: colors.accent),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xsPlus,
+              children: [
+                Text('History sections in note', style: context.text.label.copyWith(color: colors.textPrimary)),
+                TextButton.icon(
+                  key: const Key('btn-sync-bar-insert-history'),
+                  onPressed: onSync,
+                  icon: const Icon(LucideIcons.download, size: AppDimensions.iconXs),
+                  label: const Text('Insert from history'),
                 ),
               ],
             ),

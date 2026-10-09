@@ -774,6 +774,19 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<ClinicalEntry?> getLatestHistoryNote(String patientId) async {
+    final rows = await _db
+        .from('clinical_entries')
+        .select()
+        .eq('patient_id', patientId)
+        .inFilter('type', ['initialAssessment', 'fullHxEx'])
+        .eq('status', 'signed')
+        .order('created_at', ascending: false)
+        .limit(1);
+    return rows.isEmpty ? null : _clinicalEntryFromRow(rows.first);
+  }
+
+  @override
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days) async {
     try {
       await _db.rpc('set_history_review_days', params: {

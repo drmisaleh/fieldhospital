@@ -791,6 +791,10 @@ abstract class DatabaseService {
   /// How long a review of each section lasts.
   Future<HistoryReviewPolicy> getHistoryReviewPolicy();
 
+  /// The patient's latest signed admission or history note, whose free-text
+  /// history the profile shows beside the structured one; null if none.
+  Future<ClinicalEntry?> getLatestHistoryNote(String patientId);
+
   /// Sets it, for whoever configures the facility.
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days);
 
@@ -5842,6 +5846,18 @@ class MockDatabaseService implements DatabaseService {
 
   @override
   Future<HistoryReviewPolicy> getHistoryReviewPolicy() async => _historyPolicy;
+
+  @override
+  Future<ClinicalEntry?> getLatestHistoryNote(String patientId) async {
+    final notes = _clinicalEntries
+        .where((e) =>
+            e.patientId == patientId &&
+            e.status == ClinicalNoteStatus.signed &&
+            (e.type == ClinicalEntryType.initialAssessment || e.type == ClinicalEntryType.fullHxEx))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return notes.firstOrNull;
+  }
 
   @override
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days) async {

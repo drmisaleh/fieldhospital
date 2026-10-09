@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/app_permissions.dart';
@@ -225,6 +226,11 @@ class _PatientHistoryCardState extends State<PatientHistoryCard> {
                     last: s == HistorySection.values.last,
                     onToggle: () => setState(() => _open.contains(s) ? _open.remove(s) : _open.add(s)),
                     actions: _actions(s, reviews, contents),
+                    noteText: _feed.noteHistory[s],
+                    noteSource: _feed.noteHistoryAt == null
+                        ? null
+                        : 'From the last history note, ${DateFormat('d MMM yyyy').format(_feed.noteHistoryAt!)}'
+                            '${_feed.noteHistoryBy == null ? '' : ' by ${_feed.noteHistoryBy}'}',
                     onEdit: _canWrite ? _edit : null,
                     onStrike: _canWrite ? _strike : null,
                   ),
@@ -283,6 +289,8 @@ class _SectionTile extends StatelessWidget {
     required this.actions,
     this.onEdit,
     this.onStrike,
+    this.noteText,
+    this.noteSource,
   });
 
   final HistorySection section;
@@ -295,12 +303,16 @@ class _SectionTile extends StatelessWidget {
   final ValueChanged<PatientHistoryEntry>? onEdit;
   final ValueChanged<PatientHistoryEntry>? onStrike;
 
+  /// What the last history note said of this section, in its own words.
+  final String? noteText;
+  final String? noteSource;
+
   String get _emptyLabel =>
       review.nothingToReport ? section.nothingToReportLabel ?? 'Nothing recorded' : 'Nothing recorded';
 
   /// What the collapsed row says of the section.
   String _preview() {
-    if (content.isEmpty) return _emptyLabel;
+    if (content.isEmpty) return noteText != null ? 'Only in the last history note' : _emptyLabel;
     final names = content.lines.where((l) => !l.inactive).map((l) => l.title).toList();
     if (names.isEmpty) return '${content.lines.length} in the past';
     final shown = names.take(3).join(', ');
@@ -362,6 +374,20 @@ class _SectionTile extends StatelessWidget {
                   Text(_emptyLabel, style: context.text.bodySmall)
                 else
                   for (final l in content.lines) _Line(line: l, onEdit: onEdit, onStrike: onStrike),
+                if (noteText != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  AppInset(
+                    key: Key('history-note-${section.wire}'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (noteSource != null) Text(noteSource!, style: context.text.caption),
+                        const SizedBox(height: AppSpacing.xxs),
+                        Text(noteText!, style: context.text.body),
+                      ],
+                    ),
+                  ),
+                ],
                 if (actions.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.xs, children: actions),
