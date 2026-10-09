@@ -17,6 +17,7 @@ import '../encounter_detail_shared.dart';
 import '../../../../../../data/models/patient_allergy.dart';
 import '../../allergies/patient_allergy_panel.dart';
 import '../../../../../design_system/design_system.dart';
+import '../../history/history_review_banner.dart';
 
 /// How sick the patient is right now, in one band across the top of the
 /// overview.
@@ -347,6 +348,14 @@ Widget buildEncounterClinicalStatusSection(
                 ),
         ),
         _allergyPrompt(context, patient, encounter),
+        // Sections of the history past their review interval, if any.
+        HistoryReviewBanner(
+          key: ValueKey('history-review-${patient.id}'),
+          patient: patient,
+          encounterId: encounter.id,
+          readOnly: encounter.isClosed,
+          margin: const EdgeInsets.only(top: AppSpacing.md),
+        ),
         const SizedBox(height: AppSpacing.lg),
         // Content 3-Column Grid
         LayoutBuilder(

@@ -21,9 +21,11 @@ import '../../../../data/services/live_feeds.dart';
 /// touches several does not repaint for each. Make one in initState and
 /// dispose it with the widget (.agents/AGENTS.md §2).
 class PatientHistoryFeed extends ChangeNotifier {
-  PatientHistoryFeed(this._db, this.patientId) {
-    _listen('History entries', () => _db.getPatientHistoryEntriesStream(patientId), (v) => entries = v);
+  PatientHistoryFeed(this._db, this.patientId, {bool reviewsOnly = false}) : _pending = reviewsOnly ? 1 : 9 {
     _listen('History reviews', () => _db.getPatientHistoryReviewsStream(patientId), (v) => reviews = v);
+    _loadPolicy();
+    if (reviewsOnly) return;
+    _listen('History entries', () => _db.getPatientHistoryEntriesStream(patientId), (v) => entries = v);
     _listen('Chronic problems', () => _db.getChronicProblemsForPatientStream(patientId), (v) => problems = v);
     _listen('Immunisations', () => _db.getImmunisationsForPatientStream(patientId), (v) => immunisations = v);
     _listen('Operations', () => _db.getSurgeriesForPatientStream(patientId), (v) => surgeries = v);
@@ -31,7 +33,25 @@ class PatientHistoryFeed extends ChangeNotifier {
     _listen('Medication orders', () => _db.getMedicationOrdersForPatientStream(patientId), (v) => medicines = v);
     _listen('Transfusions', () => _db.getTransfusionObservationsForPatientStream(patientId), (v) => transfusions = v);
     _listen('Patient allergies', () => _db.getPatientAllergiesStream(patientId), (v) => allergies = v);
-    _loadPolicy();
+  }
+
+  /// The sections due for review, read once: for a check at sign-off.
+  static Future<Set<HistorySection>> dueOnce(DatabaseService db, Patient patient) async {
+    final reviews = await db.getPatientHistoryReviewsStream(patient.id).first;
+    HistoryReviewPolicy policy;
+    try {
+      policy = await db.getHistoryReviewPolicy();
+    } catch (_) {
+      policy = _policyCache ?? const HistoryReviewPolicy();
+    }
+    final all = HistorySectionReview.all(
+      reviews: reviews,
+      policy: policy,
+      now: DateTime.now(),
+      allergyReviewedAt: patient.allergyReviewedAt,
+      allergyReviewedByName: patient.allergyReviewedByName,
+    );
+    return {for (final r in all.values) if (r.needsReview) r.section};
   }
 
   final DatabaseService _db;
@@ -39,7 +59,7 @@ class PatientHistoryFeed extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _subs = [];
   bool _scheduled = false;
   bool _disposed = false;
-  int _pending = 9;
+  int _pending;
 
   List<PatientHistoryEntry> entries = const [];
   List<PatientHistoryReview> reviews = const [];

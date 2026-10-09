@@ -40,6 +40,7 @@ import '../widgets/opd/opd_history_card.dart';
 import '../widgets/opd/care_gaps_card.dart';
 import '../../workspace/widgets/workspace_back.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import '../widgets/history/history_review_banner.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -382,6 +383,14 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                 EncounterConsents(
                   encounter: encounter,
                   patient: activePatient,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                ),
+                // Sections of the history past their review interval.
+                HistoryReviewBanner(
+                  key: ValueKey('history-review-${activePatient.id}'),
+                  patient: activePatient,
+                  encounterId: encounter.id,
+                  readOnly: encounter.isClosed,
                   margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                 ),
                 // What the patient is due for: a child's vaccinations, a

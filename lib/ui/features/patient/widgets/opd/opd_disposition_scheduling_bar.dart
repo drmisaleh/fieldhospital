@@ -18,6 +18,8 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import '../discharge_encounter_dialog.dart';
 import '../../../radiology/widgets/imaging_study_picker.dart';
 import 'visit_summary_print.dart';
+import '../../../../../data/models/patient_history.dart';
+import '../../controllers/patient_history_feed.dart';
 
 /// Preset outpatient follow-up intervals
 enum OpdFollowUpInterval {
@@ -433,6 +435,14 @@ class _OpdDispositionSchedulingBarState
       // The server still refuses an undecided discharge, and says why.
       openFollowUps = const [];
     }
+    // History sections past their review interval: said, not held
+    // (20261229100000).
+    Set<HistorySection> historyDue;
+    try {
+      historyDue = await PatientHistoryFeed.dueOnce(db, widget.patient);
+    } catch (_) {
+      historyDue = const {};
+    }
     if (!mounted) return;
 
     final goesHome =
@@ -459,6 +469,8 @@ class _OpdDispositionSchedulingBarState
         mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
         missing: [
           if (!widget.hasSignedNote) 'No signed consultation note',
+          if (historyDue.isNotEmpty)
+            'History not reviewed: ${[for (final s in HistorySection.values) if (historyDue.contains(s)) s.label].join(', ')}',
         ],
       ),
     );

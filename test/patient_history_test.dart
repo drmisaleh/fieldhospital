@@ -17,6 +17,7 @@ import 'package:icrc_fieldhospital/data/models/transfusion.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_history_feed.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/history/history_review_banner.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/history/patient_history_card.dart';
 
 final _at = DateTime(2026, 10, 7, 9);
@@ -298,5 +299,47 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('the reminder on a visit', () {
+    tearDown(Get.reset);
+
+    Future<void> pump(WidgetTester tester, _FakeDatabase db, {bool readOnly = false, Patient? patient}) async {
+      Get.put<DatabaseService>(db);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: HistoryReviewBanner(patient: patient ?? _patient, encounterId: 'e1', readOnly: readOnly),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('names the sections never reviewed and those that lapsed', (tester) async {
+      await pump(
+        tester,
+        _FakeDatabase(reviews: [
+          _review('r1', HistorySection.medications, DateTime.now().subtract(const Duration(days: 100))),
+        ]),
+      );
+      expect(find.byKey(const Key('history-review-banner')), findsOneWidget);
+      expect(find.text('Not reviewed lately: Medications'), findsOneWidget);
+      expect(find.textContaining('Never reviewed: Allergies, Past medical history'), findsOneWidget);
+    });
+
+    testWidgets('is not drawn when every section is current, or on a closed visit', (tester) async {
+      final now = DateTime.now();
+      final all = [
+        for (final s in HistorySection.values)
+          if (s != HistorySection.allergies) _review('r-${s.wire}', s, now),
+      ];
+      await pump(tester, _FakeDatabase(reviews: all), patient: _patient.copyWith(allergyReviewedAt: now));
+      expect(find.byKey(const Key('history-review-banner')), findsNothing);
+
+      Get.reset();
+      await pump(tester, _FakeDatabase(), readOnly: true);
+      expect(find.byKey(const Key('history-review-banner')), findsNothing);
+    });
   });
 }
