@@ -3,8 +3,8 @@
 // patient, with how full it is; a search that finds nobody today says where
 // it does; a patient still here from yesterday stays on today's queue; a
 // patient here shows when their vitals are not taken; a clinic named in the
-// link that no longer exists stops filtering; and the board lays out on a
-// phone at 200% text.
+// link that no longer exists stops filtering; a long queue is built as it
+// scrolls in; and the board lays out on a phone at 200% text.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +39,7 @@ void main() {
     String query = '?clinicId=$_busy,$_quiet',
     double scale = 1.0,
     Size size = const Size(1400, 2400),
+    Future<void> Function(MockDatabaseService db)? seed,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -90,6 +91,7 @@ void main() {
       await db.setOpdPriority(urgent, OpdPriority.urgent);
       // Booked for a day next week.
       await db.addEncounter(opd(3, now.add(const Duration(days: 8))).copyWith(isAdmissionScheduled: true));
+      await seed?.call(db);
     });
 
     Get.put(PatientController(PatientRepository(db)));
@@ -210,9 +212,45 @@ void main() {
     await pumpBoard(tester, scale: 2.0, size: const Size(390, 844));
     expect(tester.takeException(), isNull);
     for (var i = 0; i < 6; i++) {
-      await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -700));
+      await tester.drag(find.byKey(const Key('opd-board-scroll')), const Offset(0, -700));
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('a long queue is built as it scrolls in, not all at once', (tester) async {
+    final ids = <String>[];
+    await pumpBoard(
+      tester,
+      query: '?clinicId=$_quiet',
+      size: const Size(1400, 1000),
+      seed: (db) async {
+        final now = DateTime.now();
+        for (var i = 0; i < 60; i++) {
+          ids.add(await db.addEncounter(ClinicalService(
+            id: '',
+            patientId: patients[i % patients.length].id,
+            type: ServiceType.opd,
+            timestamp: now.subtract(Duration(minutes: 60 - i)),
+            clinicId: _quiet,
+            clinicName: 'Antenatal Clinic',
+          )));
+        }
+      },
+    );
+    expect(find.byKey(ValueKey(ids.first)), findsOneWidget);
+    expect(find.byKey(ValueKey(ids.last)), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.byKey(ValueKey(ids.last)),
+      600,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('opd-board-scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    expect(find.byKey(ValueKey(ids.last)), findsOneWidget);
+    expect(find.byKey(ValueKey(ids.first)), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

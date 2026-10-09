@@ -462,149 +462,166 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       final listEmptyClinics =
           !_mineOnly && query.isEmpty && _stateFilter == null;
 
+      final showEmpty = elsewhere.isEmpty &&
+          shown.isEmpty &&
+          !(listEmptyClinics &&
+              _groupingMode == OpdGroupingMode.groupByClinic &&
+              _clinicsRunning(configuredClinics).isNotEmpty);
+
+      // The page as slivers: the header, filters and counts once, then each
+      // section a card whose visits are built as they scroll in.
       return LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
+        builder: (context, constraints) => CustomScrollView(
+          key: const Key('opd-board-scroll'),
           controller: rememberedScroll('page'),
-          padding: AppInsets.pageFor(constraints.maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AppPageHeader(
-                title: 'Outpatient (OPD) Portal',
-                subtitle:
-                    'Clinic queues: who is booked, who is waiting and for how long, who is being seen.',
-                icon: LucideIcons.stethoscope,
-                actions: [
-                  FilledButton.icon(
-                    // The board's clinic, when it shows one.
-                    onPressed: () => showScheduleOpdVisitDialog(
-                      context,
-                      clinicId: _clinicIds.length == 1 ? _clinicIds.single : null,
-                    ),
-                    icon: const Icon(
-                      LucideIcons.plus,
-                      size: AppDimensions.iconSm,
-                    ),
-                    label: const Text('Schedule OPD Visit'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              _buildFilterToolbar(context, configuredClinics, missed.length),
-              const SizedBox(height: AppSpacing.xl),
-              if (!showMissed &&
-                  from.isBefore(_today.subtract(DashboardController.workingWindow))) ...[
-                AppCard(
-                  key: const Key('opd-old-days-notice'),
-                  child: Row(
+          slivers: [
+            SliverPadding(
+              padding: AppInsets.pageFor(constraints.maxWidth),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverList.list(
                     children: [
-                      Icon(
-                        LucideIcons.info,
-                        size: AppDimensions.iconSm,
-                        color: context.colors.info,
+                      AppPageHeader(
+                        title: 'Outpatient (OPD) Portal',
+                        subtitle:
+                            'Clinic queues: who is booked, who is waiting and for how long, who is being seen.',
+                        icon: LucideIcons.stethoscope,
+                        actions: [
+                          FilledButton.icon(
+                            // The board's clinic, when it shows one.
+                            onPressed: () => showScheduleOpdVisitDialog(
+                              context,
+                              clinicId: _clinicIds.length == 1 ? _clinicIds.single : null,
+                            ),
+                            icon: const Icon(
+                              LucideIcons.plus,
+                              size: AppDimensions.iconSm,
+                            ),
+                            label: const Text('Schedule OPD Visit'),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          'This device holds the last '
-                          '${DashboardController.workingWindow.inDays} days. '
-                          'For an older day only visits still open are shown, '
-                          'so the counts and waits are not the whole day.',
-                          style: context.text.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-              ],
-              if (showMissed)
-                ..._buildMissed(context, missed, patientsById, canEdit)
-              else if (_groupingMode == OpdGroupingMode.waits)
-                ..._buildWaits(context, visits, configuredClinics, from, to)
-              else ...[
-                _buildMetrics(
-                  booked: count(OpdVisitState.booked),
-                  waiting: count(OpdVisitState.waiting),
-                  ready: count(OpdVisitState.ready),
-                  inConsultation: count(OpdVisitState.inConsultation),
-                  done: count(OpdVisitState.done),
-                  noShow: count(OpdVisitState.noShow),
-                  cancelled: count(OpdVisitState.cancelled),
-                ),
-                const SizedBox(height: AppSpacing.xxl),
-                if (_stateFilter case final state?) ...[
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: InputChip(
-                      key: const Key('opd-state-filter'),
-                      avatar: Icon(opdVisitStateIcon(state), size: AppDimensions.iconXs),
-                      label: Text('Showing ${state.label.toLowerCase()} only'),
-                      onDeleted: () {
-                        setState(() => _stateFilter = null);
-                        _updateUrl();
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                ],
-                if (elsewhere.isNotEmpty)
-                  AppCard(
-                    key: const Key('opd-search-elsewhere'),
-                    child: Wrap(
-                      spacing: AppSpacing.md,
-                      runSpacing: AppSpacing.sm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          '${elsewhere.length} match${elsewhere.length == 1 ? '' : 'es'} '
-                          'on other days.',
-                          style: context.text.body,
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('opd-search-elsewhere-go'),
-                          onPressed: () {
-                            final day = _hospitalDay(elsewhere.first.timestamp);
-                            setState(() {
-                              _selectedDate = day;
-                              _followToday = day == _today;
-                            });
-                            _updateUrl();
-                          },
-                          icon: const Icon(LucideIcons.calendarSearch, size: AppDimensions.iconSm),
-                          label: Text(
-                            'Show ${DateFormat('EEE d MMM').format(_hospitalDay(elsewhere.first.timestamp))}',
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildFilterToolbar(context, configuredClinics, missed.length),
+                      const SizedBox(height: AppSpacing.xl),
+                      if (!showMissed &&
+                          from.isBefore(_today.subtract(DashboardController.workingWindow))) ...[
+                        AppCard(
+                          key: const Key('opd-old-days-notice'),
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.info,
+                                size: AppDimensions.iconSm,
+                                color: context.colors.info,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'This device holds the last '
+                                  '${DashboardController.workingWindow.inDays} days. '
+                                  'For an older day only visits still open are shown, '
+                                  'so the counts and waits are not the whole day.',
+                                  style: context.text.bodySmall,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: AppSpacing.xl),
                       ],
-                    ),
-                  )
-                else if (shown.isEmpty &&
-                    !(listEmptyClinics && _groupingMode == OpdGroupingMode.groupByClinic &&
-                        _clinicsRunning(configuredClinics).isNotEmpty))
-                  AppEmptyState.card(
-                    icon: LucideIcons.clipboardList,
-                    title: 'No OPD Visits Found',
-                    message: _groupingMode == OpdGroupingMode.groupByClinic
-                        ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_shownDate)}'
-                              '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}'
-                        : 'No outpatient visits in the week of ${DateFormat('MMMM d').format(from)}'
-                              '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}',
-                  )
-                else if (_groupingMode == OpdGroupingMode.groupByClinic)
-                  ..._buildClinicSections(
-                    context,
-                    shown,
-                    configuredClinics,
-                    patientsById,
-                    canEdit,
-                    listEmpty: listEmptyClinics,
-                  )
-                else
-                  ..._buildDateSections(context, shown, patientsById, canEdit),
-              ],
-            ],
-          ),
+                      if (!showMissed && _groupingMode != OpdGroupingMode.waits) ...[
+                        _buildMetrics(
+                          booked: count(OpdVisitState.booked),
+                          waiting: count(OpdVisitState.waiting),
+                          ready: count(OpdVisitState.ready),
+                          inConsultation: count(OpdVisitState.inConsultation),
+                          done: count(OpdVisitState.done),
+                          noShow: count(OpdVisitState.noShow),
+                          cancelled: count(OpdVisitState.cancelled),
+                        ),
+                        const SizedBox(height: AppSpacing.xxl),
+                        if (_stateFilter case final state?) ...[
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: InputChip(
+                              key: const Key('opd-state-filter'),
+                              avatar: Icon(opdVisitStateIcon(state), size: AppDimensions.iconXs),
+                              label: Text('Showing ${state.label.toLowerCase()} only'),
+                              onDeleted: () {
+                                setState(() => _stateFilter = null);
+                                _updateUrl();
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
+                        if (elsewhere.isNotEmpty)
+                          AppCard(
+                            key: const Key('opd-search-elsewhere'),
+                            child: Wrap(
+                              spacing: AppSpacing.md,
+                              runSpacing: AppSpacing.sm,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${elsewhere.length} match${elsewhere.length == 1 ? '' : 'es'} '
+                                  'on other days.',
+                                  style: context.text.body,
+                                ),
+                                OutlinedButton.icon(
+                                  key: const Key('opd-search-elsewhere-go'),
+                                  onPressed: () {
+                                    final day = _hospitalDay(elsewhere.first.timestamp);
+                                    setState(() {
+                                      _selectedDate = day;
+                                      _followToday = day == _today;
+                                    });
+                                    _updateUrl();
+                                  },
+                                  icon: const Icon(LucideIcons.calendarSearch, size: AppDimensions.iconSm),
+                                  label: Text(
+                                    'Show ${DateFormat('EEE d MMM').format(_hospitalDay(elsewhere.first.timestamp))}',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (showEmpty)
+                          AppEmptyState.card(
+                            icon: LucideIcons.clipboardList,
+                            title: 'No OPD Visits Found',
+                            message: _groupingMode == OpdGroupingMode.groupByClinic
+                                ? 'No outpatient visits for ${DateFormat('MMMM d, yyyy').format(_shownDate)}'
+                                      '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}'
+                                : 'No outpatient visits in the week of ${DateFormat('MMMM d').format(from)}'
+                                      '${_searchQuery.isNotEmpty ? ' matching the search.' : '.'}',
+                          ),
+                      ],
+                    ],
+                  ),
+                  if (showMissed)
+                    _buildMissed(context, missed, patientsById, canEdit)
+                  else if (_groupingMode == OpdGroupingMode.waits)
+                    SliverList.list(
+                      children: _buildWaits(context, visits, configuredClinics, from, to),
+                    )
+                  else if (elsewhere.isEmpty && !showEmpty)
+                    if (_groupingMode == OpdGroupingMode.groupByClinic)
+                      ..._buildClinicSections(
+                        context,
+                        shown,
+                        configuredClinics,
+                        patientsById,
+                        canEdit,
+                        listEmpty: listEmptyClinics,
+                      )
+                    else
+                      ..._buildDateSections(context, shown, patientsById, canEdit),
+                ],
+              ),
+            ),
+          ],
         ),
       );
     });
@@ -1064,60 +1081,75 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   }
 
   // ── Bookings nobody kept ───────────────────────────────────────────────
-  List<Widget> _buildMissed(
+  /// The missed list, as a sliver: a fortnight of no-shows is built as it
+  /// scrolls in.
+  Widget _buildMissed(
     BuildContext context,
     List<ClinicalService> missed,
     Map<String, Patient> patientsById,
     bool canEdit,
   ) {
     if (missed.isEmpty) {
-      return [
-        AppEmptyState.card(
+      return SliverToBoxAdapter(
+        child: AppEmptyState.card(
           icon: LucideIcons.userCheck,
           title: 'No Missed Visits',
           message:
               'Every booking of the last ${_missedLookback.inDays} days '
               'was kept, rebooked or closed.',
         ),
-      ];
+      );
     }
     final colors = context.colors;
-    return [
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppSectionHeader(
-              title: 'Missed Visits',
-              icon: opdVisitStateIcon(OpdVisitState.noShow),
-              tintTitle: false,
-              trailing: AppBadge(
-                label: '${missed.length} to follow up',
-                color: opdVisitStateHue(colors, OpdVisitState.noShow),
+    return DecoratedSliver(
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: AppRadius.cardAll,
+        border: Border.all(color: colors.border),
+      ),
+      sliver: SliverPadding(
+        padding: AppInsets.card,
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppSectionHeader(
+                    title: 'Missed Visits',
+                    icon: opdVisitStateIcon(OpdVisitState.noShow),
+                    tintTitle: false,
+                    trailing: AppBadge(
+                      label: '${missed.length} to follow up',
+                      color: opdVisitStateHue(colors, OpdVisitState.noShow),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Bookings of the last ${_missedLookback.inDays} days the patient '
+                    'did not come to, with no later visit at that clinic. Rebook '
+                    'them, check them in if they have come, or close them with a reason.',
+                    style: context.text.caption,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Bookings of the last ${_missedLookback.inDays} days the patient '
-              'did not come to, with no later visit at that clinic. Rebook '
-              'them, check them in if they have come, or close them with a reason.',
-              style: context.text.caption,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            for (final (i, visit) in missed.indexed) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.sm),
-              _MissedVisitCard(
-                key: ValueKey(visit.id),
-                visit: visit,
-                patient: patientsById[visit.patientId],
+            SliverList.separated(
+              itemCount: missed.length,
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+              itemBuilder: (context, i) => _MissedVisitCard(
+                key: ValueKey(missed[i].id),
+                visit: missed[i],
+                patient: patientsById[missed[i].patientId],
                 canEdit: canEdit,
-                onOpen: () => _open(visit),
+                onOpen: () => _open(missed[i]),
               ),
-            ],
+            ),
           ],
         ),
       ),
-    ];
+    );
   }
 
   // ── A section per clinic, for one day ──────────────────────────────────
@@ -1293,131 +1325,144 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         .length;
     final ready = visits.where((v) => v.opdState == OpdVisitState.ready).length;
     final callNext = canEdit && waiting + ready > 0 && allowCallNext;
-    return Padding(
+    final writesPlans = Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
+    final clinicsById = {for (final c in patientCtrl.outpatientClinics) c.id: c};
+    return SliverPadding(
       padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppSectionHeader(
-              title: title,
-              icon: icon,
-              tintTitle: false,
-              trailing: AppBadge(
-                label:
-                    '${visits.length} patient${visits.length == 1 ? '' : 's'}',
-                color: colors.accent,
-              ),
-            ),
-            if (badges.isNotEmpty || details.isNotEmpty || callNext) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.md,
-                runSpacing: AppSpacing.sm,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ...badges,
-                  for (final (i, text) in details)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          i,
-                          size: AppDimensions.iconXs,
-                          color: colors.textMuted,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Flexible(
-                          child: Text(text, style: context.text.caption),
-                        ),
-                      ],
-                    ),
-                  if (callNext)
-                    FilledButton.icon(
-                      key: Key('opd-call-next-$title'),
-                      onPressed: _calling ? null : () => _callNext(visits),
-                      icon: const Icon(
-                        LucideIcons.megaphone,
-                        size: AppDimensions.iconSm,
-                      ),
-                      label: Text(
-                        [
-                          'Call Next (',
-                          if (ready > 0) '$ready ready',
-                          if (ready > 0 && waiting > 0) ' · ',
-                          if (waiting > 0) '$waiting waiting',
-                          ')',
-                        ].join(),
+      // AppCard's shell, as a sliver: a clinic's visit cards are built as
+      // they scroll in, where every card of every clinic used to be built
+      // and laid out again on each change to the board.
+      sliver: DecoratedSliver(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: AppRadius.cardAll,
+          border: Border.all(color: colors.border),
+        ),
+        sliver: SliverPadding(
+          padding: AppInsets.card,
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppSectionHeader(
+                      title: title,
+                      icon: icon,
+                      tintTitle: false,
+                      trailing: AppBadge(
+                        label:
+                            '${visits.length} patient${visits.length == 1 ? '' : 's'}',
+                        color: colors.accent,
                       ),
                     ),
-                ],
-              ),
-            ],
-            // The clinic's rooms: who is in each and since when, or free.
-            if (rooms.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                key: Key('opd-rooms-${clinic!.id}'),
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  for (final r in rooms)
-                    if (inUse[r] case final v?)
-                      AppBadge(
-                        label: '$r: ${busyNames[r]} '
-                            '(${opdWaitLabel(v.consultStartedAt ?? v.readyAt ?? v.timestamp)})',
-                        color: opdVisitStateHue(colors, v.opdState),
-                        icon: LucideIcons.doorClosed,
-                      )
-                    else
-                      AppBadge(
-                        label: '$r free',
-                        color: colors.successStrong,
-                        icon: LucideIcons.doorOpen,
-                        outlined: true,
+                    if (badges.isNotEmpty || details.isNotEmpty || callNext) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.md,
+                        runSpacing: AppSpacing.sm,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ...badges,
+                          for (final (i, text) in details)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  i,
+                                  size: AppDimensions.iconXs,
+                                  color: colors.textMuted,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Flexible(
+                                  child: Text(text, style: context.text.caption),
+                                ),
+                              ],
+                            ),
+                          if (callNext)
+                            FilledButton.icon(
+                              key: Key('opd-call-next-$title'),
+                              onPressed: _calling ? null : () => _callNext(visits),
+                              icon: const Icon(
+                                LucideIcons.megaphone,
+                                size: AppDimensions.iconSm,
+                              ),
+                              label: Text(
+                                [
+                                  'Call Next (',
+                                  if (ready > 0) '$ready ready',
+                                  if (ready > 0 && waiting > 0) ' · ',
+                                  if (waiting > 0) '$waiting waiting',
+                                  ')',
+                                ].join(),
+                              ),
+                            ),
+                        ],
                       ),
-                ],
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            if (visits.isEmpty)
-              Text('Nobody booked or here yet.', style: context.text.caption),
-            for (final (i, visit) in visits.indexed) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.sm),
-              RepaintBoundary(
-                key: ValueKey(visit.id),
-                child: _VisitCard(
-                  visit: visit,
-                  patient: patientsById[visit.patientId],
-                  reason: _reasons[visit.id],
-                  offset: _offset,
-                  // Still here from an earlier day than the one shown.
-                  sinceDay: _hospitalDay(visit.timestamp).isBefore(_window.$1)
-                      ? _hospitalDay(visit.timestamp)
-                      : null,
-                  // The visit's own clinic's limits, in a section of many.
-                  waitLimits: patientCtrl.outpatientClinics
-                          .firstWhereOrNull((c) => c.id == visit.clinicId)
-                          ?.waitLimits ??
-                      OpdWaitLimits.standard,
-                  showClinic: showClinic,
-                  canEdit: canEdit,
-                  writesPlans: Get.find<AuthController>().can(
-                    AppPermissions.createClinicalPlan,
-                  ),
-                  onOpen: () => _open(visit),
-                  onStart: _calling ? null : () => _startConsultation(visit),
-                  // The visit's own clinic's rooms, in a section of many.
-                  rooms: clinic?.rooms ??
-                      patientCtrl.outpatientClinics
-                          .firstWhereOrNull((c) => c.id == visit.clinicId)
-                          ?.rooms ??
-                      const [],
-                  busyRooms: busyNames,
+                    ],
+                    // The clinic's rooms: who is in each and since when, or free.
+                    if (rooms.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        key: Key('opd-rooms-${clinic!.id}'),
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          for (final r in rooms)
+                            if (inUse[r] case final v?)
+                              AppBadge(
+                                label: '$r: ${busyNames[r]} '
+                                    '(${opdWaitLabel(v.consultStartedAt ?? v.readyAt ?? v.timestamp)})',
+                                color: opdVisitStateHue(colors, v.opdState),
+                                icon: LucideIcons.doorClosed,
+                              )
+                            else
+                              AppBadge(
+                                label: '$r free',
+                                color: colors.successStrong,
+                                icon: LucideIcons.doorOpen,
+                                outlined: true,
+                              ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    if (visits.isEmpty)
+                      Text('Nobody booked or here yet.', style: context.text.caption),
+                  ],
                 ),
               ),
+              SliverList.separated(
+                itemCount: visits.length,
+                separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+                itemBuilder: (context, i) {
+                  final visit = visits[i];
+                  final own = clinicsById[visit.clinicId];
+                  return _VisitCard(
+                    key: ValueKey(visit.id),
+                    visit: visit,
+                    patient: patientsById[visit.patientId],
+                    reason: _reasons[visit.id],
+                    offset: _offset,
+                    // Still here from an earlier day than the one shown.
+                    sinceDay: _hospitalDay(visit.timestamp).isBefore(_window.$1)
+                        ? _hospitalDay(visit.timestamp)
+                        : null,
+                    // The visit's own clinic's limits, in a section of many.
+                    waitLimits: own?.waitLimits ?? OpdWaitLimits.standard,
+                    showClinic: showClinic,
+                    canEdit: canEdit,
+                    writesPlans: writesPlans,
+                    onOpen: () => _open(visit),
+                    onStart: _calling ? null : () => _startConsultation(visit),
+                    // The visit's own clinic's rooms, in a section of many.
+                    rooms: clinic?.rooms ?? own?.rooms ?? const [],
+                    busyRooms: busyNames,
+                  );
+                },
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1458,6 +1503,7 @@ class _VisitCard extends StatelessWidget {
   final Map<String, String> busyRooms;
 
   const _VisitCard({
+    super.key,
     required this.visit,
     required this.patient,
     this.reason,
