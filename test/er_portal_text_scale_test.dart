@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/er_room.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -20,6 +19,8 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/er_portal_view.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 void main() {
   setUp(Get.reset);
@@ -132,5 +133,59 @@ void main() {
     final first = tester.getTopLeft(find.textContaining('third-floor balcony')).dy;
     final second = tester.getTopLeft(find.text('Blast injury')).dy;
     expect(first, lessThan(second), reason: 'untriaged before Red');
+  });
+
+  testWidgets('the New ER Visit button sits at the right of the header', (tester) async {
+    await pumpBoard(tester, Routes.ER_PORTAL, scale: 1.0, size: const Size(1400, 1200));
+    final button = tester.getRect(find.byKey(const Key('er-new-visit')));
+    final header = tester.getRect(find.byType(AppPageHeader));
+    expect(find.text('New ER Visit'), findsOneWidget);
+    expect(button.right, header.right);
+  });
+
+  testWidgets('every filter is in one menu, and Clear all lets them go', (tester) async {
+    await pumpBoard(tester, Routes.ER_PORTAL, scale: 1.0, size: const Size(1200, 3000));
+    expect(find.byKey(const Key('er-triage-immediate')), findsNothing, reason: 'no chips on the board');
+    expect(find.byKey(const Key('er-reset')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('er-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('er-filter-triage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('er-triage-immediate')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('er-active-triage')), findsOneWidget);
+    expect(find.text('Filters · 1'), findsOneWidget);
+    expect(find.text('Blast injury'), findsOneWidget);
+    expect(find.textContaining('third-floor balcony'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('er-reset')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('er-active-triage')), findsNothing);
+    expect(find.text('Filters'), findsOneWidget);
+    expect(find.textContaining('third-floor balcony'), findsOneWidget);
+  });
+
+  testWidgets('a filter in force lets go from its own cross', (tester) async {
+    await pumpBoard(tester, '${Routes.ER_PORTAL}?room=resus', scale: 1.0, size: const Size(1200, 3000));
+    expect(find.byKey(const Key('er-active-room')), findsOneWidget);
+    expect(find.text('Blast injury'), findsNothing);
+    await tester.tap(find.descendant(
+      of: find.byKey(const Key('er-active-room')),
+      matching: find.byIcon(LucideIcons.x),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('er-active-room')), findsNothing);
+    expect(find.text('Blast injury'), findsOneWidget);
+  });
+
+  testWidgets('the filters in force, at 200% on a phone', (tester) async {
+    await pumpBoard(tester, '${Routes.ER_PORTAL}?triage=immediate&room=resus&mine=1&unseen=1');
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('er-reset')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('er-filters')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

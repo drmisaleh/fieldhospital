@@ -99,11 +99,17 @@ class AppPageHeader extends StatelessWidget {
             ],
           );
         }
+        // The actions keep to the right edge, taking at most half the row;
+        // as a Flexible beside the Expanded title they were given half each
+        // and sat in the middle of the page.
         return Row(
           children: [
             Expanded(child: heading),
             const SizedBox(width: AppSpacing.lg),
-            Flexible(child: actionRow),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: actionRow,
+            ),
           ],
         );
       },

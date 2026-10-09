@@ -13,7 +13,9 @@ import '../../../../data/models/care_unit_routing.dart';
 import '../../../../data/models/casualty_board.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/er_board.dart';
+import '../../../../data/models/er_room.dart';
 import '../../../../data/models/lab_draw_schedule.dart' show facilityOffsetForZone;
+import '../../../../data/models/service_line.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -244,10 +246,10 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
         // anybody else.
         if (canRegister)
           FilledButton.icon(
-            key: const Key('er-new-admission'),
+            key: const Key('er-new-visit'),
             onPressed: () => showScheduleVisitDialog(context, initialServiceType: ServiceType.er),
             icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
-            label: const Text('New ER Admission'),
+            label: const Text('New ER Visit'),
           ),
       ],
     );
@@ -298,162 +300,289 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: AppSearchField(
-                  controller: _searchCtrl,
-                  hintText: 'Search by patient, complaint, ICRC ID or casualty tag',
-                  onChanged: _onSearch,
-                ),
-              ),
-              if (_query.isNarrowed) ...[
-                const SizedBox(width: AppSpacing.sm),
-                TextButton.icon(
-                  key: const Key('er-reset'),
-                  onPressed: () {
-                    _searchDebounce?.cancel();
-                    _searchCtrl.clear();
-                    portalMemory.search = '';
-                    _setQuery(_query.cleared);
-                  },
-                  icon: const Icon(LucideIcons.rotateCcw, size: AppDimensions.iconXs),
-                  label: const Text('Reset'),
-                ),
+          LayoutBuilder(builder: (context, constraints) {
+            final search = AppSearchField(
+              controller: _searchCtrl,
+              hintText: 'Search by patient, complaint, ICRC ID or casualty tag',
+              onChanged: _onSearch,
+            );
+            final filters = Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _filterMenu(colors),
+                if (_query.isNarrowed)
+                  TextButton.icon(
+                    key: const Key('er-reset'),
+                    onPressed: _clearAll,
+                    icon: const Icon(LucideIcons.funnelX, size: AppDimensions.iconSm),
+                    label: const Text('Clear all'),
+                  ),
               ],
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              _chip(
-                key: const Key('er-filter-mine'),
-                label: 'My patients',
-                color: colors.accent,
-                selected: _query.mine,
-                onTap: () => _setQuery(_query.copyWith(mine: !_query.mine)),
-              ),
-              _chip(
-                key: const Key('er-filter-not-seen'),
-                label: 'Not yet seen',
-                color: colors.warning,
-                selected: _query.notSeen,
-                onTap: () => _setQuery(_query.copyWith(notSeen: !_query.notSeen)),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final t in ErTriageLevel.values)
-                _chip(
-                  key: Key('er-triage-${t.name}'),
-                  label: '${t.shortName} · ${t.displayName}',
-                  color: t.color,
-                  selected: _query.triage == t,
-                  onTap: () => _setQuery(_query.triage == t
-                      ? _query.copyWith(clearTriage: true)
-                      : _query.copyWith(triage: t)),
-                ),
-            ],
-          ),
-          ..._careUnitFilters(colors),
+            );
+            // The width the row needs grows with the text in it.
+            if (constraints.maxWidth / AppDimensions.textFactor(context) < AppBreakpoints.compact) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [search, const SizedBox(height: AppSpacing.md), filters],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: AppSpacing.md),
+                filters,
+              ],
+            );
+          }),
+          ..._activeFilters(colors),
         ],
       ),
     );
   }
 
-  /// Room and service-line filters; nothing until either is set up.
-  List<Widget> _careUnitFilters(AppColors colors) {
-    final rooms = patientCtrl.erRooms.where((r) => r.isActive).toList()
-      ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
-    final lines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    if (rooms.isEmpty && lines.isEmpty) return const [];
+  void _clearAll() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    portalMemory.search = '';
+    _setQuery(_query.cleared);
+  }
 
-    void setRoom(String id) =>
-        _setQuery(_query.room == id ? _query.copyWith(clearRoom: true) : _query.copyWith(room: id));
-    void setLine(String id) =>
-        _setQuery(_query.line == id ? _query.copyWith(clearLine: true) : _query.copyWith(line: id));
+  List<ErRoom> get _rooms => patientCtrl.erRooms.where((r) => r.isActive).toList()
+    ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
 
+  List<ServiceLine> get _lines => patientCtrl.serviceLines.where((l) => l.isActive).toList()
+    ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+  /// The chosen room's name; null when none is chosen.
+  String? _roomName(List<ErRoom> rooms) => switch (_query.room) {
+        null => null,
+        'none' => 'Not assigned to a room',
+        final id => rooms.where((r) => r.id == id).firstOrNull?.name ?? 'A room no longer in use',
+      };
+
+  /// The chosen service line's name; null when none is chosen.
+  String? _lineName(List<ServiceLine> lines) => switch (_query.line) {
+        null => null,
+        'general' => 'General',
+        final id => lines.where((l) => l.id == id).firstOrNull?.name ?? 'A line no longer in use',
+      };
+
+  /// Every filter in one menu: who, triage, room and service line. Room and
+  /// line are offered once either is set up.
+  Widget _filterMenu(AppColors colors) {
+    final rooms = _rooms;
+    final lines = _lines;
+    final on = [
+      _query.mine,
+      _query.notSeen,
+      _query.triage != null,
+      _query.room != null,
+      _query.line != null,
+    ].where((f) => f).length;
+
+    return MenuAnchor(
+      menuChildren: [
+        CheckboxMenuButton(
+          key: const Key('er-filter-mine'),
+          value: _query.mine,
+          closeOnActivate: false,
+          onChanged: (_) => _setQuery(_query.copyWith(mine: !_query.mine)),
+          child: const Text('My patients'),
+        ),
+        CheckboxMenuButton(
+          key: const Key('er-filter-not-seen'),
+          value: _query.notSeen,
+          closeOnActivate: false,
+          onChanged: (_) => _setQuery(_query.copyWith(notSeen: !_query.notSeen)),
+          child: const Text('Not yet seen'),
+        ),
+        const Divider(height: AppSpacing.sm),
+        SubmenuButton(
+          key: const Key('er-filter-triage'),
+          leadingIcon: const Icon(LucideIcons.siren, size: AppDimensions.iconSm),
+          menuChildren: [
+            _option(
+              key: const Key('er-triage-any'),
+              label: 'Any triage',
+              selected: _query.triage == null,
+              onPressed: () => _setQuery(_query.copyWith(clearTriage: true)),
+            ),
+            for (final t in ErTriageLevel.values)
+              _option(
+                key: Key('er-triage-${t.name}'),
+                label: '${t.shortName} · ${t.displayName}',
+                color: t.color,
+                selected: _query.triage == t,
+                onPressed: () => _setQuery(_query.copyWith(triage: t)),
+              ),
+          ],
+          child: Text(_query.triage == null ? 'Triage' : 'Triage: ${_query.triage!.displayName}'),
+        ),
+        if (rooms.isNotEmpty || _query.room != null)
+          SubmenuButton(
+            key: const Key('er-filter-room'),
+            leadingIcon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
+            menuChildren: [
+              _option(
+                key: const Key('er-room-any'),
+                label: 'Every room',
+                selected: _query.room == null,
+                onPressed: () => _setQuery(_query.copyWith(clearRoom: true)),
+              ),
+              for (final r in rooms)
+                _option(
+                  key: Key('er-room-${r.id}'),
+                  label: r.name,
+                  color: r.displayColor,
+                  selected: _query.room == r.id,
+                  onPressed: () => _setQuery(_query.copyWith(room: r.id)),
+                ),
+              _option(
+                key: const Key('er-room-none'),
+                label: 'Not assigned to a room',
+                selected: _query.room == 'none',
+                onPressed: () => _setQuery(_query.copyWith(room: 'none')),
+              ),
+            ],
+            child: Text(_query.room == null ? 'Room' : 'Room: ${_roomName(rooms)}'),
+          ),
+        if (lines.isNotEmpty || _query.line != null)
+          SubmenuButton(
+            key: const Key('er-filter-line'),
+            leadingIcon: const Icon(LucideIcons.network, size: AppDimensions.iconSm),
+            menuChildren: [
+              _option(
+                key: const Key('er-line-any'),
+                label: 'Every service line',
+                selected: _query.line == null,
+                onPressed: () => _setQuery(_query.copyWith(clearLine: true)),
+              ),
+              _option(
+                key: const Key('er-line-general'),
+                label: 'General',
+                selected: _query.line == 'general',
+                onPressed: () => _setQuery(_query.copyWith(line: 'general')),
+              ),
+              for (final l in lines)
+                _option(
+                  key: Key('er-line-${l.id}'),
+                  label: l.name,
+                  color: l.displayColor,
+                  selected: _query.line == l.id,
+                  onPressed: () => _setQuery(_query.copyWith(line: l.id)),
+                ),
+            ],
+            child: Text(_query.line == null ? 'Service line' : 'Service line: ${_lineName(lines)}'),
+          ),
+      ],
+      builder: (context, controller, _) => OutlinedButton.icon(
+        key: const Key('er-filters'),
+        onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+        style: on == 0
+            ? null
+            : OutlinedButton.styleFrom(
+                foregroundColor: colors.accent,
+                side: BorderSide(color: colors.accent),
+              ),
+        icon: const Icon(LucideIcons.listFilter, size: AppDimensions.iconSm),
+        label: Text(on == 0 ? 'Filters' : 'Filters · $on'),
+      ),
+    );
+  }
+
+  /// One choice in a filter's submenu; the chosen one is ticked.
+  Widget _option({
+    required Key key,
+    required String label,
+    required bool selected,
+    required VoidCallback onPressed,
+    Color? color,
+  }) {
+    final colors = context.colors;
+    return MenuItemButton(
+      key: key,
+      onPressed: onPressed,
+      leadingIcon: Icon(
+        selected ? LucideIcons.circleCheck : LucideIcons.circle,
+        size: AppDimensions.iconSm,
+        color: color ?? (selected ? colors.accent : colors.textMuted),
+      ),
+      child: Text(
+        label,
+        style: selected ? const TextStyle(fontWeight: FontWeight.w600) : null,
+      ),
+    );
+  }
+
+  /// The filters in force, each with a cross to let it go, so a narrowed
+  /// board says so without opening the menu.
+  List<Widget> _activeFilters(AppColors colors) {
+    final rooms = _rooms;
+    final lines = _lines;
+    final chips = [
+      if (_query.mine)
+        _activeChip(
+          key: const Key('er-active-mine'),
+          label: 'My patients',
+          color: colors.accent,
+          onDeleted: () => _setQuery(_query.copyWith(mine: false)),
+        ),
+      if (_query.notSeen)
+        _activeChip(
+          key: const Key('er-active-not-seen'),
+          label: 'Not yet seen',
+          color: colors.warning,
+          onDeleted: () => _setQuery(_query.copyWith(notSeen: false)),
+        ),
+      if (_query.triage case final t?)
+        _activeChip(
+          key: const Key('er-active-triage'),
+          label: '${t.shortName} · ${t.displayName}',
+          color: t.color,
+          onDeleted: () => _setQuery(_query.copyWith(clearTriage: true)),
+        ),
+      if (_roomName(rooms) case final name?)
+        _activeChip(
+          key: const Key('er-active-room'),
+          label: name,
+          color: rooms.where((r) => r.id == _query.room).firstOrNull?.displayColor ?? colors.textMuted,
+          onDeleted: () => _setQuery(_query.copyWith(clearRoom: true)),
+        ),
+      if (_lineName(lines) case final name?)
+        _activeChip(
+          key: const Key('er-active-line'),
+          label: name,
+          color: lines.where((l) => l.id == _query.line).firstOrNull?.displayColor ?? colors.textMuted,
+          onDeleted: () => _setQuery(_query.copyWith(clearLine: true)),
+        ),
+    ];
+    if (chips.isEmpty) return const [];
     return [
-      if (rooms.isNotEmpty) ...[
-        const SizedBox(height: AppSpacing.md),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            for (final r in rooms)
-              _chip(
-                key: Key('er-room-${r.id}'),
-                label: r.name,
-                color: r.displayColor ?? colors.textMuted,
-                selected: _query.room == r.id,
-                onTap: () => setRoom(r.id),
-              ),
-            _chip(
-              key: const Key('er-room-none'),
-              label: 'Not assigned',
-              color: colors.textMuted,
-              selected: _query.room == 'none',
-              onTap: () => setRoom('none'),
-            ),
-          ],
-        ),
-      ],
-      if (lines.isNotEmpty) ...[
-        const SizedBox(height: AppSpacing.md),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            _chip(
-              key: const Key('er-line-general'),
-              label: 'General',
-              color: colors.textMuted,
-              selected: _query.line == 'general',
-              onTap: () => setLine('general'),
-            ),
-            for (final l in lines)
-              _chip(
-                key: Key('er-line-${l.id}'),
-                label: l.name,
-                color: l.displayColor ?? colors.textMuted,
-                selected: _query.line == l.id,
-                onTap: () => setLine(l.id),
-              ),
-          ],
-        ),
-      ],
+      const SizedBox(height: AppSpacing.md),
+      Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: chips),
     ];
   }
 
-  /// A filter chip; tapping the chosen one lets it go.
-  Widget _chip({
+  /// A filter in force: its colour, its name and a cross.
+  Widget _activeChip({
     required Key key,
     required String label,
     required Color color,
-    required bool selected,
-    required VoidCallback onTap,
+    required VoidCallback onDeleted,
   }) {
     final colors = context.colors;
-    return ChoiceChip(
+    return InputChip(
       key: key,
       label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      onSelected: (_) => onTap(),
       avatar: Icon(LucideIcons.circle, size: AppDimensions.iconXs, color: color),
-      labelStyle: context.text.bodySmall.copyWith(
-        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-        color: selected ? colors.textPrimary : colors.textBody,
-      ),
-      color: AppChip.fill(context, selected: color.withValues(alpha: 0.16), unselected: colors.card),
-      side: BorderSide(color: selected ? color : colors.border),
+      onDeleted: onDeleted,
+      deleteIcon: const Icon(LucideIcons.x, size: AppDimensions.iconXs),
+      deleteButtonTooltipMessage: 'Remove this filter',
+      labelStyle: context.text.bodySmall.copyWith(fontWeight: FontWeight.w600, color: colors.textPrimary),
+      color: AppChip.fill(context, unselected: color.withValues(alpha: 0.16)),
+      side: BorderSide(color: color),
       visualDensity: VisualDensity.compact,
     );
   }
@@ -547,7 +676,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
       title: _query.isNarrowed
           ? 'Nobody matches'
           : (now ? 'Nobody is in the ER' : 'Nobody arrived that day'),
-      message: _query.isNarrowed ? 'Reset the filters to see the whole board.' : null,
+      message: _query.isNarrowed ? 'Clear the filters to see the whole board.' : null,
     );
   }
 }
