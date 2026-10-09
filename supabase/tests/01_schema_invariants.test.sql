@@ -1,9 +1,10 @@
 -- What holds of the whole schema: every table behind row-level security,
 -- every definer function with a fixed search_path, nothing readable or
 -- callable by anon beyond the four permission helpers, every view run as
--- its reader.
+-- its reader, every foreign key indexed, every policy asking for access
+-- once per query.
 begin;
-select plan(6);
+select plan(8);
 
 select is(
   (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
@@ -64,6 +65,33 @@ begin
   return btrim(found);
 end $$;
 select is(pg_temp.anon_readable(), '', 'anon reads no row of any table');
+
+-- A foreign key with no index makes a read by it, and every delete of the
+-- row it points at, scan the whole table (20261227500000). A partial index
+-- on "<col> is not null" serves it: the key check implies not-null.
+select is(
+  (select coalesce(string_agg(c.conrelid::regclass || '(' || c.conname || ')', ', '
+                              order by c.conrelid::regclass::text, c.conname), '')
+     from pg_constraint c
+    where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+      and not exists (
+        select 1 from pg_index i
+         where i.indrelid = c.conrelid
+           and (i.indpred is null
+                or pg_get_expr(i.indpred, i.indrelid) ~ '^\(?[a-z_"]+ IS NOT NULL\)?$')
+           and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey
+           and c.conkey @> (i.indkey::int2[])[0:cardinality(c.conkey) - 1])),
+  '', 'every foreign key has an index');
+
+-- A bare has_permission('x') in a policy runs once per row; inside a select
+-- it runs once per query (20261227500001).
+select is(
+  (select coalesce(string_agg(tablename || '.' || policyname, ', ' order by tablename, policyname), '')
+     from pg_policies
+    where schemaname = 'public'
+      and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~*
+          '(?<!select )(?<![a-z_.])(auth\.uid|has_permission_strict|has_permission|is_active_user|is_admin)\('),
+  '', 'every policy asks for access once per query, not once per row');
 
 select * from finish();
 rollback;
