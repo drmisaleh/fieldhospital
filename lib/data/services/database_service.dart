@@ -353,6 +353,7 @@ abstract class DatabaseService {
   // Vitals
   Stream<List<VitalEntry>> getVitalsForEncounterStream(String encounterId);
   Stream<List<VitalEntry>> getVitalsForPatientStream(String patientId);
+  /// The vitals in play: every open visit's, and any from the last 48 hours.
   Stream<List<VitalEntry>> getAllVitalsStream();
   Future<String> addVitalEntry(VitalEntry entry);
   Future<void> updateVitalEntry(VitalEntry entry);

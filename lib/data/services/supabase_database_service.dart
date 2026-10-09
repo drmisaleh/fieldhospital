@@ -521,28 +521,25 @@ class SupabaseDatabaseService implements DatabaseService {
   // Patients
   // ===========================================================================
 
+  /// Every patient, read in pages: a table stream returns at most
+  /// [_pageSize] rows, and the patients past that went missing from search
+  /// and the lists, inviting a second registration.
   @override
   Stream<List<Patient>> getPatientsStream() {
-    return _db
-        .from('patients')
-        .stream(primaryKey: ['id'])
-        .order('updated_at', ascending: false)
-        .map(
-          (rows) => rows
-              .map(
-                (r) =>
-                    Patient.fromMap(_toModelMap(r), docId: r['id'] as String),
-              )
-              .toList(),
-        );
+    return _liveQuery(['patients'], () async {
+      final rows = await _allPages(
+        (from, to) => _db.from('patients').select().order('updated_at', ascending: false).order('id').range(from, to),
+      );
+      return [for (final r in rows) Patient.fromMap(_toModelMap(r), docId: r['id'] as String)];
+    });
   }
 
   @override
   Future<List<Patient>> getPatientsOnce() async {
-    final rows = await _db.from('patients').select().order('name');
-    return rows
-        .map((r) => Patient.fromMap(_toModelMap(r), docId: r['id'] as String))
-        .toList();
+    final rows = await _allPages(
+      (from, to) => _db.from('patients').select().order('name').order('id').range(from, to),
+    );
+    return [for (final r in rows) Patient.fromMap(_toModelMap(r), docId: r['id'] as String)];
   }
 
   @override
@@ -1317,16 +1314,17 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  /// The vitals in play - every open visit's, and any from the last 48
+  /// hours (live_vitals, 20261225200002) - newest first, read in pages. A
+  /// whole-table stream stopped at [_pageSize] rows, and the boards, NEWS
+  /// and the hold-parameter check read "no reading" for the rest.
   @override
   Stream<List<VitalEntry>> getAllVitalsStream() {
-    return _db.from('vitals').stream(primaryKey: ['id']).map((rows) {
-      final list = rows
-          .map(
-            (r) => VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String),
-          )
-          .toList();
-      list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return list;
+    return _liveQuery(['vitals'], () async {
+      final rows = await _allPages(
+        (from, to) async => await _db.rpc('live_vitals').range(from, to) as List,
+      );
+      return [for (final r in rows) VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String)];
     });
   }
 
