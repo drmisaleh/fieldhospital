@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -84,21 +85,19 @@ class _OrthopaedicsTabState extends State<OrthopaedicsTab> {
     }
     _subs
       ..clear()
-      ..add(_repo.getFracturesForPatientStream(patientId).listen((rows) {
+      ..add(LiveSubscription('Fractures', () => _repo.getFracturesForPatientStream(patientId), (rows) {
         if (!mounted) return;
         setState(() {
           _fractures = rows;
           _loaded = true;
         });
-      }, onError: (_) {}))
-      ..add(_repo.getFractureFixationsForPatientStream(patientId).listen(
-          (rows) {
+      }))
+      ..add(LiveSubscription('Fixations', () => _repo.getFractureFixationsForPatientStream(patientId), (rows) {
         if (mounted) setState(() => _fixations = rows);
-      }, onError: (_) {}))
-      ..add(_repo.getFractureObservationsForPatientStream(patientId).listen(
-          (rows) {
+      }))
+      ..add(LiveSubscription('Fracture observations', () => _repo.getFractureObservationsForPatientStream(patientId), (rows) {
         if (mounted) setState(() => _observations = rows);
-      }, onError: (_) {}));
+      }));
   }
 
   @override

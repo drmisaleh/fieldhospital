@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/roster_board.dart';
@@ -91,11 +92,11 @@ class RosterController extends GetxController {
     _bound = true;
     isLoading.value = true;
 
-    _departmentsSub = _repo.getDepartments().listen(departments.assignAll);
-    _dutyRolesSub = _repo.getDutyRoles().listen(dutyRoles.assignAll);
+    _departmentsSub = LiveSubscription('Departments', () => _repo.getDepartments(), departments.assignAll);
+    _dutyRolesSub = LiveSubscription('Duty roles', () => _repo.getDutyRoles(), dutyRoles.assignAll);
     _departmentRolesSub =
-        _repo.getDepartmentRoles().listen(departmentRoles.assignAll);
-    _shiftTypesSub = _repo.getShiftTypes().listen(shiftTypes.assignAll);
+        LiveSubscription('Department roles', () => _repo.getDepartmentRoles(), departmentRoles.assignAll);
+    _shiftTypesSub = LiveSubscription('Shift types', () => _repo.getShiftTypes(), shiftTypes.assignAll);
 
     // A rolling window rather than the whole history: the dashboard and the
     // editor only ever look a few days either side of today, and the history
@@ -136,14 +137,14 @@ class RosterController extends GetxController {
   /// Re-subscribes the shift list to a different date window.
   void loadShiftWindow({DateTime? from, DateTime? to}) {
     _shiftsSub?.cancel();
-    _shiftsSub = _repo.getShifts(from: from, to: to).listen(shifts.assignAll);
+    _shiftsSub = LiveSubscription('Shifts', () => _repo.getShifts(from: from, to: to), shifts.assignAll);
   }
 
   void _bindMyDuty() {
     final uid = _authRepo.currentUser?.uid;
     if (uid == null) return;
     _myDutySub?.cancel();
-    _myDutySub = _repo.getAssignmentsForStaff(uid).listen(myAssignments.assignAll);
+    _myDutySub = LiveSubscription('My duty', () => _repo.getAssignmentsForStaff(uid), myAssignments.assignAll);
   }
 
   Future<void> loadStaff() async {
@@ -243,10 +244,9 @@ class RosterController extends GetxController {
     conflictsByStaff.clear();
     if (shiftId == null) return;
 
-    _shiftDepartmentsSub = _repo
-        .getShiftDepartments(shiftId)
-        .listen(selectedShiftDepartments.assignAll);
-    _assignmentsSub = _repo.getShiftAssignments(shiftId).listen((rows) {
+    _shiftDepartmentsSub = LiveSubscription('Shift departments', () => _repo
+        .getShiftDepartments(shiftId), selectedShiftDepartments.assignAll);
+    _assignmentsSub = LiveSubscription('Shift assignments', () => _repo.getShiftAssignments(shiftId), (rows) {
       selectedShiftAssignments.assignAll(rows);
       refreshConflicts();
     });

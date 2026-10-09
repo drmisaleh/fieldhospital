@@ -12,6 +12,7 @@ import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/stoma_observation.dart';
 import '../../../../../data/models/stoma_pathway.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
@@ -100,7 +101,7 @@ class _StomaPathwayTabState extends State<StomaPathwayTab> {
       _observations = const [];
       return;
     }
-    _observationSub = _db.getStomaObservationsStream(pathwayId).listen((rows) {
+    _observationSub = LiveSubscription('Stoma observations', () => _db.getStomaObservationsStream(pathwayId), (rows) {
       if (mounted) setState(() => _observations = rows);
     });
   }

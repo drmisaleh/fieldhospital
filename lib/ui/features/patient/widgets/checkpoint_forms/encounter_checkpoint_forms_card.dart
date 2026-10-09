@@ -10,6 +10,7 @@ import '../../../../../data/models/clinical_module.dart';
 import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
@@ -425,9 +426,8 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
     _actionsSub?.cancel();
     _responsesWorker?.dispose();
     _formsWorker?.dispose();
-    _actionsSub = Get.find<DatabaseService>()
-        .getActionsForEncounterStream(id)
-        .listen((_) => _scheduleRefresh(), onError: (_) {});
+    _actionsSub = LiveSubscription('Orders', () => Get.find<DatabaseService>()
+        .getActionsForEncounterStream(id), (_) => _scheduleRefresh());
     _responsesWorker = ever(
       PatientScope.sessionOrFocused(
         context,

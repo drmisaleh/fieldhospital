@@ -31,6 +31,7 @@ import '../../../../data/models/order_presets.dart';
 import 'order_set_picker.dart';
 import 'lab_test_picker.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -510,9 +511,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         // The encounter's plans only: an Initial Management plan from a past
         // admission used to hide the type from a readmission's first plan.
         if (widget.encounterId.isNotEmpty) {
-          _plansEncounterSub = db
-              .getPlansForEncounterStream(widget.encounterId)
-              .listen((list) {
+          _plansEncounterSub = LiveSubscription('Plans', () => db
+              .getPlansForEncounterStream(widget.encounterId), (list) {
                 checkPlansList(list);
                 if (widget.outsidePlan && mounted) {
                   setState(() {
@@ -529,25 +529,23 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     }
                   });
                 }
-              }, onError: (_) {});
+              });
         }
         if (widget.encounterId.isNotEmpty) {
-          _dxEncounterSub = db
-              .getDiagnosesForEncounterStream(widget.encounterId)
-              .listen((list) {
+          _dxEncounterSub = LiveSubscription('Diagnoses', () => db
+              .getDiagnosesForEncounterStream(widget.encounterId), (list) {
                 if (mounted) {
                   _autoFillAndRebuild(() => _encounterStreamDiagnoses = list);
                 }
-              }, onError: (_) {});
+              });
         }
         if (widget.patientId.isNotEmpty) {
-          _dxPatientSub = db
-              .getDiagnosesForPatientStream(widget.patientId)
-              .listen((list) {
+          _dxPatientSub = LiveSubscription('Diagnoses', () => db
+              .getDiagnosesForPatientStream(widget.patientId), (list) {
                 if (mounted) {
                   _autoFillAndRebuild(() => _patientStreamDiagnoses = list);
                 }
-              }, onError: (_) {});
+              });
         }
       }
     } catch (_) {}

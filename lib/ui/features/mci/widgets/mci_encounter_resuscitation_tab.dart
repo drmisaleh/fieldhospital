@@ -22,6 +22,7 @@ import 'mci_theme.dart';
 import 'merge_mci_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 class MciEncounterResuscitationTab extends StatefulWidget {
   final ClinicalService encounter;
@@ -85,9 +86,9 @@ class _MciEncounterResuscitationTabState
     final db = Get.isRegistered<DatabaseService>()
         ? Get.find<DatabaseService>()
         : null;
-    _triageEventsStream = db != null
+    _triageEventsStream = LiveFeeds.stream('Triage events', () => db != null
         ? db.getTriageEventsStream(widget.encounter.id)
-        : const Stream.empty();
+        : const Stream.empty());
   }
 
   @override

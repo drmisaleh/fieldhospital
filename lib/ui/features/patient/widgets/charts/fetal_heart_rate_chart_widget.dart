@@ -8,6 +8,7 @@ import '../../../../../data/models/labour_record.dart';
 import '../../../../../data/models/partograph.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../controllers/patient_controller.dart';
 import 'pathway_chart_scaffold.dart';
 
@@ -75,7 +76,7 @@ class _FetalHeartRateChartWidgetState extends State<FetalHeartRateChartWidget> {
       setState(() => _observations = const []);
       return;
     }
-    _sub = _db.getPartographObservationsStream(labourId).listen((rows) {
+    _sub = LiveSubscription('Partograph', () => _db.getPartographObservationsStream(labourId), (rows) {
       if (mounted) setState(() => _observations = rows);
     });
   }

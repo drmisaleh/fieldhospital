@@ -15,6 +15,7 @@ import '../../../../../data/models/physio_goal.dart';
 import '../../../../../data/models/physio_session.dart';
 import '../../../../../data/models/stump_pathway.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
@@ -99,10 +100,10 @@ class _PhysioPathwayTabState extends State<PhysioPathwayTab> {
       _goals = const [];
       return;
     }
-    _sessionSub = _db.getPhysioSessionsStream(episodeId).listen((rows) {
+    _sessionSub = LiveSubscription('Physiotherapy sessions', () => _db.getPhysioSessionsStream(episodeId), (rows) {
       if (mounted) setState(() => _sessions = rows);
     });
-    _goalSub = _db.getPhysioGoalsStream(episodeId).listen((rows) {
+    _goalSub = LiveSubscription('Physiotherapy goals', () => _db.getPhysioGoalsStream(episodeId), (rows) {
       if (mounted) setState(() => _goals = rows);
     });
   }

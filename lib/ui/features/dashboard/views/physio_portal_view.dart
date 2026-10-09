@@ -19,6 +19,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// The physiotherapist's own screen.
 ///
@@ -67,17 +68,17 @@ class _PhysioPortalTabState extends State<PhysioPortalTab>
   void initState() {
     super.initState();
     final repo = patientCtrl.patientRepo;
-    _referralStream = repo.getDisciplineReferralsStream(
-        ConsultSpecialty.physiotherapy.wire);
+    _referralStream = LiveFeeds.stream('Discipline referrals', () => repo.getDisciplineReferralsStream(
+        ConsultSpecialty.physiotherapy.wire));
     final now = DateTime.now();
-    _todayStream = repo
-        .getRecentPhysioSessionsStream(DateTime(now.year, now.month, now.day));
+    _todayStream = LiveFeeds.stream('Recent physio sessions', () => repo
+        .getRecentPhysioSessionsStream(DateTime(now.year, now.month, now.day)));
     // A month back: a class list is read to see what has been running, not
     // just what ran this morning.
-    _groupStream = repo.getTherapyGroupSessionsStream(
+    _groupStream = LiveFeeds.stream('Therapy group sessions', () => repo.getTherapyGroupSessionsStream(
         TherapyDiscipline.physio,
         since: DateTime(now.year, now.month, now.day)
-            .subtract(const Duration(days: 30)));
+            .subtract(const Duration(days: 30))));
   }
 
   bool _searchRestored = false;

@@ -14,6 +14,7 @@ import '../../../../../data/models/stump_pathway.dart';
 import '../../../../../data/models/physio_episode.dart';
 import '../../../../../data/models/physio_session.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
@@ -104,7 +105,7 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
       _physioSessions = const [];
       return;
     }
-    _physioSub = _db.getPhysioSessionsStream(episode.id).listen((rows) {
+    _physioSub = LiveSubscription('Physiotherapy sessions', () => _db.getPhysioSessionsStream(episode.id), (rows) {
       if (mounted) setState(() => _physioSessions = rows);
     });
   }
@@ -128,7 +129,7 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
       _observations = const [];
       return;
     }
-    _observationSub = _db.getStumpObservationsStream(pathwayId).listen((rows) {
+    _observationSub = LiveSubscription('Stump observations', () => _db.getStumpObservationsStream(pathwayId), (rows) {
       if (mounted) setState(() => _observations = rows);
     });
   }

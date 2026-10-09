@@ -7,6 +7,7 @@ import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// What the dispense dialog asks [PharmacyController.dispense] to record.
 class DispenseRequest {
@@ -248,7 +249,7 @@ class PharmacyController extends GetxController {
       },
       onError: _failed(_stockItemsError),
     );
-    _discrepancySub = _db.getStockDiscrepanciesStream().listen(discrepancies.assignAll, onError: (Object _) {});
+    _discrepancySub = LiveSubscription('Stock discrepancies', () => _db.getStockDiscrepanciesStream(), discrepancies.assignAll);
     _locationSub =
         _db.getStockLocationsStream().listen(_into(locations, _locationsError), onError: _failed(_locationsError));
     _requisitionSub = _db.getStockRequisitionsStream().listen(
@@ -372,7 +373,8 @@ class PharmacyController extends GetxController {
   }
 
   /// The ledger for [stockItemIds], oldest first.
-  Stream<List<StockMovement>> movementsFor(List<String> stockItemIds) => _db.getStockMovementsStream(stockItemIds);
+  Stream<List<StockMovement>> movementsFor(List<String> stockItemIds) =>
+      LiveFeeds.stream('Stock movements', () => _db.getStockMovementsStream(stockItemIds));
 
   Future<String?> _attempt(Future<void> Function() action) async {
     try {

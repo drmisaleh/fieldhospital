@@ -9,6 +9,7 @@ import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/models/order_signals.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'dashboard_controller.dart';
 
@@ -154,17 +155,17 @@ class WardOrderSignalsController extends GetxController {
     _checksSub?.cancel();
     _diagnosesSub?.cancel();
     final list = ids.toList();
-    _actionsSub = _db.getActionsForEncountersStream(list).listen(_actions.assignAll);
-    _checksSub = _db.getStandingOrderChecksForEncountersStream(list).listen(_checks.assignAll);
-    _diagnosesSub = _db.getDiagnosesForEncountersStream(list).listen(_diagnoses.assignAll);
+    _actionsSub = LiveSubscription('Ward orders', () => _db.getActionsForEncountersStream(list), _actions.assignAll);
+    _checksSub = LiveSubscription('Standing order checks', () => _db.getStandingOrderChecksForEncountersStream(list), _checks.assignAll);
+    _diagnosesSub = LiveSubscription('Diagnoses', () => _db.getDiagnosesForEncountersStream(list), _diagnoses.assignAll);
     for (final sub in _medSubs) {
       sub.cancel();
     }
     _medSubs
       ..clear()
-      ..add(_db.getMedicationOrdersForEncountersStream(list).listen(_medOrders.assignAll))
-      ..add(_db.getMedicationAdministrationsForEncountersStream(list).listen(_doses.assignAll))
-      ..add(_db.getDoseOccurrencesForEncountersStream(list).listen(_occurrences.assignAll));
+      ..add(LiveSubscription<List<MedicationOrder>>('Medication orders', () => _db.getMedicationOrdersForEncountersStream(list), _medOrders.assignAll))
+      ..add(LiveSubscription<List<MedicationAdministrationRecord>>('Doses given', () => _db.getMedicationAdministrationsForEncountersStream(list), _doses.assignAll))
+      ..add(LiveSubscription<List<DoseOccurrence>>('Dose schedule', () => _db.getDoseOccurrencesForEncountersStream(list), _occurrences.assignAll));
   }
 
   /// An outpatient visit is on its board once the patient is here: a

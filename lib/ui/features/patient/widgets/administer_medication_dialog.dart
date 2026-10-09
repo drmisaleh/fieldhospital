@@ -14,6 +14,7 @@ import '../controllers/patient_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -211,8 +212,8 @@ class _AdministerMedicationDialogState
           : 'Medication order is on hold';
 
       if (Get.isRegistered<DatabaseService>()) {
-        _actionsStream = Get.find<DatabaseService>()
-            .getMedicationOrderActionsStream(widget.order.id);
+        _actionsStream = LiveFeeds.stream('Order history', () => Get.find<DatabaseService>()
+            .getMedicationOrderActionsStream(widget.order.id));
       }
     }
     final currentUser = Get.isRegistered<AuthController>()

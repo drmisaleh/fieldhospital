@@ -39,6 +39,7 @@ import '../widgets/opd/visit_summary_print.dart';
 import '../widgets/opd/opd_history_card.dart';
 import '../widgets/opd/care_gaps_card.dart';
 import '../../workspace/widgets/workspace_back.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -138,7 +139,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       _boundSession = session;
 
       final db = Get.find<DatabaseService>();
-      _actionsStream = db.getActionsForEncounterStream(targetId);
+      _actionsStream = LiveFeeds.stream('Orders', () => db.getActionsForEncounterStream(targetId));
 
       session.bindEncounterVitals(targetId);
       session.bindEncounterClinicalEntries(targetId);
@@ -161,8 +162,8 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
         targetPatientId.isNotEmpty &&
         _labResultsPatientId != targetPatientId) {
       _labResultsPatientId = targetPatientId;
-      _labResultsStream = Get.find<DatabaseService>()
-          .getLabResultsForPatientStream(targetPatientId);
+      _labResultsStream = LiveFeeds.stream('Lab results', () => Get.find<DatabaseService>()
+          .getLabResultsForPatientStream(targetPatientId));
     }
   }
 

@@ -9,12 +9,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// One lab value over time - every result of [componentCode] the patient
 /// has, across encounters: a line of the numbers against the reference
 /// range, and the values themselves, newest first, each flag in words.
 /// Tapping a value on an order used to show that value alone.
-class LabTrendSheet extends StatelessWidget {
+class LabTrendSheet extends StatefulWidget {
   final String patientId;
   final String componentCode;
   final String componentName;
@@ -45,13 +46,29 @@ class LabTrendSheet extends StatelessWidget {
       );
 
   @override
+  State<LabTrendSheet> createState() => _LabTrendSheetState();
+}
+
+class _LabTrendSheetState extends State<LabTrendSheet> {
+  String get patientId => widget.patientId;
+  String get componentCode => widget.componentCode;
+  String get componentName => widget.componentName;
+
+  // Made once: opened in build, any rebuild of the sheet (the keyboard, the
+  // text size) closed and reopened the patient's results stream.
+  late final Stream<List<LabResult>> _results = LiveFeeds.stream(
+    'Lab results',
+    () => Get.find<DatabaseService>().getLabResultsForPatientStream(widget.patientId),
+  );
+
+  @override
   Widget build(BuildContext context) {
     final surfaces = AppSurfaces.of(context);
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
         child: StreamBuilder<List<LabResult>>(
-          stream: Get.find<DatabaseService>().getLabResultsForPatientStream(patientId),
+          stream: _results,
           builder: (context, snap) {
             final code = componentCode.toLowerCase();
             // One point per order, at its latest value: an order saved

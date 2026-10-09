@@ -43,6 +43,7 @@ import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 import '../../workspace/widgets/workspace_back.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -135,12 +136,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       _boundSession = session;
 
       final db = Get.find<DatabaseService>();
-      _plansStream = db.getPlansForEncounterStream(targetId);
-      _actionsStream = db.getActionsForEncounterStream(targetId);
+      _plansStream = LiveFeeds.stream('Plans', () => db.getPlansForEncounterStream(targetId));
+      _actionsStream = LiveFeeds.stream('Orders', () => db.getActionsForEncounterStream(targetId));
       final encounterId = targetId;
-      _labResultsStream = SharedReplayStream(
+      _labResultsStream = LiveFeeds.stream('Lab results', () => SharedReplayStream(
         () => db.getLabResultsForEncounterStream(encounterId),
-      ).stream;
+      ).stream);
 
       session.bindEncounterVitals(targetId);
       session.bindEncounterClinicalEntries(targetId);

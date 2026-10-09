@@ -15,6 +15,7 @@ import '../../../../../data/models/mhpss_session.dart';
 import '../../../../../data/models/mhpss_session_note.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
@@ -122,10 +123,10 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
       _plans = const [];
       return;
     }
-    _sessionSub = _db.getMhpssSessionsStream(episodeId).listen((rows) {
+    _sessionSub = LiveSubscription('MHPSS sessions', () => _db.getMhpssSessionsStream(episodeId), (rows) {
       if (mounted) setState(() => _sessions = rows);
     });
-    _planSub = _db.getMhpssSafetyPlansStream(episodeId).listen((rows) {
+    _planSub = LiveSubscription('Safety plans', () => _db.getMhpssSafetyPlansStream(episodeId), (rows) {
       if (mounted) setState(() => _plans = rows);
     });
   }

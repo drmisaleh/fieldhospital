@@ -12,6 +12,7 @@ import '../../../../../data/models/pregnancy.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// What the patient is due for and has not had (care_gaps.dart): a child's
 /// vaccinations by the EPI schedule, a pregnancy's antenatal care by WHO's
@@ -65,9 +66,9 @@ class _CareGapsCardState extends State<CareGapsCard> {
     if (id == _boundPatientId) return;
     _boundPatientId = id;
     final db = Get.find<DatabaseService>();
-    _pregnancies = db.getPregnanciesForPatientStream(id);
-    _visits = db.getAntenatalVisitsForPatientStream(id);
-    _doses = db.getImmunisationsForPatientStream(id);
+    _pregnancies = LiveFeeds.stream('Pregnancies', () => db.getPregnanciesForPatientStream(id));
+    _visits = LiveFeeds.stream('Antenatal visits', () => db.getAntenatalVisitsForPatientStream(id));
+    _doses = LiveFeeds.stream('Immunisations', () => db.getImmunisationsForPatientStream(id));
   }
 
   bool get _isChild =>

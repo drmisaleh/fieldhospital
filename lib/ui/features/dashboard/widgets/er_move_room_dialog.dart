@@ -10,6 +10,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'care_unit_pickers.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Moves an open ER visit to another room, or to none, and shows where it
 /// has been (move_er_room). [suggestedRoomId] and [reason] start the form,
@@ -50,7 +51,7 @@ class _ErMoveRoomDialogState extends State<ErMoveRoomDialog> {
   late String? _roomId = widget.suggestedRoomId ?? widget.visit.erRoomId;
   late final TextEditingController _reason = TextEditingController(text: widget.reason ?? '');
   late final Stream<List<ErRoomMove>> _moves =
-      Get.find<DatabaseService>().getErRoomMovesStream(widget.visit.id);
+      LiveFeeds.stream('ER room moves', () => Get.find<DatabaseService>().getErRoomMovesStream(widget.visit.id));
   bool _saving = false;
 
   @override

@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/consulting_teams.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// What a clinician reads first on the patient page: where the patient is
 /// now, their long-term problems, the medicines they are on, the teams and
@@ -83,13 +84,15 @@ class _PatientSummaryCardState extends State<PatientSummaryCard> {
     final db = Get.find<DatabaseService>();
     if (_boundPatientId != widget.patient.id) {
       _boundPatientId = widget.patient.id;
-      _problems = db.getChronicProblemsForPatientStream(widget.patient.id);
-      _medicines = db.getMedicationOrdersForPatientStream(widget.patient.id);
+      _problems = LiveFeeds.stream('Chronic problems', () => db.getChronicProblemsForPatientStream(widget.patient.id));
+      _medicines = LiveFeeds.stream('Medication orders', () => db.getMedicationOrdersForPatientStream(widget.patient.id));
     }
     final open = {for (final e in PatientSummaryCard.current(widget.encounters)) e.id};
     if (open.length != _boundConsentIds.length || !open.containsAll(_boundConsentIds)) {
       _boundConsentIds = open;
-      _consents = open.isEmpty ? null : db.getConsentsForEncountersStream(open.toList());
+      _consents = open.isEmpty
+          ? null
+          : LiveFeeds.stream('Consents', () => db.getConsentsForEncountersStream(open.toList()));
     }
   }
 

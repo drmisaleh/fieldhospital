@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../../../data/models/blood_donor.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// The blood bank's stream of units, and the expiry sweep.
@@ -50,19 +51,9 @@ class BloodBankController extends GetxController {
     _unitsSub?.cancel();
     _donorsSub?.cancel();
 
-    _unitsSub = _db.getBloodUnitsStream().listen(
-      units.assignAll,
-      onError: (Object e, StackTrace s) {
-        debugPrint('BloodBankController: units stream error: $e');
-      },
-    );
+    _unitsSub = LiveSubscription('Blood units', () => _db.getBloodUnitsStream(), units.assignAll);
 
-    _donorsSub = _db.getBloodDonorsStream().listen(
-      donors.assignAll,
-      onError: (Object e, StackTrace s) {
-        debugPrint('BloodBankController: donors stream error: $e');
-      },
-    );
+    _donorsSub = LiveSubscription('Blood donors', () => _db.getBloodDonorsStream(), donors.assignAll);
   }
 
   @override

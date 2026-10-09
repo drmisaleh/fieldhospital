@@ -10,6 +10,7 @@ import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
 import 'allergy_entry_dialog.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Opens [patient]'s allergy record (docs/allergy-design.md): what they
 /// react to, how sure we are, and whether anyone has asked. Recording needs
@@ -34,7 +35,7 @@ class PatientAllergyPanel extends StatefulWidget {
 
 class _PatientAllergyPanelState extends State<PatientAllergyPanel> {
   late final DatabaseService _db = Get.find<DatabaseService>();
-  late final Stream<List<PatientAllergy>> _rows = _db.getPatientAllergiesStream(widget.patient.id);
+  late final Stream<List<PatientAllergy>> _rows = LiveFeeds.stream('Patient allergies', () => _db.getPatientAllergiesStream(widget.patient.id));
   bool _showRemoved = false;
   bool _busy = false;
 

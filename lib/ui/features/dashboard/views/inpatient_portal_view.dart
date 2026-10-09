@@ -39,6 +39,7 @@ import '../widgets/ward_pin_care_due.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart' show pinCareDue;
 import '../../workspace/widgets/remembers_portal_view.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 part 'inpatient_portal/bed_matrix.dart';
 part 'inpatient_portal/census.dart';

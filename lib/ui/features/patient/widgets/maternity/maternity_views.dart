@@ -10,6 +10,7 @@ import '../../../../../data/models/labour_record.dart';
 import '../../../../../data/models/partograph.dart';
 import '../../../../../data/models/pregnancy.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../controllers/patient_controller.dart';
 
 // Maternity seen from the portals: a status chip for ward, bed and ER cards,
@@ -118,12 +119,9 @@ class _LabourBoardRowState extends State<_LabourBoardRow> {
   @override
   void initState() {
     super.initState();
-    _sub = Get.find<DatabaseService>().getPartographObservationsStream(widget.labour.id).listen(
-      (rows) {
+    _sub = LiveSubscription('Partograph', () => Get.find<DatabaseService>().getPartographObservationsStream(widget.labour.id), (rows) {
         if (mounted) setState(() => _observations = Partograph.chronological(rows));
-      },
-      onError: (Object _) {},
-    );
+      });
     // Findings such as "fetal heart rate due" move with the clock.
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});

@@ -13,6 +13,7 @@ import '../../common/widgets/app_tab_bar.dart';
 import '../../common/widgets/app_toast.dart';
 import 'template_editor_dialog.dart';
 import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Settings panel for managing, customizing, and sharing Clinical Plan Templates & Order Sets.
 class ClinicalPlanTemplatesPanel extends StatefulWidget {
@@ -49,7 +50,7 @@ class _ClinicalPlanTemplatesPanelState extends State<ClinicalPlanTemplatesPanel>
     super.initState();
     _db = widget.database ??
         (Get.isRegistered<DatabaseService>() ? Get.find<DatabaseService>() : null);
-    _templatesStream = _db?.getClinicalPlanTemplatesStream() ?? const Stream.empty();
+    _templatesStream = LiveFeeds.stream('Clinical plan templates', () => _db?.getClinicalPlanTemplatesStream() ?? const Stream.empty());
     _searchController.addListener(() {
       setState(() => _searchQuery = _searchController.text.trim().toLowerCase());
     });

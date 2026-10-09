@@ -19,6 +19,7 @@ import '../../auth/controllers/auth_controller.dart';
 
 import '../views/clinical_plan_form_view.dart';
 import 'order_row.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;
@@ -124,8 +125,8 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard>
     if (!_open) return;
     if (_planId != widget.plan.id || _logsStream == null) {
       _planId = widget.plan.id;
-      _logsStream = Get.find<DatabaseService>()
-          .getMedicationOrderActionsForPlanStream(widget.plan.id);
+      _logsStream = LiveFeeds.stream('Order history', () => Get.find<DatabaseService>()
+          .getMedicationOrderActionsForPlanStream(widget.plan.id));
     }
   }
 

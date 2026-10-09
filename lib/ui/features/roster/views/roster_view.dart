@@ -11,6 +11,7 @@ import '../../../../data/services/database_service.dart';
 import '../controllers/roster_controller.dart';
 import '../widgets/roster_dialogs.dart';
 import '../widgets/shift_editor.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 const _accent = Color(0xFF0D9488);
 const _warning = Color(0xFFF59E0B);
@@ -241,11 +242,43 @@ class _OnDutyPanel extends StatelessWidget {
 /// Subscribes to its own shift rather than reading the controller's selection:
 /// several shifts can be on duty at once (a 24-hour theatre cover overlapping a
 /// morning ward shift), and only one of them can be the selected one.
-class _LiveShiftCard extends StatelessWidget {
+class _LiveShiftCard extends StatefulWidget {
   final RosterController controller;
   final DutyShift shift;
 
   const _LiveShiftCard({required this.controller, required this.shift});
+
+  @override
+  State<_LiveShiftCard> createState() => _LiveShiftCardState();
+}
+
+class _LiveShiftCardState extends State<_LiveShiftCard> {
+  RosterController get controller => widget.controller;
+  DutyShift get shift => widget.shift;
+
+  // Made once per shift, not on every rebuild of the board: each rebuild
+  // closed and reopened two realtime channels per shift. A failure says so
+  // on the banner (LiveFeeds) instead of a spinner that never ends.
+  late Stream<List<ShiftDepartment>> _departments;
+  late Stream<List<ShiftAssignment>> _assignments;
+
+  void _open() {
+    final id = widget.shift.id;
+    _departments = LiveFeeds.stream('Shift departments', () => widget.controller.departmentsOf(id));
+    _assignments = LiveFeeds.stream('Shift assignments', () => widget.controller.assignmentsOf(id));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  @override
+  void didUpdateWidget(_LiveShiftCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shift.id != widget.shift.id) _open();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -302,10 +335,10 @@ class _LiveShiftCard extends StatelessWidget {
         ],
         const Divider(height: 26),
         StreamBuilder<List<ShiftDepartment>>(
-          stream: controller.departmentsOf(shift.id),
+          stream: _departments,
           builder: (context, deptSnapshot) {
             return StreamBuilder<List<ShiftAssignment>>(
-              stream: controller.assignmentsOf(shift.id),
+              stream: _assignments,
               builder: (context, assignmentSnapshot) {
                 if (!deptSnapshot.hasData || !assignmentSnapshot.hasData) {
                   return const Padding(

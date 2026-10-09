@@ -14,6 +14,7 @@ import '../../common/widgets/app_tab_bar.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../patient/widgets/smart_tools/smart_phrase_library.dart';
 import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Settings panel for managing, customizing, and sharing hospital & personal SmartPhrases.
 ///
@@ -64,7 +65,7 @@ class _SmartPhrasesPanelState extends State<SmartPhrasesPanel> {
     _db = widget.database ??
         (Get.isRegistered<DatabaseService>() ? Get.find<DatabaseService>() : null);
     _phrasesStream =
-        _db?.getSmartPhrasesStream() ?? Stream.value(SmartPhraseCatalog.defaults);
+        LiveFeeds.stream('Smart phrases', () => _db?.getSmartPhrasesStream() ?? Stream.value(SmartPhraseCatalog.defaults));
 
     _searchController.addListener(() {
       setState(() => _searchQuery = _searchController.text.trim().toLowerCase());

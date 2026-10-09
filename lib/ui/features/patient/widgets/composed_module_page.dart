@@ -15,6 +15,7 @@ import '../../../../data/models/clinical_plan_template.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
@@ -301,11 +302,10 @@ class _ModuleOrderSetsState extends State<_ModuleOrderSets> {
     // Subscribed once, not built in build(): see the stream rules in
     // .agents/AGENTS.md.
     if (Get.isRegistered<DatabaseService>()) {
-      _sub = Get.find<DatabaseService>()
-          .getClinicalPlanTemplatesStream()
-          .listen((all) {
+      _sub = LiveSubscription('Order sets', () => Get.find<DatabaseService>()
+          .getClinicalPlanTemplatesStream(), (all) {
         if (mounted) setState(() => _templates = all);
-      }, onError: (_) {});
+      });
     }
   }
 

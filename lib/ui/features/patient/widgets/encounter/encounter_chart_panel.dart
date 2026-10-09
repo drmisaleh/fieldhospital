@@ -19,6 +19,7 @@ import '../../controllers/patient_controller.dart';
 import '../../controllers/patient_session_controller.dart';
 import 'encounter_chart_tab_body.dart';
 import 'encounter_timeline_events.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// The chart tabs an ER or clinic board opens in its panel. Overview is not
 /// among them: the board is that visit's overview.
@@ -177,17 +178,17 @@ class _EncounterChartPanelState extends State<EncounterChartPanel> {
 
     if (_streamsEncounterId != id) {
       _streamsEncounterId = id;
-      _plansStream = db.getPlansForEncounterStream(id);
-      _actionsStream = db.getActionsForEncounterStream(id);
-      _marStream = db.getMedicationAdministrationsForEncounterStream(id);
+      _plansStream = LiveFeeds.stream('Plans', () => db.getPlansForEncounterStream(id));
+      _actionsStream = LiveFeeds.stream('Orders', () => db.getActionsForEncounterStream(id));
+      _marStream = LiveFeeds.stream('Doses given', () => db.getMedicationAdministrationsForEncounterStream(id));
     }
 
     final tabKey = '$id/${widget.tab.slug}';
     if (_tabStreamsKey != tabKey) {
       _tabStreamsKey = tabKey;
-      _labResultsStream = db.getLabResultsForEncounterStream(id);
-      _timelineLabResultsStream = db.getLabResultsForEncounterStream(id);
-      _standingChecksStream = db.getStandingOrderChecksForEncounterStream(id);
+      _labResultsStream = LiveFeeds.stream('Lab results', () => db.getLabResultsForEncounterStream(id));
+      _timelineLabResultsStream = LiveFeeds.stream('Lab results', () => db.getLabResultsForEncounterStream(id));
+      _standingChecksStream = LiveFeeds.stream('Standing order checks', () => db.getStandingOrderChecksForEncounterStream(id));
     }
 
     // What the boards do not bind for themselves: the Charts tab's fluid

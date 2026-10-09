@@ -16,6 +16,7 @@ import '../../models/lab_flowsheet_models.dart';
 import '../../../../design_system/design_system.dart';
 import '../enter_outside_lab_dialog.dart';
 import '../lab_trend_sheet.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Epic-style Laboratory Results Flowsheet (Time-Series Matrix Grid).
 ///
@@ -142,7 +143,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     super.initState();
     _db = widget.database ?? Get.find<DatabaseService>();
     // Memoize the stream to strictly avoid inline stream creation in build()
-    _resultsStream = _db.getLabResultsForPatientStream(widget.patient.id);
+    _resultsStream = LiveFeeds.stream('Lab results', () => _db.getLabResultsForPatientStream(widget.patient.id));
     _loadCatalog();
 
     _headerHScrollCtrl.addListener(() {
@@ -170,7 +171,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
   void didUpdateWidget(covariant LabFlowsheetWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.patient.id != widget.patient.id) {
-      _resultsStream = _db.getLabResultsForPatientStream(widget.patient.id);
+      _resultsStream = LiveFeeds.stream('Lab results', () => _db.getLabResultsForPatientStream(widget.patient.id));
       _selectedComponents.clear();
     }
   }

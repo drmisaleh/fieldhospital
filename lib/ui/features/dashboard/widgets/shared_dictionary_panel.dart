@@ -7,6 +7,7 @@ import '../../../../data/models/dictionary_word.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// The hospital's spellcheck dictionary: words every clinician's notes
 /// accept, beyond the bundled English and clinical lists and what the
@@ -32,7 +33,7 @@ class _SharedDictionaryPanelState extends State<SharedDictionaryPanel> {
   late final DatabaseService _db =
       widget.database ?? Get.find<DatabaseService>();
   late final Stream<List<DictionaryWord>> _words =
-      _db.getDictionaryWordsStream();
+      LiveFeeds.stream('Dictionary words', () => _db.getDictionaryWordsStream());
   Future<List<PopularWord>>? _popular;
 
   bool get _canEdit =>

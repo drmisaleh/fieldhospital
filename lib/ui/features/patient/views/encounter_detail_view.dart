@@ -32,6 +32,7 @@ import '../widgets/encounter/encounter_timeline_events.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
 import '../../workspace/widgets/workspace_back.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 class EncounterDetailView extends StatefulWidget {
   final String? encounterId;
@@ -95,9 +96,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     if (_streamsEncounterId == encounterId) return;
     _streamsEncounterId = encounterId;
     final db = patientCtrl.patientRepo.db;
-    _plansStream = db.getPlansForEncounterStream(encounterId);
-    _actionsStream = db.getActionsForEncounterStream(encounterId);
-    _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
+    _plansStream = LiveFeeds.stream('Plans', () => db.getPlansForEncounterStream(encounterId));
+    _actionsStream = LiveFeeds.stream('Orders', () => db.getActionsForEncounterStream(encounterId));
+    _marStream = LiveFeeds.stream('Doses given', () => db.getMedicationAdministrationsForEncounterStream(encounterId));
     _labResultsStream = db.getLabResultsForEncounterStream(encounterId);
     _timelineLabResultsStream = db.getLabResultsForEncounterStream(encounterId);
     _standingChecksStream = db.getStandingOrderChecksForEncounterStream(encounterId);

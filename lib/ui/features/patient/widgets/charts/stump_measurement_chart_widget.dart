@@ -8,6 +8,7 @@ import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/stump_observation.dart';
 import '../../../../../data/models/stump_pathway.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../controllers/patient_controller.dart';
 import 'pathway_chart_scaffold.dart';
 
@@ -71,7 +72,7 @@ class _StumpMeasurementChartWidgetState
       setState(() => _observations = const []);
       return;
     }
-    _sub = _db.getStumpObservationsStream(pathwayId).listen((rows) {
+    _sub = LiveSubscription('Stump observations', () => _db.getStumpObservationsStream(pathwayId), (rows) {
       if (mounted) setState(() => _observations = rows);
     });
   }

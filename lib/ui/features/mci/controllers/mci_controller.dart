@@ -7,6 +7,7 @@ import '../../../../data/models/mci_incident.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 class MciIncidentStats {
@@ -128,10 +129,10 @@ class MciController extends GetxController {
 
   void _bindIncidentStream() {
     _unbindIncidentStream();
-    _allIncidentsSub = _db.getAllMciIncidentsStream().listen((list) {
+    _allIncidentsSub = LiveSubscription('MCI incidents', () => _db.getAllMciIncidentsStream(), (list) {
       allIncidents.assignAll(list);
     });
-    _incidentSub = _db.getLiveMciIncidentStream().listen((incident) {
+    _incidentSub = LiveSubscription('MCI incident', () => _db.getLiveMciIncidentStream(), (incident) {
       liveIncident.value = incident;
       if (incident != null) {
         _bindEncountersStream(incident.id);
@@ -153,7 +154,7 @@ class MciController extends GetxController {
     if (_boundEventsIncidentId == incidentId && _eventsSub != null) return;
     _boundEventsIncidentId = incidentId;
     _eventsSub?.cancel();
-    _eventsSub = _db.getMciEventsStream(incidentId).listen((list) {
+    _eventsSub = LiveSubscription('MCI events', () => _db.getMciEventsStream(incidentId), (list) {
       mciEvents.assignAll(list);
     });
   }
@@ -188,7 +189,7 @@ class MciController extends GetxController {
     if (_boundIncidentId == incidentId) return;
     _boundIncidentId = incidentId;
     _encountersSub?.cancel();
-    _encountersSub = _db.getIncidentEncountersStream(incidentId).listen((list) {
+    _encountersSub = LiveSubscription('MCI casualties', () => _db.getIncidentEncountersStream(incidentId), (list) {
       incidentEncounters.assignAll(list);
     });
   }

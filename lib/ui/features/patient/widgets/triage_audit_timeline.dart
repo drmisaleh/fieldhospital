@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/triage_event.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// Renders a chronological, read-only audit timeline of all triage and retriage
 /// events for a given encounter.
@@ -47,7 +48,7 @@ class _TriageAuditTimelineState extends State<TriageAuditTimeline> {
   void _initStream() {
     final db = Get.find<DatabaseService>();
     // Memoize stream to strictly satisfy stream lifecycle rule
-    _eventsStream = db.getTriageEventsStream(widget.encounterId);
+    _eventsStream = LiveFeeds.stream('Triage events', () => db.getTriageEventsStream(widget.encounterId));
   }
 
   @override

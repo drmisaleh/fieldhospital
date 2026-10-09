@@ -17,6 +17,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 /// The counsellor's own screen.
 ///
@@ -62,13 +63,13 @@ class _MhpssPortalTabState extends State<MhpssPortalTab>
     super.initState();
     final repo = patientCtrl.patientRepo;
     _referralStream =
-        repo.getDisciplineReferralsStream(ConsultSpecialty.mhpss.wire);
+        LiveFeeds.stream('Discipline referrals', () => repo.getDisciplineReferralsStream(ConsultSpecialty.mhpss.wire));
     final now = DateTime.now();
-    _groupStream = repo.getTherapyGroupSessionsStream(
+    _groupStream = LiveFeeds.stream('Therapy group sessions', () => repo.getTherapyGroupSessionsStream(
       TherapyDiscipline.mhpss,
       since: DateTime(now.year, now.month, now.day)
           .subtract(const Duration(days: 30)),
-    );
+    ));
   }
 
   bool _searchRestored = false;

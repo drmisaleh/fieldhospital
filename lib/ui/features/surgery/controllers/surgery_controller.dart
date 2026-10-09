@@ -9,6 +9,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/consent.dart';
 import '../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../patient/widgets/consents/consent_gate.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
 import '../../../../data/models/operation_theater.dart';
@@ -167,7 +168,7 @@ class SurgeryController extends GetxController {
   /// last one.
   void _openSurgicalQueue() {
     _queueSubscription?.cancel();
-    _queueSubscription = _surgeryRepo.getSurgicalQueue().listen((value) {
+    _queueSubscription = LiveSubscription('Theatre queue', () => _surgeryRepo.getSurgicalQueue(), (value) {
       surgeries.assignAll(value);
       surgeriesLoaded.value = true;
     });
@@ -732,9 +733,8 @@ class SurgeryController extends GetxController {
     _boundSurgeryId = surgeryId;
     _proceduresSubscription?.cancel();
     selectedSurgeryProcedures.clear();
-    _proceduresSubscription = _surgeryRepo
-        .getSurgeryProcedures(surgeryId)
-        .listen(selectedSurgeryProcedures.assignAll);
+    _proceduresSubscription = LiveSubscription('Operations', () => _surgeryRepo
+        .getSurgeryProcedures(surgeryId), selectedSurgeryProcedures.assignAll);
   }
 
   void bindSurgicalDossier(String surgeryId) {
@@ -757,18 +757,14 @@ class SurgeryController extends GetxController {
     activePacuRecord.value = null;
 
     _dossierSubscriptions.addAll([
-      _surgeryRepo
-          .getWhoChecklist(surgeryId)
-          .listen((v) => activeWhoChecklist.value = v),
-      _surgeryRepo
-          .getSurgicalAnesthesiaRecord(surgeryId)
-          .listen((v) => activeAnesthesiaRecord.value = v),
-      _surgeryRepo
-          .getPerioperativeNurseRecord(surgeryId)
-          .listen((v) => activeNurseRecord.value = v),
-      _surgeryRepo
-          .getPacuRecoveryRecord(surgeryId)
-          .listen((v) => activePacuRecord.value = v),
+      LiveSubscription('WHO checklist', () => _surgeryRepo
+          .getWhoChecklist(surgeryId), (v) => activeWhoChecklist.value = v),
+      LiveSubscription('Anaesthesia record', () => _surgeryRepo
+          .getSurgicalAnesthesiaRecord(surgeryId), (v) => activeAnesthesiaRecord.value = v),
+      LiveSubscription('Theatre nursing', () => _surgeryRepo
+          .getPerioperativeNurseRecord(surgeryId), (v) => activeNurseRecord.value = v),
+      LiveSubscription('Recovery record', () => _surgeryRepo
+          .getPacuRecoveryRecord(surgeryId), (v) => activePacuRecord.value = v),
     ]);
     bindProceduresForSurgery(surgeryId);
   }
@@ -916,9 +912,8 @@ class SurgeryController extends GetxController {
       consents.clear();
       return;
     }
-    _consentsSub = Get.find<DatabaseService>()
-        .getConsentsForEncountersStream(ids.toList())
-        .listen(consents.assignAll, onError: (_) {});
+    _consentsSub = LiveSubscription('Consents', () => Get.find<DatabaseService>()
+        .getConsentsForEncountersStream(ids.toList()), consents.assignAll);
   }
 
   /// Where [surgery] stands for consent, as the database will hold it.

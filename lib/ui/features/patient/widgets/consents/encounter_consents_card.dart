@@ -12,6 +12,7 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/consent.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import '../../../../../data/services/service_provider.dart';
 import '../../../../../data/services/storage_service.dart';
 import '../../../../design_system/design_system.dart';
@@ -290,9 +291,8 @@ class _EncounterConsentsState extends State<EncounterConsents> {
     _boundId = id;
     PatientScope.sessionOrFocused(context).bindEncounterConsents(id);
     _actionsSub?.cancel();
-    _actionsSub = Get.find<DatabaseService>()
-        .getActionsForEncounterStream(id)
-        .listen((actions) {
+    _actionsSub = LiveSubscription('Orders', () => Get.find<DatabaseService>()
+        .getActionsForEncounterStream(id), (actions) {
           if (!mounted) return;
           setState(() {
             _orders = [
@@ -303,7 +303,7 @@ class _EncounterConsentsState extends State<EncounterConsents> {
                   a,
             ];
           });
-        }, onError: (_) {});
+        });
   }
 
   @override

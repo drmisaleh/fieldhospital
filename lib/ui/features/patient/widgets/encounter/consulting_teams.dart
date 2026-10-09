@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -63,15 +64,14 @@ class _ConsultingTeamsState extends State<ConsultingTeams> {
     _sub?.cancel();
     _open = const [];
     if (!Get.isRegistered<PatientController>()) return;
-    _sub = Get.find<PatientController>()
-        .getActionsForEncounterStream(widget.encounter.id)
-        .listen((actions) {
+    _sub = LiveSubscription('Orders', () => Get.find<PatientController>()
+        .getActionsForEncounterStream(widget.encounter.id), (actions) {
       if (!mounted) return;
       setState(() => _open = [
             for (final a in actions)
               if (a is ConsultationActionOrder && isOpenConsult(a)) a,
           ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)));
-    }, onError: (_) {});
+    });
   }
 
   @override
@@ -150,13 +150,12 @@ class _LineConsultsState extends State<LineConsults> {
     if (!Get.isRegistered<PatientController>()) return;
     final wire =
         ConsultSpecialty.forLine(widget.line.code, widget.line.name).wire;
-    _sub = Get.find<PatientController>()
+    _sub = LiveSubscription('Referrals', () => Get.find<PatientController>()
         .patientRepo
-        .getDisciplineReferralsStream(wire)
-        .listen((consults) {
+        .getDisciplineReferralsStream(wire), (consults) {
       if (!mounted) return;
       setState(() => _open = consults.where(isOpenConsult).toList());
-    }, onError: (_) {});
+    });
   }
 
   @override

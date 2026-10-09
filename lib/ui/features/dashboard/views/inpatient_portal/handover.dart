@@ -116,7 +116,7 @@ class _WardHandoverNotes extends StatefulWidget {
 }
 
 class _WardHandoverNotesState extends State<_WardHandoverNotes> {
-  late Stream<List<WardHandover>> _notes = Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id);
+  late Stream<List<WardHandover>> _notes = LiveFeeds.stream('Ward handovers', () => Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id));
   final TextEditingController _note = TextEditingController();
   bool _saving = false;
 
@@ -124,7 +124,7 @@ class _WardHandoverNotesState extends State<_WardHandoverNotes> {
   void didUpdateWidget(covariant _WardHandoverNotes oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.ward.id != widget.ward.id) {
-      _notes = Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id);
+      _notes = LiveFeeds.stream('Ward handovers', () => Get.find<DatabaseService>().getWardHandoversStream(widget.ward.id));
     }
   }
 
