@@ -429,8 +429,10 @@ bool mayTakeActionStep(
       return can(AppPermissions.createClinicalPlan);
     case ActionStepKind.imagingReport:
       // actions_guard_imaging_order: a doctor's study is reported by
-      // perform_ultrasound, never by the radiographers.
-      return can(AppPermissions.performUltrasound);
+      // perform_ultrasound, never by the radiographers; and the report is a
+      // write to the order, which actions_update must allow.
+      return can(AppPermissions.performUltrasound) &&
+          (can(AppPermissions.createClinicalPlan) || can(AppPermissions.uploadImaging));
     case ActionStepKind.imagingReferral:
     case ActionStepKind.outsideReport:
       // The ordering team or imaging staff (actions_update; the outside

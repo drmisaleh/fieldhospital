@@ -35,6 +35,8 @@ void main() {
   late String portableId;
   late String usId;
   late String referralId;
+  late String doneId;
+  late String doneUsId;
 
   RadiologyActionOrder study(String patientId, String encounterId, String site, String status) {
     // Earlier today, never yesterday: just after midnight, "30 minutes ago"
@@ -109,6 +111,11 @@ void main() {
         portableId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'xr_pelvis', portable: true));
         usId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'us_abdomen'));
         referralId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'ct_head'));
+        final now = DateTime.now();
+        doneId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'xr_knee')
+            .copyWith(status: 'completed', completedAt: now, reportSummary: 'No fracture.'));
+        doneUsId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'us_abdomen')
+            .copyWith(status: 'completed', completedAt: now, reportSummary: 'Normal.'));
       }
     });
 
@@ -209,5 +216,38 @@ void main() {
     expect(WorkspacePortal.radiology.openableBy(doctor), isTrue);
     expect(WorkspacePortal.lab.openableBy(doctor), isFalse);
     expect(AppRouter.mayOpenSection(Routes.RADIOLOGY_PORTAL, (_) => false), isFalse);
+  });
+
+  testWidgets('a written report is opened again from the day\'s record', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=completed', extra: true);
+    expect(find.byKey(Key('radiology-open-report-$doneId')), findsOneWidget);
+    // A doctor's ultrasound report is not the radiographer's to reopen.
+    expect(find.byKey(ValueKey(doneUsId)), findsOneWidget);
+    expect(find.byKey(Key('radiology-open-report-$doneUsId')), findsNothing);
+  });
+
+  testWidgets('it says when the worklist is loading or could not be loaded', (tester) async {
+    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL);
+    final dash = Get.find<DashboardController>();
+    dash.radiologyLoaded.value = false;
+    await tester.pump();
+    expect(find.byKey(const Key('radiology-worklist-loading')), findsOneWidget);
+    expect(find.byKey(const Key('radiology-empty')), findsNothing);
+    dash.radiologyError.value = 'Network unreachable';
+    await tester.pump();
+    expect(find.byKey(const Key('radiology-worklist-error')), findsOneWidget);
+    expect(find.byKey(ValueKey(openId)), findsNothing);
+  });
+
+  testWidgets('after a badge switch the list is the view its tab shows', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=portable', extra: true);
+    expect(find.byKey(ValueKey(portableId)), findsOneWidget);
+    // A doctor badges in: the portable round is radiology's.
+    final auth = Get.find<AuthController>();
+    auth.user.value = auth.user.value!.copyWith(role: 'doctor');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('radiology-view-portable')), findsNothing);
+    expect(find.byKey(ValueKey(portableId)), findsNothing);
+    expect(find.byKey(ValueKey(usId)), findsOneWidget, reason: 'their first view, the ultrasound');
   });
 }

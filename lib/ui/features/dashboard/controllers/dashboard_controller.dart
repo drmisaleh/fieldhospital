@@ -48,6 +48,12 @@ class DashboardController extends GetxController {
   final RxnString labError = RxnString();
   final RxList<RadiologyActionOrder> allRadiologyRequests =
       <RadiologyActionOrder>[].obs;
+
+  /// Whether the imaging orders have arrived, and why they could not: the
+  /// radiology portal must not say nothing is waiting while they load or
+  /// when they failed, as the lab portal once did.
+  final RxBool radiologyLoaded = false.obs;
+  final RxnString radiologyError = RxnString();
   final RxInt currentTabIndex = 0.obs;
   final RxBool isSidebarCollapsed = false.obs;
 
@@ -169,14 +175,28 @@ class DashboardController extends GetxController {
     );
 
     _bindLabRequests();
+    _bindRadiologyRequests();
+  }
 
+  void _bindRadiologyRequests() {
+    _radiologySub?.cancel();
+    radiologyLoaded.value = false;
+    radiologyError.value = null;
     _radiologySub = _db.getAllRadiologyRequestsStream().listen(
-      allRadiologyRequests.assignAll,
+      (orders) {
+        allRadiologyRequests.assignAll(orders);
+        radiologyLoaded.value = true;
+        radiologyError.value = null;
+      },
       onError: (Object e, StackTrace s) {
         debugPrint('DashboardController: radiology requests stream error: $e');
+        radiologyError.value = '$e'.replaceFirst('Bad state: ', '');
       },
     );
   }
+
+  /// Opens the imaging orders again, after they failed to load.
+  void retryRadiologyRequests() => _bindRadiologyRequests();
 
   /// [allEncounters] as the working set and the pinned histories make it,
   /// each encounter once.

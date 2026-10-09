@@ -5190,10 +5190,14 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {
-    await _db
+    // A refused write changes no row and raises nothing: say so, rather than
+    // let a report, a referral or an outside report pass for saved.
+    final updated = await _db
         .from('actions')
         .update(_actionToRow(request))
-        .eq('id', request.id);
+        .eq('id', request.id)
+        .select('id');
+    _requireActionUpdated(updated);
   }
 
   @override

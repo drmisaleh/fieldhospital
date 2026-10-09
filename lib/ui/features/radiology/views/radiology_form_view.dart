@@ -155,8 +155,9 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
       final updatedReq = existingRequest!.copyWith(
         updatedAt: DateTime.now(),
         status: 'completed',
-        reportSummary: findings.isNotEmpty ? findings : null,
-        technicianNotes: notes.isNotEmpty ? notes : null,
+        // As typed, emptied too: a copy keeps a value it is handed null for.
+        reportSummary: findings,
+        technicianNotes: notes,
         completedAt: DateTime.now(),
         attachments: attachments,
         criticalFinding: criticalFinding,
@@ -344,6 +345,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                             ),
                             const Divider(height: 24),
                             TextField(
+                              key: const Key('radiology-form-findings'),
                               controller: findingsCtrl,
                               maxLines: 5,
                               decoration: const InputDecoration(
@@ -354,6 +356,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                             ),
                             const SizedBox(height: 16),
                             TextField(
+                              key: const Key('radiology-form-notes'),
                               controller: techNotesCtrl,
                               maxLines: 2,
                               decoration: const InputDecoration(

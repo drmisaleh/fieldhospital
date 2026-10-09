@@ -64,6 +64,19 @@ void main() {
       expect(roleCan('xrayTech')(AppPermissions.performUltrasound), isFalse);
     });
 
+    test('perform_ultrasound alone is not enough: the report writes the order', () {
+      bool sonographerOnly(String p) => p == AppPermissions.performUltrasound;
+      expect(mayTakeActionStep(ActionStep.reportImaging, ActionCategory.radiology, sonographerOnly), isFalse);
+      expect(mayReportUltrasound(sonographerOnly), isFalse);
+      expect(mayReportUltrasound(roleCan('doctor')), isTrue);
+    });
+
+    test('a refused write is not taken for saved', () async {
+      final db = MockDatabaseService();
+      final ghost = imagingOrder({'studyCode': 'us_abdomen', 'performedBy': 'clinician'}) as RadiologyActionOrder;
+      expect(() => db.updateRadiologyRequest(ghost.copyWith(id: 'nowhere')), throwsStateError);
+    });
+
     test('an ultrasound ordered before the catalog is a doctor\'s too', () {
       final legacy = imagingOrder({'modality': 'Ultrasound', 'bodySite': 'Abdomen'});
       expect(nextActionStep(legacy)?.kind, ActionStepKind.imagingReport);

@@ -16,6 +16,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/schedule_study_dialog.dart';
 import '../../radiology/widgets/imaging_catalog_panel.dart';
+import '../../radiology/widgets/imaging_findings_dialogs.dart';
 import '../../radiology/widgets/imaging_order_actions.dart';
 import '../../radiology/widgets/radiology_request_card.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
@@ -197,7 +198,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
           ),
         ],
       ],
-      if (open && !o.isReferral && o.isDoctorPerformed && _can(AppPermissions.performUltrasound))
+      if (open && !o.isReferral && o.isDoctorPerformed && mayReportUltrasound(_can))
         FilledButton(
           key: Key('radiology-record-us-${o.id}'),
           onPressed: () => reportUltrasound(context, o),
@@ -220,6 +221,14 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
             child: const Text('Write report'),
           ),
       ],
+      // A report already written is opened again to correct it, or to see
+      // what was attached to it.
+      if (o.isCompleted && o.isRadiographerWork && _can(AppPermissions.uploadImaging))
+        OutlinedButton(
+          key: Key('radiology-open-report-${o.id}'),
+          onPressed: () => _openReport(o),
+          child: const Text('Open report'),
+        ),
     ];
   }
 
@@ -238,13 +247,16 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       final orders = dashCtrl.allRadiologyRequests.toList();
       final counts = RadiologyWorklist.counts(orders);
       final q = _query.toLowerCase();
-      final shown = RadiologyWorklist.of(orders, _view, day: _day).where((o) => _matches(o, q)).toList();
       final views = _views;
+      // The view chosen, unless whoever is signed in now may not see it - a
+      // badge switch keeps the portal open - when it is their first.
+      final view = views.contains(_view) ? _view : views.first;
+      final shown = RadiologyWorklist.of(orders, view, day: _day).where((o) => _matches(o, q)).toList();
 
       final top = <Widget>[
         AppPageHeader(
           title: 'Radiology Portal',
-          subtitle: _view == RadiologyView.catalog
+          subtitle: view == RadiologyView.catalog
               ? 'The imaging studies that may be ordered, and where each is done.'
               : 'Imaging across the hospital: in the department, at the bedside, by doctors, and referred out.',
           icon: LucideIcons.scanLine,
@@ -255,7 +267,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
           child: AppTabBar<RadiologyView>(
             tabKey: const Key('radiology-view'),
             isScrollable: true,
-            selectedValue: _view,
+            selectedValue: view,
             items: [
               for (final v in views)
                 AppTabItem(
@@ -272,7 +284,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
             onSelected: _show,
           ),
         ),
-        if (_view != RadiologyView.catalog) ...[
+        if (view != RadiologyView.catalog) ...[
           const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: AppSpacing.md,
@@ -290,7 +302,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
                   },
                 ),
               ),
-              if (_view == RadiologyView.completed)
+              if (view == RadiologyView.completed)
                 OutlinedButton.icon(
                   key: const Key('radiology-day'),
                   icon: const Icon(LucideIcons.calendar, size: AppDimensions.iconSm),
@@ -304,14 +316,30 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       ];
 
       final Widget body;
-      if (_view == RadiologyView.catalog) {
+      if (view == RadiologyView.catalog) {
         body = const SliverToBoxAdapter(child: ImagingCatalogPanel());
+      } else if (dashCtrl.radiologyError.value != null) {
+        body = SliverToBoxAdapter(
+          child: AppErrorState(
+            key: const Key('radiology-worklist-error'),
+            title: 'The imaging worklist could not be loaded',
+            message: dashCtrl.radiologyError.value,
+            onRetry: dashCtrl.retryRadiologyRequests,
+          ),
+        );
+      } else if (!dashCtrl.radiologyLoaded.value) {
+        body = const SliverToBoxAdapter(
+          child: AppLoadingState(
+            key: Key('radiology-worklist-loading'),
+            message: 'Loading the imaging worklist…',
+          ),
+        );
       } else if (shown.isEmpty) {
         body = SliverToBoxAdapter(
           child: AppEmptyState.card(
             key: const Key('radiology-empty'),
             icon: LucideIcons.scanLine,
-            title: q.isEmpty ? _emptyText(_view) : 'No study matches "$_query".',
+            title: q.isEmpty ? _emptyText(view) : 'No study matches "$_query".',
           ),
         );
       } else {

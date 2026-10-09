@@ -17,10 +17,21 @@ typedef EfastRecord = ({EfastFindings findings, String? criticalFinding, String?
 /// What a doctor recorded of an ultrasound they performed.
 typedef UltrasoundReport = ({String findings, String? criticalFinding});
 
-/// Whether the signed-in user may perform and report an ultrasound.
-bool mayPerformUltrasound() =>
-    Get.isRegistered<AuthController>() &&
-    Get.find<AuthController>().can(AppPermissions.performUltrasound);
+bool _signedInCan(String permission) =>
+    Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
+
+/// Whether the signed-in user may record an eFAST: record_bedside_imaging
+/// asks perform_ultrasound and create_clinical_plan, as it places the order.
+bool mayRecordEfast() =>
+    _signedInCan(AppPermissions.performUltrasound) && _signedInCan(AppPermissions.createClinicalPlan);
+
+/// Whether someone holding the permissions [can] answers for may report a
+/// requested ultrasound: perform_ultrasound for the study
+/// (actions_guard_imaging_order), and leave to write the order at all
+/// (actions_update) - without it the report would be refused unseen.
+bool mayReportUltrasound(bool Function(String permission) can) =>
+    can(AppPermissions.performUltrasound) &&
+    (can(AppPermissions.createClinicalPlan) || can(AppPermissions.uploadImaging));
 
 /// Records an eFAST for [patientId]'s [encounterId]: the findings form, then
 /// the study, done and signed off by the doctor who performed it
@@ -38,7 +49,7 @@ Future<bool> recordEfast(
     AppToast.warning('eFAST', 'eFAST is not in the imaging catalog.');
     return false;
   }
-  if (!mayPerformUltrasound()) {
+  if (!mayRecordEfast()) {
     AppToast.warning('eFAST', 'eFAST is recorded by a doctor who performs ultrasound.');
     return false;
   }

@@ -1204,6 +1204,10 @@ abstract class DatabaseService {
     String patientId,
   );
   Future<String> addRadiologyRequest(RadiologyActionOrder request);
+
+  /// Writes [request] over its order. Throws a [StateError] carrying
+  /// [kActionNotUpdatedMessage] when no order was changed - the caller may
+  /// not write it, or it no longer exists.
   Future<void> updateRadiologyRequest(RadiologyActionOrder request);
   Future<void> deleteRadiologyRequest(String requestId);
 
@@ -9327,10 +9331,12 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {
     await Future.delayed(const Duration(milliseconds: 300));
+    // As the server: written where it is, refused where it is not.
     final idx = _radiologyRequests.indexWhere((r) => r.id == request.id);
-    if (idx != -1) {
-      _radiologyRequests[idx] = request;
-    }
+    final placed = _clinicalActions.indexWhere((a) => a.id == request.id);
+    if (idx == -1 && placed == -1) throw StateError(kActionNotUpdatedMessage);
+    if (idx != -1) _radiologyRequests[idx] = request;
+    if (placed != -1) _clinicalActions[placed] = request;
   }
 
   @override

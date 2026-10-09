@@ -145,7 +145,13 @@ class _OutsideImagingReportDialogState extends State<OutsideImagingReportDialog>
   late final _facility = TextEditingController(text: widget.order.referralFacility ?? '');
   final _findings = TextEditingController();
   final _critical = TextEditingController();
-  late DateTime _performed = widget.order.appointmentAt ?? (widget.now ?? DateTime.now());
+  /// The appointment's day, once it has come; today otherwise - a report is
+  /// not of a study still to be done.
+  late DateTime _performed = () {
+    final now = widget.now ?? DateTime.now();
+    final appointment = widget.order.appointmentAt;
+    return appointment != null && appointment.isBefore(now) ? appointment : now;
+  }();
   bool _isCritical = false;
   String? _error;
 

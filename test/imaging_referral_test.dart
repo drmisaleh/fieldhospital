@@ -114,6 +114,17 @@ void main() {
     });
   });
 
+  testWidgets('an outside report is not dated after today', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final order = ctHead(status: 'referred').copyWith(appointmentAt: DateTime(2026, 10, 20, 9));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: OutsideImagingReportDialog(order: order, now: DateTime(2026, 10, 11, 15))),
+    ));
+    expect(find.text('Done on Sun 11 Oct 2026'), findsOneWidget);
+  });
+
   test('the referral letter is a PDF', () async {
     final bytes = await imagingReferralPdf(ctHead(), facility: 'City Hospital', printedAt: DateTime(2026, 10, 9));
     expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
