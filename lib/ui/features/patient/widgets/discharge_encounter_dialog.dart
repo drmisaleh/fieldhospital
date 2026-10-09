@@ -26,6 +26,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/checkpoint_form.dart';
 import '../../../design_system/design_system.dart';
 import 'checkpoint_forms/checkpoint_forms_hold_banner.dart';
+import 'history/medication_reconciliation.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
 /// out a disposition order here - home, admission, internal transfer,
@@ -317,6 +318,11 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               CheckpointFormsHoldBanner(due: _formsDue),
               const SizedBox(height: AppSpacing.lg),
             ],
+
+            // Home medicines still to decide for after discharge: said,
+            // not held (20261229200000).
+            if (_decidesFollowUps)
+              MedicationReconciliationPrompt(patientId: widget.patientId, encounterId: widget.encounter.id),
 
             // Disposition, as ordered
             _buildSectionTitle('Disposition', LucideIcons.checkCircle),

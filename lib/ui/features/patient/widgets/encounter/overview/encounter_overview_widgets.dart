@@ -20,6 +20,7 @@ import 'encounter_specialty_lenses_section.dart';
 import 'encounter_visit_metadata_card.dart';
 import '../../checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../../consents/encounter_consents_card.dart';
+import '../../history/medication_reconciliation.dart';
 import '../../open_follow_ups_card.dart';
 
 /// What every widget on the Overview surface is handed.
@@ -216,6 +217,19 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       ),
     ),
 
+    // An admission's home medicines: carried on, held or stopped on the way
+    // in, and taken again or not on the way out (20261229200000).
+    SurfaceWidget<EncounterOverviewArgs>(
+      id: 'home_medicines',
+      title: 'Home medicines',
+      subtitle: 'Reconciled at admission and for discharge',
+      icon: LucideIcons.pill,
+      minColSpan: 4,
+      defaultRowSpan: 3,
+      visibleWhen: (a) => a.encounter.type == ServiceType.admission,
+      build: (context, a) => MedicationReconciliationCard(patientId: a.patient.id, encounter: a.encounter),
+    ),
+
     // Not removable: a form that holds discharge has to stay in sight, or
     // the first anyone hears of it is a refused discharge.
     SurfaceWidget<EncounterOverviewArgs>(
@@ -282,6 +296,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 4),
     SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 4),
     SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+    SurfacePlacement(widgetId: 'home_medicines', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
   ];
@@ -306,6 +321,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'vitals', colSpan: 8, rowSpan: 6),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 4, rowSpan: 6),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'home_medicines', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
@@ -321,6 +337,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'vitals', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'home_medicines', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
@@ -336,6 +353,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
+      SurfacePlacement(widgetId: 'home_medicines', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'checkpoint_forms', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'consents', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),

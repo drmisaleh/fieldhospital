@@ -29,7 +29,8 @@ void main() {
     // Open follow-ups joined it after (20261109100000): a follow-up from an
     // earlier visit, under what is still open on this one. Checkpoint forms
     // after that (20261114100000): what this encounter still has to record.
-    // Consents under them (20261116100000): who agreed to what. The
+    // Consents under them (20261116100000): who agreed to what. An
+    // admission's home medicines under the follow-ups (20261229200000). The
     // discharge summary moved up under clinical status: it shows only once
     // the encounter is discharged, and then it is what the chart is opened
     // for.
@@ -42,6 +43,7 @@ void main() {
       'recent_activity',
       'pending_actions',
       'open_follow_ups',
+      'home_medicines',
       'checkpoint_forms',
       'consents',
     ]);

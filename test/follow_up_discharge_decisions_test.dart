@@ -15,6 +15,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/follow_up_decisions.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
+import 'package:icrc_fieldhospital/data/models/patient_history.dart';
 
 /// Every discharge decides on the follow-ups its visit ordered and nobody
 /// has closed - kept on the patient, done, or cancelled with a reason - and
@@ -63,6 +64,15 @@ class _FakeAuth extends GetxController implements AuthController {
 /// Records how the OPD sign-off ends the visit.
 class _SignOffDb extends MockDatabaseService {
   final placed = <ClinicalAction>[];
+
+  // The history was reviewed today, so sign-off has nothing of it to say
+  // (20261229100000); what it says when it has is in patient_history_test.
+  @override
+  Stream<List<PatientHistoryReview>> getPatientHistoryReviewsStream(String patientId) => Stream.value([
+        for (final s in HistorySection.values)
+          PatientHistoryReview(id: 'r-${s.wire}', patientId: patientId, section: s, reviewedAt: DateTime.now()),
+      ]);
+
   DispositionExecution? executed;
   String? executedOrderId;
   String? executedSummary;
@@ -231,6 +241,42 @@ void main() {
     });
   });
 
+  testWidgets('OPD sign-off names the history not reviewed, and lets it be acknowledged', (tester) async {
+    // Plain MockDatabaseService: nothing of the history has been reviewed.
+    Get.put<DatabaseService>(MockDatabaseService());
+    Get.put<AuthController>(_FakeAuth());
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Scaffold(
+        bottomNavigationBar: OpdDispositionSchedulingBar(
+          encounter: ClinicalService(id: 'opd1', patientId: 'p1', type: ServiceType.opd, timestamp: _now),
+          patient: Patient(
+            id: 'p1',
+            name: 'Amina Yusuf',
+            dateOfBirth: DateTime(1990),
+            nationalId: 'N1',
+            gender: Gender.female,
+            phoneNumbers: const [],
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+          hasSignedNote: true,
+          diagnoses: const ['Wound infection'],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2 Weeks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Complete & Sign Off'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('History not reviewed: Allergies, Medications'), findsOneWidget);
+    expect(find.byKey(const Key('opd-sign-off-acknowledge')), findsOneWidget);
+  });
+
   testWidgets('OPD sign-off orders the disposition and carries it out, with the decisions',
       (tester) async {
     final db = _SignOffDb()..addClinicalActionForTest(_followUp('f1', encounterId: 'opd1'));
@@ -241,6 +287,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final patient = Patient(
+      allergyReviewedAt: DateTime.now(),
       id: 'p1',
       name: 'Amina Yusuf',
       dateOfBirth: DateTime(1990),
@@ -313,6 +360,7 @@ void main() {
 
   group('OPD sign-off checks', () {
     final patient = Patient(
+      allergyReviewedAt: DateTime.now(),
       id: 'p1',
       name: 'Amina Yusuf',
       dateOfBirth: DateTime(1990),
@@ -417,6 +465,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final patient = Patient(
+      allergyReviewedAt: DateTime.now(),
       id: 'p1',
       name: 'Amina Yusuf',
       dateOfBirth: DateTime(1990),

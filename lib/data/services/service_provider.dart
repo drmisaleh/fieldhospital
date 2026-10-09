@@ -1079,6 +1079,19 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<ClinicalEntry?> getLatestHistoryNote(String patientId) => _sp.db.getLatestHistoryNote(patientId);
 
   @override
+  Stream<List<MedicationReconciliation>> getMedicationReconciliationsStream(String encounterId) =>
+      _sp.db.getMedicationReconciliationsStream(encounterId);
+
+  @override
+  Future<void> recordMedicationReconciliation(
+    String encounterId,
+    ReconciliationKind kind,
+    List<ReconciledMedicine> decisions, {
+    String? note,
+  }) =>
+      _sp.db.recordMedicationReconciliation(encounterId, kind, decisions, note: note);
+
+  @override
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days) => _sp.db.setHistoryReviewDays(days);
 
   @override

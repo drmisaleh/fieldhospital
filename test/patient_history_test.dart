@@ -19,6 +19,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_history_feed.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/history/history_review_banner.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/history/medication_reconciliation.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/history/patient_history_card.dart';
 
 final _at = DateTime(2026, 10, 7, 9);
@@ -369,4 +370,110 @@ void main() {
       expect(PatientHistoryNoteText.build(_build())['familySocialHistory'], 'None recorded.');
     });
   });
+
+  group('home medicines reconciled', () {
+    tearDown(Get.reset);
+
+    final enc = ClinicalService(id: 'adm', patientId: 'p1', type: ServiceType.admission, timestamp: _at);
+
+    Future<_RecDatabase> pump(WidgetTester tester, {double scale = 1, List<MedicationReconciliation> recs = const []}) async {
+      final db = _RecDatabase(
+        entries: [
+          _entry('aml', HistorySection.medications, 'Amlodipine', details: {'dose': '10 mg'}),
+          _entry('met', HistorySection.medications, 'Metformin'),
+          _entry('old', HistorySection.medications, 'Aspirin', status: HistoryEntryStatus.inactive),
+        ],
+        recs: recs,
+      );
+      Get.put<DatabaseService>(db);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MediaQuery(
+          data: MediaQueryData(size: const Size(360, 900), textScaler: TextScaler.linear(scale)),
+          child: Scaffold(
+            body: SingleChildScrollView(child: MedicationReconciliationCard(patientId: 'p1', encounter: enc)),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+      return db;
+    }
+
+    test('only medicines still taken are reconciled', () {
+      expect(
+        homeMedicines([
+          _entry('a', HistorySection.medications, 'Metformin'),
+          _entry('b', HistorySection.medications, 'Aspirin', status: HistoryEntryStatus.inactive),
+          _entry('c', HistorySection.family, 'Diabetes'),
+        ]).map((e) => e.summary),
+        ['Metformin'],
+      );
+    });
+
+    testWidgets('each home medicine is decided before the decisions are saved', (tester) async {
+      final db = await pump(tester);
+      expect(find.text('Not reconciled'), findsOneWidget);
+      expect(find.textContaining('Taken at home: Amlodipine, Metformin'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reconcile-admission')));
+      await tester.pumpAndSettle();
+      FilledButton save() => tester.widget<FilledButton>(find.byKey(const Key('reconcile-save')));
+      expect(save().onPressed, isNull);
+      await tester.tap(find.byKey(const Key('reconcile-aml-hold')));
+      await tester.pump();
+      expect(save().onPressed, isNull);
+      await tester.ensureVisible(find.byKey(const Key('reconcile-met-stop')));
+      await tester.tap(find.byKey(const Key('reconcile-met-stop')));
+      await tester.pump();
+      expect(save().onPressed, isNotNull);
+      await tester.tap(find.byKey(const Key('reconcile-save')));
+      await tester.pumpAndSettle();
+      expect(db.recorded!.map((d) => '${d.medicine}:${d.decision.wire}'), ['Amlodipine:hold', 'Metformin:stop']);
+    });
+
+    testWidgets('a medicine carried on with no order here yet is pointed out', (tester) async {
+      await pump(tester, recs: [
+        MedicationReconciliation(
+          id: 'r',
+          patientId: 'p1',
+          encounterId: 'adm',
+          kind: ReconciliationKind.admission,
+          completedAt: _at,
+          decisions: const [ReconciledMedicine(entryId: 'aml', medicine: 'Amlodipine', decision: ReconciliationDecision.continueHere)],
+        ),
+      ]);
+      expect(find.text('Reconciled'), findsOneWidget);
+      expect(find.text('Carried on but not ordered here yet: Amlodipine'), findsOneWidget);
+      expect(find.byKey(const Key('reconcile-discharge')), findsOneWidget);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('the dialog fits a phone at ${(scale * 100).round()}% text', (tester) async {
+        await pump(tester, scale: scale);
+        await tester.tap(find.byKey(const Key('reconcile-admission')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+}
+
+class _RecDatabase extends _FakeDatabase {
+  _RecDatabase({super.entries, this.recs = const []});
+
+  final List<MedicationReconciliation> recs;
+  List<ReconciledMedicine>? recorded;
+
+  @override
+  Stream<List<MedicationReconciliation>> getMedicationReconciliationsStream(String encounterId) => Stream.value(recs);
+  @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(String encounterId) => Stream.value(const []);
+  @override
+  Future<void> recordMedicationReconciliation(
+    String encounterId,
+    ReconciliationKind kind,
+    List<ReconciledMedicine> decisions, {
+    String? note,
+  }) async =>
+      recorded = decisions;
 }

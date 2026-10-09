@@ -795,6 +795,19 @@ abstract class DatabaseService {
   /// history the profile shows beside the structured one; null if none.
   Future<ClinicalEntry?> getLatestHistoryNote(String patientId);
 
+  /// The visit's home-medicine reconciliations, at admission and for
+  /// discharge (20261229200000).
+  Stream<List<MedicationReconciliation>> getMedicationReconciliationsStream(String encounterId);
+
+  /// Records each home medicine's decision; every one still taken is
+  /// decided, or [StateError] says which is not.
+  Future<void> recordMedicationReconciliation(
+    String encounterId,
+    ReconciliationKind kind,
+    List<ReconciledMedicine> decisions, {
+    String? note,
+  });
+
   /// Sets it, for whoever configures the facility.
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days);
 
@@ -5846,6 +5859,59 @@ class MockDatabaseService implements DatabaseService {
 
   @override
   Future<HistoryReviewPolicy> getHistoryReviewPolicy() async => _historyPolicy;
+
+  final RxList<MedicationReconciliation> _reconciliations = <MedicationReconciliation>[].obs;
+
+  @override
+  Stream<List<MedicationReconciliation>> getMedicationReconciliationsStream(String encounterId) =>
+      _watchWhere(_reconciliations, (r) => r.encounterId == encounterId);
+
+  @override
+  Future<void> recordMedicationReconciliation(
+    String encounterId,
+    ReconciliationKind kind,
+    List<ReconciledMedicine> decisions, {
+    String? note,
+  }) async {
+    final enc = _encounters.firstWhereOrNull((e) => e.id == encounterId);
+    if (enc == null) throw StateError('No visit $encounterId.');
+    final taking = _historyEntries.where((e) =>
+        e.patientId == enc.patientId &&
+        e.section == HistorySection.medications &&
+        e.status == HistoryEntryStatus.active);
+    final decided = {for (final d in decisions) d.entryId};
+    final missing = taking.where((e) => !decided.contains(e.id)).map((e) => e.summary).toList();
+    if (missing.isNotEmpty) throw StateError('Decide each home medicine: ${missing.join(', ')} is not decided.');
+    final named = <ReconciledMedicine>[];
+    for (final d in decisions) {
+      final i = _historyEntries.indexWhere((e) => e.id == d.entryId);
+      if (i == -1) throw StateError('That home medicine is not one this patient is taking.');
+      named.add(ReconciledMedicine(entryId: d.entryId, medicine: _historyEntries[i].summary, decision: d.decision, note: d.note));
+      if (d.decision == ReconciliationDecision.stop) {
+        await savePatientHistoryEntry(PatientHistoryEntry(
+          id: d.entryId,
+          patientId: enc.patientId,
+          section: HistorySection.medications,
+          summary: _historyEntries[i].summary,
+          details: _historyEntries[i].details,
+          source: _historyEntries[i].source,
+          status: HistoryEntryStatus.inactive,
+          statusReason: 'Stopped at ${kind.wire}${d.note == null ? '' : ': ${d.note}'}',
+        ));
+      }
+    }
+    _reconciliations.add(MedicationReconciliation(
+      id: _mockId('mrec'),
+      patientId: enc.patientId,
+      encounterId: encounterId,
+      kind: kind,
+      decisions: named,
+      note: note,
+      completedByName: _mockUserName,
+      completedAt: DateTime.now(),
+    ));
+    await reviewPatientHistory(enc.patientId, {HistorySection.medications}, encounterId: encounterId);
+  }
 
   @override
   Future<ClinicalEntry?> getLatestHistoryNote(String patientId) async {

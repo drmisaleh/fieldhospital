@@ -787,6 +787,32 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<MedicationReconciliation>> getMedicationReconciliationsStream(String encounterId) =>
+      _scopedRows('medication_reconciliations', 'encounter_id', encounterId, orderBy: 'completed_at')
+          .map((rows) => [
+                for (final r in rows) MedicationReconciliation.fromMap(_toModelMap(r), docId: r['id'] as String),
+              ]);
+
+  @override
+  Future<void> recordMedicationReconciliation(
+    String encounterId,
+    ReconciliationKind kind,
+    List<ReconciledMedicine> decisions, {
+    String? note,
+  }) async {
+    try {
+      await _db.rpc('record_medication_reconciliation', params: {
+        'p_encounter_id': encounterId,
+        'p_kind': kind.wire,
+        'p_decisions': [for (final d in decisions) d.toJson()],
+        'p_note': note,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> setHistoryReviewDays(Map<HistorySection, int> days) async {
     try {
       await _db.rpc('set_history_review_days', params: {

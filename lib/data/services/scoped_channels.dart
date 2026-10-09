@@ -53,6 +53,7 @@ class ScopedChannels {
     'encounter_id': [
       'anthropometrics',
       'diagnoses',
+      'medication_reconciliations',
       'fluid_records',
       'checkpoint_form_responses',
       'consents',

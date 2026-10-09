@@ -426,3 +426,115 @@ class HistorySectionReview {
     };
   }
 }
+
+/// When home medicines are reconciled (medication_reconciliations,
+/// 20261229200000).
+enum ReconciliationKind {
+  admission('admission', 'At admission'),
+  discharge('discharge', 'For discharge');
+
+  const ReconciliationKind(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  /// What may be decided for a home medicine at this point.
+  List<ReconciliationDecision> get decisions => switch (this) {
+        admission => const [ReconciliationDecision.continueHere, ReconciliationDecision.hold, ReconciliationDecision.stop],
+        discharge => const [ReconciliationDecision.resume, ReconciliationDecision.stop],
+      };
+
+  static ReconciliationKind fromWire(Object? v) =>
+      values.firstWhere((k) => k.wire == v?.toString(), orElse: () => admission);
+}
+
+enum ReconciliationDecision {
+  /// Carried on as an order here.
+  continueHere('continue', 'Continue'),
+
+  /// Not given while in hospital.
+  hold('hold', 'Hold'),
+  stop('stop', 'Stop'),
+
+  /// Taken again after discharge.
+  resume('resume', 'Resume');
+
+  const ReconciliationDecision(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static ReconciliationDecision? fromWire(Object? v) {
+    for (final d in values) {
+      if (d.wire == v?.toString()) return d;
+    }
+    return null;
+  }
+}
+
+/// One home medicine as decided.
+class ReconciledMedicine {
+  const ReconciledMedicine({required this.entryId, required this.medicine, required this.decision, this.note});
+
+  final String entryId;
+  final String medicine;
+  final ReconciliationDecision decision;
+  final String? note;
+
+  Map<String, dynamic> toJson() => {'entryId': entryId, 'decision': decision.wire, if (note != null) 'note': note};
+
+  static ReconciledMedicine? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final d = ReconciliationDecision.fromWire(raw['decision']);
+    if (d == null) return null;
+    return ReconciledMedicine(
+      entryId: raw['entryId']?.toString() ?? '',
+      medicine: raw['medicine']?.toString() ?? '',
+      decision: d,
+      note: raw['note']?.toString(),
+    );
+  }
+}
+
+/// A visit's home medicines gone through, at admission or for discharge.
+class MedicationReconciliation {
+  const MedicationReconciliation({
+    required this.id,
+    required this.patientId,
+    required this.encounterId,
+    required this.kind,
+    required this.decisions,
+    required this.completedAt,
+    this.note,
+    this.completedByName,
+  });
+
+  final String id;
+  final String patientId;
+  final String encounterId;
+  final ReconciliationKind kind;
+  final List<ReconciledMedicine> decisions;
+  final String? note;
+  final String? completedByName;
+  final DateTime completedAt;
+
+  factory MedicationReconciliation.fromMap(Map<String, dynamic> map, {String? docId}) => MedicationReconciliation(
+        id: docId ?? map['id']?.toString() ?? '',
+        patientId: map['patientId']?.toString() ?? '',
+        encounterId: map['encounterId']?.toString() ?? '',
+        kind: ReconciliationKind.fromWire(map['kind']),
+        decisions: [
+          for (final d in (map['decisions'] as List? ?? const [])) ?ReconciledMedicine.fromJson(d),
+        ],
+        note: map['note']?.toString(),
+        completedByName: map['completedByName']?.toString(),
+        completedAt: AppDateTimeUtils.parseToLocalRequired(map['completedAt']),
+      );
+
+  /// The latest of [kind] among [all], if any.
+  static MedicationReconciliation? latest(Iterable<MedicationReconciliation> all, ReconciliationKind kind) {
+    MedicationReconciliation? best;
+    for (final r in all) {
+      if (r.kind == kind && (best == null || r.completedAt.isAfter(best.completedAt))) best = r;
+    }
+    return best;
+  }
+}
