@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
 
 import 'patient_session_controller.dart';
@@ -58,6 +60,7 @@ class PatientSessionRegistry extends GetxService {
   /// a shared tablet keeps the previous user's charts open behind the shell's
   /// gate rather than destroying their unsaved drafts.
   PatientSessionController session(String patientId) {
+    _touch(patientId);
     if (Get.isRegistered<PatientSessionController>(tag: patientId)) {
       return Get.find<PatientSessionController>(tag: patientId);
     }
@@ -66,6 +69,54 @@ class PatientSessionRegistry extends GetxService {
       PatientSessionController(patientId: patientId),
       tag: patientId,
     );
+  }
+
+  /// How many charts besides the focused one keep their live feeds: the
+  /// ones most recently looked at. Each chart holds some twenty realtime
+  /// channels and the server refuses every channel past 100 on one
+  /// connection, so a workspace with many chart tabs open went not live
+  /// everywhere. A chart further back pauses its feeds, keeping what they
+  /// showed, and they reopen, fetched afresh, when it is looked at again.
+  static const liveRecentCharts = 2;
+
+  /// Patients whose charts were asked for, least recently first.
+  final List<String> _recent = [];
+  bool _enforceScheduled = false;
+
+  void _touch(String patientId) {
+    if (_recent.isNotEmpty && _recent.last == patientId) return;
+    _recent
+      ..remove(patientId)
+      ..add(patientId);
+    _scheduleEnforce();
+  }
+
+  /// Pauses and resumes charts' feeds outside the build that asked for a
+  /// chart: starting subscriptions inside a build is what rebuilt pages
+  /// mid-layout.
+  void _scheduleEnforce() {
+    if (_enforceScheduled) return;
+    _enforceScheduled = true;
+    scheduleMicrotask(() {
+      _enforceScheduled = false;
+      final focused = currentPatientId.value;
+      final live = <String>{
+        ?focused,
+        ..._recent.reversed.take(liveRecentCharts + (focused == null ? 0 : 1)),
+      };
+      for (final id in [..._recent]) {
+        if (!Get.isRegistered<PatientSessionController>(tag: id)) {
+          _recent.remove(id);
+          continue;
+        }
+        final s = Get.find<PatientSessionController>(tag: id);
+        if (live.contains(id)) {
+          s.resumeFeeds();
+        } else {
+          s.pauseFeeds();
+        }
+      }
+    });
   }
 
   bool has(String patientId) =>
@@ -95,6 +146,7 @@ class PatientSessionRegistry extends GetxService {
     if (patientId != null) session(patientId);
     if (currentPatientId.value == patientId) return;
     currentPatientId.value = patientId;
+    _scheduleEnforce();
   }
 
   /// Open the focused chart's session if it may open now.
@@ -112,6 +164,7 @@ class PatientSessionRegistry extends GetxService {
   /// Called when a tab closes — without it, every chart ever opened would keep
   /// its subscriptions for the life of the session.
   void release(String patientId) {
+    _recent.remove(patientId);
     if (currentPatientId.value == patientId) currentPatientId.value = null;
     if (Get.isRegistered<PatientSessionController>(tag: patientId)) {
       Get.delete<PatientSessionController>(tag: patientId, force: true);

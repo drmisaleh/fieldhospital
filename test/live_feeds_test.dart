@@ -42,7 +42,21 @@ void main() {
 
       current.add([1, 2]);
       await tester.pump();
-      expect(got.last, [1, 2]);
+      expect(got.last, [1, 2], reason: 'its rows are shown at once');
+      expect(LiveFeeds.instance.failingFeeds, ['Vitals'],
+          reason: 'live again only once it has run a while without failing');
+
+      // A channel the server refuses delivers, then fails again: the banner
+      // stays up rather than coming and going.
+      current.addError(StateError('Too many channels'));
+      await tester.pump(const Duration(seconds: 3));
+      expect(LiveFeeds.instance.failingFeeds, ['Vitals']);
+      expect(opened, 2, reason: 'backing off: 4 s after a second failure');
+      await tester.pump(const Duration(seconds: 2));
+      expect(opened, 3);
+
+      current.add([1, 2, 3]);
+      await tester.pump(LiveSubscription.settleTime);
       expect(LiveFeeds.instance.failingFeeds, isEmpty);
 
       unawaited(sub.cancel());
@@ -92,7 +106,7 @@ void main() {
     expect(opened, 2);
 
     current.add(1);
-    await tester.pump();
+    await tester.pump(LiveSubscription.settleTime);
     expect(find.byKey(const Key('live-data-banner')), findsNothing);
   });
 }

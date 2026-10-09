@@ -43,6 +43,12 @@ class SharedReplayStream<T> {
             }
           },
           onError: (Object error, StackTrace stack) {
+            // The query is dead: the next listener opens a fresh one rather
+            // than joining one that will never deliver again (a listener
+            // that retries, LiveSubscription, came back to it for ever).
+            unawaited(_sub?.cancel());
+            _sub = null;
+            _hasLatest = false;
             for (final l in [..._listeners]) {
               l.addError(error, stack);
             }

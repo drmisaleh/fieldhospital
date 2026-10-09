@@ -92,7 +92,7 @@ class DiagnosisController extends GetxController {
       encounterDiagnoses.assignAll(list);
       loadedEncounterId.value = encounterId;
       isLoading.value = false;
-    }, onError: (_) => isLoading.value = false);
+    }, onFailure: (_) => isLoading.value = false);
 
     _patientSub = LiveSubscription('Problem list', () => _db.getChronicProblemsForPatientStream(patientId), (list) {
       patientChronicProblems.assignAll(list);

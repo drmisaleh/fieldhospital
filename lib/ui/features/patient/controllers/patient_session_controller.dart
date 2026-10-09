@@ -196,6 +196,35 @@ class PatientSessionController extends GetxController {
     _bindPatientStreams();
   }
 
+  /// Whether this chart's live feeds are paused ([pauseFeeds]).
+  bool get feedsPaused => _feedsPaused;
+  bool _feedsPaused = false;
+
+  /// Closes this chart's live feeds - its patient's, its encounter's and its
+  /// medications' - while its tab is in the background, keeping what they
+  /// last showed. Each open chart held some twenty realtime channels, and
+  /// past 100 on one connection the server refuses every new one: a few
+  /// charts open in tabs left the whole app not live (PatientSessionRegistry
+  /// keeps the charts in use live).
+  void pauseFeeds() {
+    if (_feedsPaused) return;
+    _feedsPaused = true;
+    for (final f in [..._patientSubs, ..._encounterSubs.values]) {
+      f.pause();
+    }
+    _medications?.pauseFeeds();
+  }
+
+  /// Opens them again, fetched afresh.
+  void resumeFeeds() {
+    if (!_feedsPaused) return;
+    _feedsPaused = false;
+    for (final f in [..._patientSubs, ..._encounterSubs.values]) {
+      f.resume();
+    }
+    _medications?.resumeFeeds();
+  }
+
   @override
   void onClose() {
     drafts.discardAll();
@@ -319,6 +348,7 @@ class PatientSessionController extends GetxController {
         _loadedEncounterIds[kind] = encounterId;
       }
     });
+    if (_feedsPaused) _encounterSubs[kind]!.pause();
   }
 
   /// What the banner calls each encounter feed when it fails (LiveFeeds).

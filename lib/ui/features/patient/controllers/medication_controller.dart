@@ -411,6 +411,32 @@ class MedicationController extends GetxController {
     _occurrencesWorker = null;
   }
 
+  List<LiveSubscription<dynamic>?> get _feeds => [
+        _ordersSub,
+        _adminsSub,
+        _occurrencesSub,
+        _fluidSub,
+        _transfusionSub,
+        _patientOrdersSub,
+        _patientAdminsSub,
+        _orderActionsSub,
+      ];
+
+  /// Closes this chart's medication feeds while its tab is in the
+  /// background, keeping what they last showed (PatientSessionRegistry).
+  void pauseFeeds() {
+    for (final f in _feeds) {
+      f?.pause();
+    }
+  }
+
+  /// Opens them again, fetched afresh, when the tab is looked at again.
+  void resumeFeeds() {
+    for (final f in _feeds) {
+      f?.resume();
+    }
+  }
+
   @override
   void onClose() {
     _disposeBindings();
