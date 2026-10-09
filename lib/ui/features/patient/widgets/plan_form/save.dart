@@ -90,7 +90,7 @@ extension _PlanFormSave on _ClinicalPlanFormState {
       case ActionCategory.laboratory:
         return _selectedLabTests.isEmpty ? null : _selectedLabTests.join(', ');
       case ActionCategory.radiology:
-        final study = _imagingStudy;
+        final study = _pickedImagingStudy;
         if (study == null ||
             staged<RadiologyActionOrder>((a) => a.studyCode == study.code && a.laterality == _imagingSide)) {
           return null;

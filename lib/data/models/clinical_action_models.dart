@@ -1256,11 +1256,11 @@ class RadiologyActionOrder extends ClinicalAction {
     );
   }
 
-  /// "Knee X-ray, left (portable)": a catalog study's name with how it was
+  /// "Knee X-ray, left (bedside)": a catalog study's name with how it was
   /// asked for.
   static String studyTitle(String name, {String? laterality, bool portable = false, bool contrast = false}) {
     final side = laterality == null ? '' : ', ${laterality.toLowerCase()}';
-    final how = [if (portable) 'portable', if (contrast) 'with contrast'];
+    final how = [if (portable) 'bedside', if (contrast) 'with contrast'];
     return '$name$side${how.isEmpty ? '' : ' (${how.join(', ')})'}';
   }
 

@@ -315,7 +315,7 @@ class ImagingStudyCard extends StatelessWidget {
                         outlined: true,
                       ),
                     if (s.portableCapable)
-                      AppBadge(icon: LucideIcons.bed, label: 'Portable', color: colors.accent),
+                      AppBadge(icon: LucideIcons.bed, label: 'Available bedside', color: colors.accent),
                     if (!s.isActive) AppBadge.neutral(context, 'Inactive'),
                   ],
                 ),
@@ -692,12 +692,13 @@ class _ImagingStudyEditDialogState extends State<ImagingStudyEditDialog> {
           const SizedBox(height: AppSpacing.sm),
           _switch(
             'portable',
-            'Can be done at the bedside (portable)',
+            'Available at the bedside',
             !_isReferral && _portable,
             _isReferral ? null : (v) => setState(() => _portable = v),
             subtitle: _isReferral
                 ? 'A referral is done at the other hospital.'
-                : 'Only a portable study is booked for a time.',
+                : 'Ordering it then asks whether it is done at the bedside or in the department; '
+                    'only a bedside order is booked for a time.',
           ),
           if (_mayRecordAtBedside) ...[
             _switch(

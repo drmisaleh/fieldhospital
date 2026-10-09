@@ -105,6 +105,10 @@ class _EfastFindingsDialogState extends State<EfastFindingsDialog> {
   final _results = <EfastWindow, EfastResult>{};
   bool? _critical;
   final _finding = TextEditingController();
+
+  /// Whether the doctor has written the critical finding themselves: their
+  /// words are not replaced by the summary as more windows are answered.
+  bool _findingEdited = false;
   final _response = TextEditingController();
   String? _error;
 
@@ -124,7 +128,7 @@ class _EfastFindingsDialogState extends State<EfastFindingsDialog> {
   void _set(EfastWindow w, EfastResult r) => setState(() {
         _results[w] = r;
         _error = null;
-        if (_critical == null && _findings.positive.isNotEmpty) {
+        if (!_findingEdited && _findings.positive.isNotEmpty) {
           _finding.text = _findings.summary;
         }
       });
@@ -203,6 +207,7 @@ class _EfastFindingsDialogState extends State<EfastFindingsDialog> {
               TextField(
                 key: const Key('efast-critical-finding'),
                 controller: _finding,
+                onChanged: (_) => _findingEdited = true,
                 maxLines: null,
                 decoration: const InputDecoration(labelText: 'Critical finding', isDense: true),
               ),

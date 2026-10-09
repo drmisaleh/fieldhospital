@@ -347,7 +347,7 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
 
       case ActionCategory.radiology:
         final imagingPriority = _imagingPriority;
-        final study = _imagingStudy;
+        final study = _pickedImagingStudy;
         if (imagingPriority == null) {
           _missing('Choose the priority of the imaging request.', what: 'priority', field: 'imaging-priority');
           return;

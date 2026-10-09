@@ -155,6 +155,16 @@ void main() {
       expect(popped.single!.criticalResponse, 'Pericardiocentesis, surgeon called');
     });
 
+    testWidgets('the doctor\'s own words for the finding are kept', (tester) async {
+      await open(tester);
+      await answer(tester, EfastWindow.pericardial, EfastResult.positive);
+      final field = find.byKey(const Key('efast-critical-finding'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'Tamponade');
+      await answer(tester, EfastWindow.ruq, EfastResult.positive);
+      expect(tester.widget<TextField>(field).controller!.text, 'Tamponade');
+    });
+
     testWidgets('holds at 200% text', (tester) async {
       await open(tester, textScale: 2);
       expect(tester.takeException(), isNull);

@@ -134,7 +134,7 @@ class RadiologyRequestCard extends StatelessWidget {
               if (o.priority != ActionPriority.routine)
                 AppBadge(label: o.priority.displayName, color: o.priority.color),
               if (o.portable && !o.isReferral)
-                AppBadge(label: 'Portable', color: colors.accent, icon: LucideIcons.bed),
+                AppBadge(label: 'Bedside', color: colors.accent, icon: LucideIcons.bed),
               _status(context),
               if (o.criticalFinding != null)
                 AppBadge(label: 'Critical finding', color: colors.danger, icon: LucideIcons.triangleAlert),

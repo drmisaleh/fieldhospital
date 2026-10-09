@@ -63,7 +63,42 @@ List<ClinicalAction> attachImagingStudies(List<ClinicalAction> orders) {
   ];
 }
 
-/// "X-ray · radiographer · portable possible": where an order of [s] goes.
+/// Where a one-tap preset's study is done, when the catalog has it available
+/// at the bedside: asked as the order form asks with its Bedside checkbox, so
+/// no preset decides it alone. True at the bedside, false in the
+/// department, null when the orderer backs out - nothing is placed then.
+Future<bool?> askBedside(BuildContext context, ImagingStudy study, {String? forWhom}) =>
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        key: const Key('bedside-choice'),
+        title: 'Where is ${study.name} done?',
+        subtitle: forWhom,
+        icon: LucideIcons.bed,
+        maxWidth: AppDimensions.dialogMedium,
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          OutlinedButton(
+            key: const Key('bedside-choice-department'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('In the department'),
+          ),
+          FilledButton.icon(
+            key: const Key('bedside-choice-bedside'),
+            icon: const Icon(LucideIcons.bed, size: AppDimensions.iconSm),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            label: const Text('At the bedside'),
+          ),
+        ],
+        child: Text(
+          "At the patient's bed with the portable machine, booked for a time - or in the "
+          'department, as the patient arrives.',
+          style: ctx.text.body,
+        ),
+      ),
+    );
+
+/// "X-ray · radiographer · available bedside": where an order of [s] goes.
 String imagingStudyRoute(ImagingStudy s) => [
       s.modality.label,
       if (s.isReferral)
@@ -72,7 +107,7 @@ String imagingStudyRoute(ImagingStudy s) => [
         'performed by a doctor'
       else
         'radiographer',
-      if (s.portableCapable) 'portable possible',
+      if (s.portableCapable) 'available bedside',
     ].join(' · ');
 
 /// Picks a study from the catalog by typing any part of its name, region or
@@ -257,27 +292,37 @@ class ImagingStudyOptions extends StatelessWidget {
             ),
           const SizedBox(height: AppSpacing.sm),
         ],
-        if (s.portableCapable || s.contrastAvailable)
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              if (s.portableCapable)
-                FilterChip(
-                  key: const Key('imaging-portable'),
-                  avatar: const Icon(LucideIcons.bed, size: AppDimensions.iconXs),
-                  label: const Text('At the bedside (portable)', softWrap: true),
-                  selected: portable,
-                  onSelected: onPortable,
-                ),
-              if (s.contrastAvailable)
-                FilterChip(
-                  key: const Key('imaging-contrast'),
-                  label: const Text('With contrast', softWrap: true),
-                  selected: contrast,
-                  onSelected: onContrast,
-                ),
-            ],
+        // Asked only of a study the catalog has available at the bedside:
+        // done at the patient's bed, or in the department. Unticked, it is
+        // the department's.
+        if (s.portableCapable)
+          // Its own surface: the order forms set this on a tinted card,
+          // which would hide the tile's ink.
+          Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+            key: const Key('imaging-portable'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            secondary: const Icon(LucideIcons.bed, size: AppDimensions.iconSm),
+            title: const Text('Bedside'),
+            subtitle: Text(
+              "Done at the patient's bed, and booked for a time; otherwise in the department.",
+              style: context.text.helper,
+            ),
+            value: portable,
+            onChanged: (v) => onPortable(v ?? false),
+          ),
+          ),
+        if (s.contrastAvailable)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilterChip(
+              key: const Key('imaging-contrast'),
+              label: const Text('With contrast', softWrap: true),
+              selected: contrast,
+              onSelected: onContrast,
+            ),
           ),
         if (s.isReferral) ...[
           const SizedBox(height: AppSpacing.md),

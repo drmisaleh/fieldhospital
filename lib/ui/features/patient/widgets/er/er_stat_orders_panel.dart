@@ -203,27 +203,24 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       icon: LucideIcons.scanLine,
       color: Color(0xFF0891B2),
       studyCode: 'us_efast',
-      portable: true,
     ),
     _StatPresetItem(
-      title: 'Portable Chest X-Ray STAT',
+      title: 'Chest X-Ray STAT',
       category: ActionCategory.radiology,
       group: 'Imaging',
-      instruction: 'Single-view AP supine portable emergency chest radiograph',
+      instruction: 'Single-view AP supine emergency chest radiograph',
       icon: LucideIcons.image,
       color: Color(0xFF0891B2),
       studyCode: 'xr_chest',
-      portable: true,
     ),
     _StatPresetItem(
-      title: 'Portable Pelvis X-Ray STAT',
+      title: 'Pelvis X-Ray STAT',
       category: ActionCategory.radiology,
       group: 'Imaging',
       instruction: 'AP pelvic radiograph for pelvic ring disruption / fracture',
       icon: LucideIcons.image,
       color: Color(0xFF0891B2),
       studyCode: 'xr_pelvis',
-      portable: true,
     ),
   ];
 
@@ -264,14 +261,26 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       return;
     }
 
-    final choice = await confirmStatPreset(
-      context,
-      title: 'Confirm STAT: ${preset.title}',
-      instruction: preset.instruction,
-      forWhom: widget.patient.name,
-      kind: preset.kind,
-      color: preset.color,
-    );
+    // A study the catalog has available at the bedside is asked where it is
+    // done; the answer is the confirmation. Any other preset is confirmed.
+    final study = preset.studyCode == null ? null : imagingStudyFor(preset.studyCode!);
+    bool bedside = false;
+    final StatPresetChoice? choice;
+    if (study != null && study.portableCapable) {
+      final where = await askBedside(context, study, forWhom: widget.patient.name);
+      if (where == null || !mounted) return;
+      bedside = where;
+      choice = StatPresetChoice.place;
+    } else {
+      choice = await confirmStatPreset(
+        context,
+        title: 'Confirm STAT: ${preset.title}',
+        instruction: preset.instruction,
+        forWhom: widget.patient.name,
+        kind: preset.kind,
+        color: preset.color,
+      );
+    }
     if (choice == null || !mounted) return;
 
     setState(() => _isOrdering = true);
@@ -326,7 +335,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           requestedById: currentUserId,
           createdAt: now,
           priority: ActionPriority.stat,
-          portable: preset.portable,
+          portable: bedside,
           clinicalIndication: preset.instruction,
         );
       }
@@ -751,11 +760,10 @@ class _StatPresetItem {
   /// antibiotic's first dose, immunoglobulin beside tetanus toxoid.
   final StatPresetKind kind;
 
-  /// An imaging preset's study in the imaging catalog, and whether it is
-  /// done at the bedside. A preset whose study the catalog no longer offers
-  /// is not shown.
+  /// An imaging preset's study in the imaging catalog. A preset whose study
+  /// the catalog no longer offers is not shown; whether one available at the
+  /// bedside is done there is asked as it is placed (askBedside).
   final String? studyCode;
-  final bool portable;
 
   const _StatPresetItem({
     required this.title,
@@ -770,6 +778,5 @@ class _StatPresetItem {
     this.route,
     this.kind = StatPresetKind.plain,
     this.studyCode,
-    this.portable = false,
   });
 }

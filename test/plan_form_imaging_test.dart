@@ -88,10 +88,13 @@ void main() {
     await pick(tester, 'chest', 'xr_chest');
     expect(find.byKey(const Key('imaging-side-Left')), findsNothing, reason: 'a chest has no side');
     expect(find.byKey(const Key('imaging-contrast')), findsNothing, reason: 'no contrast for a plain film');
+    // Available at the bedside, so asked - and unticked: the department's
+    // unless the orderer says otherwise.
+    expect(tester.widget<CheckboxListTile>(find.byKey(const Key('imaging-portable'))).value, isFalse);
     await tester.tap(find.byKey(const Key('imaging-portable')));
     await tester.pump();
     await add(tester);
-    expect(find.textContaining('Chest X-ray (portable)'), findsWidgets);
+    expect(find.textContaining('Chest X-ray (bedside)'), findsWidgets);
     await unmount(tester);
   });
 
@@ -105,6 +108,19 @@ void main() {
     await tester.pump();
     await add(tester);
     expect(find.textContaining('Knee X-ray, left'), findsWidgets);
+    await unmount(tester);
+  });
+
+  testWidgets('a study typed over after it was picked is not the one added', (tester) async {
+    await pumpForm(tester);
+    await tester.tap(find.byKey(const Key('imaging-priority-routine')));
+    await pick(tester, 'chest', 'xr_chest');
+    await tester.enterText(study(), 'Chest X-ray lateral decubitus');
+    await tester.pump();
+    expect(find.byKey(const Key('imaging-portable')), findsNothing, reason: 'its choices go with it');
+    await add(tester);
+    expect(find.textContaining('Chest X-ray ('), findsNothing);
+    expect(find.text('Choose the study from the imaging catalog.'), findsOneWidget);
     await unmount(tester);
   });
 

@@ -888,6 +888,29 @@ void main() {
       expect(find.text('order form medication'), findsOneWidget);
     });
 
+    testWidgets('an X-ray preset asks where it is done, and places it there', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Chest X-Ray STAT'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bedside-choice')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bedside-choice-department')));
+      await tester.pumpAndSettle();
+      final film = db.placed.single.single as RadiologyActionOrder;
+      expect(film.studyCode, 'xr_chest');
+      expect(film.portable, isFalse, reason: 'the department, as answered');
+    });
+
+    testWidgets('backing out of where places nothing', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Pelvis X-Ray STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(db.placed, isEmpty);
+    });
+
     testWidgets('a first-dose antibiotic opens the form for its course', (tester) async {
       await signInAs(tester, 'doctor');
       await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));

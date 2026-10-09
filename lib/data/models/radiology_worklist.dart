@@ -10,7 +10,7 @@ enum RadiologyView {
 
   /// The radiographer's studies done at the bedside: to book, then by the
   /// time they are booked for.
-  portable('portable', 'Portable round'),
+  portable('portable', 'Bedside'),
 
   /// The doctors' ultrasound, waiting for a doctor who performs it.
   ultrasound('ultrasound', 'Ultrasound'),

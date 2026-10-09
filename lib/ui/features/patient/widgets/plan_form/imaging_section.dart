@@ -7,6 +7,13 @@ part of '../clinical_plan_form.dart';
 /// The modalities and body sites were two hard-coded lists, and nothing said
 /// who would do the study or whether it was done here at all.
 extension _ImagingSection on _ClinicalPlanFormState {
+  /// The study picked, while the field still names it: typed over, it is no
+  /// longer the one chosen, and nothing is staged until one is picked again.
+  ImagingStudy? get _pickedImagingStudy {
+    final study = _imagingStudy;
+    return study != null && _imagingBodySiteController.text.trim() == study.name ? study : null;
+  }
+
   void _pickImagingStudy(ImagingStudy study) => setState(() {
         _imagingStudy = study;
         _imagingBodySiteController.text = study.name;
@@ -18,9 +25,7 @@ extension _ImagingSection on _ClinicalPlanFormState {
       });
 
   Widget _buildImagingForm() {
-    final study = _imagingStudy;
-    // A study typed over after it was picked is no longer the one chosen.
-    final stale = study != null && _imagingBodySiteController.text.trim() != study.name;
+    final study = _pickedImagingStudy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -47,7 +52,7 @@ extension _ImagingSection on _ClinicalPlanFormState {
           onChanged: (_) => setState(() {}),
           errorText: _errorText('imaging-study'),
         ),
-        if (study != null && !stale) ...[
+        if (study != null) ...[
           const SizedBox(height: AppSpacing.md),
           ImagingStudyOptions(
             key: ValueKey('imaging-options-${study.code}'),

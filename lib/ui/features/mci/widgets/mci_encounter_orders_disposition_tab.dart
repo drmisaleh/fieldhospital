@@ -133,7 +133,20 @@ class _MciEncounterOrdersDispositionTabState
     // within 3 hours it is given, with the 8-hour gram after the first.
     StatPresetChoice? choice;
     String? injuryNote;
-    if (tranexamicAcid) {
+    // A study the catalog has available at the bedside is asked where it is
+    // done - which is its confirmation. It was placed at the bedside always.
+    final study = studyCode == null ? null : imagingStudyFor(studyCode);
+    var bedside = false;
+    if (study != null && study.portableCapable) {
+      final where = await askBedside(
+        context,
+        study,
+        forWhom: 'casualty ${widget.encounter.casualtyTag ?? widget.patient.name}',
+      );
+      if (where == null || !mounted) return;
+      bedside = where;
+      choice = StatPresetChoice.place;
+    } else if (tranexamicAcid) {
       final injury = await askTimeSinceInjury(context);
       if (injury == null || !mounted) return;
       if (injury == InjuryTime.beyond) {
@@ -202,10 +215,8 @@ class _MciEncounterOrdersDispositionTabState
           therapyCategory: TherapyCategory.medication,
         );
       } else {
-        // The catalog's study, done at the bedside: the MCI patient does not
-        // go to the department. One the catalog no longer offers is ordered
-        // as it was named.
-        final study = studyCode == null ? null : imagingStudyFor(studyCode);
+        // The catalog's study, where the orderer said. One the catalog no
+        // longer offers is ordered as it was named.
         action = study != null
             ? RadiologyActionOrder.fromStudy(
                 study,
@@ -214,7 +225,7 @@ class _MciEncounterOrdersDispositionTabState
                 requestedById: currentUserId,
                 createdAt: now,
                 priority: ActionPriority.stat,
-                portable: true,
+                portable: bedside,
                 clinicalIndication: instruction,
               )
             : RadiologyActionOrder(
@@ -594,12 +605,12 @@ class _MciEncounterOrdersDispositionTabState
                 ),
               ),
               _presetChip(
-                label: 'Portable Trauma CXR',
+                label: 'Trauma CXR',
                 color: const Color(0xFF0284C7),
                 onTap: () => _orderPreset(
-                  title: 'Portable Chest X-Ray',
+                  title: 'Chest X-Ray',
                   category: ActionCategory.radiology,
-                  instruction: 'Portable Trauma Chest X-Ray stat (rule out hemothorax/pneumothorax)',
+                  instruction: 'Trauma Chest X-Ray stat (rule out hemothorax/pneumothorax)',
                   studyCode: 'xr_chest',
                 ),
               ),
@@ -609,7 +620,7 @@ class _MciEncounterOrdersDispositionTabState
                 onTap: () => _orderPreset(
                   title: 'Pelvis AP X-Ray',
                   category: ActionCategory.radiology,
-                  instruction: 'Pelvis AP portable radiograph stat',
+                  instruction: 'Pelvis AP radiograph stat',
                   studyCode: 'xr_pelvis',
                 ),
               ),
