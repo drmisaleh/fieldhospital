@@ -16,21 +16,21 @@ void main() {
       );
     });
 
-    test('a shared chart channel, by its kind, not its patient', () {
-      expect(
-        RealtimeChannelCounter.describe('realtime:scope:patient_id=4b0c1f3e-0000-4000-8000-000000000001:3'),
-        'scope:patient_id',
-      );
-      expect(
-        RealtimeChannelCounter.describe('realtime:scope:encounter_id=4b0c1f3e-0000-4000-8000-000000000002:4'),
-        'scope:encounter_id',
-      );
+    test('a shared channel, by its kind', () {
+      expect(RealtimeChannelCounter.describe('realtime:scope:patient_id:3'), 'scope:patient_id');
+      expect(RealtimeChannelCounter.describe('realtime:scope:encounter_id:4'), 'scope:encounter_id');
+      expect(RealtimeChannelCounter.describe('realtime:scope:encounter_id-in:5'), 'scope:encounter_id-in');
+      expect(RealtimeChannelCounter.describe('realtime:scope:catalogue:6'), 'scope:catalogue');
     });
   });
 
-  test('a shared channel listens on one column per kind of scope', () {
+  test('a shared channel listens to each of its tables once', () {
     expect(ScopedChannels.tables.keys, unorderedEquals(['patient_id', 'encounter_id']));
-    for (final tables in ScopedChannels.tables.values) {
+    for (final tables in [
+      ...ScopedChannels.tables.values,
+      ...ScopedChannels.anyTables.values,
+      ...ScopedChannels.groups.values,
+    ]) {
       expect(tables.toSet(), hasLength(tables.length), reason: 'a table listed twice joins twice');
     }
   });

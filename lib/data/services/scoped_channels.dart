@@ -3,19 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// One realtime channel for everything the app watches about one patient,
-/// and one for one encounter, instead of a channel per list.
+/// Realtime channels shared between lists, instead of a channel per list.
 ///
 /// The server allows a client 100 channels and refuses every one after
-/// that (ChannelRateLimitReached). A chart opened its visits, notes, vitals,
-/// allergies, orders and the rest each as a table stream, a channel apiece:
-/// about a dozen per chart before the medication chart added its own, and a
-/// ward round of open charts reached the limit. Now each list is a read of
-/// its rows, done again when the patient's (or encounter's) channel reports
-/// a change to its table. Every list about a patient shares that channel,
-/// whichever screen or controller opened it.
+/// that (ChannelRateLimitReached). Every list used to be its own table
+/// stream, a channel apiece: about a dozen per open chart, six per hundred
+/// visits on the ward board, and thirty-odd opened at sign-in for the
+/// catalogues and the hospital's caseloads. Now each list is a read of its
+/// rows, done again when a shared channel reports a change to one of its
+/// tables. A channel is shared by:
 ///
-/// A list also reads again when the channel (re)joins, so a change made
+///  * one patient, or one encounter ([watch]): every list about it, from
+///    whichever screen or controller opened it;
+///  * up to a hundred encounters ([watchAny]): the ward board's lists;
+///  * a named group of tables ([watchGroup]): the catalogues, and the
+///    hospital-wide caseloads and worklists.
+///
+/// A list also reads again when its channel (re)joins, so a change made
 /// while it was joining, or while the device was offline, is not missed.
 /// When the channel fails or is refused, every list on it reports the error
 /// and the channel is dropped: LiveSubscription reopens each, and the first
@@ -53,7 +57,65 @@ class ScopedChannels {
     ],
   };
 
-  /// How many scope channels are open now.
+  /// The tables a scope of many encounters ([watchAny]) listens to.
+  static const anyTables = {
+    'encounter_id': [
+      'actions',
+      'standing_order_checks',
+      'diagnoses',
+      'medication_orders',
+      'medication_administration',
+      'medication_occurrences',
+    ],
+  };
+
+  /// The tables each group listens to, unfiltered: every change any reader
+  /// may see (row-level security decides) reaches the group's lists.
+  static const groups = {
+    // Set up by an administrator and read by everyone; changes are rare.
+    'catalogue': [
+      'wards',
+      'outpatient_clinics',
+      'service_lines',
+      'clinical_modules',
+      'er_rooms',
+      'operation_theaters',
+      'fluid_products',
+      'clinical_note_types',
+      'checkpoint_forms',
+      'consent_templates',
+      'drug_products',
+      'drugs',
+      'allergens',
+      'allergen_cross_reactivity',
+      'drug_product_allergens',
+      'drug_allergens',
+      'lab_tests',
+      'lab_test_components',
+      'imaging_studies',
+      'departments',
+      'duty_roles',
+      'department_roles',
+      'shift_types',
+    ],
+    // The hospital-wide lists opened at sign-in (PatientController).
+    'caseload': [
+      'patients',
+      'actions',
+      'vitals',
+      'pregnancies',
+      'labour_records',
+      'stoma_pathways',
+      'stump_pathways',
+      'fractures',
+      'fracture_fixations',
+      'module_episodes',
+      'physio_episodes',
+      'mhpss_episodes',
+    ],
+  };
+
+  /// How many shared channels are open now.
   int get openCount => _open.length;
 
   /// The rows [fetch] reads, read again a moment after any change to
@@ -67,7 +129,54 @@ class ScopedChannels {
   ) {
     assert(tables[column]?.contains(table) ?? false,
         '$table is not in ScopedChannels.tables[$column]; add it there');
-    late final StreamController<List<Map<String, dynamic>>> out;
+    return _watch(
+      () => _retain(
+        '$column=$value',
+        () => _Scope(this, column, tables[column]!,
+            PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: column, value: value)),
+      ),
+      {table},
+      fetch,
+    );
+  }
+
+  /// As [watch], for the rows whose [column] is any of [values] (at most a
+  /// hundred, the most a realtime `in` filter takes).
+  Stream<List<Map<String, dynamic>>> watchAny(
+    String table,
+    String column,
+    List<String> values,
+    Future<List<Map<String, dynamic>>> Function() fetch,
+  ) {
+    assert(anyTables[column]?.contains(table) ?? false,
+        '$table is not in ScopedChannels.anyTables[$column]; add it there');
+    assert(values.length <= 100, 'a realtime in filter takes at most 100 values');
+    final sorted = values.toSet().toList()..sort();
+    return _watch(
+      () => _retain(
+        '$column in ${sorted.join(',')}',
+        () => _Scope(this, '$column-in', anyTables[column]!,
+            PostgresChangeFilter(type: PostgresChangeFilterType.inFilter, column: column, value: sorted)),
+      ),
+      {table},
+      fetch,
+    );
+  }
+
+  /// What [fetch] answers, asked again a moment after any change to one of
+  /// [tablesRead], and whenever [group]'s channel joins.
+  Stream<T> watchGroup<T>(String group, List<String> tablesRead, Future<T> Function() fetch) {
+    assert(tablesRead.every((t) => groups[group]?.contains(t) ?? false),
+        '$tablesRead are not all in ScopedChannels.groups[$group]; add them there');
+    return _watch(
+      () => _retain('group $group', () => _Scope(this, group, groups[group]!, null)),
+      tablesRead.toSet(),
+      fetch,
+    );
+  }
+
+  Stream<T> _watch<T>(_Scope Function() retain, Set<String> tablesRead, Future<T> Function() fetch) {
+    late final StreamController<T> out;
     _Scope? scope;
     StreamSubscription<_ScopeEvent>? events;
     Timer? soon;
@@ -82,8 +191,8 @@ class ScopedChannels {
       }
       loading = true;
       try {
-        final rows = await fetch();
-        if (!out.isClosed) out.add(rows);
+        final value = await fetch();
+        if (!out.isClosed) out.add(value);
       } catch (e, s) {
         if (!out.isClosed) out.addError(e, s);
       } finally {
@@ -95,15 +204,15 @@ class ScopedChannels {
       }
     }
 
-    out = StreamController<List<Map<String, dynamic>>>(
+    out = StreamController<T>(
       onListen: () {
-        final s = scope = _retain(column, value);
+        final s = scope = retain();
         events = s.events.stream.listen((e) {
           if (e.error != null) {
             if (!out.isClosed) out.addError(e.error!);
             return;
           }
-          if (e.table != null && e.table != table) return;
+          if (e.table != null && !tablesRead.contains(e.table)) return;
           soon?.cancel();
           soon = Timer(const Duration(milliseconds: 300), load);
         });
@@ -120,9 +229,8 @@ class ScopedChannels {
     return out.stream;
   }
 
-  _Scope _retain(String column, String value) {
-    final key = '$column=$value';
-    final scope = _open[key] ??= _Scope(this, key, column, value)..join(_serial++);
+  _Scope _retain(String key, _Scope Function() create) {
+    final scope = _open[key] ??= (create()..join(key, _serial++));
     scope.holders++;
     return scope;
   }
@@ -137,26 +245,30 @@ class _ScopeEvent {
 }
 
 class _Scope {
-  _Scope(this.owner, this.key, this.column, this.value);
+  _Scope(this.owner, this.kind, this.tables, this.filter);
 
   final ScopedChannels owner;
-  final String key;
-  final String column;
-  final String value;
+
+  /// What the channel is named by (`scope:<kind>:<serial>`), for the debug
+  /// count (RealtimeChannelCounter): a column, or a group's name.
+  final String kind;
+  final List<String> tables;
+  final PostgresChangeFilter? filter;
   final events = StreamController<_ScopeEvent>.broadcast();
   int holders = 0;
   bool _closed = false;
+  String _key = '';
   RealtimeChannel? _channel;
 
-  void join(int serial) {
-    final client = owner._client();
-    var channel = client.channel('scope:$key:$serial');
-    for (final table in ScopedChannels.tables[column]!) {
+  void join(String key, int serial) {
+    _key = key;
+    var channel = owner._client().channel('scope:$kind:$serial');
+    for (final table in tables) {
       channel = channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: table,
-        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: column, value: value),
+        filter: filter,
         callback: (_) {
           if (!_closed) events.add(_ScopeEvent(table: table));
         },
@@ -170,13 +282,13 @@ class _Scope {
         case RealtimeSubscribeStatus.channelError:
         case RealtimeSubscribeStatus.timedOut:
         case RealtimeSubscribeStatus.closed:
-          _fail(error ?? StateError('Live updates stopped ($key: ${status.name})'));
+          _fail(error ?? StateError('Live updates stopped (scope:$kind: ${status.name})'));
       }
     });
   }
 
   void _fail(Object error) {
-    debugPrint('ScopedChannels: $key failed: $error');
+    debugPrint('ScopedChannels: scope:$kind failed: $error');
     _close();
     events.add(_ScopeEvent(error: error));
   }
@@ -189,7 +301,7 @@ class _Scope {
   void _close() {
     if (_closed) return;
     _closed = true;
-    if (identical(owner._open[key], this)) owner._open.remove(key);
+    if (identical(owner._open[_key], this)) owner._open.remove(_key);
     final channel = _channel;
     _channel = null;
     if (channel != null) unawaited(owner._client().removeChannel(channel));

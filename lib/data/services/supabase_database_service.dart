@@ -528,7 +528,7 @@ class SupabaseDatabaseService implements DatabaseService {
   /// and the lists, inviting a second registration.
   @override
   Stream<List<Patient>> getPatientsStream() {
-    return _liveQuery(['patients'], () async {
+    return _scoped.watchGroup('caseload', ['patients'], () async {
       final rows = await _allPages(
         (from, to) => _db.from('patients').select().order('updated_at', ascending: false).order('id').range(from, to),
       );
@@ -1320,7 +1320,7 @@ class SupabaseDatabaseService implements DatabaseService {
   /// and the hold-parameter check read "no reading" for the rest.
   @override
   Stream<List<VitalEntry>> getAllVitalsStream() {
-    return _liveQuery(['vitals'], () async {
+    return _scoped.watchGroup('caseload', ['vitals'], () async {
       final rows = await _allPages(
         (from, to) async => await _db.rpc('live_vitals').range(from, to) as List,
       );
@@ -1773,10 +1773,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<Ward>> getWardsStream() {
-    return _db
-        .from('wards')
-        .stream(primaryKey: ['id'])
-        .order('created_at', ascending: false)
+    return _groupRows('catalogue', 'wards', orderBy: 'created_at', ascending: false)
         .map(
           (rows) => rows
               .map(
@@ -1829,10 +1826,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<OperationTheater>> getOTsStream() {
-    return _db
-        .from('operation_theaters')
-        .stream(primaryKey: ['id'])
-        .order('created_at', ascending: false)
+    return _groupRows('catalogue', 'operation_theaters', orderBy: 'created_at', ascending: false)
         .map(
           (rows) => rows
               .map(
@@ -1899,9 +1893,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<FluidProduct>> getFluidProductsStream() {
-    return _db
-        .from('fluid_products')
-        .stream(primaryKey: ['id'])
+    return _groupRows('catalogue', 'fluid_products')
         .map(
           (rows) => [
             for (final r in rows)
@@ -1944,9 +1936,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream() {
-    return _db
-        .from('clinical_note_types')
-        .stream(primaryKey: ['id'])
+    return _groupRows('catalogue', 'clinical_note_types')
         .map(
           (rows) => [
             for (final r in rows)
@@ -1998,9 +1988,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<CheckpointForm>> getCheckpointFormsStream() {
-    return _db
-        .from('checkpoint_forms')
-        .stream(primaryKey: ['id'])
+    return _groupRows('catalogue', 'checkpoint_forms')
         .map(
           (rows) => [
             for (final r in rows)
@@ -2120,9 +2108,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ConsentTemplate>> getConsentTemplatesStream() {
-    return _db
-        .from('consent_templates')
-        .stream(primaryKey: ['id'])
+    return _groupRows('catalogue', 'consent_templates')
         .map(
           (rows) => [
             for (final r in rows)
@@ -2203,9 +2189,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() {
-    return _db
-        .from('drug_products')
-        .stream(primaryKey: ['id'])
+    return _groupRows('catalogue', 'drug_products')
         .map(
           (rows) => [
             for (final r in rows)
@@ -2255,7 +2239,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<Drug>> getDrugsStream() {
-    return _db.from('drugs').stream(primaryKey: ['id']).map(
+    return _groupRows('catalogue', 'drugs').map(
           (rows) => [
             for (final r in rows) Drug.fromMap(_toModelMap(r), docId: r['id'] as String),
           ]..sort((a, b) => a.key.compareTo(b.key)),
@@ -2289,7 +2273,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<Allergen>> getAllergensStream() {
-    return _db.from('allergens').stream(primaryKey: ['code']).map(
+    return _groupRows('catalogue', 'allergens', key: const ['code']).map(
           (rows) => [
             for (final r in rows) Allergen.fromMap(_toModelMap(r)),
           ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
@@ -2298,9 +2282,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<AllergenCrossReactivity>> getAllergenCrossReactivityStream() {
-    return _db
-        .from('allergen_cross_reactivity')
-        .stream(primaryKey: ['from_code', 'to_code'])
+    return _groupRows('catalogue', 'allergen_cross_reactivity', key: const ['from_code', 'to_code'])
         .map((rows) => [
               for (final r in rows) AllergenCrossReactivity.fromMap(_toModelMap(r)),
             ]);
@@ -2308,9 +2290,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<Map<String, List<String>>> getDrugProductAllergensStream() {
-    return _db
-        .from('drug_product_allergens')
-        .stream(primaryKey: ['drug_product_id', 'allergen_code'])
+    return _groupRows('catalogue', 'drug_product_allergens', key: const ['drug_product_id', 'allergen_code'])
         .map((rows) {
       final byProduct = <String, List<String>>{};
       for (final r in rows) {
@@ -2335,9 +2315,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<Map<String, List<String>>> getDrugAllergensStream() {
-    return _db
-        .from('drug_allergens')
-        .stream(primaryKey: ['drug_id', 'allergen_code'])
+    return _groupRows('catalogue', 'drug_allergens', key: const ['drug_id', 'allergen_code'])
         .map((rows) {
       final byDrug = <String, List<String>>{};
       for (final r in rows) {
@@ -2539,6 +2517,31 @@ class SupabaseDatabaseService implements DatabaseService {
               q = q.eq(e.key, e.value);
             }
             final ordered = orderBy == null ? q.order('id') : q.order(orderBy, ascending: ascending).order('id');
+            return ordered.range(a, b);
+          }));
+
+  /// The rows of [table] whose [column] is any of [values] (a hundred at
+  /// most), kept current through one channel shared by every list on those
+  /// rows: the ward board's orders, checks, diagnoses and doses.
+  Stream<List<Map<String, dynamic>>> _scopedAnyRows(String table, String column, List<String> values) =>
+      _scoped.watchAny(table, column, values,
+          () => _allPages((a, b) => _db.from(table).select().inFilter(column, values).order('id').range(a, b)));
+
+  /// Every row of [table], read in pages ordered by [orderBy] then [key],
+  /// kept current through [group]'s shared channel.
+  Stream<List<Map<String, dynamic>>> _groupRows(
+    String group,
+    String table, {
+    List<String> key = const ['id'],
+    String? orderBy,
+    bool ascending = true,
+  }) =>
+      _scoped.watchGroup(group, [table], () => _allPages((a, b) {
+            final q = _db.from(table).select();
+            var ordered = orderBy == null ? q.order(key.first) : q.order(orderBy, ascending: ascending).order(key.first);
+            for (final k in key.skip(1)) {
+              ordered = ordered.order(k);
+            }
             return ordered.range(a, b);
           }));
 
@@ -2909,10 +2912,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db
-            .from('actions')
-            .stream(primaryKey: ['id'])
-            .inFilter('encounter_id', chunk)
+        (chunk) => _scopedAnyRows('actions', 'encounter_id', chunk)
             .map((rows) => rows.map(_actionFromRow).toList()),
       );
 
@@ -2922,10 +2922,7 @@ class SupabaseDatabaseService implements DatabaseService {
   ) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db
-            .from('standing_order_checks')
-            .stream(primaryKey: ['id'])
-            .inFilter('encounter_id', chunk)
+        (chunk) => _scopedAnyRows('standing_order_checks', 'encounter_id', chunk)
             .map((rows) => rows.map(StandingOrderCheck.fromMap).toList()),
       );
 
@@ -3641,10 +3638,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ServiceLine>> getServiceLinesStream() {
-    return _db
-        .from('service_lines')
-        .stream(primaryKey: ['id'])
-        .order('sort_order')
+    return _groupRows('catalogue', 'service_lines', orderBy: 'sort_order')
         .map(
           (rows) => rows
               .map(
@@ -3690,10 +3684,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ClinicalModuleRecord>> getClinicalModulesStream() {
-    return _db
-        .from('clinical_modules')
-        .stream(primaryKey: ['key'])
-        .order('sort_order')
+    return _groupRows('catalogue', 'clinical_modules', key: const ['key'], orderBy: 'sort_order')
         .map(
           (rows) => rows
               .map((r) => ClinicalModuleRecord.fromMap(_toModelMap(r)))
@@ -3731,10 +3722,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ErRoom>> getErRoomsStream() {
-    return _db
-        .from('er_rooms')
-        .stream(primaryKey: ['id'])
-        .order('sort_order')
+    return _groupRows('catalogue', 'er_rooms', orderBy: 'sort_order')
         .map(
           (rows) => rows
               .map(
@@ -3791,7 +3779,7 @@ class SupabaseDatabaseService implements DatabaseService {
   // pathway ever opened to every device and stopped at [_pageSize] rows, so
   // past that open ones went missing.
   @override
-  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() => _liveQuery(['stoma_pathways'], () async {
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() => _scoped.watchGroup('caseload', ['stoma_pathways'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('stoma_pathways').select().neq('status', StomaStatus.closed.name).order('id').range(a, b),
         );
@@ -3865,7 +3853,7 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_stumpPathwayRows);
 
   @override
-  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() => _liveQuery(['stump_pathways'], () async {
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() => _scoped.watchGroup('caseload', ['stump_pathways'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('stump_pathways').select().isFilter('ended_at', null).order('id').range(a, b),
         );
@@ -3925,7 +3913,7 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() => _liveQuery(['module_episodes'], () async {
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() => _scoped.watchGroup('caseload', ['module_episodes'], () async {
         final ended = [for (final s in ModuleEpisodeStatus.values) if (s.isEnd) s.name];
         final rows = await _allPages(
           (a, b) => _db
@@ -3974,7 +3962,7 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_fractureRows);
 
   @override
-  Stream<List<Fracture>> getOpenFracturesStream() => _liveQuery(['fractures'], () async {
+  Stream<List<Fracture>> getOpenFracturesStream() => _scoped.watchGroup('caseload', ['fractures'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('fractures').select().isFilter('ended_at', null).order('id').range(a, b),
         );
@@ -4066,7 +4054,7 @@ class SupabaseDatabaseService implements DatabaseService {
   // Devices come off and never go back on, so the open set stays small; the
   // query asks for it ("is null" is beyond a realtime filter, not a select).
   @override
-  Stream<List<FractureFixation>> getPinnedFixationsStream() => _liveQuery(['fracture_fixations'], () async {
+  Stream<List<FractureFixation>> getPinnedFixationsStream() => _scoped.watchGroup('caseload', ['fracture_fixations'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('fracture_fixations').select().isFilter('removed_at', null).order('id').range(a, b),
         );
@@ -4094,7 +4082,7 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_physioEpisodeRows);
 
   @override
-  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _liveQuery(['physio_episodes'], () async {
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _scoped.watchGroup('caseload', ['physio_episodes'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('physio_episodes').select().isFilter('ended_at', null).order('id').range(a, b),
         );
@@ -4201,10 +4189,14 @@ class SupabaseDatabaseService implements DatabaseService {
           .map(_pregnancyRows);
 
   @override
-  Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db
-      .from('pregnancies')
-      .stream(primaryKey: ['id'])
-      .inFilter('status', ['active', 'delivered'])
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _scoped
+      .watchGroup(
+        'caseload',
+        ['pregnancies'],
+        () => _allPages(
+          (a, b) => _db.from('pregnancies').select().inFilter('status', ['active', 'delivered']).order('id').range(a, b),
+        ),
+      )
       .map(_pregnancyRows);
 
   @override
@@ -4246,10 +4238,12 @@ class SupabaseDatabaseService implements DatabaseService {
       );
 
   @override
-  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _db
-      .from('labour_records')
-      .stream(primaryKey: ['id'])
-      .eq('status', 'active')
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _scoped
+      .watchGroup(
+        'caseload',
+        ['labour_records'],
+        () => _allPages((a, b) => _db.from('labour_records').select().eq('status', 'active').order('id').range(a, b)),
+      )
       .map(
         (rows) => rows
             .map(
@@ -4500,10 +4494,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() {
-    return _db
-        .from('outpatient_clinics')
-        .stream(primaryKey: ['id'])
-        .order('created_at', ascending: false)
+    return _groupRows('catalogue', 'outpatient_clinics', orderBy: 'created_at', ascending: false)
         .map(
           (rows) => rows
               .map(
@@ -4666,7 +4657,7 @@ class SupabaseDatabaseService implements DatabaseService {
   /// dashboard and the patient controller each opened their own copy; one
   /// query now serves both.
   late final SharedReplayStream<List<LabActionOrder>> _labWorklist = SharedReplayStream(
-    () => _liveQuery(['actions'], () async {
+    () => _scoped.watchGroup('caseload', ['actions'], () async {
       final rows = await _allPages(
         (from, to) async => await _db.rpc('lab_live_orders').range(from, to) as List,
       );
@@ -4744,12 +4735,9 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) async* {
-    yield await getLabCatalog(activeOnly: activeOnly);
     try {
-      yield* _db
-          .from('lab_tests')
-          .stream(primaryKey: ['id'])
-          .asyncMap((_) => getLabCatalog(activeOnly: activeOnly))
+      yield* _scoped
+          .watchGroup('catalogue', ['lab_tests', 'lab_test_components'], () => getLabCatalog(activeOnly: activeOnly))
           .handleError((e) {
             debugPrint('lab_tests stream error: $e');
           });
@@ -4892,12 +4880,9 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = true}) async* {
-    yield await getImagingCatalog(activeOnly: activeOnly);
     try {
-      yield* _db
-          .from('imaging_studies')
-          .stream(primaryKey: ['id'])
-          .asyncMap((_) => getImagingCatalog(activeOnly: activeOnly))
+      yield* _scoped
+          .watchGroup('catalogue', ['imaging_studies'], () => getImagingCatalog(activeOnly: activeOnly))
           .handleError((e) {
             debugPrint('imaging_studies stream error: $e');
           });
@@ -5145,7 +5130,7 @@ class SupabaseDatabaseService implements DatabaseService {
   /// past that open studies would have dropped out of the worklist; and the
   /// dashboard and the patient controller each opened their own copy.
   late final SharedReplayStream<List<RadiologyActionOrder>> _radiologyWorklist = SharedReplayStream(
-    () => _liveQuery(['actions'], () async {
+    () => _scoped.watchGroup('caseload', ['actions'], () async {
       final rows = await _allPages(
         (from, to) async => await _db.rpc('radiology_live_orders').range(from, to) as List,
       );
@@ -5242,10 +5227,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<DiagnosisModel>> getDiagnosesForEncountersStream(List<String> encounterIds) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db
-            .from('diagnoses')
-            .stream(primaryKey: ['id'])
-            .inFilter('encounter_id', chunk)
+        (chunk) => _scopedAnyRows('diagnoses', 'encounter_id', chunk)
             .map((rows) => rows.map(_diagnosisFromRow).toList()),
       );
 
@@ -6270,7 +6252,7 @@ class SupabaseDatabaseService implements DatabaseService {
   // select policy in 20260922300000 decides, so a client that skipped this
   // filter would still see nothing.
   @override
-  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() => _liveQuery(['mhpss_episodes'], () async {
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() => _scoped.watchGroup('caseload', ['mhpss_episodes'], () async {
         final rows = await _allPages(
           (a, b) => _db.from('mhpss_episodes').select().isFilter('ended_at', null).order('id').range(a, b),
         );
@@ -7203,7 +7185,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<MedicationOrder>> getMedicationOrdersForEncountersStream(List<String> encounterIds) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db.from('medication_orders').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+        (chunk) => _scopedAnyRows('medication_orders', 'encounter_id', chunk).map(
               (rows) => [
                 for (final r in rows)
                   MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
@@ -7216,7 +7198,7 @@ class SupabaseDatabaseService implements DatabaseService {
           List<String> encounterIds) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db.from('medication_administration').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+        (chunk) => _scopedAnyRows('medication_administration', 'encounter_id', chunk).map(
               (rows) => [
                 for (final r in rows) MedicationAdministrationRecord.fromMap(_toModelMap(r), docId: r['id'] as String),
               ],
@@ -7227,7 +7209,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncountersStream(List<String> encounterIds) =>
       _streamByIds(
         encounterIds,
-        (chunk) => _db.from('medication_occurrences').stream(primaryKey: ['id']).inFilter('encounter_id', chunk).map(
+        (chunk) => _scopedAnyRows('medication_occurrences', 'encounter_id', chunk).map(
               (rows) => [
                 for (final r in rows) DoseOccurrence.fromMap(_toModelMap(r), docId: r['id'] as String),
               ],
@@ -7412,10 +7394,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<Department>> getDepartmentsStream() {
-    return _db
-        .from('departments')
-        .stream(primaryKey: ['id'])
-        .order('sort_order', ascending: true)
+    return _groupRows('catalogue', 'departments', orderBy: 'sort_order', ascending: true)
         .map(
           (rows) => rows
               .map(
@@ -7458,10 +7437,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ShiftType>> getShiftTypesStream() {
-    return _db
-        .from('shift_types')
-        .stream(primaryKey: ['id'])
-        .order('sort_order', ascending: true)
+    return _groupRows('catalogue', 'shift_types', orderBy: 'sort_order', ascending: true)
         .map(
           (rows) => rows
               .map(
@@ -7474,10 +7450,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DutyRole>> getDutyRolesStream() {
-    return _db
-        .from('duty_roles')
-        .stream(primaryKey: ['id'])
-        .order('name', ascending: true)
+    return _groupRows('catalogue', 'duty_roles', orderBy: 'name', ascending: true)
         .map(
           (rows) => rows
               .map(
@@ -7556,10 +7529,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DepartmentRole>> getDepartmentRolesStream() {
-    return _db
-        .from('department_roles')
-        .stream(primaryKey: ['id'])
-        .order('sort_order', ascending: true)
+    return _groupRows('catalogue', 'department_roles', orderBy: 'sort_order', ascending: true)
         .map(
           (rows) => rows
               .map(
