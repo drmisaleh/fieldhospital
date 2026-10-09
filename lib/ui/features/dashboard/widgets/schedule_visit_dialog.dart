@@ -2595,27 +2595,24 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final dialogBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final cardBorder = isDark
-        ? const Color(0xFF334155)
-        : const Color(0xFFE2E8F0);
-    final isMobile = MediaQuery.of(context).size.width < 640;
+    final colors = context.colors;
+    final isMobile = MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
 
     final Widget bodyContent = Container(
-      width: isMobile ? double.infinity : 680,
+      width: isMobile ? double.infinity : AppDimensions.dialogXLarge,
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * (isMobile ? 0.9 : 0.85),
+        maxHeight: MediaQuery.sizeOf(context).height * (isMobile ? 0.9 : 0.85),
       ),
-      padding: EdgeInsets.all(isMobile ? 16 : 24),
+      padding: EdgeInsets.all(isMobile ? AppSpacing.lg : AppSpacing.xl),
       decoration: BoxDecoration(
-        color: dialogBg,
+        color: colors.card,
         borderRadius: isMobile
-            ? const BorderRadius.vertical(top: Radius.circular(20))
-            : BorderRadius.circular(16),
+            ? const BorderRadius.vertical(top: Radius.circular(AppRadius.dialog))
+            : AppRadius.dialogAll,
       ),
-      child: Column(
+      child: _WholeScroll(
+        enabled: isMobile,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2624,10 +2621,10 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               child: Container(
                 width: 36,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.white24 : Colors.grey[300],
-                  borderRadius: BorderRadius.circular(2),
+                  color: colors.borderStrong,
+                  borderRadius: const BorderRadius.all(Radius.circular(AppRadius.pill)),
                 ),
               ),
             ),
@@ -2636,33 +2633,17 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           // Header
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.teal.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  LucideIcons.calendarCheck,
-                  color: Colors.teal,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 14),
+              const AppIconTile(icon: LucideIcons.calendarCheck),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text('Schedule OPD Consultation', style: context.text.dialogTitle),
+                    const SizedBox(height: AppSpacing.xxs),
                     Text(
-                      'Schedule OPD Consultation',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    const Text(
                       'Select or create a patient file to schedule an outpatient clinic appointment.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: context.text.caption,
                     ),
                   ],
                 ),
@@ -2676,71 +2657,64 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           const Divider(height: 28),
 
           // Main Content Area (Scrollable)
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
+          _ScrollArea(
+            // On a phone the whole dialog scrolls: at 200% its header and
+            // footer alone could fill it.
+            whole: isMobile,
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // STEP 1: PATIENT SELECTION & CREATION
-                  _buildPatientSection(theme, isDark, cardBorder),
+                  _buildPatientSection(),
                   const SizedBox(height: 24),
 
                   // STEP 2: VISIT DETAILS FORM (Only enabled if patient selected)
                   if (_selectedPatient != null) ...[
-                    _buildVisitSection(theme, isDark, cardBorder),
+                    _buildVisitSection(),
                   ],
                 ],
               ),
-            ),
           ),
 
           const SizedBox(height: 16),
           const Divider(height: 1),
           const SizedBox(height: 16),
 
-          // Footer Actions
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Footer Actions, wrapping at a large text size.
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
             children: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
+              FilledButton.icon(
+                key: const Key('opd-schedule-submit'),
                 onPressed: (_selectedPatient == null || _isSubmitting)
                     ? null
                     : _handleScheduleVisit,
                 icon: _isSubmitting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
+                    ? SizedBox(
+                        width: AppDimensions.iconSm,
+                        height: AppDimensions.iconSm,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: colors.onAccent,
                         ),
                       )
-                    : const Icon(LucideIcons.checkCircle2, size: 18),
+                    : const Icon(LucideIcons.checkCircle2, size: AppDimensions.iconMd),
                 label: Text(
                   _isSubmitting
                       ? 'Saving...'
                       : (_isBooking ? 'Book Visit' : 'Check In Now'),
                 ),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
-                  ),
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
               ),
             ],
           ),
         ],
+      ),
       ),
     );
 
@@ -2751,59 +2725,68 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(context).viewInsets.bottom,
           ),
-          child: Material(color: Colors.transparent, child: bodyContent),
+          child: Material(type: MaterialType.transparency, child: bodyContent),
         ),
       );
     }
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: dialogBg,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.dialogAll),
+      backgroundColor: colors.card,
       child: bodyContent,
     );
   }
 
-  Widget _buildPatientSection(ThemeData theme, bool isDark, Color cardBorder) {
+  /// A step of the form, on the inset surface the design system gives a
+  /// panel inside a dialog.
+  Widget _panel({required Widget child, Color? tint}) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: tint == null ? colors.inset : AppColors.tint(tint),
+        borderRadius: AppRadius.insetAll,
+        border: Border.all(color: tint == null ? colors.border : AppColors.tintBorder(tint)),
+      ),
+      // Its own Material, so list rows and expanding tiles show their ink
+      // on the panel rather than under it.
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+
+  Widget _buildPatientSection() {
+    final colors = context.colors;
     if (_selectedPatient != null) {
       // Selected Patient Card
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
-        ),
-        child: Row(
+      final p = _selectedPatient!;
+      return _panel(
+        tint: colors.accent,
+        child: Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            CircleAvatar(
-              backgroundColor: Colors.teal.withValues(alpha: 0.2),
-              child: const Icon(LucideIcons.userCheck, color: Colors.teal),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _selectedPatient!.name,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'National ID: ${_selectedPatient!.nationalId.isNotEmpty ? _selectedPatient!.nationalId : "N/A"}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  if (_selectedPatient!.phoneNumbers.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      'Phone: ${_selectedPatient!.phoneNumbers.join(", ")}',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
+            const AppIconTile(icon: LucideIcons.userCheck, circle: true),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(p.name, style: context.text.cardTitle),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  [
+                    if (p.mrn != null) p.mrnLabel,
+                    'National ID ${p.nationalId.isNotEmpty ? p.nationalId : 'N/A'}',
+                    p.ageString,
+                    p.gender.displayName,
+                  ].join('  •  '),
+                  style: context.text.caption,
+                ),
+                if (p.phoneNumbers.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text('Phone: ${p.phoneNumbers.join(', ')}', style: context.text.caption),
                 ],
-              ),
+              ],
             ),
             OutlinedButton.icon(
               onPressed: () {
@@ -2811,14 +2794,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   _selectedPatient = null;
                 });
               },
-              icon: const Icon(LucideIcons.refreshCw, size: 14),
-              label: const Text('Change', style: TextStyle(fontSize: 12)),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-              ),
+              style: AppButtonStyles.dense(),
+              icon: const Icon(LucideIcons.refreshCw, size: AppDimensions.iconXs),
+              label: const Text('Change'),
             ),
           ],
         ),
@@ -2827,13 +2805,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 
     if (_isCreatingNewPatient) {
       // Inline New Patient Form
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: cardBorder),
-        ),
+      return _panel(
         child: Form(
           key: _newPatientFormKey,
           child: Column(
@@ -2842,11 +2814,8 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Create New Patient File',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Flexible(
+                    child: Text('Create New Patient File', style: context.text.cardTitle),
                   ),
                   TextButton.icon(
                     onPressed: () {
@@ -2854,16 +2823,14 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                         _isCreatingNewPatient = false;
                       });
                     },
-                    icon: const Icon(LucideIcons.search, size: 14),
-                    label: const Text(
-                      'Back to Search',
-                      style: TextStyle(fontSize: 12),
-                    ),
+                    style: AppButtonStyles.dense(),
+                    icon: const Icon(LucideIcons.search, size: AppDimensions.iconXs),
+                    label: const Text('Back to Search'),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
+              _FieldRow(
                 children: [
                   Expanded(
                     child: TextFormField(
@@ -2891,12 +2858,12 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
+              _FieldRow(
                 children: [
                   Expanded(
                     child: InkWell(
                       onTap: () => _selectDob(context),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: AppRadius.inputAll,
                       child: InputDecorator(
                         decoration: const InputDecoration(
                           labelText: 'Date of Birth *',
@@ -2906,9 +2873,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                           _dob == null
                               ? 'Select Date'
                               : DateFormat('yyyy-MM-dd').format(_dob!),
-                          style: TextStyle(
-                            color: _dob == null ? Colors.grey : null,
-                          ),
+                          style: _dob == null
+                              ? context.text.body.copyWith(color: colors.textMuted)
+                              : context.text.body,
                         ),
                       ),
                     ),
@@ -2954,7 +2921,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                 },
               ),
               const SizedBox(height: 12),
-              Row(
+              _FieldRow(
                 children: [
                   Expanded(
                     child: TextFormField(
@@ -2988,22 +2955,17 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,
-                child: ElevatedButton.icon(
+                child: FilledButton.icon(
+                  key: const Key('opd-register-patient'),
                   onPressed: _isRegisteringPatient ? null : _handleRegisterNewPatient,
                   icon: _isRegisteringPatient
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      ? SizedBox(
+                          width: AppDimensions.iconSm,
+                          height: AppDimensions.iconSm,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: colors.onAccent),
                         )
-                      : const Icon(LucideIcons.userPlus, size: 16),
+                      : const Icon(LucideIcons.userPlus, size: AppDimensions.iconSm),
                   label: const Text('Save & Select Patient'),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                  ),
                 ),
               ),
             ],
@@ -3021,40 +2983,22 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         : all;
     final more = all.length - results.length;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cardBorder),
-      ),
+    return _panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
             children: [
-              Text(
-                '1. Select Patient File',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              ElevatedButton.icon(
+              Text('1. Select Patient File', style: context.text.cardTitle),
+              FilledButton.icon(
                 onPressed: _openNewPatientForm,
-                icon: const Icon(LucideIcons.userPlus, size: 14),
-                label: const Text(
-                  'New Patient File',
-                  style: TextStyle(fontSize: 12),
-                ),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                ),
+                style: AppButtonStyles.dense(),
+                icon: const Icon(LucideIcons.userPlus, size: AppDimensions.iconXs),
+                label: const Text('New Patient File'),
               ),
             ],
           ),
@@ -3094,13 +3038,14 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               child: Center(
                 child: Column(
                   children: [
-                    const Icon(LucideIcons.userX, size: 32, color: Colors.grey),
-                    const SizedBox(height: 8),
+                    Icon(LucideIcons.userX, size: AppDimensions.iconHero, color: colors.textMuted),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
                       _searchQuery.isEmpty
                           ? 'No patients available'
                           : 'No matching patient found for "$_searchQuery"',
-                      style: const TextStyle(fontSize: 13, color: Colors.grey),
+                      textAlign: TextAlign.center,
+                      style: context.text.bodySmall.copyWith(color: colors.textMuted),
                     ),
                     const SizedBox(height: 8),
                     TextButton.icon(
@@ -3113,7 +3058,10 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
               ),
             ),
           ] else ...[
-            Column(
+            // Its own Material, so the rows' ink shows on the panel.
+            Material(
+              type: MaterialType.transparency,
+              child: Column(
               children: List.generate(results.length, (index) {
                 final patient = results[index];
                 return Column(
@@ -3123,28 +3071,27 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         leading: CircleAvatar(
-                          backgroundColor: Colors.teal.withValues(alpha: 0.1),
+                          backgroundColor: AppColors.tint(colors.accent),
                           child: Text(
                             patient.name.isNotEmpty ? patient.name[0].toUpperCase() : 'P',
-                            style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.bold),
+                            style: context.text.cardTitle.copyWith(color: colors.accent),
                           ),
                         ),
-                        title: Text(
-                          patient.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
+                        title: Text(patient.name, style: context.text.cardTitle),
                         subtitle: Text(
-                          'ID: ${patient.nationalId.isNotEmpty ? patient.nationalId : "N/A"} • ${patient.ageString} • ${patient.gender.displayName}',
-                          style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          [
+                            if (patient.mrn != null) patient.mrnLabel,
+                            'ID ${patient.nationalId.isNotEmpty ? patient.nationalId : 'N/A'}',
+                            patient.ageString,
+                            patient.gender.displayName,
+                          ].join(' • '),
+                          style: context.text.caption,
                         ),
-                        trailing: ElevatedButton(
+                        trailing: FilledButton(
+                          key: Key('opd-select-patient-${patient.id}'),
                           onPressed: () => _selectPatient(patient),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          ),
-                          child: const Text('Select', style: TextStyle(fontSize: 12)),
+                          style: AppButtonStyles.dense(),
+                          child: const Text('Select'),
                         ),
                       ),
                     ),
@@ -3152,6 +3099,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   ],
                 );
               }),
+            ),
             ),
           ],
         ],
@@ -3236,25 +3184,15 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     );
   }
 
-  Widget _buildVisitSection(ThemeData theme, bool isDark, Color cardBorder) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cardBorder),
-      ),
+  Widget _buildVisitSection() {
+    final colors = context.colors;
+    return _panel(
       child: Form(
         key: _visitFormKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '2. OPD Visit Parameters',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text('2. OPD Visit Parameters', style: context.text.cardTitle),
             const SizedBox(height: 16),
 
             // Service line, which decides the clinics offered below
@@ -3309,99 +3247,53 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             const SizedBox(height: 12),
 
             if (_selectedClinic != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.teal.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      LucideIcons.calendarDays,
-                      size: 18,
-                      color: Colors.teal,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
+              Builder(builder: (context) {
+                final clinic = _selectedClinic!;
+                final runs = clinic.operatesOn(_visitDateTime);
+                return _panel(
+                  tint: colors.accent,
+                  child: Wrap(
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(LucideIcons.calendarDays, size: AppDimensions.iconMd, color: colors.accent),
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'Clinic Days: ${_selectedClinic!.formattedDays}  •  Hours: ${_selectedClinic!.formattedHours}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.teal,
-                            ),
+                            'Clinic Days: ${clinic.formattedDays}  •  Hours: ${clinic.formattedHours}',
+                            style: context.text.label.copyWith(color: colors.accent),
                           ),
-                          if (_selectedClinic!.location != null &&
-                              _selectedClinic!.location!.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              'Location: ${_selectedClinic!.location}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey,
-                              ),
-                            ),
+                          if (clinic.location != null && clinic.location!.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.xxs),
+                            Text('Location: ${clinic.location}', style: context.text.caption),
                           ],
                         ],
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                      AppBadge(
+                        key: const Key('opd-clinic-day-fit'),
+                        label: runs
+                            ? 'Runs ${DateFormat('EEE').format(_visitDateTime)}'
+                            : 'Moved to a clinic day',
+                        color: runs ? colors.successStrong : colors.warningStrong,
+                        icon: runs ? LucideIcons.checkCircle2 : LucideIcons.alertTriangle,
                       ),
-                      decoration: BoxDecoration(
-                        color: _selectedClinic!.operatesOn(_visitDateTime)
-                            ? Colors.green.withValues(alpha: 0.15)
-                            : Colors.amber.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _selectedClinic!.operatesOn(_visitDateTime)
-                                ? LucideIcons.checkCircle2
-                                : LucideIcons.alertTriangle,
-                            size: 14,
-                            color: _selectedClinic!.operatesOn(_visitDateTime)
-                                ? Colors.green
-                                : Colors.amber.shade900,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _selectedClinic!.operatesOn(_visitDateTime)
-                                ? 'Aligned (${DateFormat('EEE').format(_visitDateTime)})'
-                                : 'Auto-Oriented',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: _selectedClinic!.operatesOn(_visitDateTime)
-                                  ? Colors.green
-                                  : Colors.amber.shade900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                    ],
+                  ),
+                );
+              }),
               const SizedBox(height: 12),
             ],
 
             // Date & Time Picker + Provider Name
-            Row(
+            _FieldRow(
               children: [
                 Expanded(
                   child: InkWell(
                     onTap: () => _selectVisitDateTime(context),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: AppRadius.inputAll,
                     child: InputDecorator(
                       decoration: const InputDecoration(
                         labelText: 'Scheduled Date & Time *',
@@ -3409,7 +3301,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                       ),
                       child: Text(
                         DateFormat('yyyy-MM-dd  HH:mm').format(_visitDateTime),
-                        style: const TextStyle(fontWeight: FontWeight.w500),
+                        style: context.text.body,
                       ),
                     ),
                   ),
@@ -3448,14 +3340,12 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                     ? 'Not recorded. Type what the patient reports, or NKDA.'
                     : 'New entries join the allergy record as unverified, to be confirmed.',
                 helperMaxLines: 2,
-                helperStyle: TextStyle(
-                  color: _allergiesCtrl.text.trim().isEmpty
-                      ? Colors.grey
-                      : const Color(0xFFEF4444),
-                  fontWeight: _allergiesCtrl.text.trim().isEmpty
-                      ? FontWeight.normal
-                      : FontWeight.bold,
-                ),
+                helperStyle: _allergiesCtrl.text.trim().isEmpty
+                    ? context.text.helper
+                    : context.text.helper.copyWith(
+                        color: colors.dangerStrong,
+                        fontWeight: FontWeight.w600,
+                      ),
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -3472,13 +3362,10 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             // Optional Initial Vitals Collapsible Header
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text(
-                'Initial Vitals (Optional)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-              ),
+              title: Text('Initial Vitals (Optional)', style: context.text.label),
               children: [
                 const SizedBox(height: 8),
-                Row(
+                _FieldRow(
                   children: [
                     Expanded(
                       child: TextFormField(
@@ -3542,3 +3429,61 @@ enum _OpenVisitChoice { openIt, secondVisit }
 
 /// What the desk does about a walk-in whose patient already has a visit.
 enum _OpdArrivalChoice { openIt, checkInBooking, newVisit }
+
+
+/// Fields side by side, as a Row of Expanded children with gaps - stacked
+/// one under another where the dialog is narrow or the text is large, so a
+/// field label is never squeezed to a few letters at 200%.
+class _FieldRow extends StatelessWidget {
+  final List<Widget> children;
+
+  const _FieldRow({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth / AppDimensions.textFactor(context) >= AppBreakpoints.compact;
+      if (wide) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: children);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final w in children)
+            if (w is Expanded)
+              w.child
+            else if (w is SizedBox && w.width != null && w.child == null)
+              const SizedBox(height: AppSpacing.md)
+            else
+              w,
+        ],
+      );
+    });
+  }
+}
+
+
+/// The dialog's steps: scrolling between its header and footer, or - on a
+/// phone, where the whole dialog scrolls - laid out in full.
+class _ScrollArea extends StatelessWidget {
+  final bool whole;
+  final Widget child;
+
+  const _ScrollArea({required this.whole, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      whole ? child : Expanded(child: SingleChildScrollView(child: child));
+}
+
+/// The whole dialog in one scroll view, when [enabled].
+class _WholeScroll extends StatelessWidget {
+  final bool enabled;
+  final Widget child;
+
+  const _WholeScroll({required this.enabled, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      enabled ? SingleChildScrollView(child: child) : child;
+}

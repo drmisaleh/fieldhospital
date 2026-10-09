@@ -182,9 +182,9 @@
     "radii": 1
   },
   "lib/ui/features/dashboard/widgets/schedule_visit_dialog.dart": {
-    "colours": 114,
-    "fontSizes": 41,
-    "radii": 29
+    "colours": 94,
+    "fontSizes": 27,
+    "radii": 15
   },
   "lib/ui/features/dashboard/widgets/shared_dictionary_panel.dart": {
     "colours": 8,
