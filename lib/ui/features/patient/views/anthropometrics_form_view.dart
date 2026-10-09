@@ -641,15 +641,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         children: [
                           Obx(() {
                             final measurements =
-                                PatientScope.of(
-                                  context,
-                                ).selectedPatientAnthropometrics.isNotEmpty
-                                ? PatientScope.of(
-                                    context,
-                                  ).selectedPatientAnthropometrics
-                                : patientCtrl.allAnthropometrics
-                                      .where((a) => a.patientId == patient!.id)
-                                      .toList();
+                                PatientScope.of(context).selectedPatientAnthropometrics;
 
                             if (measurements.isEmpty)
                               return const SizedBox.shrink();
@@ -709,15 +701,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                   const SizedBox(height: 20),
                   Obx(() {
                     final measurements =
-                        PatientScope.of(
-                          context,
-                        ).selectedPatientAnthropometrics.isNotEmpty
-                        ? PatientScope.of(
-                            context,
-                          ).selectedPatientAnthropometrics
-                        : patientCtrl.allAnthropometrics
-                              .where((a) => a.patientId == patient!.id)
-                              .toList();
+                        PatientScope.of(context).selectedPatientAnthropometrics;
 
                     if (measurements.isEmpty) return const SizedBox.shrink();
 
@@ -899,8 +883,6 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     bool isDark,
     bool isWideScreen,
   ) {
-    final patientCtrl = Get.find<PatientController>();
-
     return Container(
       padding: EdgeInsets.all(isWideScreen ? 24 : 14),
       decoration: BoxDecoration(
@@ -937,13 +919,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
           // Mode Indicator Banner (New vs Edited vs Historic)
           Obx(() {
             final measurements =
-                PatientScope.of(
-                  context,
-                ).selectedPatientAnthropometrics.isNotEmpty
-                ? PatientScope.of(context).selectedPatientAnthropometrics
-                : patientCtrl.allAnthropometrics
-                      .where((a) => a.patientId == patient!.id)
-                      .toList();
+                PatientScope.of(context).selectedPatientAnthropometrics;
 
             final isHistoric =
                 existingAnthropometric != null &&
@@ -1494,11 +1470,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     bool isWideScreen,
   ) {
     final rawList =
-        PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
-        ? PatientScope.of(context).selectedPatientAnthropometrics
-        : patientCtrl.allAnthropometrics
-              .where((a) => a.patientId == patient!.id)
-              .toList();
+        PatientScope.of(context).selectedPatientAnthropometrics;
 
     final sorted = List<AnthropometricMeasurement>.from(rawList)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

@@ -1669,10 +1669,6 @@ class DelegatingDatabaseService implements DatabaseService {
   ) => _sp.db.getEncounterAnthropometricsStream(encounterId);
 
   @override
-  Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream() =>
-      _sp.db.getAllAnthropometricsStream();
-
-  @override
   Future<String> addAnthropometricMeasurement(
     AnthropometricMeasurement measurement,
   ) => _sp.db.addAnthropometricMeasurement(measurement);

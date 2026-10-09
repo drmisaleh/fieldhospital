@@ -73,9 +73,7 @@ class PatientDetailView extends StatelessWidget {
       final encounters = session.selectedPatientEncounters.isNotEmpty
           ? session.selectedPatientEncounters.toList()
           : patientCtrl.allEncounters.where((e) => e.patientId == patient.id).toList();
-      final measurements = session.selectedPatientAnthropometrics.isNotEmpty
-          ? session.selectedPatientAnthropometrics.toList()
-          : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient.id).toList();
+      final measurements = session.selectedPatientAnthropometrics.toList();
 
       final identity = [
         PatientIdentityBanners(patient: patient),

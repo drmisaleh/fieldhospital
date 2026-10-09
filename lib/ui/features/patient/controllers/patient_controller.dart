@@ -65,8 +65,6 @@ class PatientController extends GetxController {
     return _localEncounters;
   }
 
-  final RxList<AnthropometricMeasurement> allAnthropometrics =
-      <AnthropometricMeasurement>[].obs;
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> allRadiologyRequests = <RadiologyActionOrder>[].obs;
   final RxList<VitalEntry> allVitals = <VitalEntry>[].obs;
@@ -621,8 +619,6 @@ class PatientController extends GetxController {
     _ReaderStream(allLabRequests, _patientRepo.getAllLabRequests, feed: 'Lab orders'),
     _ReaderStream(allRadiologyRequests, _patientRepo.getAllRadiologyRequests, feed: 'Imaging orders'),
     _ReaderStream(allVitals, _patientRepo.getAllVitals, feed: 'Vitals',
-        readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(allAnthropometrics, _patientRepo.getAllAnthropometrics, feed: 'Measurements',
         readableWith: const [AppPermissions.viewPatientChart]),
     _ReaderStream(currentPregnancies, _patientRepo.getCurrentPregnanciesStream, feed: 'Pregnancies',
         readableWith: const [AppPermissions.viewPatientChart]),
@@ -1791,14 +1787,6 @@ class PatientController extends GetxController {
       final id = await _patientRepo.addAnthropometricMeasurement(measurement);
       written = true;
       final saved = measurement.copyWith(id: id);
-      final allIdx = allAnthropometrics.indexWhere((a) => a.id == id);
-      if (allIdx >= 0) {
-        allAnthropometrics[allIdx] = saved;
-      } else {
-        allAnthropometrics.insert(0, saved);
-      }
-      allAnthropometrics.refresh();
-
       if (selectedPatient.value?.id == saved.patientId) {
         final pIdx = selectedPatientAnthropometrics.indexWhere((a) => a.id == id);
         if (pIdx >= 0) {
@@ -1843,11 +1831,6 @@ class PatientController extends GetxController {
       isLoading.value = true;
       await _patientRepo.updateAnthropometricMeasurement(measurement);
       written = true;
-      final allIdx = allAnthropometrics.indexWhere((a) => a.id == measurement.id);
-      if (allIdx >= 0) {
-        allAnthropometrics[allIdx] = measurement;
-        allAnthropometrics.refresh();
-      }
       final pIdx = selectedPatientAnthropometrics.indexWhere((a) => a.id == measurement.id);
       if (pIdx >= 0) {
         selectedPatientAnthropometrics[pIdx] = measurement;
@@ -1880,10 +1863,8 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteAnthropometricMeasurement(id);
-      allAnthropometrics.removeWhere((a) => a.id == id);
       selectedPatientAnthropometrics.removeWhere((a) => a.id == id);
       selectedEncounterAnthropometrics.removeWhere((a) => a.id == id);
-      allAnthropometrics.refresh();
       selectedPatientAnthropometrics.refresh();
       selectedEncounterAnthropometrics.refresh();
       _showNotification(

@@ -102,7 +102,6 @@ void main() {
     testWidgets('are not streamed for someone who may not', (tester) async {
       final (_, patients) = await signIn(tester, 'labTech');
       expect(patients.allVitals, isEmpty);
-      expect(patients.allAnthropometrics, isEmpty);
     });
 
     testWidgets('follow a badge switch both ways', (tester) async {

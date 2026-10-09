@@ -1089,7 +1089,6 @@ abstract class DatabaseService {
   Stream<List<AnthropometricMeasurement>> getEncounterAnthropometricsStream(
     String encounterId,
   );
-  Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream();
   Future<String> addAnthropometricMeasurement(
     AnthropometricMeasurement measurement,
   );
@@ -4661,21 +4660,6 @@ class MockDatabaseService implements DatabaseService {
 
     await for (final _ in _anthropometrics.stream) {
       yield filter();
-    }
-  }
-
-  @override
-  Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream() async* {
-    List<AnthropometricMeasurement> getAll() {
-      final list = List<AnthropometricMeasurement>.from(_anthropometrics);
-      list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return list;
-    }
-
-    yield getAll();
-
-    await for (final _ in _anthropometrics.stream) {
-      yield getAll();
     }
   }
 

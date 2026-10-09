@@ -3778,11 +3778,16 @@ class SupabaseDatabaseService implements DatabaseService {
       .eq('patient_id', patientId)
       .map(_stomaPathwayRows);
 
+  // The open set, chosen by the database. A whole-table stream sent every
+  // pathway ever opened to every device and stopped at [_pageSize] rows, so
+  // past that open ones went missing.
   @override
-  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() => _db
-      .from('stoma_pathways')
-      .stream(primaryKey: ['id'])
-      .map((rows) => _stomaPathwayRows(rows).where((p) => p.isOpen).toList());
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() => _liveQuery(['stoma_pathways'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('stoma_pathways').select().neq('status', StomaStatus.closed.name).order('id').range(a, b),
+        );
+        return _stomaPathwayRows(rows).where((p) => p.isOpen).toList();
+      });
 
   @override
   Future<String> addStomaPathway(StomaPathway pathway) async {
@@ -3851,10 +3856,12 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_stumpPathwayRows);
 
   @override
-  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() => _db
-      .from('stump_pathways')
-      .stream(primaryKey: ['id'])
-      .map((rows) => _stumpPathwayRows(rows).where((p) => p.isOpen).toList());
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() => _liveQuery(['stump_pathways'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('stump_pathways').select().isFilter('ended_at', null).order('id').range(a, b),
+        );
+        return _stumpPathwayRows(rows).where((p) => p.isOpen).toList();
+      });
 
   @override
   Future<String> addStumpPathway(StumpPathway pathway) async {
@@ -3909,14 +3916,21 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() => _db
-      .from('module_episodes')
-      .stream(primaryKey: ['id'])
-      .map((rows) => rows
-          .map((r) =>
-              ModuleEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .where((e) => e.isOpen)
-          .toList());
+  Stream<List<ModuleEpisode>> getOpenModuleEpisodesStream() => _liveQuery(['module_episodes'], () async {
+        final ended = [for (final s in ModuleEpisodeStatus.values) if (s.isEnd) s.name];
+        final rows = await _allPages(
+          (a, b) => _db
+              .from('module_episodes')
+              .select()
+              .not('status', 'in', '(${ended.join(',')})')
+              .order('id')
+              .range(a, b),
+        );
+        return rows
+            .map((r) => ModuleEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .where((e) => e.isOpen)
+            .toList();
+      });
 
   @override
   Future<String> addModuleEpisode(ModuleEpisode episode) async {
@@ -3951,10 +3965,12 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_fractureRows);
 
   @override
-  Stream<List<Fracture>> getOpenFracturesStream() => _db
-      .from('fractures')
-      .stream(primaryKey: ['id'])
-      .map((rows) => _fractureRows(rows).where((f) => f.isActive).toList());
+  Stream<List<Fracture>> getOpenFracturesStream() => _liveQuery(['fractures'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('fractures').select().isFilter('ended_at', null).order('id').range(a, b),
+        );
+        return _fractureRows(rows).where((f) => f.isActive).toList();
+      });
 
   @override
   Future<String> addFracture(Fracture fracture) async {
@@ -4038,19 +4054,17 @@ class SupabaseDatabaseService implements DatabaseService {
     return inserted['id'] as String;
   }
 
-  // Devices come off and never go back on, so the open set stays small;
-  // the realtime filter cannot say "is null", hence the client-side one.
+  // Devices come off and never go back on, so the open set stays small; the
+  // query asks for it ("is null" is beyond a realtime filter, not a select).
   @override
-  Stream<List<FractureFixation>> getPinnedFixationsStream() => _db
-      .from('fracture_fixations')
-      .stream(primaryKey: ['id'])
-      .map(
-        (rows) => [
-          for (final r in rows)
-            if (r['removed_at'] == null)
-              FractureFixation.fromMap(_toModelMap(r), docId: r['id'] as String),
-        ].where((x) => x.owesPinCare).toList(),
-      );
+  Stream<List<FractureFixation>> getPinnedFixationsStream() => _liveQuery(['fracture_fixations'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('fracture_fixations').select().isFilter('removed_at', null).order('id').range(a, b),
+        );
+        return [
+          for (final r in rows) FractureFixation.fromMap(_toModelMap(r), docId: r['id'] as String),
+        ].where((x) => x.owesPinCare).toList();
+      });
 
   List<PhysioEpisode> _physioEpisodeRows(List<Map<String, dynamic>> rows) =>
       rows
@@ -4071,10 +4085,12 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_physioEpisodeRows);
 
   @override
-  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _db
-      .from('physio_episodes')
-      .stream(primaryKey: ['id'])
-      .map((rows) => _physioEpisodeRows(rows).where((e) => e.isOpen).toList());
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _liveQuery(['physio_episodes'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('physio_episodes').select().isFilter('ended_at', null).order('id').range(a, b),
+        );
+        return _physioEpisodeRows(rows).where((e) => e.isOpen).toList();
+      });
 
   @override
   Future<String> addPhysioEpisode(PhysioEpisode episode) async {
@@ -4589,22 +4605,6 @@ class SupabaseDatabaseService implements DatabaseService {
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
         });
-  }
-
-  @override
-  Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream() {
-    return _db.from('anthropometrics').stream(primaryKey: ['id']).map((rows) {
-      final list = rows
-          .map(
-            (r) => AnthropometricMeasurement.fromMap(
-              _toModelMap(r),
-              docId: r['id'] as String,
-            ),
-          )
-          .toList();
-      list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return list;
-    });
   }
 
   @override
@@ -6242,6 +6242,7 @@ class SupabaseDatabaseService implements DatabaseService {
       _db
           .from('physio_sessions')
           .stream(primaryKey: ['id'])
+          .gte('session_at', since.toUtc().toIso8601String())
           .order('session_at', ascending: false)
           .map(
             (rows) => rows
@@ -6277,10 +6278,12 @@ class SupabaseDatabaseService implements DatabaseService {
   // select policy in 20260922300000 decides, so a client that skipped this
   // filter would still see nothing.
   @override
-  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() => _db
-      .from('mhpss_episodes')
-      .stream(primaryKey: ['id'])
-      .map((rows) => _mhpssEpisodeRows(rows).where((e) => e.isOpen).toList());
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() => _liveQuery(['mhpss_episodes'], () async {
+        final rows = await _allPages(
+          (a, b) => _db.from('mhpss_episodes').select().isFilter('ended_at', null).order('id').range(a, b),
+        );
+        return _mhpssEpisodeRows(rows).where((e) => e.isOpen).toList();
+      });
 
   @override
   Future<String> addMhpssEpisode(MhpssEpisode episode) async {

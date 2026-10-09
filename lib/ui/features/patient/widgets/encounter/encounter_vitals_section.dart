@@ -509,13 +509,7 @@ Widget _buildMinimalAnthropometricsGrid(
   // arrive after the overview is first drawn.
   return Obx(() {
     final measurements =
-        PatientScope.sessionOrFocused(
-          context,
-        ).selectedPatientAnthropometrics.isNotEmpty
-        ? PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics
-        : patientCtrl.allAnthropometrics
-              .where((a) => a.patientId == patient.id)
-              .toList();
+        PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics;
 
     final AnthropometricMeasurement? newest = measurements.isNotEmpty
         ? measurements.first

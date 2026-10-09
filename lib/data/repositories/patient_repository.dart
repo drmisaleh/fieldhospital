@@ -581,10 +581,6 @@ class PatientRepository {
     return _db.getEncounterAnthropometricsStream(encounterId);
   }
 
-  Stream<List<AnthropometricMeasurement>> getAllAnthropometrics() {
-    return _db.getAllAnthropometricsStream();
-  }
-
   Future<String> addAnthropometricMeasurement(AnthropometricMeasurement measurement) {
     return _db.addAnthropometricMeasurement(measurement);
   }
