@@ -298,7 +298,7 @@ void main() {
 
       // Verify category changed and form updates active category
       expect(sections, contains(ActionCategory.radiology));
-      expect(find.text('Imaging Modality *'), findsOneWidget);
+      expect(find.byKey(const Key('imaging-study')), findsOneWidget);
     },
   );
 

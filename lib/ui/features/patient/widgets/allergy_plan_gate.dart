@@ -11,6 +11,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/medication_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'allergy_override_dialog.dart';
+import '../../radiology/widgets/imaging_study_picker.dart';
 
 /// Saves a clinical plan after checking every new or changed drug in it
 /// against the patient's allergy record (docs/allergy-design.md). Returns
@@ -75,6 +76,9 @@ Future<String?> _withAllergyGate(
   required List<ClinicalAction> actions,
   required Future<String> Function(List<ClinicalAction>) save,
 }) async {
+  // An imaging order written by modality is placed as the catalog study it
+  // names (attachImagingStudies).
+  actions = attachImagingStudies(actions);
   bool checked(ClinicalAction a) =>
       a is MedicationActionOrder && (a.planKind == 'start' || a.planKind == 'adjust');
   if (!actions.any(checked)) {

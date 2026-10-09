@@ -10,12 +10,14 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/imaging_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import 'standing_frequency_hint.dart';
 import 'care_order_fields.dart';
+import '../../radiology/widgets/imaging_study_picker.dart';
 
 /// The orders the ward takes by voice or telephone (enter_verbal_order):
 /// what it carries out or requests. A medication, a surgery or a
@@ -104,7 +106,13 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   String _mode = 'verbal';
   UserProfile? _doctor;
   ActionCategory _category = ActionCategory.laboratory;
-  String _modality = 'X-ray';
+  /// The imaging study said, from the catalog, and what it still needs.
+  ImagingStudy? _study;
+  String? _side;
+  bool _portable = false;
+  bool _contrast = false;
+  final _facility = TextEditingController();
+  final _studyFocus = FocusNode();
   // Routine unless the doctor said otherwise: most orders are.
   ActionPriority _priority = ActionPriority.routine;
   bool _readBack = false;
@@ -132,6 +140,8 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   void dispose() {
     _what.dispose();
     _frequency.dispose();
+    _facility.dispose();
+    _studyFocus.dispose();
     super.dispose();
   }
 
@@ -153,7 +163,7 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
 
   String get _whatLabel => switch (_category) {
         ActionCategory.laboratory => 'Tests (separate with commas)',
-        ActionCategory.radiology => 'Body site (e.g. Chest)',
+        ActionCategory.radiology => 'Study',
         ActionCategory.procedure => 'Procedure',
         ActionCategory.bedsideIntervention => 'Intervention',
         ActionCategory.monitoring => 'What to monitor',
@@ -161,6 +171,15 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
         ActionCategory.consultation => 'Specialty and reason',
         _ => 'Order',
       };
+
+  /// The study picked, while the field still names it.
+  ImagingStudy? get _pickedStudy =>
+      _study != null && _what.text.trim() == _study!.name ? _study : null;
+
+  bool get _studyReady {
+    final study = _pickedStudy;
+    return study != null && (!study.requiresLaterality || _side != null);
+  }
 
   ClinicalAction _order() {
     final what = _what.text.trim();
@@ -175,6 +194,22 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
         requestedBy: _doctor?.name,
         priority: _priority,
         frequency: frequency.isEmpty ? null : frequency,
+      );
+    }
+    final study = _study;
+    if (_category == ActionCategory.radiology && study != null) {
+      return RadiologyActionOrder.fromStudy(
+        study,
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        requestedById: _doctor?.uid,
+        requestedBy: _doctor?.name,
+        createdAt: DateTime.now(),
+        priority: _priority,
+        contrast: _contrast,
+        portable: _portable,
+        laterality: study.requiresLaterality ? _side : null,
+        referralFacility: _facility.text,
       );
     }
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
@@ -196,7 +231,6 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
                 if (t.trim().isNotEmpty) t.trim(),
             ],
           },
-        ActionCategory.radiology => {'modality': _modality, 'bodySite': what},
         ActionCategory.procedure => {'procedureName': what},
         ActionCategory.bedsideIntervention => {'interventionName': what},
         ActionCategory.monitoring => {
@@ -264,7 +298,11 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
     final ready = widget.patientId.trim().isNotEmpty &&
         _doctor != null &&
         _readBack &&
-        (care != null ? care.missing.isEmpty : _what.text.trim().isNotEmpty);
+        (care != null
+            ? care.missing.isEmpty
+            : _category == ActionCategory.radiology
+                ? _studyReady
+                : _what.text.trim().isNotEmpty);
     const gap = SizedBox(height: AppSpacing.md);
     // The app's form dialog, its fields the theme's: it was a bare
     // AlertDialog 480 wide - past a phone's edge - with outlined fields
@@ -329,19 +367,6 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
             ],
             onChanged: (c) => _changed(() => _category = c ?? _category),
           ),
-          if (_category == ActionCategory.radiology) ...[
-            gap,
-            DropdownButtonFormField<String>(
-              initialValue: _modality,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Modality'),
-              items: [
-                for (final m in const ['X-ray', 'Ultrasound', 'CT'])
-                  DropdownMenuItem(value: m, child: Text(m)),
-              ],
-              onChanged: (m) => _changed(() => _modality = m ?? _modality),
-            ),
-          ],
           if (_category == ActionCategory.nursingInstruction) ...[
             gap,
             CareKindChips(
@@ -359,7 +384,34 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
               spec: care,
               onChanged: (spec) => _changed(() => _careSpec = spec),
             )
-          else
+          else if (_category == ActionCategory.radiology) ...[
+            ImagingStudyPicker(
+              controller: _what,
+              focusNode: _studyFocus,
+              fieldKey: const Key('verbal-what'),
+              onChanged: (_) => _changed(() {}),
+              onPicked: (study) => _changed(() {
+                _study = study;
+                _side = null;
+                _portable = false;
+                _contrast = false;
+                _facility.text = study.referralFacility ?? '';
+              }),
+            ),
+            if (_pickedStudy case final study?) ...[
+              gap,
+              ImagingStudyOptions(
+                study: study,
+                laterality: _side,
+                onLaterality: (side) => _changed(() => _side = side),
+                portable: _portable,
+                onPortable: (v) => _changed(() => _portable = v),
+                contrast: _contrast,
+                onContrast: (v) => _changed(() => _contrast = v),
+                facilityController: _facility,
+              ),
+            ],
+          ] else
             TextField(
               key: const Key('verbal-what'),
               controller: _what,

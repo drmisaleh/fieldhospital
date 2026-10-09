@@ -17,6 +17,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../allergy_plan_gate.dart';
 import '../order_row.dart';
+import '../../../radiology/widgets/imaging_study_picker.dart';
 import '../preset_dose_check.dart';
 
 /// What a quick order of [kind] places, for its icon and hue.
@@ -197,20 +198,32 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
             clinicalNotes: detail,
           );
         case OpdQuickOrderKind.radiology:
-          action = RadiologyActionOrder(
-            id: '',
-            patientId: widget.patient.id,
-            encounterId: widget.encounter.id,
-            planId: '',
-            requestedBy: currentUserName,
-            requestedById: currentUserId,
-            createdAt: now,
-            updatedAt: now,
-            priority: ActionPriority.routine,
-            modality: entry.modality ?? 'Radiology',
-            bodySite: entry.bodySite ?? entry.label,
-            clinicalIndication: detail,
-          );
+          final study = entry.imagingStudyIn(imagingCatalogNow());
+          action = study != null
+              ? RadiologyActionOrder.fromStudy(
+                  study,
+                  patientId: widget.patient.id,
+                  encounterId: widget.encounter.id,
+                  requestedBy: currentUserName,
+                  requestedById: currentUserId,
+                  createdAt: now,
+                  laterality: entry.laterality,
+                  clinicalIndication: detail,
+                )
+              : RadiologyActionOrder(
+                  id: '',
+                  patientId: widget.patient.id,
+                  encounterId: widget.encounter.id,
+                  planId: '',
+                  requestedBy: currentUserName,
+                  requestedById: currentUserId,
+                  createdAt: now,
+                  updatedAt: now,
+                  priority: ActionPriority.routine,
+                  modality: entry.modality ?? 'Radiology',
+                  bodySite: entry.bodySite ?? entry.label,
+                  clinicalIndication: detail,
+                );
       }
 
       // Among the encounter's orders outside a plan, not a plan of its own

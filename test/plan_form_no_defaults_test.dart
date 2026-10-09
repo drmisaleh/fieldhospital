@@ -166,7 +166,7 @@ void main() {
 
   testWidgets('imaging, monitoring and nursing open with nothing filled in', (tester) async {
     for (final (section, key) in [
-      (ActionCategory.radiology, 'imaging-body-site'),
+      (ActionCategory.radiology, 'imaging-study'),
       (ActionCategory.monitoring, 'monitoring-parameter'),
       (ActionCategory.monitoring, 'monitoring-frequency-field'),
       (ActionCategory.nursingInstruction, 'nursing-instruction'),

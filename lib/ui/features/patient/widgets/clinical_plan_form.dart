@@ -12,6 +12,8 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/imaging_models.dart';
+import '../../radiology/widgets/imaging_study_picker.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_entry.dart';
@@ -204,7 +206,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   LabRoundTimes _roundTimes = LabRoundTimes.defaults;
 
   // Imaging form controllers. No modality or site until one is picked.
-  String? _imagingModality;
+  /// The catalog study chosen, and the choices it still needs.
+  ImagingStudy? _imagingStudy;
+  String? _imagingSide;
+  bool _imagingPortable = false;
+  final _imagingFacilityController = TextEditingController();
+  // The study search field's text.
   final _imagingBodySiteController = TextEditingController();
   final _imagingBodySiteFocus = FocusNode();
   final _imagingIndicationController = TextEditingController();
@@ -591,6 +598,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _narrativeController.dispose();
     _labNotesController.dispose();
     _imagingBodySiteController.dispose();
+    _imagingFacilityController.dispose();
     _imagingBodySiteFocus.dispose();
     _imagingIndicationController.dispose();
     _procNameController.dispose();

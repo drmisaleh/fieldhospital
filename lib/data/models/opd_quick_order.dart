@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'drug_product.dart';
+import 'imaging_models.dart';
 import 'preset_dose_guard.dart';
 
 // A clinic's quick orders: the one-tap prescriptions and investigations its
@@ -40,7 +41,8 @@ const _keep = Object();
 /// - medication: `drug`, `drugProductId`, `dose`, `route`, `frequency`,
 ///   `duration`, `indication`, `cautions` (names of [PresetCaution])
 /// - laboratory: `tests`, `nurseProtocol`
-/// - radiology: `modality`, `bodySite`
+/// - radiology: `studyCode`, `laterality`, and `modality`, `bodySite` as
+///   the study was named (all a quick order had before the imaging catalog)
 class OpdQuickOrder {
   /// Unique within its clinic.
   final String id;
@@ -86,6 +88,28 @@ class OpdQuickOrder {
   final String? modality;
   final String? bodySite;
 
+  /// The imaging catalog's study (imaging_studies.code), and its side when
+  /// it is done on one. Null for a quick order written before the catalog,
+  /// which is matched to a study by its modality and site ([imagingStudyIn]).
+  final String? studyCode;
+  final String? laterality;
+
+  /// The catalog study an imaging quick order is: by [studyCode], else the
+  /// study its modality and site name. Null when the study is taken off the
+  /// catalog, or nothing matches; the order is then placed as it was named.
+  ImagingStudy? imagingStudyIn(Iterable<ImagingStudy> catalog) {
+    if (kind != OpdQuickOrderKind.radiology) return null;
+    final code = studyCode;
+    if (code != null) {
+      for (final s in catalog) {
+        if (s.code == code) return s.isActive ? s : null;
+      }
+      return null;
+    }
+    final legacy = ImagingStudy.matchLegacy(modality, bodySite, catalog);
+    return legacy != null && legacy.isActive ? legacy : null;
+  }
+
   const OpdQuickOrder({
     required this.id,
     required this.kind,
@@ -104,6 +128,8 @@ class OpdQuickOrder {
     this.nurseProtocol = false,
     this.modality,
     this.bodySite,
+    this.studyCode,
+    this.laterality,
   });
 
   /// Whether nursing may place it, per the clinic's protocol.
@@ -175,6 +201,8 @@ class OpdQuickOrder {
     bool? nurseProtocol,
     Object? modality = _keep,
     Object? bodySite = _keep,
+    Object? studyCode = _keep,
+    Object? laterality = _keep,
   }) =>
       OpdQuickOrder(
         id: id ?? this.id,
@@ -195,6 +223,8 @@ class OpdQuickOrder {
         nurseProtocol: nurseProtocol ?? this.nurseProtocol,
         modality: identical(modality, _keep) ? this.modality : modality as String?,
         bodySite: identical(bodySite, _keep) ? this.bodySite : bodySite as String?,
+        studyCode: identical(studyCode, _keep) ? this.studyCode : studyCode as String?,
+        laterality: identical(laterality, _keep) ? this.laterality : laterality as String?,
       );
 
   /// The keys of its kind only: a medication has no `tests`, a test no
@@ -222,6 +252,8 @@ class OpdQuickOrder {
         if (kind == OpdQuickOrderKind.radiology) ...{
           'modality': modality,
           'bodySite': bodySite,
+          'studyCode': ?studyCode,
+          'laterality': ?laterality,
         },
       };
 
@@ -267,6 +299,8 @@ class OpdQuickOrder {
       nurseProtocol: map['nurseProtocol'] == true,
       modality: text('modality'),
       bodySite: text('bodySite') ?? text('body_site'),
+      studyCode: text('studyCode'),
+      laterality: text('laterality'),
     );
   }
 

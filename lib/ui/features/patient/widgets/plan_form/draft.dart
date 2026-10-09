@@ -100,6 +100,7 @@ extension _PlanFormDraft on _ClinicalPlanFormState {
         'labNotes': _labNotesController,
         'imagingBodySite': _imagingBodySiteController,
         'imagingIndication': _imagingIndicationController,
+        'imagingFacility': _imagingFacilityController,
         'procName': _procNameController,
         'procIndication': _procIndicationController,
         'bedsideName': _bedsideNameController,
@@ -151,7 +152,9 @@ extension _PlanFormDraft on _ClinicalPlanFormState {
           'everyHours': _labTiming.everyHours,
           'count': _labTiming.count,
         },
-        'imagingModality': _imagingModality,
+        'imagingStudy': _imagingStudy?.code,
+        'imagingSide': _imagingSide,
+        'imagingPortable': _imagingPortable,
         'imagingContrast': _imagingContrast,
         'imagingPriority': _imagingPriority?.name,
         'procPriority': _procPriority?.name,
@@ -242,7 +245,10 @@ extension _PlanFormDraft on _ClinicalPlanFormState {
         count: (timing['count'] as num?)?.toInt() ?? LabDrawTiming.now.count,
       );
     }
-    _imagingModality = read<String?>('imagingModality', _imagingModality);
+    final studyCode = read<String?>('imagingStudy', _imagingStudy?.code);
+    _imagingStudy = studyCode == null ? null : imagingStudyFor(studyCode);
+    _imagingSide = read<String?>('imagingSide', _imagingSide);
+    _imagingPortable = read('imagingPortable', _imagingPortable);
     _imagingContrast = read('imagingContrast', _imagingContrast);
     _imagingPriority = choice('imagingPriority', ActionPriority.values, _imagingPriority);
     _procPriority = choice('procPriority', ActionPriority.values, _procPriority);

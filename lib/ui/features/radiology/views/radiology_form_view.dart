@@ -220,27 +220,14 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
 
       setState(() => _isSaving = true);
       try {
-        final updatedReq = RadiologyActionOrder(
-          id: existingRequest!.id,
-          patientId: encounter.patientId,
-          encounterId: encounter.id,
-          planId: existingRequest!.planId,
-          diagnosisId: existingRequest!.diagnosisId,
-          requestedBy: existingRequest!.requestedBy,
-          requestedById: existingRequest!.requestedById,
-          createdAt: existingRequest!.createdAt,
+        // A copy of the order, so what was ordered - the study, its side,
+        // bedside or not - is kept with the report.
+        final updatedReq = existingRequest!.copyWith(
           updatedAt: DateTime.now(),
-          priority: existingRequest!.priority,
           status: 'completed',
-          modality: existingRequest!.modality,
-          bodySite: existingRequest!.bodySite,
-          clinicalIndication: existingRequest!.clinicalIndication,
-          contrast: existingRequest!.contrast,
           reportSummary: findings.isNotEmpty ? findings : null,
           technicianNotes: notes.isNotEmpty ? notes : null,
-          scheduledAt: existingRequest!.scheduledAt,
           completedAt: DateTime.now(),
-          tests: existingRequest!.tests,
           attachments: attachments,
           criticalFinding: criticalFinding,
         );

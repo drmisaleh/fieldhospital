@@ -23,6 +23,7 @@ import '../order_row.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../../../../data/models/lab_models.dart';
 import '../../../../design_system/design_system.dart';
+import '../../../radiology/widgets/imaging_study_picker.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
 /// (Fluids, Analgesia, Antibiotics, STAT Labs, Urgent Imaging) and displays
@@ -199,6 +200,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'Extended Focused Assessment with Sonography for Trauma',
       icon: LucideIcons.scanLine,
       color: Color(0xFF0891B2),
+      studyCode: 'us_efast',
+      portable: true,
     ),
     _StatPresetItem(
       title: 'Portable Chest X-Ray STAT',
@@ -207,6 +210,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'Single-view AP supine portable emergency chest radiograph',
       icon: LucideIcons.image,
       color: Color(0xFF0891B2),
+      studyCode: 'xr_chest',
+      portable: true,
     ),
     _StatPresetItem(
       title: 'Portable Pelvis X-Ray STAT',
@@ -215,6 +220,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'AP pelvic radiograph for pelvic ring disruption / fracture',
       icon: LucideIcons.image,
       color: Color(0xFF0891B2),
+      studyCode: 'xr_pelvis',
+      portable: true,
     ),
   ];
 
@@ -298,17 +305,15 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           status: 'active',
         );
       } else {
-        action = RadiologyActionOrder(
-          id: '',
+        final study = imagingStudyFor(preset.studyCode!)!;
+        action = RadiologyActionOrder.fromStudy(
+          study,
           patientId: widget.patient.id,
           encounterId: widget.encounter.id,
-          planId: '',
           requestedById: currentUserId,
           createdAt: now,
-          updatedAt: now,
           priority: ActionPriority.stat,
-          modality: 'Emergency Imaging',
-          bodySite: preset.title,
+          portable: preset.portable,
           clinicalIndication: preset.instruction,
         );
       }
@@ -488,9 +493,12 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final filteredPresets = _selectedCategory == 'All'
-        ? _presets
-        : _presets.where((p) => p.group == _selectedCategory).toList();
+    final filteredPresets = [
+      for (final p in _presets)
+        if ((_selectedCategory == 'All' || p.group == _selectedCategory) &&
+            (p.studyCode == null || imagingStudyFor(p.studyCode!) != null))
+          p,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -730,6 +738,12 @@ class _StatPresetItem {
   /// antibiotic's first dose, immunoglobulin beside tetanus toxoid.
   final StatPresetKind kind;
 
+  /// An imaging preset's study in the imaging catalog, and whether it is
+  /// done at the bedside. A preset whose study the catalog no longer offers
+  /// is not shown.
+  final String? studyCode;
+  final bool portable;
+
   const _StatPresetItem({
     required this.title,
     required this.category,
@@ -742,5 +756,7 @@ class _StatPresetItem {
     this.dose,
     this.route,
     this.kind = StatPresetKind.plain,
+    this.studyCode,
+    this.portable = false,
   });
 }

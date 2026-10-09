@@ -16,6 +16,7 @@ import 'package:icrc_fieldhospital/data/models/order_repeat.dart' show heldUntil
 import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../discharge_encounter_dialog.dart';
+import '../../../radiology/widgets/imaging_study_picker.dart';
 import 'visit_summary_print.dart';
 
 /// Preset outpatient follow-up intervals
@@ -156,6 +157,17 @@ class _OpdDispositionSchedulingBarState
             updatedAt: now,
             tests: q.tests.isEmpty ? [q.label] : List.of(q.tests),
             clinicalNotes: q.detail.trim().isEmpty ? null : q.detail.trim(),
+          )
+        else if (q.imagingStudyIn(imagingCatalogNow()) case final study?)
+          RadiologyActionOrder.fromStudy(
+            study,
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            requestedBy: name,
+            requestedById: uid,
+            createdAt: now,
+            laterality: q.laterality,
+            clinicalIndication: q.detail,
           )
         else
           RadiologyActionOrder(

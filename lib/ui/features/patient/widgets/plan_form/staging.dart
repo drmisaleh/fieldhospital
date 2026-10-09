@@ -12,6 +12,11 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
       case ActionCategory.radiology:
         _imagingIndicationController.clear();
         _imagingBodySiteController.clear();
+        _imagingFacilityController.clear();
+        _imagingStudy = null;
+        _imagingSide = null;
+        _imagingPortable = false;
+        _imagingContrast = false;
         break;
       case ActionCategory.procedure:
         _procNameController.clear();
@@ -96,8 +101,12 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
         _labTiming = LabDrawTiming.of(act);
       } else if (act is RadiologyActionOrder) {
         _imagingPriority = act.priority;
-        _imagingModality = act.modality;
-        _imagingBodySiteController.text = act.bodySite;
+        final study = act.studyCode == null ? null : imagingStudyFor(act.studyCode!);
+        _imagingStudy = study;
+        _imagingBodySiteController.text = study?.name ?? act.title;
+        _imagingSide = act.laterality;
+        _imagingPortable = act.portable;
+        _imagingFacilityController.text = act.referralFacility ?? '';
         _imagingIndicationController.text = act.clinicalIndication ?? '';
         _imagingContrast = act.contrast;
       } else if (act is ProcedureActionOrder) {
@@ -338,40 +347,37 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
 
       case ActionCategory.radiology:
         final imagingPriority = _imagingPriority;
-        final modality = _imagingModality;
+        final study = _imagingStudy;
         if (imagingPriority == null) {
           _missing('Choose the priority of the imaging request.', what: 'priority', field: 'imaging-priority');
           return;
         }
-        if (modality == null) {
-          _missing('Choose the imaging modality.', what: 'modality', field: 'imaging-modality');
-          return;
-        }
-        if (_imagingBodySiteController.text.trim().isEmpty) {
+        if (study == null) {
           _missing(
-            'Choose or type the body site to image.',
-            what: 'body site',
-            field: 'imaging-body-site',
+            'Choose the study from the imaging catalog.',
+            what: 'study',
+            field: 'imaging-study',
             watch: _imagingBodySiteController,
           );
           return;
         }
-        newAction = RadiologyActionOrder(
-          id: '',
+        if (study.requiresLaterality && _imagingSide == null) {
+          _missing('Choose the side to image.', what: 'side', field: 'imaging-side');
+          return;
+        }
+        newAction = RadiologyActionOrder.fromStudy(
+          study,
           patientId: widget.patientId,
           encounterId: widget.encounterId,
-          planId: '',
           requestedBy: clinicianName,
           requestedById: clinicianId,
           createdAt: now,
-          updatedAt: now,
           priority: imagingPriority,
-          modality: modality,
-          bodySite: _imagingBodySiteController.text.trim(),
-          clinicalIndication: _imagingIndicationController.text.trim().isEmpty
-              ? null
-              : _imagingIndicationController.text.trim(),
+          clinicalIndication: _imagingIndicationController.text,
           contrast: _imagingContrast,
+          portable: _imagingPortable,
+          laterality: study.requiresLaterality ? _imagingSide : null,
+          referralFacility: _imagingFacilityController.text,
         );
         _imagingIndicationController.clear();
         break;

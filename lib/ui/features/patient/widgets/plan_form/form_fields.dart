@@ -164,29 +164,4 @@ extension _PlanFormFields on _ClinicalPlanFormState {
           );
         },
       );
-
-  /// A field and what goes beside it - a checkbox, a chip: side by side
-  /// where they fit, the second under the first on a phone or at a large
-  /// text size, where beside it the field had no room left.
-  Widget _fieldBeside(Widget field, Widget beside) => LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth / AppDimensions.textFactor(context) < 420) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [field, const SizedBox(height: AppSpacing.sm), beside],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: field),
-              const SizedBox(width: AppSpacing.sm),
-              // Bounded, so what is beside the field may wrap its own label.
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
-                child: beside,
-              ),
-            ],
-          );
-        },
-      );
 }

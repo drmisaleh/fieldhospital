@@ -20,6 +20,7 @@ import '../../patient/widgets/allergy_plan_gate.dart';
 import '../../patient/widgets/preset_dose_check.dart';
 import '../../../../data/models/stat_drug_orders.dart';
 import '../../patient/widgets/stat_fluid_order.dart';
+import '../../radiology/widgets/imaging_study_picker.dart';
 import '../../../../app/theme/app_theme.dart';
 
 class MciEncounterOrdersDispositionTab extends StatefulWidget {
@@ -102,6 +103,7 @@ class _MciEncounterOrdersDispositionTabState
     String? route,
     StatPresetKind kind = StatPresetKind.plain,
     bool tranexamicAcid = false,
+    String? studyCode,
   }) async {
     if (_isOrderingPreset) return;
     // A fixed adult dose, for an adult: a child is prescribed by weight.
@@ -188,19 +190,34 @@ class _MciEncounterOrdersDispositionTabState
           therapyCategory: TherapyCategory.medication,
         );
       } else {
-        action = RadiologyActionOrder(
-          id: '',
-          patientId: widget.patient.id,
-          encounterId: widget.encounter.id,
-          planId: '',
-          requestedById: currentUserId,
-          createdAt: now,
-          updatedAt: now,
-          priority: ActionPriority.stat,
-          modality: 'Emergency Imaging',
-          bodySite: title,
-          clinicalIndication: instruction,
-        );
+        // The catalog's study, done at the bedside: the MCI patient does not
+        // go to the department. One the catalog no longer offers is ordered
+        // as it was named.
+        final study = studyCode == null ? null : imagingStudyFor(studyCode);
+        action = study != null
+            ? RadiologyActionOrder.fromStudy(
+                study,
+                patientId: widget.patient.id,
+                encounterId: widget.encounter.id,
+                requestedById: currentUserId,
+                createdAt: now,
+                priority: ActionPriority.stat,
+                portable: true,
+                clinicalIndication: instruction,
+              )
+            : RadiologyActionOrder(
+                id: '',
+                patientId: widget.patient.id,
+                encounterId: widget.encounter.id,
+                planId: '',
+                requestedById: currentUserId,
+                createdAt: now,
+                updatedAt: now,
+                priority: ActionPriority.stat,
+                modality: 'Emergency Imaging',
+                bodySite: title,
+                clinicalIndication: instruction,
+              );
       }
 
       // Among the encounter's orders outside a plan, not a plan of its own
@@ -561,6 +578,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'eFAST Ultrasound',
                   category: ActionCategory.radiology,
                   instruction: 'Bedside Extended FAST ultrasound for pericardial, pleural, and peritoneal fluid',
+                  studyCode: 'us_efast',
                 ),
               ),
               _presetChip(
@@ -570,6 +588,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'Portable Chest X-Ray',
                   category: ActionCategory.radiology,
                   instruction: 'Portable Trauma Chest X-Ray stat (rule out hemothorax/pneumothorax)',
+                  studyCode: 'xr_chest',
                 ),
               ),
               _presetChip(
@@ -579,6 +598,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'Pelvis AP X-Ray',
                   category: ActionCategory.radiology,
                   instruction: 'Pelvis AP portable radiograph stat',
+                  studyCode: 'xr_pelvis',
                 ),
               ),
               _presetChip(

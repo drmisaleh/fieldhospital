@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
 import 'package:icrc_fieldhospital/data/models/imaging_models.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -18,6 +20,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/radiology/widgets/imaging_catalog_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/radiology/widgets/imaging_study_picker.dart';
 
 void main() {
   const catalog = BuiltInImagingCatalog.standard;
@@ -256,6 +259,76 @@ void main() {
     testWidgets('holds at 200% text', (tester) async {
       await open(tester, existing: catalog.first, textScale: 2);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('ordering from the catalog', () {
+    setUp(Get.reset);
+
+    test('eFAST is recorded, so it is not offered as a request', () {
+      final codes = requestableImagingStudies().map((s) => s.code);
+      expect(codes, isNot(contains('us_efast')));
+      expect(codes, contains('xr_chest'));
+    });
+
+    test('a template\'s CT by modality is placed as the catalog\'s referral', () {
+      final order = RadiologyActionOrder(
+        id: '',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: '',
+        createdAt: DateTime(2026, 10, 9),
+        updatedAt: DateTime(2026, 10, 9),
+        modality: 'CT',
+        bodySite: 'Abdomen & Pelvis',
+        contrast: true,
+        clinicalIndication: 'Rule out acute appendicitis',
+      );
+      expect(order.isRadiographerWork, isTrue, reason: 'read by its modality alone');
+      final placed = attachImagingStudies([order]).single as RadiologyActionOrder;
+      expect(placed.studyCode, 'ct_abdomen_pelvis');
+      expect(placed.isReferral, isTrue);
+      expect(placed.contrast, isTrue);
+      expect(placed.clinicalIndication, 'Rule out acute appendicitis');
+      expect(placed.title, 'CT abdomen & pelvis (with contrast)');
+    });
+
+    test('an order the catalog has no study for is placed as it was', () {
+      final order = RadiologyActionOrder(
+        id: '',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: '',
+        createdAt: DateTime(2026, 10, 9),
+        updatedAt: DateTime(2026, 10, 9),
+        modality: 'Fluoroscopy',
+        bodySite: 'Distal loop / rectum',
+      );
+      expect(attachImagingStudies([order]).single, same(order));
+    });
+
+    test('a clinic quick order names its study, or is matched by modality and site', () {
+      const legacy = OpdQuickOrder(
+        id: 'cxr-pa',
+        kind: OpdQuickOrderKind.radiology,
+        label: 'Chest X-Ray (PA view)',
+        modality: 'X-Ray',
+        bodySite: 'Chest (PA view)',
+      );
+      expect(legacy.imagingStudyIn(catalog)?.code, 'xr_chest');
+      const knee = OpdQuickOrder(
+        id: 'knee',
+        kind: OpdQuickOrderKind.radiology,
+        label: 'Left knee X-ray',
+        studyCode: 'xr_knee',
+        laterality: 'Left',
+      );
+      expect(knee.imagingStudyIn(catalog)?.code, 'xr_knee');
+      final back = OpdQuickOrder.fromMap(knee.toMap());
+      expect(back.studyCode, 'xr_knee');
+      expect(back.laterality, 'Left');
+      final withdrawn = [for (final s in catalog) s.code == 'xr_knee' ? ImagingStudy.fromMap({...s.toMap(), 'is_active': false}) : s];
+      expect(knee.imagingStudyIn(withdrawn), isNull);
     });
   });
 }

@@ -1,42 +1,26 @@
 part of '../clinical_plan_form.dart';
 
-/// The imaging section: modality, site, indication and contrast.
+/// The imaging section: a study from the imaging catalog, then what that
+/// study still needs - the side, bedside or department, contrast, and the
+/// receiving hospital of a referral - and why it is asked for.
+///
+/// The modalities and body sites were two hard-coded lists, and nothing said
+/// who would do the study or whether it was done here at all.
 extension _ImagingSection on _ClinicalPlanFormState {
-  static const _imagingModalities = [
-    'X-ray',
-    'CT',
-    'Ultrasound / FAST',
-    'MRI',
-    'Echocardiography',
-  ];
-
-  static const _commonBodySites = [
-    'Chest (AP/Lat)',
-    'Abdomen Acute',
-    'Pelvis',
-    'Head / Brain',
-    'Cervical Spine',
-    'T/L Spine',
-    'Right Upper Extremity',
-    'Left Upper Extremity',
-    'Right Lower Extremity',
-    'Left Lower Extremity',
-    'FAST Protocol',
-  ];
-
-  /// The body site, from the common sites or typed.
-  Widget _imagingBodySiteField() => _suggestingField(
-        fieldKey: const Key('imaging-body-site'),
-        optionKeyPrefix: 'imaging-site',
-        controller: _imagingBodySiteController,
-        focusNode: _imagingBodySiteFocus,
-        label: 'Body Site / Region',
-        hint: 'Pick a common site or type one',
-        options: _commonBodySites,
-        errorText: _errorText('imaging-body-site'),
-      );
+  void _pickImagingStudy(ImagingStudy study) => setState(() {
+        _imagingStudy = study;
+        _imagingBodySiteController.text = study.name;
+        if (!study.requiresLaterality) _imagingSide = null;
+        if (!study.portableCapable) _imagingPortable = false;
+        if (!study.contrastAvailable) _imagingContrast = false;
+        _imagingFacilityController.text = study.referralFacility ?? '';
+        _clearAddError();
+      });
 
   Widget _buildImagingForm() {
+    final study = _imagingStudy;
+    // A study typed over after it was picked is no longer the one chosen.
+    final stale = study != null && _imagingBodySiteController.text.trim() != study.name;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -46,57 +30,40 @@ extension _ImagingSection on _ClinicalPlanFormState {
           (p) => setState(() => _imagingPriority = p),
         ),
         const SizedBox(height: AppSpacing.md),
-        // What kind of image: a handful of choices, all in view.
-        Text('Imaging Modality *', style: context.text.label),
-        const SizedBox(height: AppSpacing.xs),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            for (final m in [
-              ..._imagingModalities,
-              if (_imagingModality != null && !_imagingModalities.contains(_imagingModality))
-                _imagingModality!,
-            ])
-              ChoiceChip(
-                key: Key('imaging-modality-$m'),
-                // Wraps rather than fading, as a chip's label would.
-                label: Text(m, softWrap: true),
-                selected: _imagingModality == m,
-                showCheckmark: false,
-                color: AppChip.fill(context, selected: AppColors.tint(ActionCategory.radiology.color)),
-                side: BorderSide(
-                  color: _imagingModality == m
-                      ? ActionCategory.radiology.color
-                      : context.colors.borderStrong,
-                ),
-                onSelected: (_) => setState(() => _imagingModality = m),
-              ),
-          ],
+        ImagingStudyPicker(
+          controller: _imagingBodySiteController,
+          focusNode: _imagingBodySiteFocus,
+          onPicked: _pickImagingStudy,
+          onChanged: (_) => setState(() {}),
+          errorText: _errorText('imaging-study'),
         ),
-        _fieldError('imaging-modality', stillMissing: _imagingModality == null),
+        if (study != null && !stale) ...[
+          const SizedBox(height: AppSpacing.md),
+          ImagingStudyOptions(
+            key: ValueKey('imaging-options-${study.code}'),
+            study: study,
+            laterality: _imagingSide,
+            onLaterality: (side) => setState(() {
+              _imagingSide = side;
+              if (side != null && _addError?.field == 'imaging-side') _clearAddError();
+            }),
+            lateralityError: _errorText('imaging-side'),
+            portable: _imagingPortable,
+            onPortable: (v) => setState(() => _imagingPortable = v),
+            contrast: _imagingContrast,
+            onContrast: (v) => setState(() => _imagingContrast = v),
+            facilityController: _imagingFacilityController,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
-        // Where: the common sites offered as the field is used, any
-        // other typed in. They were a wall of eleven chips.
-        _imagingBodySiteField(),
-        const SizedBox(height: AppSpacing.md),
-
-        _fieldBeside(
-          TextField(
-                controller: _imagingIndicationController,
-                decoration: InputDecoration(
-                  labelText: 'Clinical Indication / Reason for Imaging',
-                  hintText:
-                      'e.g. Evaluate for pneumothorax, Rule out fracture',
-                  isDense: true,
-                  contentPadding: AppInsets.field,
-                ),
-              ),
-          FilterChip(
-            key: const Key('imaging-contrast'),
-            label: const Text('IV / Oral Contrast', softWrap: true),
-            selected: _imagingContrast,
-            onSelected: (v) => setState(() => _imagingContrast = v),
+        TextField(
+          key: const Key('imaging-indication'),
+          controller: _imagingIndicationController,
+          decoration: InputDecoration(
+            labelText: 'Clinical Indication / Reason for Imaging',
+            hintText: 'e.g. Evaluate for pneumothorax, Rule out fracture',
+            isDense: true,
+            contentPadding: AppInsets.field,
           ),
         ),
       ],

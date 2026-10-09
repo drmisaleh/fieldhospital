@@ -181,6 +181,23 @@ class ImagingStudy {
     return null;
   }
 
+  /// The study an order written before the catalog meant, by its modality
+  /// and the site it named: "X-Ray" of "Chest (PA view)" is the chest
+  /// X-ray. The first study, in catalog order, of that modality whose region
+  /// begins the site. Null when none does.
+  static ImagingStudy? matchLegacy(String? modality, String? bodySite, Iterable<ImagingStudy> catalog) {
+    String norm(String? t) => (t ?? '').trim().toLowerCase().replaceAll('&', 'and').replaceAll(RegExp(r'\s+'), ' ');
+    final m = ImagingModality.fromLabel(modality);
+    final site = norm(bodySite);
+    if (m == null || site.isEmpty) return null;
+    final ordered = catalog.toList()..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    for (final s in ordered) {
+      final region = norm(s.bodyRegion);
+      if (s.modality == m && region.isNotEmpty && site.startsWith(region)) return s;
+    }
+    return null;
+  }
+
   factory ImagingStudy.fromMap(Map<String, dynamic> map) => ImagingStudy(
         id: map['id'] as String? ?? '',
         code: map['code'] as String? ?? '',

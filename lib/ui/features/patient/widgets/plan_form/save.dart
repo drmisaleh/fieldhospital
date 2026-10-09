@@ -90,12 +90,12 @@ extension _PlanFormSave on _ClinicalPlanFormState {
       case ActionCategory.laboratory:
         return _selectedLabTests.isEmpty ? null : _selectedLabTests.join(', ');
       case ActionCategory.radiology:
-        final site = text(_imagingBodySiteController);
-        if (site.isEmpty ||
-            staged<RadiologyActionOrder>((a) => a.bodySite == site && a.modality == _imagingModality)) {
+        final study = _imagingStudy;
+        if (study == null ||
+            staged<RadiologyActionOrder>((a) => a.studyCode == study.code && a.laterality == _imagingSide)) {
           return null;
         }
-        return [?_imagingModality, site].join(' ');
+        return study.name;
       case ActionCategory.procedure:
         final name = text(_procNameController);
         return name.isEmpty || staged<ProcedureActionOrder>((a) => a.procedureName == name) ? null : name;

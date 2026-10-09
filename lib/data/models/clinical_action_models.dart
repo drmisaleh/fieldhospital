@@ -4,6 +4,7 @@ import 'surgical_record.dart';
 import 'surgical_procedure.dart';
 import 'medication_models.dart';
 import 'clinical_service.dart';
+import 'imaging_models.dart';
 import '../../app/utils/app_datetime_utils.dart';
 export 'surgical_record.dart' show SurgeryStatus;
 export 'surgical_procedure.dart';
@@ -1122,6 +1123,31 @@ class RadiologyActionOrder extends ClinicalAction {
   /// lab value is (20261107100000). Set and cleared only by imaging staff.
   final String? criticalFinding;
 
+  /// The catalog study ordered (imaging_studies.code), with what the catalog
+  /// said of it when it was ordered: who performs it, and whether it is done
+  /// here or referred. Null for an order typed in before the catalog
+  /// (20261224300000); such an order is read by its modality.
+  final String? studyCode;
+  final ImagingPerformer performedBy;
+  final ImagingAvailability availability;
+
+  /// Whether the study is to be done at the bedside, with the portable
+  /// machine. Only a portable study is booked for a time.
+  final bool portable;
+
+  /// "Left", "Right" or "Bilateral", for a study done on one side.
+  final String? laterality;
+
+  /// The hospital a referred study is to be done at. Free text.
+  final String? referralFacility;
+
+  bool get isReferral => availability == ImagingAvailability.referral;
+  bool get isDoctorPerformed => performedBy == ImagingPerformer.clinician;
+
+  /// Whether the study is the radiology department's: a radiographer's,
+  /// done here. A doctor's ultrasound and a referral are not on its worklist.
+  bool get isRadiographerWork => !isReferral && !isDoctorPerformed;
+
   RadiologyActionOrder({
     required super.id,
     required super.patientId,
@@ -1146,14 +1172,83 @@ class RadiologyActionOrder extends ClinicalAction {
     this.attachments = const [],
     this.resultReview,
     String? criticalFinding,
+    this.studyCode,
+    ImagingPerformer? performedBy,
+    this.availability = ImagingAvailability.inHouse,
+    this.portable = false,
+    this.laterality,
+    this.referralFacility,
   })  : criticalFinding =
             criticalFinding?.trim().isEmpty ?? true ? null : criticalFinding!.trim(),
+        performedBy = performedBy ?? _performerByModality(modality),
         tests = tests ?? [if (modality.isNotEmpty && bodySite.isNotEmpty) '$modality $bodySite' else modality],
         super(
           actionCategory: ActionCategory.radiology,
-          title: '$modality $bodySite${contrast ? ' (with contrast)' : ''}',
+          title: studyCode != null && tests != null && tests.isNotEmpty
+              ? studyTitle(tests.first, laterality: laterality, portable: portable, contrast: contrast)
+              : '$modality $bodySite${contrast ? ' (with contrast)' : ''}',
           description: clinicalIndication,
         );
+
+  /// An order of [study] from the catalog. The study's region, with the
+  /// side, is its body site; its name is its one test and its title.
+  factory RadiologyActionOrder.fromStudy(
+    ImagingStudy study, {
+    String id = '',
+    required String patientId,
+    required String encounterId,
+    String planId = '',
+    String? requestedBy,
+    String? requestedById,
+    required DateTime createdAt,
+    ActionPriority priority = ActionPriority.routine,
+    String? clinicalIndication,
+    bool contrast = false,
+    bool portable = false,
+    String? laterality,
+    String? referralFacility,
+  }) {
+    final side = (laterality ?? '').trim().isEmpty ? null : laterality!.trim();
+    final facility = (referralFacility ?? study.referralFacility ?? '').trim();
+    return RadiologyActionOrder(
+      id: id,
+      patientId: patientId,
+      encounterId: encounterId,
+      planId: planId,
+      requestedBy: requestedBy,
+      requestedById: requestedById,
+      createdAt: createdAt,
+      updatedAt: createdAt,
+      priority: priority,
+      modality: study.modality.label,
+      bodySite: [?study.bodyRegion, ?side].join(', '),
+      clinicalIndication: (clinicalIndication ?? '').trim().isEmpty ? null : clinicalIndication!.trim(),
+      contrast: study.contrastAvailable && contrast,
+      tests: [study.name],
+      studyCode: study.code,
+      performedBy: study.performedBy,
+      availability: study.availability,
+      portable: study.portableCapable && portable,
+      laterality: side,
+      referralFacility: study.isReferral && facility.isNotEmpty ? facility : null,
+    );
+  }
+
+  /// "Knee X-ray, left (portable)": a catalog study's name with how it was
+  /// asked for.
+  static String studyTitle(String name, {String? laterality, bool portable = false, bool contrast = false}) {
+    final side = laterality == null ? '' : ', ${laterality.toLowerCase()}';
+    final how = [if (portable) 'portable', if (contrast) 'with contrast'];
+    return '$name$side${how.isEmpty ? '' : ' (${how.join(', ')})'}';
+  }
+
+  /// Who performs an order written before the catalog: ultrasound and echo
+  /// are a doctor's here, everything else the radiographer's.
+  static ImagingPerformer _performerByModality(String modality) =>
+      switch (ImagingModality.fromLabel(modality)) {
+        ImagingModality.ultrasound || ImagingModality.echo => ImagingPerformer.clinician,
+        _ => ImagingPerformer.radiographer,
+      };
 
   RadiologyActionOrder copyWith({
     String? id,
@@ -1178,6 +1273,7 @@ class RadiologyActionOrder extends ClinicalAction {
     List<String>? tests,
     List<String>? attachments,
     String? criticalFinding,
+    bool? portable,
   }) {
     return RadiologyActionOrder(
       id: id ?? this.id,
@@ -1202,6 +1298,12 @@ class RadiologyActionOrder extends ClinicalAction {
       tests: tests ?? this.tests,
       attachments: attachments ?? this.attachments,
       criticalFinding: criticalFinding ?? this.criticalFinding,
+      studyCode: studyCode,
+      performedBy: performedBy,
+      availability: availability,
+      portable: portable ?? this.portable,
+      laterality: laterality,
+      referralFacility: referralFacility,
     );
   }
 
@@ -1240,6 +1342,12 @@ class RadiologyActionOrder extends ClinicalAction {
       'tests': tests,
       'attachments': attachments,
       'criticalFinding': criticalFinding,
+      'studyCode': ?studyCode,
+      'performedBy': performedBy.dbValue,
+      'availability': availability.dbValue,
+      'portable': portable,
+      'laterality': ?laterality,
+      'referralFacility': ?referralFacility,
     };
   }
 
@@ -1271,6 +1379,14 @@ class RadiologyActionOrder extends ClinicalAction {
       attachments: List<String>.from(map['attachments'] ?? []),
       resultReview: ResultReview.fromMap(map),
       criticalFinding: map['criticalFinding']?.toString(),
+      studyCode: map['studyCode'] as String?,
+      performedBy: map['performedBy'] == null
+          ? null
+          : ImagingPerformer.fromDb(map['performedBy'] as String?),
+      availability: ImagingAvailability.fromDb(map['availability'] as String?),
+      portable: map['portable'] == true,
+      laterality: map['laterality'] as String?,
+      referralFacility: map['referralFacility'] as String?,
     );
   }
 }

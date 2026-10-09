@@ -10,6 +10,8 @@ import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/preset_dose_guard.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
+import '../../../../data/models/imaging_models.dart';
+import '../../radiology/widgets/imaging_study_picker.dart';
 import '../../patient/controllers/patient_controller.dart';
 
 ActionCategory _categoryOf(OpdQuickOrderKind kind) => switch (kind) {
@@ -270,9 +272,6 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
     ('AD LIB', 'As much as needed'),
   ];
 
-  /// The order form's modalities (clinical_plan_form.dart).
-  static const _modalities = ['X-ray', 'CT', 'Ultrasound / FAST', 'MRI', 'Echocardiography'];
-
   late final OpdQuickOrder? _initial = widget.initial;
   late final _label = TextEditingController(text: _initial?.label ?? '');
   late final _detail = TextEditingController(text: _initial?.detail ?? '');
@@ -280,7 +279,11 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
   late final _dose = TextEditingController(text: _initial?.dose ?? '');
   late final _duration = TextEditingController(text: _initial?.duration ?? '');
   late final _indication = TextEditingController(text: _initial?.indication ?? '');
-  late final _bodySite = TextEditingController(text: _initial?.bodySite ?? '');
+  /// The imaging study, from the catalog, and its side.
+  late ImagingStudy? _study = _initial?.imagingStudyIn(imagingCatalogNow());
+  late String? _side = _initial?.laterality;
+  late final _studyText = TextEditingController(text: _study?.name ?? '');
+  final _studyFocus = FocusNode();
   final _search = TextEditingController();
 
   String _query = '';
@@ -292,7 +295,6 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
       _initial?.cautions.contains(PresetCaution.notInPregnancy) ?? false;
   late final List<String> _tests = List.of(_initial?.tests ?? const []);
   late bool _nurseProtocol = _initial?.nurseProtocol ?? false;
-  late String _modality = _initial?.modality ?? _modalities.first;
   Future<List<LabTest>>? _catalog;
   String? _error;
 
@@ -320,9 +322,10 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
 
   @override
   void dispose() {
-    for (final c in [_label, _detail, _group, _dose, _duration, _indication, _bodySite, _search]) {
+    for (final c in [_label, _detail, _group, _dose, _duration, _indication, _studyText, _search]) {
       c.dispose();
     }
+    _studyFocus.dispose();
     super.dispose();
   }
 
@@ -350,7 +353,9 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
       _ when label == null => 'Give it a label: what the button says.',
       OpdQuickOrderKind.medication when _drug == null => 'Pick the drug from the formulary.',
       OpdQuickOrderKind.laboratory when _tests.isEmpty => 'Pick at least one test.',
-      OpdQuickOrderKind.radiology when _text(_bodySite) == null => 'Say what is imaged.',
+      OpdQuickOrderKind.radiology when _pickedStudy == null => 'Pick the study from the imaging catalog.',
+      OpdQuickOrderKind.radiology when _pickedStudy!.requiresLaterality && _side == null =>
+        'Choose the side to image.',
       _ => null,
     };
     if (problem != null) {
@@ -358,6 +363,7 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
       return;
     }
     final medication = widget.kind == OpdQuickOrderKind.medication;
+    final imaging = widget.kind == OpdQuickOrderKind.radiology;
     Navigator.of(context).pop(
       OpdQuickOrder(
         id: _initial?.id ?? OpdQuickOrder.newId(label!, widget.takenIds),
@@ -375,8 +381,10 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
         cautions: medication && _notInPregnancy ? const {PresetCaution.notInPregnancy} : const {},
         tests: widget.kind == OpdQuickOrderKind.laboratory ? List.of(_tests) : const [],
         nurseProtocol: widget.kind == OpdQuickOrderKind.laboratory && _nurseProtocol,
-        modality: widget.kind == OpdQuickOrderKind.radiology ? _modality : null,
-        bodySite: widget.kind == OpdQuickOrderKind.radiology ? _text(_bodySite) : null,
+        modality: imaging ? _pickedStudy!.modality.label : null,
+        bodySite: imaging ? _pickedStudy!.bodyRegion : null,
+        studyCode: imaging ? _pickedStudy!.code : null,
+        laterality: imaging && _pickedStudy!.requiresLaterality ? _side : null,
       ),
     );
   }
@@ -627,30 +635,49 @@ class _QuickOrderEditorDialogState extends State<QuickOrderEditorDialog> {
     ];
   }
 
+  /// The study picked, while the field still names it.
+  ImagingStudy? get _pickedStudy =>
+      _study != null && _studyText.text.trim() == _study!.name ? _study : null;
+
+  /// A study from the imaging catalog, and its side. An outpatient goes to
+  /// the department, so a quick order is never portable; a study the doctor
+  /// records at the bedside (eFAST) is not requested at all.
   List<Widget> _imagingFields(BuildContext context) {
-    final text = context.text;
+    final study = _pickedStudy;
     return [
-      Text('Modality', style: text.label),
-      const SizedBox(height: AppSpacing.xs),
-      Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: [
-          for (final m in [..._modalities, if (!_modalities.contains(_modality)) _modality])
-            ChoiceChip(
-              key: Key('quick-order-modality-$m'),
-              label: Text(m),
-              selected: _modality == m,
-              onSelected: (_) => setState(() => _modality = m),
-            ),
+      ImagingStudyPicker(
+        controller: _studyText,
+        focusNode: _studyFocus,
+        fieldKey: const Key('quick-order-study'),
+        onChanged: (_) => setState(() {}),
+        onPicked: (picked) => setState(() {
+          _study = picked;
+          _side = null;
+          if (_label.text.trim().isEmpty) _label.text = picked.name;
+        }),
+      ),
+      if (study != null) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Text(imagingStudyRoute(study), key: const Key('quick-order-study-route'), style: context.text.caption),
+        if (study.requiresLaterality) ...[
+          const SizedBox(height: AppSpacing.field),
+          Text('Side', style: context.text.label),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final side in ImagingStudyOptions.sides)
+                ChoiceChip(
+                  key: Key('quick-order-side-$side'),
+                  label: Text(side),
+                  selected: _side == side,
+                  onSelected: (on) => setState(() => _side = on ? side : null),
+                ),
+            ],
+          ),
         ],
-      ),
-      const SizedBox(height: AppSpacing.field),
-      TextField(
-        key: const Key('quick-order-body-site'),
-        controller: _bodySite,
-        decoration: const InputDecoration(labelText: 'Body site', helperText: 'e.g. Chest (PA view)'),
-      ),
+      ],
     ];
   }
 }
