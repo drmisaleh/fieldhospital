@@ -42,6 +42,47 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
 
   late RadiologyView _view = _views.first;
   DateTime _day = DateTime.now();
+
+  /// The day's completed and cancelled studies, read for whichever day is
+  /// shown: the live worklist holds only the last few days.
+  List<RadiologyActionOrder> _done = const [];
+  bool _doneLoading = false;
+  String? _doneError;
+  int _doneRequest = 0;
+
+  static final _firstDay = DateTime(2020);
+
+  /// [d], kept to a day the record can hold: none before 2020, none to come.
+  static DateTime _clampDay(DateTime d) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    if (day.isBefore(_firstDay)) return _firstDay;
+    return day.isAfter(today) ? today : day;
+  }
+
+  Future<void> _loadDone() async {
+    final request = ++_doneRequest;
+    final from = DateTime(_day.year, _day.month, _day.day);
+    setState(() {
+      _doneLoading = true;
+      _doneError = null;
+    });
+    try {
+      final rows = await Get.find<DatabaseService>().getRadiologyDoneBetween(from, from.add(const Duration(days: 1)));
+      if (!mounted || request != _doneRequest) return;
+      setState(() {
+        _done = rows;
+        _doneLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || request != _doneRequest) return;
+      setState(() {
+        _doneLoading = false;
+        _doneError = e is StateError ? e.message : '$e';
+      });
+    }
+  }
   final _searchCtrl = TextEditingController();
   String _query = '';
   bool _urlRead = false;
@@ -82,8 +123,9 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
               ? _views.first
               : RadiologyView.fromSlug(q['view']);
       _view = _views.contains(asked) ? asked : _views.first;
-      if (DateTime.tryParse(q['date'] ?? '') case final d?) _day = d;
+      if (DateTime.tryParse(q['date'] ?? '') case final d?) _day = _clampDay(d);
     } catch (_) {}
+    if (_view == RadiologyView.completed) WidgetsBinding.instance.addPostFrameCallback((_) => _loadDone());
   }
 
   @override
@@ -95,8 +137,9 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
   void _show(RadiologyView view, {DateTime? day}) {
     setState(() {
       _view = view;
-      if (day != null) _day = day;
+      if (day != null) _day = _clampDay(day);
     });
+    if (view == RadiologyView.completed) _loadDone();
     try {
       context.replace(Uri(path: Routes.RADIOLOGY_PORTAL, queryParameters: {
         'view': _view.slug,
@@ -108,8 +151,8 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
   Future<void> _pickDay() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _day,
-      firstDate: DateTime(2020),
+      initialDate: _clampDay(_day),
+      firstDate: _firstDay,
       lastDate: DateTime.now(),
     );
     if (picked != null) _show(RadiologyView.completed, day: picked);
@@ -251,7 +294,16 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       // The view chosen, unless whoever is signed in now may not see it - a
       // badge switch keeps the portal open - when it is their first.
       final view = views.contains(_view) ? _view : views.first;
-      final shown = RadiologyWorklist.of(orders, view, day: _day).where((o) => _matches(o, q)).toList();
+      // The day's record: what was read for it, with anything finished since
+      // from the live worklist.
+      final source = view == RadiologyView.completed
+          ? {for (final o in _done) o.id: o, for (final o in orders) o.id: o}.values
+          : orders;
+      final shown = RadiologyWorklist.of(source, view, day: _day).where((o) => _matches(o, q)).toList();
+      final error = view == RadiologyView.completed ? _doneError : dashCtrl.radiologyError.value;
+      final loading = view == RadiologyView.completed
+          ? _doneLoading && shown.isEmpty
+          : !dashCtrl.radiologyLoaded.value;
 
       final top = <Widget>[
         AppPageHeader(
@@ -318,16 +370,16 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       final Widget body;
       if (view == RadiologyView.catalog) {
         body = const SliverToBoxAdapter(child: ImagingCatalogPanel());
-      } else if (dashCtrl.radiologyError.value != null) {
+      } else if (error != null) {
         body = SliverToBoxAdapter(
           child: AppErrorState(
             key: const Key('radiology-worklist-error'),
             title: 'The imaging worklist could not be loaded',
-            message: dashCtrl.radiologyError.value,
-            onRetry: dashCtrl.retryRadiologyRequests,
+            message: error,
+            onRetry: view == RadiologyView.completed ? _loadDone : dashCtrl.retryRadiologyRequests,
           ),
         );
-      } else if (!dashCtrl.radiologyLoaded.value) {
+      } else if (loading) {
         body = const SliverToBoxAdapter(
           child: AppLoadingState(
             key: Key('radiology-worklist-loading'),

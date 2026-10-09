@@ -1205,6 +1205,10 @@ abstract class DatabaseService {
   );
   Future<String> addRadiologyRequest(RadiologyActionOrder request);
 
+  /// The imaging studies completed or cancelled in [from, to): the radiology
+  /// portal's record of a day, whenever it was (radiology_done_between).
+  Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to);
+
   /// Writes [request] over its order. Throws a [StateError] carrying
   /// [kActionNotUpdatedMessage] when no order was changed - the caller may
   /// not write it, or it no longer exists.
@@ -9327,6 +9331,21 @@ class MockDatabaseService implements DatabaseService {
         'reservedForPatientId':
             status.isHeld ? unit.reservedForPatientId : null,
       });
+
+  @override
+  Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to) async {
+    final all = <String, RadiologyActionOrder>{
+      for (final r in _radiologyRequests) r.id: r,
+      for (final a in _clinicalActions.whereType<RadiologyActionOrder>()) a.id: a,
+    };
+    return [
+      for (final r in all.values)
+        if ((r.isCompleted || r.isWithdrawn) &&
+            !(r.completedAt ?? r.updatedAt).isBefore(from) &&
+            (r.completedAt ?? r.updatedAt).isBefore(to))
+          r,
+    ];
+  }
 
   @override
   Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {

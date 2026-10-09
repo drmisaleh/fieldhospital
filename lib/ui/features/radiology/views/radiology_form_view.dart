@@ -163,9 +163,10 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
         criticalFinding: criticalFinding,
       );
 
-      await patientCtrl.updateRadiologyRequest(updatedReq);
+      // Kept open when it was not saved, with what was typed.
+      final saved = await patientCtrl.updateRadiologyRequest(updatedReq);
 
-      if (mounted) {
+      if (saved && mounted) {
         Navigator.of(context).pop();
       }
     } finally {

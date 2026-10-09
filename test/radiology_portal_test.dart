@@ -37,6 +37,7 @@ void main() {
   late String referralId;
   late String doneId;
   late String doneUsId;
+  late String oldDoneId;
 
   RadiologyActionOrder study(String patientId, String encounterId, String site, String status) {
     // Earlier today, never yesterday: just after midnight, "30 minutes ago"
@@ -116,6 +117,9 @@ void main() {
             .copyWith(status: 'completed', completedAt: now, reportSummary: 'No fracture.'));
         doneUsId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'us_abdomen')
             .copyWith(status: 'completed', completedAt: now, reportSummary: 'Normal.'));
+        final tenDaysAgo = now.subtract(const Duration(days: 10));
+        oldDoneId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'xr_skull')
+            .copyWith(status: 'completed', completedAt: tenDaysAgo, updatedAt: tenDaysAgo, reportSummary: 'No fracture.'));
       }
     });
 
@@ -249,5 +253,22 @@ void main() {
     expect(find.byKey(const Key('radiology-view-portable')), findsNothing);
     expect(find.byKey(ValueKey(portableId)), findsNothing);
     expect(find.byKey(ValueKey(usId)), findsOneWidget, reason: 'their first view, the ultrasound');
+  });
+
+  testWidgets('the record of an earlier day is read for that day', (tester) async {
+    final day = DateTime.now().subtract(const Duration(days: 10));
+    final date = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=completed&date=$date', extra: true);
+    expect(find.byKey(ValueKey(oldDoneId)), findsOneWidget);
+    expect(find.byKey(ValueKey(doneId)), findsNothing, reason: 'completed today, not that day');
+  });
+
+  testWidgets('a day still to come in the link is today', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=completed&date=2099-01-01', extra: true);
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(ValueKey(doneId)), findsOneWidget);
+    await tester.tap(find.byKey(const Key('radiology-day')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'the date picker opens on a day it may show');
   });
 }

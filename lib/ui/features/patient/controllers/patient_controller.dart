@@ -2393,7 +2393,9 @@ class PatientController extends GetxController {
     }
   }
 
-  Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {
+  /// Writes [request] over its order. Returns whether it was saved: a
+  /// screen holding what was typed stays open when it was not.
+  Future<bool> updateRadiologyRequest(RadiologyActionOrder request) async {
     try {
       isLoading.value = true;
       await _patientRepo.updateRadiologyRequest(request);
@@ -2411,11 +2413,13 @@ class PatientController extends GetxController {
         'Success',
         'Radiology request updated successfully',
       );
+      return true;
     } catch (e) {
       _showNotification(
         'Error',
-        'Failed to update radiology request: $e',
+        'Failed to update radiology request: ${e is StateError ? e.message : e}',
       );
+      return false;
     } finally {
       isLoading.value = false;
     }

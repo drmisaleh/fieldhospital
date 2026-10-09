@@ -1804,6 +1804,10 @@ class DelegatingDatabaseService implements DatabaseService {
 
   // Radiology Requests
   @override
+  Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to) =>
+      _sp.db.getRadiologyDoneBetween(from, to);
+
+  @override
   Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream() =>
       _sp.db.getAllRadiologyRequestsStream();
 

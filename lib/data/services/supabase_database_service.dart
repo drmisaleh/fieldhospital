@@ -5128,18 +5128,35 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream() {
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('category', 'radiology')
-        .map((rows) {
-          final list = rows
-              .map((r) => _actionFromRow(r) as RadiologyActionOrder)
-              .toList();
-          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return list;
-        });
+  Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream() => _radiologyWorklist.stream;
+
+  /// The imaging orders the app works from (radiology_live_orders,
+  /// 20261224300004): open ones, finished ones still to be signed off, the
+  /// working set's encounters and the last few days - filtered by the
+  /// database, read in pages and again when actions change. It streamed
+  /// every imaging order ever placed, which the API cuts at 1000 rows, so
+  /// past that open studies would have dropped out of the worklist; and the
+  /// dashboard and the patient controller each opened their own copy.
+  late final SharedReplayStream<List<RadiologyActionOrder>> _radiologyWorklist = SharedReplayStream(
+    () => _liveQuery(['actions'], () async {
+      final rows = await _allPages(
+        (from, to) async => await _db.rpc('radiology_live_orders').range(from, to) as List,
+      );
+      return [
+        for (final r in rows) _actionFromRow(Map<String, dynamic>.from(r as Map)) as RadiologyActionOrder,
+      ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }),
+  );
+
+  @override
+  Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to) async {
+    final rows = await _allPages(
+      (a, b) async => await _db.rpc('radiology_done_between', params: {
+        'p_from': from.toUtc().toIso8601String(),
+        'p_to': to.toUtc().toIso8601String(),
+      }).range(a, b) as List,
+    );
+    return [for (final r in rows) _actionFromRow(Map<String, dynamic>.from(r as Map)) as RadiologyActionOrder];
   }
 
   @override

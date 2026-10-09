@@ -49,4 +49,43 @@ void main() {
     expect(saved.technicianNotes ?? '', isEmpty);
     expect(saved.reportSummary, 'Clear lungs.');
   });
+
+  testWidgets('a report that was not saved stays on screen, as typed', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    Get.put(PatientController(PatientRepository(db)));
+    late dynamic patient;
+    await tester.runAsync(() async => patient = (await db.getPatientsOnce()).first);
+    final study = BuiltInImagingCatalog.standard.firstWhere((s) => s.code == 'xr_chest');
+    // An order the database does not hold: the write is refused.
+    final ghost = RadiologyActionOrder.fromStudy(study, id: 'gone', patientId: patient.id, encounterId: 'e1', createdAt: DateTime.now());
+    await tester.pumpWidget(GetMaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => RadiologyFormView(extra: {
+                'patient': patient,
+                'encounter': ClinicalService(id: 'e1', patientId: patient.id, type: ServiceType.er, timestamp: DateTime.now()),
+                'existingRequest': ghost,
+                'isRequestingMode': false,
+              }),
+            )),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('radiology-form-findings')), 'Left basal consolidation.');
+    await tester.tap(find.text('Save Findings'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Save Findings'), findsOneWidget, reason: 'still open');
+    expect(find.text('Left basal consolidation.'), findsOneWidget);
+  });
 }
