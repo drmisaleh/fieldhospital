@@ -12,6 +12,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
@@ -276,8 +277,9 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
 
-      final diagnoses = diagCtrl?.encounterDiagnoses.toList() ?? [];
-      final problems = diagCtrl?.patientChronicProblems.toList() ?? [];
+      // This visit's and this patient's, never the last chart's.
+      final diagnoses = diagCtrl?.diagnosesOf(encounter.id) ?? <DiagnosisModel>[];
+      final problems = diagCtrl?.chronicProblemsOf(encounter.patientId) ?? <DiagnosisModel>[];
       final lastVisit = OpdHistoryCard.lastVisitBefore(
         encounter,
         dashCtrl.allEncounters.where((e) => e.patientId == encounter.patientId),

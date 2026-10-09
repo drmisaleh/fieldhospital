@@ -36,6 +36,15 @@ class DiagnosisController extends GetxController {
   List<DiagnosisModel>? diagnosesOf(String encounterId) =>
       loadedEncounterId.value == encounterId ? encounterDiagnoses.toList() : null;
 
+  /// The patient whose chronic problems [patientChronicProblems] holds once
+  /// they have arrived; null while they are loading.
+  final RxnString loadedPatientId = RxnString();
+
+  /// The patient's chronic problems, or null while they are loading or the
+  /// controller holds another patient's.
+  List<DiagnosisModel>? chronicProblemsOf(String patientId) =>
+      loadedPatientId.value == patientId ? patientChronicProblems.toList() : null;
+
   /// Whether a diagnosis is one the encounter still carries: not resolved,
   /// cancelled or ruled out.
   static bool isActive(DiagnosisModel d) =>
@@ -65,9 +74,14 @@ class DiagnosisController extends GetxController {
     currentEncounterId = encounterId;
     currentPatientId = patientId;
     loadedEncounterId.value = null;
+    loadedPatientId.value = null;
 
     _encounterSub?.cancel();
     _patientSub?.cancel();
+    // The last chart's diagnoses go with it: until this one's arrive, the
+    // lists are empty rather than another patient's.
+    encounterDiagnoses.clear();
+    patientChronicProblems.clear();
 
     isLoading.value = true;
 
@@ -81,6 +95,7 @@ class DiagnosisController extends GetxController {
 
     _patientSub = _db.getChronicProblemsForPatientStream(patientId).listen((list) {
       patientChronicProblems.assignAll(list);
+      loadedPatientId.value = patientId;
     }, onError: (err) {});
   }
 

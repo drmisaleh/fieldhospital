@@ -409,10 +409,12 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
           if (entry != null) found = _fromEntry(entry);
         }
         if (found == null && Get.isRegistered<DiagnosisController>()) {
+          // The note's own encounter and patient: the controller may hold
+          // another chart's while this note floats.
           final dxCtrl = Get.find<DiagnosisController>();
           found =
-              dxCtrl.encounterDiagnoses.firstWhereOrNull((d) => d.id == id) ??
-              dxCtrl.patientChronicProblems.firstWhereOrNull((d) => d.id == id);
+              dxCtrl.diagnosesOf(_c.note.encounterId)?.firstWhereOrNull((d) => d.id == id) ??
+              dxCtrl.chronicProblemsOf(patientId)?.firstWhereOrNull((d) => d.id == id);
         }
       } catch (_) {
         // A diagnosis that cannot be shown is still linked; the card says so.
@@ -433,11 +435,12 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
       }
     }
     if (Get.isRegistered<DiagnosisController>()) {
+      // Only when the controller holds this note's encounter and patient:
+      // another chart's diagnoses are not this note's to link.
       final dxCtrl = Get.find<DiagnosisController>();
       candidates
-        ..addAll(dxCtrl.encounterDiagnoses)
-        ..addAll(dxCtrl.patientChronicProblems)
-        ..addAll(dxCtrl.activeDiagnoses);
+        ..addAll(dxCtrl.diagnosesOf(note.encounterId) ?? const <DiagnosisModel>[])
+        ..addAll(dxCtrl.chronicProblemsOf(note.patientId) ?? const <DiagnosisModel>[]);
     }
     try {
       if (Get.isRegistered<ServiceProvider>()) {

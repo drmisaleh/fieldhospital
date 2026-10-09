@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/service_provider.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_timeline_events.dart';
@@ -118,6 +119,29 @@ void main() {
       expect(ctrl.diagnosesOf('e1')!.single.diagnosisName, 'Cellulitis');
       expect(ctrl.diagnosesOf('e2'), isNull, reason: "another chart's list");
     });
+
+    // One controller serves every chart: the last chart's lists used to
+    // stay until the next one's arrived, and the ER card read them as the
+    // new patient's.
+    test("opening another chart drops the last one's diagnoses and problems", () async {
+      final db = MockDatabaseService();
+      Get.put<ServiceProvider>(_FakeServiceProvider(db));
+      await db.addDiagnosis(dx('Cellulitis'));
+      await db.addDiagnosis(dx('Diabetes').copyWith(id: 'dm', scope: DiagnosisScope.chronicProblem));
+      final ctrl = DiagnosisController();
+      ctrl.initEncounter('e1', 'p1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(ctrl.diagnosesOf('e1'), isNotEmpty);
+      expect(ctrl.chronicProblemsOf('p1'), isNotNull);
+
+      ctrl.initEncounter('e2', 'p2');
+      expect(ctrl.encounterDiagnoses, isEmpty);
+      expect(ctrl.patientChronicProblems, isEmpty);
+      expect(ctrl.activeDiagnoses, isEmpty);
+      expect(ctrl.diagnosesOf('e1'), isNull);
+      expect(ctrl.chronicProblemsOf('p1'), isNull);
+      ctrl.onClose();
+    });
   });
 
   group('lab values on the timeline', () {
@@ -153,4 +177,15 @@ void main() {
       expect(otherOrder, isNull);
     });
   });
+}
+
+class _FakeServiceProvider extends GetxController implements ServiceProvider {
+  final DatabaseService _db;
+  _FakeServiceProvider(this._db);
+
+  @override
+  DatabaseService get db => _db;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

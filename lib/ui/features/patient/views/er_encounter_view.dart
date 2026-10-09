@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
@@ -723,7 +724,13 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     final diagCtrl = Get.isRegistered<DiagnosisController>()
         ? Get.find<DiagnosisController>()
         : null;
-    final diagnoses = diagCtrl?.activeDiagnoses ?? const [];
+    // This encounter's, never the last chart's while this one's load: one
+    // controller serves every chart.
+    final diagnoses = diagCtrl
+            ?.diagnosesOf(encounter.id)
+            ?.where(DiagnosisController.isActive)
+            .toList() ??
+        const <DiagnosisModel>[];
 
     return AppCard(
       key: const Key('er-assessment'),

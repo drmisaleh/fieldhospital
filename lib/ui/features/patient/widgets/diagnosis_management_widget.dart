@@ -42,6 +42,14 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
     controller.initEncounter(widget.encounterId, widget.patientId);
   }
 
+  @override
+  void didUpdateWidget(DiagnosisManagementWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.encounterId != widget.encounterId || oldWidget.patientId != widget.patientId) {
+      controller.initEncounter(widget.encounterId, widget.patientId);
+    }
+  }
+
   void _openAddDiagnosisDialog(BuildContext context) async {
     final result = await DiagnosisFormDialog.show(
       context,
@@ -70,6 +78,11 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
     final colors = context.colors;
 
     return Obx(() {
+      // One controller serves every chart: until it holds this encounter's
+      // diagnoses, none are shown rather than another patient's.
+      if (controller.diagnosesOf(widget.encounterId) == null) {
+        return const AppLoadingState();
+      }
       final active = controller.activeDiagnoses;
       final differential = controller.differentialDiagnoses;
       final chronic = controller.chronicProblems;
