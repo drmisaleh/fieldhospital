@@ -14,6 +14,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/imaging_models.dart';
 import '../../radiology/widgets/imaging_study_picker.dart';
+import '../../radiology/widgets/imaging_findings_dialogs.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_entry.dart';

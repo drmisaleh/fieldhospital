@@ -23,6 +23,7 @@ import '../order_row.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../../../../data/models/lab_models.dart';
 import '../../../../design_system/design_system.dart';
+import '../../../radiology/widgets/imaging_findings_dialogs.dart';
 import '../../../radiology/widgets/imaging_study_picker.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
@@ -193,8 +194,9 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     ),
 
     // Emergency Imaging
+    // Recorded by the examining doctor, not requested (recordEfast).
     _StatPresetItem(
-      title: 'eFAST Ultrasound Bedside',
+      title: 'Record eFAST findings',
       category: ActionCategory.radiology,
       group: 'Imaging',
       instruction: 'Extended Focused Assessment with Sonography for Trauma',
@@ -229,6 +231,17 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     if (_isOrdering) return;
     final fluid = preset.fluid;
     if (fluid != null) return _orderFluid(preset, fluid);
+    // A study the examining doctor performs at the bedside is recorded
+    // with its findings, not asked of the radiographers.
+    if (preset.studyCode case final code? when imagingStudyFor(code)?.pointOfCare ?? false) {
+      setState(() => _isOrdering = true);
+      try {
+        await recordEfast(context, patientId: widget.patient.id, encounterId: widget.encounter.id);
+      } finally {
+        if (mounted) setState(() => _isOrdering = false);
+      }
+      return;
+    }
     // A dose by weight is worked out on the prescribing form, not guessed.
     if (preset.category == ActionCategory.medication && preset.dose == null) {
       ClinicalPlanFormView.openOrders(

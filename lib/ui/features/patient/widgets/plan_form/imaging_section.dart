@@ -29,6 +29,16 @@ extension _ImagingSection on _ClinicalPlanFormState {
           _imagingPriority,
           (p) => setState(() => _imagingPriority = p),
         ),
+        // eFAST is recorded by the doctor who performs it, not requested.
+        if (mayPerformUltrasound() && imagingStudyFor('us_efast') != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            key: const Key('imaging-record-efast'),
+            icon: const Icon(LucideIcons.scanLine, size: AppDimensions.iconSm),
+            label: const Text('Record eFAST findings', softWrap: true),
+            onPressed: () => recordEfast(context, patientId: widget.patientId, encounterId: widget.encounterId),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         ImagingStudyPicker(
           controller: _imagingBodySiteController,

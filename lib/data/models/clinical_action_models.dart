@@ -1141,6 +1141,10 @@ class RadiologyActionOrder extends ClinicalAction {
   /// The hospital a referred study is to be done at. Free text.
   final String? referralFacility;
 
+  /// An eFAST's findings, window by window, as the examining doctor
+  /// recorded them. Null for every other study.
+  final EfastFindings? efastFindings;
+
   bool get isReferral => availability == ImagingAvailability.referral;
   bool get isDoctorPerformed => performedBy == ImagingPerformer.clinician;
 
@@ -1178,6 +1182,7 @@ class RadiologyActionOrder extends ClinicalAction {
     this.portable = false,
     this.laterality,
     this.referralFacility,
+    this.efastFindings,
   })  : criticalFinding =
             criticalFinding?.trim().isEmpty ?? true ? null : criticalFinding!.trim(),
         performedBy = performedBy ?? _performerByModality(modality),
@@ -1274,6 +1279,7 @@ class RadiologyActionOrder extends ClinicalAction {
     List<String>? attachments,
     String? criticalFinding,
     bool? portable,
+    EfastFindings? efastFindings,
   }) {
     return RadiologyActionOrder(
       id: id ?? this.id,
@@ -1304,6 +1310,7 @@ class RadiologyActionOrder extends ClinicalAction {
       portable: portable ?? this.portable,
       laterality: laterality,
       referralFacility: referralFacility,
+      efastFindings: efastFindings ?? this.efastFindings,
     );
   }
 
@@ -1348,6 +1355,7 @@ class RadiologyActionOrder extends ClinicalAction {
       'portable': portable,
       'laterality': ?laterality,
       'referralFacility': ?referralFacility,
+      'efastFindings': ?efastFindings?.toMap(),
     };
   }
 
@@ -1387,6 +1395,7 @@ class RadiologyActionOrder extends ClinicalAction {
       portable: map['portable'] == true,
       laterality: map['laterality'] as String?,
       referralFacility: map['referralFacility'] as String?,
+      efastFindings: EfastFindings.fromMap(map['efastFindings']),
     );
   }
 }

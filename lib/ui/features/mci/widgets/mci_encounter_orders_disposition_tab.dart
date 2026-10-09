@@ -21,6 +21,7 @@ import '../../patient/widgets/preset_dose_check.dart';
 import '../../../../data/models/stat_drug_orders.dart';
 import '../../patient/widgets/stat_fluid_order.dart';
 import '../../radiology/widgets/imaging_study_picker.dart';
+import '../../radiology/widgets/imaging_findings_dialogs.dart';
 import '../../../../app/theme/app_theme.dart';
 
 class MciEncounterOrdersDispositionTab extends StatefulWidget {
@@ -106,6 +107,17 @@ class _MciEncounterOrdersDispositionTabState
     String? studyCode,
   }) async {
     if (_isOrderingPreset) return;
+    // A study the examining doctor performs at the bedside is recorded
+    // with its findings, not asked of the radiographers.
+    if (studyCode != null && (imagingStudyFor(studyCode)?.pointOfCare ?? false)) {
+      setState(() => _isOrderingPreset = true);
+      try {
+        await recordEfast(context, patientId: widget.patient.id, encounterId: widget.encounter.id);
+      } finally {
+        if (mounted) setState(() => _isOrderingPreset = false);
+      }
+      return;
+    }
     // A fixed adult dose, for an adult: a child is prescribed by weight.
     if (category == ActionCategory.medication &&
         !presetDoseAllowed(
@@ -572,7 +584,7 @@ class _MciEncounterOrdersDispositionTabState
             runSpacing: 8,
             children: [
               _presetChip(
-                label: 'eFAST Ultrasound Scan',
+                label: 'Record eFAST findings',
                 color: const Color(0xFF0284C7),
                 onTap: () => _orderPreset(
                   title: 'eFAST Ultrasound',

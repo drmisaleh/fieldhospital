@@ -295,3 +295,104 @@ class BuiltInImagingCatalog {
     ImagingStudy(id: 'is_mri_spine', code: 'mri_spine', name: 'MRI spine', modality: ImagingModality.mri, bodyRegion: 'Spine', availability: _referral, contrastAvailable: true, instructions: 'Name the level.', sortOrder: 410),
   ];
 }
+
+/// What an eFAST window is examined for: free fluid, or - over the lungs -
+/// the sliding whose absence is a pneumothorax.
+enum EfastSign { fluid, sliding }
+
+/// The eight windows of an extended FAST.
+enum EfastWindow {
+  ruq('ruq', 'RUQ', "Hepatorenal (Morison's pouch)", EfastSign.fluid),
+  luq('luq', 'LUQ', 'Splenorenal', EfastSign.fluid),
+  pelvis('pelvis', 'Pelvis', 'Suprapubic', EfastSign.fluid),
+  pericardial('pericardial', 'Pericardium', 'Subxiphoid', EfastSign.fluid),
+  rightThorax('right_thorax', 'Right thorax', 'Haemothorax', EfastSign.fluid),
+  leftThorax('left_thorax', 'Left thorax', 'Haemothorax', EfastSign.fluid),
+  rightLung('right_lung', 'Right lung', 'Pneumothorax', EfastSign.sliding),
+  leftLung('left_lung', 'Left lung', 'Pneumothorax', EfastSign.sliding);
+
+  final String key;
+  final String label;
+  final String view;
+  final EfastSign sign;
+
+  const EfastWindow(this.key, this.label, this.view, this.sign);
+
+  static EfastWindow? fromKey(String key) {
+    for (final w in values) {
+      if (w.key == key) return w;
+    }
+    return null;
+  }
+}
+
+/// What one window showed.
+enum EfastResult {
+  negative,
+  positive,
+  indeterminate;
+
+  static EfastResult? fromName(Object? name) {
+    for (final r in values) {
+      if (r.name == name) return r;
+    }
+    return null;
+  }
+
+  /// How the result reads for [w]: "Free fluid", "Sliding absent".
+  String labelFor(EfastWindow w) => switch ((this, w.sign)) {
+        (EfastResult.negative, EfastSign.fluid) => 'No free fluid',
+        (EfastResult.positive, EfastSign.fluid) => 'Free fluid',
+        (EfastResult.negative, EfastSign.sliding) => 'Sliding present',
+        (EfastResult.positive, EfastSign.sliding) => 'Sliding absent',
+        (EfastResult.indeterminate, _) => 'Indeterminate',
+      };
+}
+
+/// An eFAST's findings, window by window: recorded by the examining doctor
+/// (record_bedside_imaging, 20261224300001) instead of a free-text report.
+class EfastFindings {
+  final Map<EfastWindow, EfastResult> results;
+
+  const EfastFindings(this.results);
+
+  bool get isComplete => EfastWindow.values.every(results.containsKey);
+
+  List<EfastWindow> get positive =>
+      [for (final w in EfastWindow.values) if (results[w] == EfastResult.positive) w];
+
+  List<EfastWindow> get indeterminate =>
+      [for (final w in EfastWindow.values) if (results[w] == EfastResult.indeterminate) w];
+
+  /// "eFAST positive: free fluid RUQ, Pericardium; pneumothorax right." The
+  /// report the chart and the results inbox read.
+  String get summary {
+    final fluid = [for (final w in positive) if (w.sign == EfastSign.fluid) w.label];
+    final ptx = [
+      for (final w in positive)
+        if (w.sign == EfastSign.sliding) w == EfastWindow.rightLung ? 'right' : 'left',
+    ];
+    final unclear = [for (final w in indeterminate) w.label];
+    final parts = [
+      if (fluid.isNotEmpty) 'free fluid ${fluid.join(', ')}',
+      if (ptx.isNotEmpty) 'pneumothorax ${ptx.join(' and ')}',
+    ];
+    final head = parts.isEmpty
+        ? 'eFAST negative: no free fluid, lung sliding present'
+        : 'eFAST positive: ${parts.join('; ')}';
+    return unclear.isEmpty ? '$head.' : '$head. Indeterminate: ${unclear.join(', ')}.';
+  }
+
+  Map<String, String> toMap() => {for (final e in results.entries) e.key.key: e.value.name};
+
+  static EfastFindings? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final results = <EfastWindow, EfastResult>{};
+    raw.forEach((k, v) {
+      final w = EfastWindow.fromKey(k.toString());
+      final r = EfastResult.fromName(v);
+      if (w != null && r != null) results[w] = r;
+    });
+    return results.isEmpty ? null : EfastFindings(results);
+  }
+}

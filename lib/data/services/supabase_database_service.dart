@@ -4926,6 +4926,28 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> recordBedsideImaging({
+    required String patientId,
+    required String encounterId,
+    required RadiologyActionOrder order,
+    String? criticalResponse,
+  }) async {
+    try {
+      final id = await _db.rpc(
+        'record_bedside_imaging',
+        params: {
+          'p_encounter_id': encounterId,
+          'p_action': _actionToRow(order),
+          'p_critical_response': criticalResponse,
+        },
+      );
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<String> saveImagingStudy(ImagingStudy study) async {
     // The server stamps updated_at (imaging_studies_touch_updated_at).
     final row = study.toMap()..remove('id');

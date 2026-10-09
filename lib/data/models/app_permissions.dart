@@ -153,6 +153,11 @@ class AppPermissions {
   /// and which are referred to another hospital. Not [uploadImaging]:
   /// reporting a study is not deciding what may be asked for.
   static const manageImagingCatalog = 'manage_imaging_catalog';
+
+  /// Performing and reporting an ultrasound, and recording an eFAST
+  /// (20261224300001). Ultrasound is a doctor's examination here, not the
+  /// radiographers': [uploadImaging] does not report one.
+  static const performUltrasound = 'perform_ultrasound';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
 
   // --- Rehabilitation & Psychosocial ---
@@ -518,6 +523,13 @@ class AppPermissions {
       description:
           'Add and edit orderable imaging studies: who performs each, whether it '
           'can be done at the bedside, and which are referred to another hospital',
+    ),
+    AppPermissionItem(
+      code: performUltrasound,
+      label: 'Perform Ultrasound',
+      category: 'Portals & Diagnostics',
+      description:
+          'Perform and report ultrasound studies, and record eFAST findings at the bedside',
     ),
     AppPermissionItem(
       code: accessPharmacyPortal,

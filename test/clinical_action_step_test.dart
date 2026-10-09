@@ -295,7 +295,8 @@ void main() {
         // Before the catalog no order said it was portable.
         {'modality': 'X-ray', 'bodySite': 'Chest'},
       ]) {
-        expect(nextActionStep(order(ActionCategory.radiology, extra: extra)), isNull, reason: '$extra');
+        expect(nextActionStep(order(ActionCategory.radiology, extra: extra))?.schedulesStudy ?? false, isFalse,
+            reason: '$extra');
       }
     });
 

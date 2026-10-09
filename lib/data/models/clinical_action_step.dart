@@ -74,6 +74,10 @@ enum ActionStepKind {
   /// details (cancelReason). It reads as withdrawn, not done, so a plan
   /// holding it can be closed.
   cancelOrder,
+
+  /// A doctor who performs ultrasound records the study's findings, which
+  /// completes it (actions_guard_imaging_order, 20261224300001).
+  imagingReport,
 }
 
 class ActionStep {
@@ -139,6 +143,9 @@ class ActionStep {
   /// An order not yet done is withdrawn, with a reason (cancel_order).
   static const cancelOrder =
       ActionStep._(ActionStepKind.cancelOrder, 'Cancel', toStatus: 'cancelled');
+
+  /// A doctor's ultrasound is reported by the doctor who performs it.
+  static const reportImaging = ActionStep._(ActionStepKind.imagingReport, 'Record findings');
 
   /// Whether taking the step closes the order - it leaves the pending list
   /// for Completed - so it is asked before it is taken, never one tap:
@@ -270,6 +277,9 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
       // radiographer brings the portable machine to the ward. A department
       // study is done as the patient arrives, and a doctor's ultrasound or a
       // referral is not the department's to book (20261224300000).
+      if (action is RadiologyActionOrder && action.isDoctorPerformed && !action.isReferral) {
+        return ActionStep.reportImaging;
+      }
       if (action is RadiologyActionOrder && !(action.isRadiographerWork && action.portable)) {
         return null;
       }
@@ -397,6 +407,10 @@ bool mayTakeActionStep(
     case ActionStepKind.stopSeries:
       // The orderer's, as discontinuing is (stop_lab_series).
       return can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.imagingReport:
+      // actions_guard_imaging_order: a doctor's study is reported by
+      // perform_ultrasound, never by the radiographers.
+      return can(AppPermissions.performUltrasound);
     case ActionStepKind.cancelOrder:
       // Whoever may place orders (cancel_order).
       return can(AppPermissions.createClinicalPlan);

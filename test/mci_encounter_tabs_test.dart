@@ -256,7 +256,7 @@ void main() {
     expect(find.text('MTP Protocol (1:1:1)'), findsOneWidget);
     expect(find.text('TXA 1g IV (Tranexamic Acid)'), findsOneWidget);
     expect(find.text('Cefazolin 2g IV (Open Trauma)'), findsOneWidget);
-    expect(find.text('eFAST Ultrasound Scan'), findsOneWidget);
+    expect(find.text('Record eFAST findings'), findsOneWidget);
 
     // The casualty leaves through its disposition order: the grid that
     // wrote the disposition onto the encounter, which the database refuses,

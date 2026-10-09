@@ -1740,6 +1740,20 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<String> saveImagingStudy(ImagingStudy study) => _sp.db.saveImagingStudy(study);
 
   @override
+  Future<String> recordBedsideImaging({
+    required String patientId,
+    required String encounterId,
+    required RadiologyActionOrder order,
+    String? criticalResponse,
+  }) =>
+      _sp.db.recordBedsideImaging(
+        patientId: patientId,
+        encounterId: encounterId,
+        order: order,
+        criticalResponse: criticalResponse,
+      );
+
+  @override
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId) =>
       _sp.db.getLabResultsForActionStream(actionId);
 

@@ -1132,6 +1132,17 @@ abstract class DatabaseService {
   /// is already another study's.
   Future<String> saveImagingStudy(ImagingStudy study);
 
+  /// The examining doctor records a point-of-care study - eFAST - done, and
+  /// signed off by them, in one step (record_bedside_imaging,
+  /// 20261224300001). [criticalResponse], what was done, goes with a
+  /// critical finding. Returns the order's id.
+  Future<String> recordBedsideImaging({
+    required String patientId,
+    required String encounterId,
+    required RadiologyActionOrder order,
+    String? criticalResponse,
+  });
+
   /// Why the last imaging catalog read served the built-in list instead of
   /// the site's own, or null when it was the site's.
   String? get imagingCatalogFallbackReason => null;
@@ -7657,6 +7668,25 @@ class MockDatabaseService implements DatabaseService {
       _labCatalog[idx] = saved;
     }
     return id;
+  }
+
+  @override
+  Future<String> recordBedsideImaging({
+    required String patientId,
+    required String encounterId,
+    required RadiologyActionOrder order,
+    String? criticalResponse,
+  }) async {
+    final critical = order.criticalFinding != null;
+    if (critical && (criticalResponse ?? '').trim().isEmpty) {
+      throw StateError('A critical finding is recorded with what was done about it.');
+    }
+    final listId = await placeOrders(patientId: patientId, encounterId: encounterId, actions: [order]);
+    final placed = _clinicalActions.lastWhere(
+      (a) => a.planId == listId && a is RadiologyActionOrder && a.studyCode == order.studyCode,
+    );
+    await reviewResult(placed.id, criticalResponse: criticalResponse);
+    return placed.id;
   }
 
   @override

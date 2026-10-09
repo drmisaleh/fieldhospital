@@ -116,6 +116,7 @@ class MockAuthService implements AuthService {
       description: 'Clinical evaluation, diagnosis, prescribing, and ordering',
       isSystem: true,
       permissions: [
+        AppPermissions.performUltrasound,
         AppPermissions.accessPatientDirectory,
         AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,
@@ -153,6 +154,7 @@ class MockAuthService implements AuthService {
       description: 'Surgical procedures, operative notes, and OT management',
       isSystem: false,
       permissions: [
+        AppPermissions.performUltrasound,
         AppPermissions.accessPatientDirectory,
         AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,

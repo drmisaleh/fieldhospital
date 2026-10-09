@@ -28,6 +28,7 @@ import 'result_report_sheet.dart';
 import 'schedule_study_dialog.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
+import '../../radiology/widgets/imaging_findings_dialogs.dart';
 import 'order_reason_dialog.dart';
 
 /// One order in the Orders & Plan tab, the same in the list of every order
@@ -314,6 +315,29 @@ class OrderRow extends StatelessWidget {
     return false;
   }
 
+  /// A doctor's ultrasound, reported by the doctor who performed it: it is
+  /// completed with the findings, for the ordering doctor to sign off.
+  Future<void> _reportImaging(BuildContext context, RadiologyActionOrder order) async {
+    final report = await showDialog<UltrasoundReport>(
+      context: context,
+      builder: (_) => UltrasoundReportDialog(orderTitle: order.title),
+    );
+    if (report == null) return;
+    final now = DateTime.now();
+    try {
+      await Get.find<DatabaseService>().updateRadiologyRequest(order.copyWith(
+        status: 'completed',
+        updatedAt: now,
+        completedAt: now,
+        reportSummary: report.findings,
+        criticalFinding: report.criticalFinding,
+      ));
+      AppToast.success('Findings recorded', order.title);
+    } catch (e) {
+      AppToast.error('Findings not recorded', e is StateError ? e.message : '$e');
+    }
+  }
+
   Future<void> _takeStep(BuildContext context, ActionStep step) async {
     switch (step.kind) {
       case ActionStepKind.dossier:
@@ -325,6 +349,11 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.discharge:
         if (action case final DispositionActionOrder order) {
           await _executeDisposition(context, order);
+        }
+        return;
+      case ActionStepKind.imagingReport:
+        if (action case final RadiologyActionOrder order) {
+          await _reportImaging(context, order);
         }
         return;
       case ActionStepKind.specimen:
