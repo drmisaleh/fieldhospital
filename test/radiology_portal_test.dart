@@ -1,6 +1,7 @@
-// A study cancelled from the chart is not the radiology department's work.
-// The portal knew only "completed or not", so a CT nobody was to do sat
-// among the pending, counted in "All-Time Pending".
+// The radiology portal puts each study where it is done (20261224300000):
+// the department, the portable round, the doctors' ultrasound, referrals.
+// A study cancelled from the chart is not the department's work; the day's
+// record shows it, marked cancelled.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/imaging_models.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
@@ -26,6 +28,10 @@ void main() {
   late String cancelledId;
   late String oldCancelId;
   late String bookedId;
+  late String deptId;
+  late String portableId;
+  late String usId;
+  late String referralId;
 
   RadiologyActionOrder study(String patientId, String encounterId, String site, String status) {
     // Earlier today, never yesterday: just after midnight, "30 minutes ago"
@@ -48,7 +54,24 @@ void main() {
     );
   }
 
-  Future<void> pumpPortal(WidgetTester tester, String location) async {
+  RadiologyActionOrder fromCatalog(String patientId, String encounterId, String code, {bool portable = false}) {
+    final study = BuiltInImagingCatalog.standard.firstWhere((s) => s.code == code);
+    return RadiologyActionOrder.fromStudy(
+      study,
+      patientId: patientId,
+      encounterId: encounterId,
+      planId: 'plan1',
+      createdAt: DateTime.now().subtract(const Duration(minutes: 10)),
+      portable: portable,
+    );
+  }
+
+  Future<void> pumpPortal(
+    WidgetTester tester,
+    String location, {
+    bool extra = false,
+    String email = 'admin@icrc-hospital.org',
+  }) async {
     tester.view.physicalSize = const Size(1400, 2200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -62,7 +85,7 @@ void main() {
     Get.put<DatabaseService>(db);
 
     await tester.runAsync(() async {
-      await auth.login('admin@icrc-hospital.org', 'pw');
+      await auth.login(email, 'pw');
       await authController.loadRolesCache();
       final patient = (await db.getPatientsOnce()).first;
       final encounterId = await db.addEncounter(ClinicalService(
@@ -77,7 +100,13 @@ void main() {
       oldCancelId =
           await db.addRadiologyRequest(study(patient.id, encounterId, 'Abdomen', 'discontinued'));
       bookedId = await db.addRadiologyRequest(study(patient.id, encounterId, 'Spine', 'scheduled')
-          .copyWith(scheduledAt: DateTime.now().add(const Duration(hours: 3))));
+          .copyWith(scheduledAt: DateTime.now().add(const Duration(hours: 3)), portable: true));
+      if (extra) {
+        deptId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'xr_chest'));
+        portableId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'xr_pelvis', portable: true));
+        usId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'us_abdomen'));
+        referralId = await db.addRadiologyRequest(fromCatalog(patient.id, encounterId, 'ct_head'));
+      }
     });
 
     Get.put(PatientController(PatientRepository(db)));
@@ -94,34 +123,71 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
-  testWidgets('a cancelled study is not pending', (tester) async {
+  testWidgets('a cancelled study is not the department\'s work', (tester) async {
     await pumpPortal(tester, Routes.RADIOLOGY_PORTAL);
     expect(find.byKey(ValueKey(openId)), findsOneWidget);
     expect(find.byKey(ValueKey(cancelledId)), findsNothing);
     expect(find.byKey(ValueKey(oldCancelId)), findsNothing);
   });
 
-  testWidgets("the day's pending list leaves it out", (tester) async {
-    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?scope=singleDay&status=pending');
-    expect(find.byKey(ValueKey(openId)), findsOneWidget);
-    expect(find.byKey(ValueKey(cancelledId)), findsNothing);
-  });
-
-  testWidgets("the day's full list shows it, marked cancelled", (tester) async {
-    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?scope=singleDay&status=both');
+  testWidgets("the day's record shows it, marked cancelled", (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=completed');
     expect(find.byKey(ValueKey(cancelledId)), findsOneWidget);
     expect(find.byKey(Key('radiology-cancelled-$cancelledId')), findsOneWidget);
     expect(find.byKey(Key('radiology-cancelled-$oldCancelId')), findsOneWidget);
-    expect(find.byKey(Key('radiology-cancelled-$openId')), findsNothing);
+    expect(find.byKey(ValueKey(openId)), findsNothing, reason: 'still to do');
   });
 
-  testWidgets('a scheduled study says when it is booked for', (tester) async {
-    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL);
+  testWidgets('an old completed-status link opens the completed view', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?scope=singleDay&status=completed');
+    expect(find.byKey(ValueKey(cancelledId)), findsOneWidget);
+  });
+
+  testWidgets('a booked bedside study says when it is booked for', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=portable');
     final booked = find.byKey(Key('radiology-booked-$bookedId'));
     expect(booked, findsOneWidget);
-    expect(find.descendant(of: booked, matching: find.textContaining('Booked for')), findsOneWidget);
-    expect(find.descendant(of: booked, matching: find.textContaining('in 2h')), findsOneWidget);
+    final line = tester.widget<Text>(booked).data!;
+    expect(line, contains('Booked for'));
+    expect(line, contains('in 2h'));
     // A study only requested has no time yet.
     expect(find.byKey(Key('radiology-booked-$openId')), findsNothing);
+  });
+
+  testWidgets('the catalog is a view of the portal', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=catalog');
+    expect(find.text('Imaging Study Catalog'), findsOneWidget);
+  });
+
+  testWidgets('each study goes to its own view', (tester) async {
+    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL, extra: true);
+    // Department: the plain CT from before the catalog, and the chest film.
+    expect(find.byKey(ValueKey(deptId)), findsOneWidget);
+    expect(find.byKey(ValueKey(portableId)), findsNothing);
+    expect(find.byKey(ValueKey(usId)), findsNothing);
+    expect(find.byKey(ValueKey(referralId)), findsNothing);
+    expect(find.byKey(Key('radiology-write-report-$deptId')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('radiology-view-portable')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey(portableId)), findsOneWidget);
+    expect(find.byKey(Key('radiology-book-$portableId')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('radiology-view-ultrasound')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey(usId)), findsOneWidget);
+    expect(find.byKey(Key('radiology-record-us-$usId')), findsOneWidget);
+    expect(find.byKey(Key('radiology-write-report-$usId')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('radiology-view-referrals')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey(referralId)), findsOneWidget);
+    expect(find.byKey(Key('radiology-refer-$referralId')), findsOneWidget);
+  });
+
+  testWidgets('a radiographer has no ultrasound view, and reports no ultrasound', (tester) async {
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=ultrasound', extra: true, email: 'xray@icrc-hospital.org');
+    expect(find.byKey(const Key('radiology-view-ultrasound')), findsNothing);
+    expect(find.byKey(ValueKey(deptId)), findsOneWidget, reason: 'an unknown view opens the department');
   });
 }

@@ -28,8 +28,7 @@ import 'result_report_sheet.dart';
 import 'schedule_study_dialog.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
-import '../../radiology/widgets/imaging_findings_dialogs.dart';
-import '../../radiology/widgets/imaging_referral.dart';
+import '../../radiology/widgets/imaging_order_actions.dart';
 import 'order_reason_dialog.dart';
 
 /// One order in the Orders & Plan tab, the same in the list of every order
@@ -316,86 +315,6 @@ class OrderRow extends StatelessWidget {
     return false;
   }
 
-  /// A doctor's ultrasound, reported by the doctor who performed it: it is
-  /// completed with the findings, for the ordering doctor to sign off.
-  Future<void> _reportImaging(BuildContext context, RadiologyActionOrder order) async {
-    final report = await showDialog<UltrasoundReport>(
-      context: context,
-      builder: (_) => UltrasoundReportDialog(orderTitle: order.title),
-    );
-    if (report == null) return;
-    final now = DateTime.now();
-    try {
-      await Get.find<DatabaseService>().updateRadiologyRequest(order.copyWith(
-        status: 'completed',
-        updatedAt: now,
-        completedAt: now,
-        reportSummary: report.findings,
-        criticalFinding: report.criticalFinding,
-      ));
-      AppToast.success('Findings recorded', order.title);
-    } catch (e) {
-      AppToast.error('Findings not recorded', e is StateError ? e.message : '$e');
-    }
-  }
-
-  /// A study done elsewhere: the patient is referred, with the receiving
-  /// hospital and any appointment, and the letter printed to carry.
-  Future<void> _referImaging(BuildContext context, RadiologyActionOrder order) async {
-    final referral = await showDialog<ImagingReferral>(
-      context: context,
-      builder: (_) => ReferImagingDialog(order: order),
-    );
-    if (referral == null) return;
-    final now = DateTime.now();
-    try {
-      await Get.find<DatabaseService>().updateRadiologyRequest(order.copyWith(
-        status: 'referred',
-        updatedAt: now,
-        referralFacility: referral.facility,
-        referredAt: now,
-        appointmentAt: referral.appointmentAt,
-      ));
-      AppToast.success('Referred', '${order.title} to ${referral.facility}');
-    } catch (e) {
-      AppToast.error('Not referred', e is StateError ? e.message : '$e');
-      return;
-    }
-    if (referral.printLetter) {
-      await printImagingReferral(
-        order,
-        patient: patient,
-        facility: referral.facility,
-        appointmentAt: referral.appointmentAt,
-      );
-    }
-  }
-
-  /// A referred study's report from the hospital that did it, which
-  /// completes it for the ordering doctor to sign off.
-  Future<void> _enterOutsideReport(BuildContext context, RadiologyActionOrder order) async {
-    final report = await showDialog<OutsideImagingReport>(
-      context: context,
-      builder: (_) => OutsideImagingReportDialog(order: order),
-    );
-    if (report == null) return;
-    final now = DateTime.now();
-    try {
-      await Get.find<DatabaseService>().updateRadiologyRequest(order.copyWith(
-        status: 'completed',
-        updatedAt: now,
-        completedAt: now,
-        referralFacility: report.facility,
-        outsidePerformedAt: report.performedAt,
-        reportSummary: report.findings,
-        criticalFinding: report.criticalFinding,
-      ));
-      AppToast.success('Outside report entered', order.title);
-    } catch (e) {
-      AppToast.error('Report not entered', e is StateError ? e.message : '$e');
-    }
-  }
-
   Future<void> _takeStep(BuildContext context, ActionStep step) async {
     switch (step.kind) {
       case ActionStepKind.dossier:
@@ -411,17 +330,17 @@ class OrderRow extends StatelessWidget {
         return;
       case ActionStepKind.imagingReport:
         if (action case final RadiologyActionOrder order) {
-          await _reportImaging(context, order);
+          await reportUltrasound(context, order);
         }
         return;
       case ActionStepKind.imagingReferral:
         if (action case final RadiologyActionOrder order) {
-          await _referImaging(context, order);
+          await referImagingOrder(context, order, patient: patient);
         }
         return;
       case ActionStepKind.outsideReport:
         if (action case final RadiologyActionOrder order) {
-          await _enterOutsideReport(context, order);
+          await enterOutsideImagingReport(context, order);
         }
         return;
       case ActionStepKind.specimen:

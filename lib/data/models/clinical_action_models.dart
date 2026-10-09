@@ -1156,6 +1156,9 @@ class RadiologyActionOrder extends ClinicalAction {
   /// entered.
   bool get isReferredOut => status.toLowerCase() == 'referred';
 
+  /// Whether a bedside study is booked for a time.
+  bool get isBooked => status.toLowerCase() == 'scheduled' && scheduledAt != null;
+
   bool get isReferral => availability == ImagingAvailability.referral;
   bool get isDoctorPerformed => performedBy == ImagingPerformer.clinician;
 

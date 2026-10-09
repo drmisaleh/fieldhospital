@@ -8,7 +8,6 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
-import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
@@ -28,19 +27,6 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
   late final RadiologyActionOrder? existingRequest;
   late final bool isRequestingMode;
 
-  final List<String> availableImagingOptions = const [
-    'Chest X-Ray',
-    'Abdominal Ultrasound',
-    'CT Brain',
-    'CT Abdomen/Pelvis',
-    'MRI Brain',
-    'Echocardiogram',
-    'Trauma Series X-Ray',
-    'Extremity X-Ray',
-  ];
-
-  final selectedTests = <String>[].obs;
-  final customTestCtrl = TextEditingController();
   final findingsCtrl = TextEditingController();
   final techNotesCtrl = TextEditingController();
 
@@ -73,7 +59,6 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
       Patient? resolvedPatient = args['patient'] as Patient?;
       ClinicalService? resolvedEncounter = args['encounter'] as ClinicalService?;
       RadiologyActionOrder? resolvedExistingRequest = args['existingRequest'] as RadiologyActionOrder?;
-      bool resolvedRequestingMode = args['isRequestingMode'] as bool? ?? (resolvedExistingRequest == null);
 
       // Hydration from address bar path parameter if direct URL refresh or link
       if ((resolvedPatient == null || resolvedEncounter == null) && reqIdFromPath != null && reqIdFromPath != 'new') {
@@ -85,7 +70,6 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           resolvedExistingRequest = foundReq;
           resolvedEncounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == foundReq.encounterId);
           resolvedPatient = patientCtrl.patients.firstWhereOrNull((p) => p.id == foundReq.patientId);
-          resolvedRequestingMode = false;
         }
       }
 
@@ -111,10 +95,11 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           );
 
       existingRequest = resolvedExistingRequest;
-      isRequestingMode = resolvedRequestingMode;
+      // Imaging is ordered from the chart, from the imaging catalog; this
+      // page only reports a request. It used to order from a list of its own.
+      isRequestingMode = resolvedExistingRequest == null;
 
       if (existingRequest != null) {
-        selectedTests.assignAll(existingRequest!.tests);
         findingsCtrl.text = existingRequest!.result ?? '';
         techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
         attachments = List<String>.from(existingRequest!.attachments);
@@ -128,7 +113,6 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
 
   @override
   void dispose() {
-    customTestCtrl.dispose();
     findingsCtrl.dispose();
     techNotesCtrl.dispose();
     criticalCtrl.dispose();
@@ -146,101 +130,46 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
 
     final patientCtrl = Get.find<PatientController>();
 
-    if (isRequestingMode) {
-      final customText = customTestCtrl.text.trim();
-      final finalRequests = List<String>.from(selectedTests);
-      if (customText.isNotEmpty) {
-        finalRequests.add(customText);
+    if (isRequestingMode) return;
+    // Submitting / Updating Radiology Findings
+    final findings = findingsCtrl.text.trim();
+    final notes = techNotesCtrl.text.trim();
+
+    if (findings.isEmpty && attachments.isEmpty) {
+      AppToast.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
+      return;
+    }
+    final criticalFinding = _critical ? criticalCtrl.text.trim() : '';
+    if (_critical && criticalFinding.isEmpty) {
+      AppToast.snackbar(
+        'Critical finding',
+        'Say what the critical finding is: it is what the clinicians are alerted with.',
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      // A copy of the order, so what was ordered - the study, its side,
+      // bedside or not - is kept with the report.
+      final updatedReq = existingRequest!.copyWith(
+        updatedAt: DateTime.now(),
+        status: 'completed',
+        reportSummary: findings.isNotEmpty ? findings : null,
+        technicianNotes: notes.isNotEmpty ? notes : null,
+        completedAt: DateTime.now(),
+        attachments: attachments,
+        criticalFinding: criticalFinding,
+      );
+
+      await patientCtrl.updateRadiologyRequest(updatedReq);
+
+      if (mounted) {
+        Navigator.of(context).pop();
       }
-      if (finalRequests.isEmpty && attachments.isEmpty) {
-        AppToast.snackbar('Input Required', 'Please select at least one imaging request or attach a document.');
-        return;
-      }
-
-      setState(() => _isSaving = true);
-      try {
-        final activeUser = Get.find<AuthController>().user.value;
-        final firstTest = finalRequests.isNotEmpty ? finalRequests.first : 'Imaging';
-        final newRequest = RadiologyActionOrder(
-          id: 'rad_${DateTime.now().millisecondsSinceEpoch}',
-          patientId: encounter.patientId,
-          encounterId: encounter.id,
-          planId: '',
-          requestedBy: activeUser?.name ?? 'Clinician',
-          requestedById: activeUser?.uid,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-          modality: firstTest.contains('CT') ? 'CT' : (firstTest.contains('MRI') ? 'MRI' : (firstTest.contains('Ultrasound') ? 'Ultrasound' : 'X-ray')),
-          bodySite: firstTest,
-          clinicalIndication: customTestCtrl.text.trim().isNotEmpty ? customTestCtrl.text.trim() : null,
-          tests: finalRequests,
-          attachments: attachments,
-        );
-
-        GoRouterState? routerState;
-        try {
-          routerState = GoRouterState.of(context);
-        } catch (_) {}
-        final routerExtra = routerState?.extra as Map<String, dynamic>?;
-        final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-        final Map<String, dynamic> args = widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
-
-        if (args['returnStagedAction'] == true) {
-          if (mounted) Navigator.of(context).pop(newRequest);
-          return;
-        }
-
-        await patientCtrl.addRadiologyRequest(newRequest);
-
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-      } finally {
-        if (mounted) {
-          setState(() => _isSaving = false);
-        }
-      }
-    } else {
-      // Submitting / Updating Radiology Findings
-      final findings = findingsCtrl.text.trim();
-      final notes = techNotesCtrl.text.trim();
-
-      if (findings.isEmpty && attachments.isEmpty) {
-        AppToast.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
-        return;
-      }
-      final criticalFinding = _critical ? criticalCtrl.text.trim() : '';
-      if (_critical && criticalFinding.isEmpty) {
-        AppToast.snackbar(
-          'Critical finding',
-          'Say what the critical finding is: it is what the clinicians are alerted with.',
-        );
-        return;
-      }
-
-      setState(() => _isSaving = true);
-      try {
-        // A copy of the order, so what was ordered - the study, its side,
-        // bedside or not - is kept with the report.
-        final updatedReq = existingRequest!.copyWith(
-          updatedAt: DateTime.now(),
-          status: 'completed',
-          reportSummary: findings.isNotEmpty ? findings : null,
-          technicianNotes: notes.isNotEmpty ? notes : null,
-          completedAt: DateTime.now(),
-          attachments: attachments,
-          criticalFinding: criticalFinding,
-        );
-
-        await patientCtrl.updateRadiologyRequest(updatedReq);
-
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-      } finally {
-        if (mounted) {
-          setState(() => _isSaving = false);
-        }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
   }
@@ -252,13 +181,13 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isRequestingMode ? 'Request Radiology Imaging' : 'Radiology Order & Findings'),
+        title: const Text('Radiology Order & Findings'),
         centerTitle: false,
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
             child: ElevatedButton.icon(
-              onPressed: _isSaving || _withdrawn ? null : _submitForm,
+              onPressed: _isSaving || _withdrawn || isRequestingMode ? null : _submitForm,
               icon: _isSaving
                   ? const SizedBox(
                       width: 16,
@@ -266,7 +195,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(LucideIcons.check, size: 16),
-              label: Text(isRequestingMode ? 'Submit Order' : 'Save Findings'),
+              label: const Text('Save Findings'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.actionBright,
                 foregroundColor: Colors.white,
@@ -358,64 +287,11 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                   ],
 
                   if (isRequestingMode) ...[
-                    // Requesting Mode Card
-                    Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Select Imaging Modalities to Order',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.actionBright,
-                              ),
-                            ),
-                            const Divider(height: 24),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: availableImagingOptions.map((test) {
-                                return Obx(() {
-                                  final isChecked = selectedTests.contains(test);
-                                  return FilterChip(
-                                    label: Text(test, style: const TextStyle(fontSize: 12)),
-                                    selected: isChecked,
-                                    color: AppChip.fill(context, selected: AppTheme.actionBright.withValues(alpha: 0.2)),
-                                    checkmarkColor: AppTheme.actionBright,
-                                    onSelected: (val) {
-                                      if (val) {
-                                        selectedTests.add(test);
-                                      } else {
-                                        selectedTests.remove(test);
-                                      }
-                                    },
-                                  );
-                                });
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 16),
-                            TextField(
-                              controller: customTestCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Other Imaging Modality / Clinical Notes',
-                                hintText: 'e.g. Ultrasound Left Lower Limb',
-                                border: OutlineInputBorder(),
-                              ),
-                              maxLines: 2,
-                            ),
-                          ],
-                        ),
-                      ),
+                    const AppEmptyState(
+                      key: Key('radiology-form-not-found'),
+                      icon: LucideIcons.scanLine,
+                      title: 'This imaging request was not found.',
+                      message: "Imaging is ordered from the patient's chart, from the imaging catalog.",
                     ),
                   ] else ...[
                     // Findings & Results Submission Card
