@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../../app/utils/isolate_helper.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/allergen_catalog.dart';
 import 'package:get/get.dart';
@@ -616,34 +617,34 @@ class PatientController extends GetxController {
   late final List<_ReaderStream<dynamic>> _readerStreams = [
     // The register for those who may browse it; for the bench, the patients
     // its department has something on (20261029100000).
-    _ReaderStream(patients, _patientRepo.getPatientsStream),
-    _ReaderStream(allLabRequests, _patientRepo.getAllLabRequests),
-    _ReaderStream(allRadiologyRequests, _patientRepo.getAllRadiologyRequests),
-    _ReaderStream(allVitals, _patientRepo.getAllVitals,
+    _ReaderStream(patients, _patientRepo.getPatientsStream, feed: 'Patients'),
+    _ReaderStream(allLabRequests, _patientRepo.getAllLabRequests, feed: 'Lab orders'),
+    _ReaderStream(allRadiologyRequests, _patientRepo.getAllRadiologyRequests, feed: 'Imaging orders'),
+    _ReaderStream(allVitals, _patientRepo.getAllVitals, feed: 'Vitals',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(allAnthropometrics, _patientRepo.getAllAnthropometrics,
+    _ReaderStream(allAnthropometrics, _patientRepo.getAllAnthropometrics, feed: 'Measurements',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(currentPregnancies, _patientRepo.getCurrentPregnanciesStream,
+    _ReaderStream(currentPregnancies, _patientRepo.getCurrentPregnanciesStream, feed: 'Pregnancies',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openLabours, _patientRepo.getOpenLabourRecordsStream,
+    _ReaderStream(openLabours, _patientRepo.getOpenLabourRecordsStream, feed: 'Labours',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openStomaPathways, _patientRepo.getOpenStomaPathwaysStream,
+    _ReaderStream(openStomaPathways, _patientRepo.getOpenStomaPathwaysStream, feed: 'Stoma care',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openStumpPathways, _patientRepo.getOpenStumpPathwaysStream,
+    _ReaderStream(openStumpPathways, _patientRepo.getOpenStumpPathwaysStream, feed: 'Stump care',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openFractures, _patientRepo.getOpenFracturesStream,
+    _ReaderStream(openFractures, _patientRepo.getOpenFracturesStream, feed: 'Fractures',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(pinnedFixations, _patientRepo.getPinnedFixationsStream,
+    _ReaderStream(pinnedFixations, _patientRepo.getPinnedFixationsStream, feed: 'Pin sites',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openModuleEpisodes, _patientRepo.getOpenModuleEpisodesStream,
+    _ReaderStream(openModuleEpisodes, _patientRepo.getOpenModuleEpisodesStream, feed: 'Clinical modules',
         readableWith: const [AppPermissions.viewPatientChart]),
-    _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream,
+    _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream, feed: 'Physiotherapy caseload',
         readableWith: const [
           AppPermissions.viewPatientChart,
           AppPermissions.accessPhysioPortal,
           AppPermissions.recordPhysioSession,
         ]),
-    _ReaderStream(openMhpssEpisodes, _patientRepo.getOpenMhpssEpisodesStream,
+    _ReaderStream(openMhpssEpisodes, _patientRepo.getOpenMhpssEpisodesStream, feed: 'MHPSS caseload',
         readableWith: const [
           AppPermissions.viewPatientChart,
           AppPermissions.accessMhpssPortal,
@@ -2750,20 +2751,25 @@ class PatientController extends GetxController {
 /// One of [PatientController]'s reader streams: a list, how to open it, and
 /// who may read it.
 class _ReaderStream<T> {
-  _ReaderStream(this.target, this.open, {this.readableWith = const []});
+  _ReaderStream(this.target, this.open, {required this.feed, this.readableWith = const []});
 
   final RxList<T> target;
   final Stream<List<T>> Function() open;
+
+  /// What the banner calls it when it fails (LiveFeeds).
+  final String feed;
 
   /// Any one of these lets the reader see the list. Empty: anybody signed in
   /// may hold it, and the database decides which rows.
   final List<String> readableWith;
 
-  StreamSubscription<List<T>>? _subscription;
+  LiveSubscription<List<T>>? _subscription;
 
   bool get isOpen => _subscription != null;
 
-  void start() => _subscription = open().listen(target.assignAll);
+  /// Opened through [LiveSubscription]: a failure says so and reopens it,
+  /// rather than leaving the list as it was with nothing said.
+  void start() => _subscription = LiveSubscription(feed, open, target.assignAll);
 
   void close() {
     _subscription?.cancel();

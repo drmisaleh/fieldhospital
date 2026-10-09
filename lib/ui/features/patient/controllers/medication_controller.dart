@@ -9,6 +9,7 @@ import '../../../../data/services/auth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../../../data/models/allergen_catalog.dart';
 import '../../../../data/models/patient_allergy.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
@@ -187,20 +188,23 @@ class MedicationController extends GetxController {
   // singleton controller survives) leaves the previous encounter's stream
   // still live and racing the new one into the same RxLists, and multiplies
   // the auto-completion workers on every rebind.
-  StreamSubscription<List<MedicationOrder>>? _ordersSub;
-  StreamSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
-  StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
-  StreamSubscription<List<MedicationOrder>>? _patientOrdersSub;
-  StreamSubscription<List<MedicationAdministrationRecord>>? _patientAdminsSub;
-  StreamSubscription<List<FluidRecord>>? _fluidSub;
-  StreamSubscription<List<TransfusionObservation>>? _transfusionSub;
+  // Through LiveSubscription: a failed feed says so on the banner and
+  // reopens. An administrations feed that died silently left given doses
+  // shown as due.
+  LiveSubscription<List<MedicationOrder>>? _ordersSub;
+  LiveSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
+  LiveSubscription<List<DoseOccurrence>>? _occurrencesSub;
+  LiveSubscription<List<MedicationOrder>>? _patientOrdersSub;
+  LiveSubscription<List<MedicationAdministrationRecord>>? _patientAdminsSub;
+  LiveSubscription<List<FluidRecord>>? _fluidSub;
+  LiveSubscription<List<TransfusionObservation>>? _transfusionSub;
 
   /// What was done to each of the encounter's orders, newest first, from
   /// one query for the chart. Every row's badge opened its own, and a
   /// filter switch tore them all down and opened them again.
   final RxMap<String, List<MedicationOrderActionLog>> orderActions =
       <String, List<MedicationOrderActionLog>>{}.obs;
-  StreamSubscription<List<MedicationOrderActionLog>>? _orderActionsSub;
+  LiveSubscription<List<MedicationOrderActionLog>>? _orderActionsSub;
   Set<String> _orderActionsFor = const {};
 
   /// Plan titles the badges name, fetched once each.
@@ -217,14 +221,15 @@ class MedicationController extends GetxController {
       orderActions.clear();
       return;
     }
-    _orderActionsSub = _db.getMedicationOrderActionsForOrdersStream(ids.toList()).listen((logs) {
+    _orderActionsSub = LiveSubscription('Order history', () => _db.getMedicationOrderActionsForOrdersStream(ids.toList()),
+        (logs) {
       final byOrder = <String, List<MedicationOrderActionLog>>{};
       for (final l in logs) {
         (byOrder[l.medicationOrderId] ??= []).add(l);
       }
       orderActions.assignAll(byOrder);
       _fetchPlanTitles({for (final l in logs) ?l.planId});
-    }, onError: (Object e) => debugPrint('Order actions stream failed: $e'));
+    });
   }
 
   Future<void> _fetchPlanTitles(Set<String> planIds) async {
@@ -348,22 +353,23 @@ class MedicationController extends GetxController {
     // StreamSubscription handle back to cancel on rebind/close — bindStream
     // stores its subscription in GetX's private internal bookkeeping, tied
     // to widget-observation lifecycle rather than this controller's.
-    _ordersSub = _db.getMedicationOrdersForEncounterStream(encounterId).listen((list) {
+    _ordersSub = LiveSubscription('Medication orders', () => _db.getMedicationOrdersForEncounterStream(encounterId),
+        (list) {
       orders.assignAll(list);
       _ordersArrived();
     });
-    _adminsSub = _db
-        .getMedicationAdministrationsForEncounterStream(encounterId)
-        .listen(administrations.assignAll);
-    _occurrencesSub = _db.getDoseOccurrencesForEncounterStream(encounterId).listen(occurrences.assignAll);
-    _fluidSub = _db.getFluidRecordsForEncounterStream(encounterId).listen(fluidRecords.assignAll);
-    _transfusionSub = _db
-        .getTransfusionObservationsForPatientStream(patientId)
-        .listen(transfusionObservations.assignAll);
-    _patientOrdersSub = _db.getMedicationOrdersForPatientStream(patientId).listen(patientOrders.assignAll);
-    _patientAdminsSub = _db
-        .getMedicationAdministrationsForPatientStream(patientId)
-        .listen(patientAdministrations.assignAll);
+    _adminsSub = LiveSubscription('Doses given',
+        () => _db.getMedicationAdministrationsForEncounterStream(encounterId), administrations.assignAll);
+    _occurrencesSub = LiveSubscription(
+        'Dose schedule', () => _db.getDoseOccurrencesForEncounterStream(encounterId), occurrences.assignAll);
+    _fluidSub = LiveSubscription(
+        'Fluid balance', () => _db.getFluidRecordsForEncounterStream(encounterId), fluidRecords.assignAll);
+    _transfusionSub = LiveSubscription('Transfusions',
+        () => _db.getTransfusionObservationsForPatientStream(patientId), transfusionObservations.assignAll);
+    _patientOrdersSub = LiveSubscription(
+        'Medication orders', () => _db.getMedicationOrdersForPatientStream(patientId), patientOrders.assignAll);
+    _patientAdminsSub = LiveSubscription('Doses given',
+        () => _db.getMedicationAdministrationsForPatientStream(patientId), patientAdministrations.assignAll);
 
     // Batch update chart projection when any stream changes
     _ordersWorker = ever(orders, (_) {

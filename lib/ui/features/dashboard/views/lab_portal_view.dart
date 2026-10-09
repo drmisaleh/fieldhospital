@@ -15,6 +15,7 @@ import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
 import '../widgets/lab_batch_entry.dart';
@@ -68,7 +69,9 @@ class _LabPortalTabState extends State<LabPortalTab>
   /// order: one query for them all, opened again only when the set of
   /// orders changes (never from build).
   final RxMap<String, List<LabResult>> _results = <String, List<LabResult>>{}.obs;
-  StreamSubscription<List<LabResult>>? _resultsSub;
+  // Through LiveSubscription: a failed feed says so on the banner and
+  // reopens, rather than showing entered results as missing.
+  LiveSubscription<List<LabResult>>? _resultsSub;
   Worker? _resultsWorker;
   Set<String> _resultIds = const {};
 
@@ -87,7 +90,9 @@ class _LabPortalTabState extends State<LabPortalTab>
       _results.clear();
       return;
     }
-    _resultsSub = Get.find<DatabaseService>().getLabResultsForActionsStream(ids.toList()).listen(
+    _resultsSub = LiveSubscription(
+      'Lab results',
+      () => Get.find<DatabaseService>().getLabResultsForActionsStream(ids.toList()),
       (rows) {
         final byOrder = <String, List<LabResult>>{};
         for (final r in rows) {
@@ -97,7 +102,6 @@ class _LabPortalTabState extends State<LabPortalTab>
           for (final e in byOrder.entries) e.key: LabResult.latestFor(e.key, e.value),
         });
       },
-      onError: (Object e) => debugPrint('Lab portal: results stream error: $e'),
     );
   }
 

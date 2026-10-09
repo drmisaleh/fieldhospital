@@ -13,6 +13,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/patient_allergy.dart';
 import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../../../data/services/service_provider.dart';
 import 'encounter_draft_workspace.dart';
 import 'form_draft.dart';
@@ -164,11 +165,11 @@ class PatientSessionController extends GetxController {
   final RxList<FollowUpActionOrder> openFollowUps = <FollowUpActionOrder>[].obs;
 
   /// Patient-scoped subscriptions, opened once in [onInit].
-  final List<StreamSubscription<dynamic>> _patientSubs = [];
+  final List<LiveSubscription<dynamic>> _patientSubs = [];
 
   /// Encounter-scoped subscriptions, replaced whenever the chart moves to a
   /// different encounter. Keyed by stream kind.
-  final Map<String, StreamSubscription<dynamic>> _encounterSubs = {};
+  final Map<String, LiveSubscription<dynamic>> _encounterSubs = {};
 
   /// Encounter each [_encounterSubs] entry is currently bound to. These were
   /// single fields on the global controller, which is precisely why two open
@@ -312,7 +313,7 @@ class PatientSessionController extends GetxController {
     // keep writing into this list behind the new one.
     _encounterSubs.remove(kind)?.cancel();
     _loadedEncounterIds.remove(kind);
-    _encounterSubs[kind] = source(encounterId).listen((rows) {
+    _encounterSubs[kind] = LiveSubscription<List<T>>(_feedNames[kind] ?? kind, () => source(encounterId), (rows) {
       target.assignAll(rows);
       if (_loadedEncounterIds[kind] != encounterId) {
         _loadedEncounterIds[kind] = encounterId;
@@ -320,12 +321,24 @@ class PatientSessionController extends GetxController {
     });
   }
 
+  /// What the banner calls each encounter feed when it fails (LiveFeeds).
+  static const _feedNames = {
+    'clinicalEntries': 'Notes',
+    'vitals': 'Vitals',
+    'anthropometrics': 'Measurements',
+    'fluidRecords': 'Fluid balance',
+    'checkpointResponses': 'Checkpoint forms',
+    'consents': 'Consents',
+  };
+
   // --- patient binding --------------------------------------------------
 
   void _bindPatientStreams() {
     final id = patientId!;
+    // Each through LiveSubscription: a failed feed says so and reopens,
+    // rather than leaving the chart's list as it was with nothing said.
     _patientSubs.addAll([
-      _repo.getEncounters(id).listen((encs) {
+      LiveSubscription<List<ClinicalService>>('Visits', () => _repo.getEncounters(id), (encs) {
         selectedPatientEncounters.assignAll(encs);
         // The app-wide list holds only recent encounters; this chart's
         // patient has all of theirs in it while the chart is open.
@@ -333,21 +346,17 @@ class PatientSessionController extends GetxController {
           Get.find<DashboardController>().offerPatientEncounters(id, encs);
         }
       }),
-      _repo
-          .getAnthropometricsStream(id)
-          .listen(selectedPatientAnthropometrics.assignAll),
-      _repo
-          .getLabRequestsForPatient(id)
-          .listen(selectedPatientLabRequests.assignAll),
-      _repo
-          .getRadiologyRequestsForPatient(id)
-          .listen(selectedPatientRadiologyRequests.assignAll),
-      _repo.getVitalsForPatient(id).listen(selectedPatientVitals.assignAll),
-      _repo.getOpenFollowUpsForPatient(id).listen(openFollowUps.assignAll),
-      _repo
-          .getClinicalEntriesForPatient(id)
-          .listen(selectedPatientClinicalEntries.assignAll),
-      _repo.getPatientAllergiesStream(id).listen((rows) {
+      LiveSubscription<List<AnthropometricMeasurement>>('Measurements', () => _repo.getAnthropometricsStream(id),
+          selectedPatientAnthropometrics.assignAll),
+      LiveSubscription<List<LabActionOrder>>('Lab orders', () => _repo.getLabRequestsForPatient(id),
+          selectedPatientLabRequests.assignAll),
+      LiveSubscription<List<RadiologyActionOrder>>('Imaging orders', () => _repo.getRadiologyRequestsForPatient(id),
+          selectedPatientRadiologyRequests.assignAll),
+      LiveSubscription<List<VitalEntry>>('Vitals', () => _repo.getVitalsForPatient(id), selectedPatientVitals.assignAll),
+      LiveSubscription<List<FollowUpActionOrder>>('Follow-ups', () => _repo.getOpenFollowUpsForPatient(id), openFollowUps.assignAll),
+      LiveSubscription<List<ClinicalEntry>>('Notes', () => _repo.getClinicalEntriesForPatient(id),
+          selectedPatientClinicalEntries.assignAll),
+      LiveSubscription<List<PatientAllergy>>('Allergies', () => _repo.getPatientAllergiesStream(id), (rows) {
         allergies.assignAll(rows);
         allergiesLoaded.value = true;
       }),

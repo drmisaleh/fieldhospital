@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 
@@ -22,8 +23,10 @@ class DiagnosisController extends GetxController {
   final RxString searchQuery = ''.obs;
   final RxString selectedCategory = 'all'.obs;
 
-  StreamSubscription? _encounterSub;
-  StreamSubscription? _patientSub;
+  // Through LiveSubscription: a failed feed says so on the banner and
+  // reopens, rather than showing "no diagnoses".
+  LiveSubscription<List<DiagnosisModel>>? _encounterSub;
+  LiveSubscription<List<DiagnosisModel>>? _patientSub;
 
   /// The encounter whose diagnoses [encounterDiagnoses] holds once they have
   /// arrived; null while they are loading. Observable, so a screen can tell
@@ -85,18 +88,16 @@ class DiagnosisController extends GetxController {
 
     isLoading.value = true;
 
-    _encounterSub = _db.getDiagnosesForEncounterStream(encounterId).listen((list) {
+    _encounterSub = LiveSubscription('Diagnoses', () => _db.getDiagnosesForEncounterStream(encounterId), (list) {
       encounterDiagnoses.assignAll(list);
       loadedEncounterId.value = encounterId;
       isLoading.value = false;
-    }, onError: (err) {
-      isLoading.value = false;
-    });
+    }, onError: (_) => isLoading.value = false);
 
-    _patientSub = _db.getChronicProblemsForPatientStream(patientId).listen((list) {
+    _patientSub = LiveSubscription('Problem list', () => _db.getChronicProblemsForPatientStream(patientId), (list) {
       patientChronicProblems.assignAll(list);
       loadedPatientId.value = patientId;
-    }, onError: (err) {});
+    });
   }
 
   List<DiagnosisModel> get activeDiagnoses =>

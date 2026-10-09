@@ -8,6 +8,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/live_feeds.dart';
 import '../../../../data/services/device_settings.dart';
 import '../../auth/controllers/auth_controller.dart';
 
@@ -36,7 +37,7 @@ class DashboardController extends GetxController {
   /// Histories an open chart hands over from the stream it already keeps
   /// ([offerPatientEncounters]), so a chart costs no second subscription.
   final Map<String, List<ClinicalService>> _offered = {};
-  final Map<String, StreamSubscription<List<ClinicalService>>> _pinSubs = {};
+  final Map<String, LiveSubscription<List<ClinicalService>>> _pinSubs = {};
   final Set<String> _requested = {};
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
 
@@ -61,7 +62,7 @@ class DashboardController extends GetxController {
   Worker? _sidebarLoadWorker;
   Worker? _readerWorker;
 
-  StreamSubscription<List<ClinicalService>>? _encountersSub;
+  LiveSubscription<List<ClinicalService>>? _encountersSub;
   StreamSubscription<List<LabActionOrder>>? _labSub;
   StreamSubscription<List<RadiologyActionOrder>>? _radiologySub;
   StreamSubscription<dynamic>? _authSub;
@@ -162,15 +163,14 @@ class DashboardController extends GetxController {
     _unbindDataStreams();
     _streamsBound = true;
 
-    _encountersSub = _db
-        .getWorkingEncountersStream(DateTime.now().subtract(workingWindow))
-        .listen(
+    // The boards' visits: a failed feed says so on the banner and reopens,
+    // rather than leaving the board as it was with nothing said.
+    _encountersSub = LiveSubscription(
+      'Visits',
+      () => _db.getWorkingEncountersStream(DateTime.now().subtract(workingWindow)),
       (encs) {
         _working = encs;
         _publishEncounters();
-      },
-      onError: (Object e, StackTrace s) {
-        debugPrint('DashboardController: encounters stream error: $e');
       },
     );
 
@@ -244,13 +244,12 @@ class DashboardController extends GetxController {
       _pinSubs.remove(oldest)?.cancel();
       _pinned.remove(oldest);
     }
-    _pinSubs[patientId] = _db.getEncountersStream(patientId).listen(
+    _pinSubs[patientId] = LiveSubscription(
+      'Visits',
+      () => _db.getEncountersStream(patientId),
       (encs) {
         _pinned[patientId] = encs;
         _publishEncounters();
-      },
-      onError: (Object e, StackTrace s) {
-        debugPrint('DashboardController: encounters of $patientId: $e');
       },
     );
   }

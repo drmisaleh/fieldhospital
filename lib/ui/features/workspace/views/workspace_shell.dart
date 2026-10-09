@@ -8,6 +8,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../auth/widgets/degraded_access_banner.dart';
+import '../../common/widgets/live_data_banner.dart';
 import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
@@ -115,6 +116,9 @@ class WorkspaceShell extends StatelessWidget {
         // names is a degraded chart, not an emergency, and must never push a
         // declared incident off the top of the screen.
         const DegradedAccessBanner(),
+        // A live feed that failed and is reconnecting: what is on screen may
+        // be out of date (LiveFeeds).
+        const LiveDataBanner(),
         TabStrip(
           showMenuButton: !isTablet,
           showCommandPalette: true,
