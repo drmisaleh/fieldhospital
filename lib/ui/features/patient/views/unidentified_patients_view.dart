@@ -15,6 +15,7 @@ import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../../mci/controllers/mci_controller.dart';
+import '../../mci/widgets/mci_tag_stock_dialog.dart';
 import '../controllers/patient_controller.dart';
 import '../widgets/profile/find_patient_by_code_dialog.dart';
 import '../widgets/profile/identify_patient_dialogs.dart';
@@ -131,6 +132,13 @@ class _UnidentifiedPatientsViewState extends State<UnidentifiedPatientsView> {
       icon: LucideIcons.userX,
       color: context.colors.warningStrong,
       actions: [
+        if (_can(AppPermissions.declareMci) || _can(AppPermissions.accessErPortal))
+          OutlinedButton.icon(
+            key: const Key('unidentified-tag-stock'),
+            onPressed: () => showMciTagStockDialog(context),
+            icon: const Icon(LucideIcons.tags, size: AppDimensions.iconSm),
+            label: const Text('Pre-made tags'),
+          ),
         OutlinedButton.icon(
           key: const Key('unidentified-scan'),
           onPressed: () => showFindPatientByCodeDialog(context),

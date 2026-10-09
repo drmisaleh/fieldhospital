@@ -75,6 +75,7 @@ import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
+import '../models/mci_tag_stock.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
@@ -2500,12 +2501,28 @@ class DelegatingDatabaseService implements DatabaseService {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   }) =>
       _sp.db.registerUnidentifiedPatient(
         gender: gender,
         ageYears: ageYears,
         description: description,
+        reservedMrn: reservedMrn,
       );
+
+  @override
+  Future<List<MciTagBatch>> getMciTagBatches() => _sp.db.getMciTagBatches();
+
+  @override
+  Future<List<String>> getAvailableMciTags(String batchId) => _sp.db.getAvailableMciTags(batchId);
+
+  @override
+  Future<String> generateMciTagBatch({required int count, required String label}) =>
+      _sp.db.generateMciTagBatch(count: count, label: label);
+
+  @override
+  Future<int> cancelMciTags(List<String> mrns, {required String reason}) =>
+      _sp.db.cancelMciTags(mrns, reason: reason);
 
   @override
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) =>

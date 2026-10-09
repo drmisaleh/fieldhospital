@@ -363,10 +363,13 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       // the patient after their alias.
       final tag = _unidentifiedTagCtrl.text.trim().toUpperCase();
 
+      // A pre-made MCI tag carries a reserved MRN, which becomes theirs.
+      final tagMrn = MedicalRecordNumber.digitsOf(tag);
       final newPatient = await patientCtrl.registerUnidentifiedPatient(
         gender: _unidentifiedGender!,
         ageYears: age,
         description: _unidentifiedDescCtrl.text.trim(),
+        reservedMrn: MedicalRecordNumber.isValid(tagMrn) ? tagMrn : null,
       );
 
       if (newPatient != null) {

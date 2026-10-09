@@ -61,11 +61,13 @@ class PatientRepository {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   }) {
     return _db.registerUnidentifiedPatient(
       gender: gender,
       ageYears: ageYears,
       description: description,
+      reservedMrn: reservedMrn,
     );
   }
 

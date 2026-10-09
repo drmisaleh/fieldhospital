@@ -834,6 +834,7 @@ class PatientController extends GetxController {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   }) async {
     try {
       isLoading.value = true;
@@ -841,6 +842,7 @@ class PatientController extends GetxController {
         gender: gender,
         ageYears: ageYears,
         description: description,
+        reservedMrn: reservedMrn,
       );
       if (!patients.any((p) => p.id == registered.id)) {
         patients.insert(0, registered);

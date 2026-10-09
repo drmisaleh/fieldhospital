@@ -77,6 +77,7 @@ import '../models/mhpss_session_note.dart';
 import '../models/therapy_group_session.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
+import '../models/mci_tag_stock.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
@@ -1899,7 +1900,20 @@ abstract class DatabaseService {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   });
+
+  /// Printed batches of pre-made MCI tags, newest first, with what is left.
+  Future<List<MciTagBatch>> getMciTagBatches();
+
+  /// The MRNs of [batchId]'s tags still available, for printing.
+  Future<List<String>> getAvailableMciTags(String batchId);
+
+  /// Reserves [count] MRNs as a new batch of tags (declare_mci).
+  Future<String> generateMciTagBatch({required int count, required String label});
+
+  /// Cancels unused tags, with why; a tag on a patient is refused.
+  Future<int> cancelMciTags(List<String> mrns, {required String reason});
 
   /// The identity awaiting a second check for [patientId], if any.
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId);
@@ -13453,12 +13467,17 @@ class MockDatabaseService implements DatabaseService {
 
     final encId = 'enc_${DateTime.now().millisecondsSinceEpoch}';
     final incidentId = draft.incidentId ?? _mciIncidents.firstWhereOrNull((i) => i.isLive)?.id;
+    final scanned = (draft.tag ?? '').replaceAll(RegExp(r'[\s-]'), '');
+    final reserved = _tagStock.containsKey(scanned) ? _claimMockTag(scanned) : null;
+    if (reserved != null) tag = reserved;
     final patient = _addUnidentifiedPatient(
       gender: draft.gender,
       ageYears: effectiveAge,
       description: draft.unidentifiedLabel,
       mciIncidentId: incidentId,
+      mrn: reserved,
     );
+    if (reserved != null) _assignMockTag(reserved, patient.id);
     final patId = patient.id;
     // No live MCI and no typed tag: the alias stands in for the tag.
     if (tag.isEmpty) tag = patient.name.toUpperCase();
@@ -13515,12 +13534,14 @@ class MockDatabaseService implements DatabaseService {
     required int ageYears,
     String? description,
     String? mciIncidentId,
+    String? mrn,
   }) {
     final now = DateTime.now();
     final n = ++_aliasSeq;
     final desc = description?.trim() ?? '';
     final patient = Patient(
       id: 'pat_${now.microsecondsSinceEpoch}',
+      mrn: mrn,
       name: 'Unknown ${n.toString().padLeft(4, '0')}',
       dateOfBirth: DateTime(now.year - ageYears, 1, 1),
       nationalId: '',
@@ -13547,12 +13568,108 @@ class MockDatabaseService implements DatabaseService {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   }) async {
-    return _addUnidentifiedPatient(
+    final tag = _claimMockTag(reservedMrn);
+    final patient = _addUnidentifiedPatient(
       gender: gender,
       ageYears: ageYears,
       description: description,
+      mrn: tag,
     );
+    if (tag != null) _assignMockTag(tag, patient.id);
+    return patient;
+  }
+
+  final List<MciTagBatch> _tagBatches = [];
+  final Map<String, ({String batchId, String status, String? patientId})> _tagStock = {};
+  int _tagSerial = 9000000;
+
+  String _nextMockMrn() {
+    while (true) {
+      final serial = '${++_tagSerial}';
+      final check = MedicalRecordNumber.checkDigit(serial);
+      if (check != null) return '$serial$check';
+    }
+  }
+
+  // Mirrors register_unidentified_patient's check of a reserved MRN.
+  String? _claimMockTag(String? reserved) {
+    final mrn = reserved?.replaceAll(RegExp(r'[\s-]'), '') ?? '';
+    if (mrn.isEmpty) return null;
+    final tag = _tagStock[mrn];
+    if (tag == null) throw StateError('Tag $mrn is not a pre-made tag of this hospital');
+    if (tag.status == 'assigned') {
+      final who = _patients.firstWhereOrNull((p) => p.id == tag.patientId)?.name ?? 'another patient';
+      throw StateError('Tag $mrn is already on $who');
+    }
+    if (tag.status != 'available') throw StateError('Tag $mrn was ${tag.status}; use another');
+    return mrn;
+  }
+
+  void _assignMockTag(String mrn, String patientId) {
+    final tag = _tagStock[mrn]!;
+    _tagStock[mrn] = (batchId: tag.batchId, status: 'assigned', patientId: patientId);
+  }
+
+  MciTagBatch _summary(MciTagBatch b) {
+    final tags = _tagStock.values.where((t) => t.batchId == b.id);
+    return MciTagBatch(
+      id: b.id,
+      label: b.label,
+      tagCount: b.tagCount,
+      createdByName: b.createdByName,
+      createdAt: b.createdAt,
+      available: tags.where((t) => t.status == 'available').length,
+      assigned: tags.where((t) => t.status == 'assigned').length,
+      cancelled: tags.where((t) => t.status == 'cancelled').length,
+    );
+  }
+
+  @override
+  Future<List<MciTagBatch>> getMciTagBatches() async =>
+      [for (final b in _tagBatches.reversed) _summary(b)];
+
+  @override
+  Future<List<String>> getAvailableMciTags(String batchId) async => [
+        for (final e in _tagStock.entries)
+          if (e.value.batchId == batchId && e.value.status == 'available') e.key,
+      ]..sort();
+
+  @override
+  Future<String> generateMciTagBatch({required int count, required String label}) async {
+    if (count < 1 || count > 1000) throw StateError('A batch is 1 to 1000 tags, not $count');
+    if (label.trim().isEmpty) throw StateError('Name the batch (where the tags will be kept)');
+    final id = 'batch_${DateTime.now().microsecondsSinceEpoch}';
+    _tagBatches.add(MciTagBatch(
+      id: id,
+      label: label.trim(),
+      tagCount: count,
+      createdByName: _mockActor?.name,
+      createdAt: DateTime.now(),
+    ));
+    for (var i = 0; i < count; i++) {
+      _tagStock[_nextMockMrn()] = (batchId: id, status: 'available', patientId: null);
+    }
+    return id;
+  }
+
+  @override
+  Future<int> cancelMciTags(List<String> mrns, {required String reason}) async {
+    if (reason.trim().isEmpty) throw StateError('Say why the tags are cancelled');
+    final codes = mrns.map((m) => m.replaceAll(RegExp(r'[\s-]'), '')).toSet();
+    if (codes.any((c) => _tagStock[c]?.status == 'assigned')) {
+      throw StateError('A tag on a patient is not cancelled; print that patient a band instead');
+    }
+    var n = 0;
+    for (final c in codes) {
+      final t = _tagStock[c];
+      if (t != null && t.status == 'available') {
+        _tagStock[c] = (batchId: t.batchId, status: 'cancelled', patientId: null);
+        n++;
+      }
+    }
+    return n;
   }
 
   final List<PatientIdentityProposal> _identityProposals = [];

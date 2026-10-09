@@ -625,7 +625,7 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
             controller: _tagCtrl,
             decoration: const InputDecoration(
               labelText: 'Physical Wristband Tag # (Optional — Auto-generated if empty)',
-              hintText: 'e.g. MCI-19SEP-004 or pre-printed tag',
+              hintText: 'Scan a pre-made tag: its number becomes the MRN',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.qr_code_scanner),
             ),

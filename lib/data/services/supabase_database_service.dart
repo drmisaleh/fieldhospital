@@ -78,6 +78,7 @@ import '../models/standing_order_schedule.dart';
 import '../models/lab_worklist.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
+import '../models/mci_tag_stock.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
@@ -8047,16 +8048,18 @@ class SupabaseDatabaseService implements DatabaseService {
     required Gender gender,
     required int ageYears,
     String? description,
+    String? reservedMrn,
   }) async {
-    final res = await _db.rpc(
+    final res = await _identityCall(() => _db.rpc(
       'register_unidentified_patient',
       params: {
         'p_gender': gender.name,
         'p_age_years': ageYears,
         if (description != null && description.trim().isNotEmpty)
           'p_description': description.trim(),
+        if (reservedMrn != null && reservedMrn.trim().isNotEmpty) 'p_reserved_mrn': reservedMrn.trim(),
       },
-    );
+    ));
     final id = (res as Map)['patient_id'] as String;
     final row = await _db.from('patients').select().eq('id', id).single();
     return Patient.fromMap(_toModelMap(row), docId: id);
@@ -8071,6 +8074,40 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('status', 'pending')
         .maybeSingle();
     return row == null ? null : PatientIdentityProposal.fromMap(row);
+  }
+
+  @override
+  Future<List<MciTagBatch>> getMciTagBatches() async {
+    final rows = await _db.from('mci_tag_batch_summary').select().order('created_at', ascending: false);
+    return [for (final r in rows) MciTagBatch.fromMap(r)];
+  }
+
+  @override
+  Future<List<String>> getAvailableMciTags(String batchId) async {
+    final rows = await _allPages(
+      (from, to) => _db
+          .from('mci_tag_stock')
+          .select('mrn')
+          .eq('batch_id', batchId)
+          .eq('status', 'available')
+          .order('mrn')
+          .range(from, to),
+    );
+    return [for (final r in rows) r['mrn'] as String];
+  }
+
+  @override
+  Future<String> generateMciTagBatch({required int count, required String label}) async {
+    final res = await _identityCall(
+        () => _db.rpc('generate_mci_tag_batch', params: {'p_count': count, 'p_label': label}));
+    return res as String;
+  }
+
+  @override
+  Future<int> cancelMciTags(List<String> mrns, {required String reason}) async {
+    final res = await _identityCall(
+        () => _db.rpc('cancel_mci_tags', params: {'p_mrns': mrns, 'p_reason': reason}));
+    return (res as num).toInt();
   }
 
   @override
