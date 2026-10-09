@@ -20,6 +20,7 @@ import '../../patient/widgets/opd/opd_visit_actions.dart'
     show opdArrivedStates, opdVisitBesideWalkIn;
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/encounter/encounter_attending_line.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
@@ -534,6 +535,21 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   }
 
   Future<void> _handleStartErVisit() async {
+    // Read before anything is created: a decimal comma is read ("39,8"), and
+    // anything else that is not a number is refused by name, not dropped.
+    final unreadable = ClinicalNumber.unreadable(
+      wholes: {'Heart rate': _hrCtrl.text, 'SpO2': _spo2Ctrl.text},
+      decimals: {
+        'Temperature': _tempCtrl.text,
+        'Weight': _weightCtrl.text,
+        'Height': _heightCtrl.text,
+        'MUAC': _muacCtrl.text,
+      },
+    );
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
     if (_selectedPatient == null) {
       if (_isCreatingNewPatient) {
         await _handleRegisterNewPatient();
@@ -614,10 +630,10 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         erRoomId: _erRoomId,
       );
 
-      final tempVal = double.tryParse(_tempCtrl.text.trim());
-      final hrVal = int.tryParse(_hrCtrl.text.trim());
+      final tempVal = ClinicalNumber.parse(_tempCtrl.text);
+      final hrVal = ClinicalNumber.parseWhole(_hrCtrl.text);
       final bpVal = _bpCtrl.text.trim().isNotEmpty ? _bpCtrl.text.trim() : null;
-      final spo2Val = int.tryParse(_spo2Ctrl.text.trim());
+      final spo2Val = ClinicalNumber.parseWhole(_spo2Ctrl.text);
       final vital = (tempVal != null || hrVal != null || bpVal != null || spo2Val != null)
           ? VitalEntry(
               id: '',
@@ -632,9 +648,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             )
           : null;
 
-      final wtVal = double.tryParse(_weightCtrl.text.trim());
-      final htVal = double.tryParse(_heightCtrl.text.trim());
-      final muacVal = double.tryParse(_muacCtrl.text.trim());
+      final wtVal = ClinicalNumber.parse(_weightCtrl.text);
+      final htVal = ClinicalNumber.parse(_heightCtrl.text);
+      final muacVal = ClinicalNumber.parse(_muacCtrl.text);
       final measurement = (wtVal != null || htVal != null || muacVal != null)
           ? AnthropometricMeasurement(
               id: '',
@@ -2432,6 +2448,16 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   }
 
   Future<void> _handleScheduleVisit() async {
+    // Read before anything is created: a decimal comma is read ("39,8"), and
+    // anything else that is not a number is refused by name, not dropped.
+    final unreadable = ClinicalNumber.unreadable(
+      wholes: {'Heart rate': _hrCtrl.text},
+      decimals: {'Temperature': _tempCtrl.text, 'Weight': _weightCtrl.text},
+    );
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
     if (_selectedPatient == null) {
       if (_isCreatingNewPatient) {
         await _handleRegisterNewPatient();
@@ -2476,9 +2502,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     });
 
     try {
-      final int? hr = int.tryParse(_hrCtrl.text.trim());
-      final double? temp = double.tryParse(_tempCtrl.text.trim());
-      final double? weight = double.tryParse(_weightCtrl.text.trim());
+      final int? hr = ClinicalNumber.parseWhole(_hrCtrl.text);
+      final double? temp = ClinicalNumber.parse(_tempCtrl.text);
+      final double? weight = ClinicalNumber.parse(_weightCtrl.text);
       final bp = _bpCtrl.text.trim().isNotEmpty ? _bpCtrl.text.trim() : null;
 
       final allergiesVal = _allergiesCtrl.text.trim().isNotEmpty

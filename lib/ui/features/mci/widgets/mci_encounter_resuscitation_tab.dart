@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -403,10 +405,26 @@ class _MciEncounterResuscitationTabState
               final bp = (sys.isNotEmpty && dia.isNotEmpty)
                   ? '$sys/$dia'
                   : null;
-              final hr = int.tryParse(hrCtrl.text.trim());
-              final rr = int.tryParse(rrCtrl.text.trim());
-              final spo2 = int.tryParse(spo2Ctrl.text.trim());
-              final temp = double.tryParse(tempCtrl.text.trim());
+              // A decimal comma is read ("39,8"); anything else that is
+              // not a number is refused by name, not dropped.
+              final unreadable = ClinicalNumber.unreadable(
+                wholes: {
+                  'Systolic': sysCtrl.text,
+                  'Diastolic': diaCtrl.text,
+                  'Heart rate': hrCtrl.text,
+                  'Respiratory rate': rrCtrl.text,
+                  'SpO2': spo2Ctrl.text,
+                },
+                decimals: {'Temperature': tempCtrl.text},
+              );
+              if (unreadable.isNotEmpty) {
+                AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+                return;
+              }
+              final hr = ClinicalNumber.parseWhole(hrCtrl.text);
+              final rr = ClinicalNumber.parseWhole(rrCtrl.text);
+              final spo2 = ClinicalNumber.parseWhole(spo2Ctrl.text);
+              final temp = ClinicalNumber.parse(tempCtrl.text);
 
               final entry = VitalEntry(
                 id: 'vit_${DateTime.now().millisecondsSinceEpoch}',

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -852,7 +854,13 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                 style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF0891B2)),
                 onPressed: () async {
-                  final vol = double.tryParse(volumeCtrl.text.trim());
+                  // A decimal comma is read ("250,5"); a volume that is
+                  // not a number is said so, not silently ignored.
+                  final vol = ClinicalNumber.parse(volumeCtrl.text);
+                  if (volumeCtrl.text.trim().isNotEmpty && vol == null) {
+                    AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(const ['Volume']));
+                    return;
+                  }
                   if (vol == null || vol <= 0 || category == null) return;
 
                   final authCtrl = Get.find<AuthController>();

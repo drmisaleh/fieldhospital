@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -484,7 +485,7 @@ void showEditAnthropometricsDialog(
                             ),
                             onChanged: (val) {
                               setState(() {
-                                currentWeight = double.tryParse(val.trim());
+                                currentWeight = ClinicalNumber.parse(val);
                               });
                             },
                           ),
@@ -502,7 +503,7 @@ void showEditAnthropometricsDialog(
                             ),
                             onChanged: (val) {
                               setState(() {
-                                currentHeight = double.tryParse(val.trim());
+                                currentHeight = ClinicalNumber.parse(val);
                               });
                             },
                           ),
@@ -561,7 +562,7 @@ void showEditAnthropometricsDialog(
                             ),
                             onChanged: (val) {
                               setState(() {
-                                currentMuac = double.tryParse(val.trim());
+                                currentMuac = ClinicalNumber.parse(val);
                               });
                             },
                           ),
@@ -674,13 +675,29 @@ void showEditAnthropometricsDialog(
                 onPressed: isSaving
                     ? null
                     : () async {
-                        final weight = double.tryParse(weightCtrl.text.trim());
-                        final height = double.tryParse(heightCtrl.text.trim());
-                        final muac = double.tryParse(muacCtrl.text.trim());
-                        final head = double.tryParse(headCtrl.text.trim());
-                        final waist = double.tryParse(waistCtrl.text.trim());
-                        final hip = double.tryParse(hipCtrl.text.trim());
-                        final skinfold = double.tryParse(skinfoldCtrl.text.trim());
+                        // A decimal comma is read ("12,5"); anything else
+                        // that is not a number is refused by name, not saved
+                        // as if the field were empty.
+                        final unreadable = ClinicalNumber.unreadable(decimals: {
+                          'Weight': weightCtrl.text,
+                          'Height': heightCtrl.text,
+                          'MUAC': muacCtrl.text,
+                          'Head circumference': headCtrl.text,
+                          'Waist': waistCtrl.text,
+                          'Hip': hipCtrl.text,
+                          'Skinfold': skinfoldCtrl.text,
+                        });
+                        if (unreadable.isNotEmpty) {
+                          AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+                          return;
+                        }
+                        final weight = ClinicalNumber.parse(weightCtrl.text);
+                        final height = ClinicalNumber.parse(heightCtrl.text);
+                        final muac = ClinicalNumber.parse(muacCtrl.text);
+                        final head = ClinicalNumber.parse(headCtrl.text);
+                        final waist = ClinicalNumber.parse(waistCtrl.text);
+                        final hip = ClinicalNumber.parse(hipCtrl.text);
+                        final skinfold = ClinicalNumber.parse(skinfoldCtrl.text);
                         final notes = notesCtrl.text.trim();
 
                         if (weight == null && height == null && muac == null && head == null && waist == null) {

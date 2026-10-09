@@ -15,6 +15,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
@@ -326,9 +327,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           encounterId: encId,
           timestamp: takenAt,
           bloodPressure: bpCtrl.text.isNotEmpty ? bpCtrl.text.trim() : null,
-          heartRate: int.tryParse(hrCtrl.text.trim()),
-          temperature: double.tryParse(tempCtrl.text.trim()),
-          spo2: int.tryParse(spo2Ctrl.text.trim()),
+          heartRate: ClinicalNumber.parseWhole(hrCtrl.text),
+          temperature: ClinicalNumber.parse(tempCtrl.text),
+          spo2: ClinicalNumber.parseWhole(spo2Ctrl.text),
           createdBy: activeUser?.uid,
         ),
       ));
@@ -341,9 +342,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           patientId: patientId,
           encounterId: encId,
           timestamp: takenAt,
-          weight: double.tryParse(weightCtrl.text.trim()),
-          height: double.tryParse(heightCtrl.text.trim()),
-          muac: double.tryParse(muacCtrl.text.trim()),
+          weight: ClinicalNumber.parse(weightCtrl.text),
+          height: ClinicalNumber.parse(heightCtrl.text),
+          muac: ClinicalNumber.parse(muacCtrl.text),
           recordedById: activeUser?.uid,
         ),
       ));
@@ -428,6 +429,21 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   Future<void> _saveEncounter() async {
     if (!_formKey.currentState!.validate()) return;
     if (_isSaving) return;
+    // Read before the visit is opened: a decimal comma is read ("39,8"), and
+    // anything else that is not a number is refused by name, not dropped.
+    final unreadable = ClinicalNumber.unreadable(
+      wholes: {'Heart rate': hrCtrl.text, 'SpO2': spo2Ctrl.text},
+      decimals: {
+        'Temperature': tempCtrl.text,
+        'Weight': weightCtrl.text,
+        'Height': heightCtrl.text,
+        'MUAC': muacCtrl.text,
+      },
+    );
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
 
     setState(() => _isSaving = true);
     try {

@@ -8,6 +8,7 @@ import '../controllers/mci_controller.dart';
 import 'add_mci_event_dialog.dart';
 import 'anatomical_injury_selector.dart';
 import 'mci_theme.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 typedef MciRegisteredCallback = void Function(MciIntakeResult result, {required bool openChart});
@@ -91,6 +92,19 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
 
   Future<void> _submitIntake({bool openChart = false}) async {
     if (_isSubmitting) return;
+    // Anything typed that is not a whole number is refused by name, not
+    // dropped from the casualty's first observations.
+    final unreadable = ClinicalNumber.unreadable(wholes: {
+      'Systolic': _systolicCtrl.text,
+      'Diastolic': _diastolicCtrl.text,
+      'Heart rate': _hrCtrl.text,
+      'Respiratory rate': _rrCtrl.text,
+      'SpO2': _spo2Ctrl.text,
+    });
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
 
     setState(() => _isSubmitting = true);
     try {
@@ -111,11 +125,11 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
         unidentifiedLabel: _labelCtrl.text.trim().isNotEmpty ? _labelCtrl.text.trim() : null,
         triageLevel: _triageLevel,
         chiefComplaint: _complaintCtrl.text.trim().isNotEmpty ? _complaintCtrl.text.trim() : null,
-        systolic: int.tryParse(_systolicCtrl.text.trim()),
-        diastolic: int.tryParse(_diastolicCtrl.text.trim()),
-        heartRate: int.tryParse(_hrCtrl.text.trim()),
-        respiratoryRate: int.tryParse(_rrCtrl.text.trim()),
-        spo2: int.tryParse(_spo2Ctrl.text.trim()),
+        systolic: ClinicalNumber.parseWhole(_systolicCtrl.text),
+        diastolic: ClinicalNumber.parseWhole(_diastolicCtrl.text),
+        heartRate: ClinicalNumber.parseWhole(_hrCtrl.text),
+        respiratoryRate: ClinicalNumber.parseWhole(_rrCtrl.text),
+        spo2: ClinicalNumber.parseWhole(_spo2Ctrl.text),
         consciousLevel: _consciousLevel,
         injuries: _injuries,
       );

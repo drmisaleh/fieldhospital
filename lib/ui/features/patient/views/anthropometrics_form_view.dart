@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -229,12 +230,27 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
       return;
     }
 
-    final double? weight = double.tryParse(weightCtrl.text.trim());
-    final double? height = double.tryParse(heightCtrl.text.trim());
-    final double? muac = double.tryParse(muacCtrl.text.trim());
-    final double? head = double.tryParse(headCtrl.text.trim());
-    final double? waist = double.tryParse(waistCtrl.text.trim());
-    final double? hip = double.tryParse(hipCtrl.text.trim());
+    // A decimal comma is read ("12,5"); anything else that is not a number
+    // is refused by name, not saved as if the field were empty.
+    final unreadable = ClinicalNumber.unreadable(decimals: {
+      'Weight': weightCtrl.text,
+      'Height': heightCtrl.text,
+      'MUAC': muacCtrl.text,
+      'Head circumference': headCtrl.text,
+      'Waist': waistCtrl.text,
+      'Hip': hipCtrl.text,
+    });
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
+
+    final double? weight = ClinicalNumber.parse(weightCtrl.text);
+    final double? height = ClinicalNumber.parse(heightCtrl.text);
+    final double? muac = ClinicalNumber.parse(muacCtrl.text);
+    final double? head = ClinicalNumber.parse(headCtrl.text);
+    final double? waist = ClinicalNumber.parse(waistCtrl.text);
+    final double? hip = ClinicalNumber.parse(hipCtrl.text);
 
     if (weight == null && height == null && muac == null && head == null) {
       AppToast.snackbar(
@@ -1308,8 +1324,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
           // Live Computed BMI Banner Card
           Builder(
             builder: (context) {
-              final w = double.tryParse(weightCtrl.text.trim());
-              final h = double.tryParse(heightCtrl.text.trim());
+              final w = ClinicalNumber.parse(weightCtrl.text);
+              final h = ClinicalNumber.parse(heightCtrl.text);
 
               if (w != null && h != null && h > 0) {
                 final hM = h / 100.0;

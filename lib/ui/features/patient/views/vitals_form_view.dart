@@ -14,6 +14,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
@@ -2162,18 +2163,38 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   Future<void> _saveVitals() async {
     if (_isSaving || _closed) return;
 
-    final hr = int.tryParse(hrCtrl.text.trim());
+    // A decimal comma is read ("39,8"); anything else that is not a number
+    // is refused by name, not saved as if the field were empty.
+    final unreadable = ClinicalNumber.unreadable(
+      wholes: {
+        'Heart rate': hrCtrl.text,
+        'Respiratory rate': rrCtrl.text,
+        'SpO2': spo2Ctrl.text,
+      },
+      decimals: {
+        'Temperature': tempCtrl.text,
+        'Oxygen flow': oxygenFlowRateCtrl.text,
+        'Blood glucose': bgCtrl.text,
+        'Urine output': urineOutputCtrl.text,
+      },
+    );
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
+
+    final hr = ClinicalNumber.parseWhole(hrCtrl.text);
     final bp = bpCtrl.text.trim();
-    final temp = double.tryParse(tempCtrl.text.trim());
-    final rr = int.tryParse(rrCtrl.text.trim());
-    final spo2 = int.tryParse(spo2Ctrl.text.trim());
+    final temp = ClinicalNumber.parse(tempCtrl.text);
+    final rr = ClinicalNumber.parseWhole(rrCtrl.text);
+    final spo2 = ClinicalNumber.parseWhole(spo2Ctrl.text);
     final respDistress = respiratoryDistress;
     final o2Source = oxygenSourceCtrl.text.trim();
-    final o2Flow = double.tryParse(oxygenFlowRateCtrl.text.trim());
+    final o2Flow = ClinicalNumber.parse(oxygenFlowRateCtrl.text);
     final capRefill = capillaryRefill;
     final avpu = consciousLevel;
-    final bg = double.tryParse(bgCtrl.text.trim());
-    final urine = double.tryParse(urineOutputCtrl.text.trim());
+    final bg = ClinicalNumber.parse(bgCtrl.text);
+    final urine = ClinicalNumber.parse(urineOutputCtrl.text);
 
     if (hr == null &&
         bp.isEmpty &&

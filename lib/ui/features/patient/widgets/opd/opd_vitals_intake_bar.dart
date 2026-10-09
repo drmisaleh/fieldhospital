@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -385,14 +386,30 @@ class _QuickVitalsDialogState extends State<_QuickVitalsDialog> {
   }
 
   Future<void> _save() async {
-    final sys = int.tryParse(_sys.text.trim());
-    final dia = int.tryParse(_dia.text.trim());
-    final hr = int.tryParse(_hr.text.trim());
-    final temp = double.tryParse(_temp.text.trim());
-    final rr = int.tryParse(_rr.text.trim());
-    final spo2 = int.tryParse(_spo2.text.trim());
-    final wt = double.tryParse(_wt.text.trim());
-    final ht = double.tryParse(_ht.text.trim());
+    // A decimal comma is read ("39,8"); anything else that is not a number
+    // is refused by name, not saved as if the field were empty.
+    final unreadable = ClinicalNumber.unreadable(
+      wholes: {
+        'Systolic': _sys.text,
+        'Diastolic': _dia.text,
+        'Heart rate': _hr.text,
+        'Respiratory rate': _rr.text,
+        'SpO2': _spo2.text,
+      },
+      decimals: {'Temperature': _temp.text, 'Weight': _wt.text, 'Height': _ht.text},
+    );
+    if (unreadable.isNotEmpty) {
+      AppToast.error('Check the numbers', ClinicalNumber.unreadableMessage(unreadable));
+      return;
+    }
+    final sys = ClinicalNumber.parseWhole(_sys.text);
+    final dia = ClinicalNumber.parseWhole(_dia.text);
+    final hr = ClinicalNumber.parseWhole(_hr.text);
+    final temp = ClinicalNumber.parse(_temp.text);
+    final rr = ClinicalNumber.parseWhole(_rr.text);
+    final spo2 = ClinicalNumber.parseWhole(_spo2.text);
+    final wt = ClinicalNumber.parse(_wt.text);
+    final ht = ClinicalNumber.parse(_ht.text);
 
     // A pressure is one reading, not two numbers. Half of one says
     // nothing, and '120/' or '/80' in the chart is worse than a gap.
