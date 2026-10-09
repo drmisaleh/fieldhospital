@@ -72,6 +72,7 @@ void main() {
       '/radiology-portal/r1',
       '/dossier/s1',
       Routes.MCI_PORTAL,
+      Routes.UNIDENTIFIED,
     ]) {
       test(location, () {
         expect(WorkspaceShell.chartPermissionFor(location), isNull);

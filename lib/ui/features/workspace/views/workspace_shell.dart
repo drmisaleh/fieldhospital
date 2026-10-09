@@ -67,6 +67,7 @@ class WorkspaceShell extends StatelessWidget {
     Routes.PHYSIO_PORTAL: 16,
     Routes.MHPSS_PORTAL: 17,
     Routes.RESULTS_INBOX: 18,
+    Routes.UNIDENTIFIED: 19,
   };
 
   /// Sidebar index for a location, or null when the location is not a
@@ -367,6 +368,15 @@ class WorkspaceShell extends StatelessWidget {
                       1,
                       LucideIcons.users,
                       'Patient Directory',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessPatientDirectory))
+                    _sidebarItem(
+                      context,
+                      19,
+                      LucideIcons.userX,
+                      'Unidentified Patients',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

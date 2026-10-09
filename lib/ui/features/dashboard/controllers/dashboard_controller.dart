@@ -436,6 +436,9 @@ class DashboardController extends GetxController {
       case 18:
         route = Routes.RESULTS_INBOX;
         break;
+      case 19:
+        route = Routes.UNIDENTIFIED;
+        break;
       case 14:
         route = Routes.BLOOD_BANK;
         break;

@@ -21,6 +21,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/views/patient_list_view.dart';
+import '../../patient/views/unidentified_patients_view.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../surgery/views/surgery_calendar_view.dart';
 import '../../surgery/controllers/surgery_controller.dart';
@@ -62,6 +63,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.patients() =>
       const DashboardView(body: PatientListView());
+
+  factory DashboardView.unidentifiedPatients() =>
+      const DashboardView(body: UnidentifiedPatientsView());
 
   factory DashboardView.opdPortal() =>
       const DashboardView(body: OpdPortalTab());

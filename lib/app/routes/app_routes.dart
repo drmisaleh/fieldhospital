@@ -28,4 +28,5 @@ abstract class Routes {
   static const ROSTER = '/roster';
   static const ROSTER_CONFIG = '/roster-config';
   static const MCI_PORTAL = '/mci-portal';
+  static const UNIDENTIFIED = '/unidentified-patients';
 }

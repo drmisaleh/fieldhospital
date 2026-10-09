@@ -59,6 +59,8 @@ class AppRouter {
     // The register of every patient. Opening one of them is a separate
     // question, asked by the workspace shell of every chart location.
     Routes.PATIENTS: AppPermissions.accessPatientDirectory,
+    // Every patient not yet identified: a view of the same register.
+    Routes.UNIDENTIFIED: AppPermissions.accessPatientDirectory,
     Routes.USER_MANAGEMENT: AppPermissions.manageUsers,
     // Routes.ROSTER is deliberately absent: reading the roster is open to
     // every signed-in user, matching the database's own select policy.
@@ -246,6 +248,13 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
             child: DashboardView.patients(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.UNIDENTIFIED,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.unidentifiedPatients(),
           ),
         ),
         GoRoute(

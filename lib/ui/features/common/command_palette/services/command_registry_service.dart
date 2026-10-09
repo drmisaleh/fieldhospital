@@ -129,6 +129,16 @@ class CommandRegistryService extends GetxService {
           shortcut: 'G P',
           onExecute: () => navigate(Routes.PATIENTS),
         ),
+      if (mayOpen(Routes.UNIDENTIFIED))
+        CommandItem(
+          id: 'nav_unidentified',
+          title: 'Go to Unidentified Patients',
+          subtitle: 'Every patient not yet identified, from the ER, an MCI or a ward',
+          icon: LucideIcons.userX,
+          category: CommandCategory.navigation,
+          keywords: const ['unidentified', 'unknown', 'alias', 'identify', 'casualty', 'mci'],
+          onExecute: () => navigate(Routes.UNIDENTIFIED),
+        ),
       if (mayOpen(Routes.ER_PORTAL))
         CommandItem(
           id: 'nav_er',
