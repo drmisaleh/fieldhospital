@@ -29,13 +29,11 @@ import '../widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
-import '../widgets/encounter/encounter_module_bar.dart';
+import '../widgets/encounter/encounter_detail_shared.dart';
+import '../widgets/encounter/encounter_hero_header.dart';
 import '../widgets/encounter/encounter_chart_panel.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/notes/encounter_note_row.dart';
-import '../widgets/encounter/consulting_teams.dart';
-import '../../../widgets/allergy_banner_chip.dart';
-import '../../../widgets/edit_allergies_dialog.dart';
 import '../widgets/opd/visit_summary_print.dart';
 import '../widgets/opd/opd_history_card.dart';
 import '../widgets/opd/care_gaps_card.dart';
@@ -177,17 +175,20 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     final me = Get.find<AuthController>().user.value?.uid;
     final dashCtrl = Get.find<DashboardController>();
     List<ClinicalService> queue() => [
-          for (final e in dashCtrl.allEncounters)
-            if (e.type == ServiceType.opd &&
-                e.id != visit.id &&
-                e.clinicId == visit.clinicId &&
-                (e.opdState == OpdVisitState.waiting || e.opdState == OpdVisitState.ready))
-              e,
-        ];
+      for (final e in dashCtrl.allEncounters)
+        if (e.type == ServiceType.opd &&
+            e.id != visit.id &&
+            e.clinicId == visit.clinicId &&
+            (e.opdState == OpdVisitState.waiting ||
+                e.opdState == OpdVisitState.ready))
+          e,
+    ];
     final waiting = queue().length;
     _leave();
     if (waiting == 0) return;
-    final clinic = visit.clinicName?.trim().isNotEmpty == true ? visit.clinicName! : 'this clinic';
+    final clinic = visit.clinicName?.trim().isNotEmpty == true
+        ? visit.clinicName!
+        : 'this clinic';
     // Also after a visit is closed as opened in error: the same next step.
     AppToast.info(
       'Next Patient',
@@ -198,7 +199,10 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
         // The queue as it is when tapped; one called meanwhile is passed.
         final passed = <String>{};
         while (true) {
-          final next = nextOpdPatient(queue().where((v) => !passed.contains(v.id)), me: me);
+          final next = nextOpdPatient(
+            queue().where((v) => !passed.contains(v.id)),
+            me: me,
+          );
           if (next == null) return;
           switch (await callOpdPatientIn(next)) {
             case OpdCallIn.called:
@@ -316,7 +320,8 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
           .length;
 
       final state = encounter.opdState;
-      final isOpen = state != OpdVisitState.done &&
+      final isOpen =
+          state != OpdVisitState.done &&
           state != OpdVisitState.cancelled &&
           state != OpdVisitState.noShow;
       // A closed visit is read-only whoever is looking (isClosed); the
@@ -325,121 +330,124 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 
       final panel = widget.panel;
 
-      final scaffold = Scaffold(
-        appBar: _buildOpdAppBar(context, encounter: encounter, patient: activePatient),
-        body: StreamBuilder<List<LabResult>>(
-          stream: _labResultsStream,
-          builder: (context, labSnap) {
-            final allResults = labSnap.data ?? const <LabResult>[];
-            final visitResults = allResults
-                .where((r) => r.encounterId == encounter.id)
-                .toList();
-            final urinalysis = OpdUrinalysis.latestFrom(labOrders, allResults);
+      // The orders feed the header (what is in force on the patient's care)
+      // as well as the sheet, so both are read once, above the Scaffold.
+      final scaffold = StreamBuilder<List<LabResult>>(
+        stream: _labResultsStream,
+        builder: (context, labSnap) {
+          final allResults = labSnap.data ?? const <LabResult>[];
+          final visitResults = allResults
+              .where((r) => r.encounterId == encounter.id)
+              .toList();
+          final urinalysis = OpdUrinalysis.latestFrom(labOrders, allResults);
 
-            return StreamBuilder<List<ClinicalAction>>(
-              stream: _actionsStream,
-              builder: (context, actionsSnap) {
-                final actions = actionsSnap.data ?? const <ClinicalAction>[];
+          return StreamBuilder<List<ClinicalAction>>(
+            stream: _actionsStream,
+            builder: (context, actionsSnap) {
+              final actions = actionsSnap.data ?? const <ClinicalAction>[];
 
-                final leftColumn = <Widget>[
-                  _VisitHeader(
+              final leftColumn = <Widget>[
+                if (state != OpdVisitState.inConsultation)
+                  _VisitStateBanner(
                     encounter: encounter,
                     patient: activePatient,
-                    canEdit: canEdit,
+                    diagnoses: [for (final d in diagnoses) d.diagnosisName],
+                    // Restoring a cancelled or missed visit is how it
+                    // reopens, so the banner keeps the permission.
+                    canEdit: mayEditEncounter,
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (state != OpdVisitState.inConsultation)
-                    _VisitStateBanner(
-                      encounter: encounter,
-                      patient: activePatient,
-                      diagnoses: [for (final d in diagnoses) d.diagnosisName],
-                      // Restoring a cancelled or missed visit is how it
-                      // reopens, so the banner keeps the permission.
-                      canEdit: mayEditEncounter,
-                    ),
-                  OpdVitalsIntakeBar(
-                    encounter: encounter,
-                    patient: activePatient,
-                    latestVitals: vitals.firstOrNull,
-                    heightCm: heights.firstOrNull?.height,
-                    urinalysis: urinalysis,
-                    canEdit: canEdit,
+                OpdVitalsIntakeBar(
+                  encounter: encounter,
+                  patient: activePatient,
+                  latestVitals: vitals.firstOrNull,
+                  heightCm: heights.firstOrNull?.height,
+                  urinalysis: urinalysis,
+                  canEdit: canEdit,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                EncounterAttendingLine(encounter: encounter),
+                const SizedBox(height: AppSpacing.md),
+                PatientOpenFollowUps(
+                  encounter: encounter,
+                  patient: activePatient,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                ),
+                EncounterCheckpointForms(
+                  encounter: encounter,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                ),
+                EncounterConsents(
+                  encounter: encounter,
+                  patient: activePatient,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                ),
+                // What the patient is due for: a child's vaccinations, a
+                // pregnancy's antenatal care. Nothing for anyone else.
+                CareGapsCard(
+                  patient: activePatient,
+                  encounterId: encounter.id,
+                  readOnly: encounter.isClosed,
+                  schedule:
+                      patientCtrl.outpatientClinics
+                          .firstWhereOrNull((c) => c.id == encounter.clinicId)
+                          ?.schedule ??
+                      epiSchedule,
+                ),
+                OpdHistoryCard(
+                  encounter: encounter,
+                  problems: problems,
+                  lastVisit: lastVisit,
+                  results: allResults,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                OpdSoapNoteSection(
+                  encounter: encounter,
+                  patient: activePatient,
+                  diagnoses: diagnoses,
+                  canEdit: canEdit,
+                  onAddToProblemList: diagCtrl == null
+                      ? null
+                      : (d) => diagCtrl.convertToChronicProblem(d.id),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // The SOAP note once signed, the nurse's protocol note,
+                // a consult: each read here and added to here. A signed
+                // SOAP note used to leave the sheet as the composer
+                // started the next one, readable only on the full chart.
+                EncounterRecentNotes(
+                  encounterId: encounter.id,
+                  inPlaceType: ClinicalEntryType.clinicalProgress,
+                  onOpenNotes: () => openEncounterPanel(
+                    context,
+                    encounter.id,
+                    const ChartTab(EncounterTab.notes),
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  EncounterAttendingLine(encounter: encounter),
-                  const SizedBox(height: AppSpacing.md),
-                  PatientOpenFollowUps(
-                    encounter: encounter,
-                    patient: activePatient,
-                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                  ),
-                  EncounterCheckpointForms(
-                    encounter: encounter,
-                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                  ),
-                  EncounterConsents(
-                    encounter: encounter,
-                    patient: activePatient,
-                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                  ),
-                  // What the patient is due for: a child's vaccinations, a
-                  // pregnancy's antenatal care. Nothing for anyone else.
-                  CareGapsCard(
-                    patient: activePatient,
-                    encounterId: encounter.id,
-                    readOnly: encounter.isClosed,
-                    schedule: patientCtrl.outpatientClinics
-                            .firstWhereOrNull((c) => c.id == encounter.clinicId)
-                            ?.schedule ??
-                        epiSchedule,
-                  ),
-                  OpdHistoryCard(
-                    encounter: encounter,
-                    problems: problems,
-                    lastVisit: lastVisit,
-                    results: allResults,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  OpdSoapNoteSection(
-                    encounter: encounter,
-                    patient: activePatient,
-                    diagnoses: diagnoses,
-                    canEdit: canEdit,
-                    onAddToProblemList: diagCtrl == null
-                        ? null
-                        : (d) => diagCtrl.convertToChronicProblem(d.id),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  // The SOAP note once signed, the nurse's protocol note,
-                  // a consult: each read here and added to here. A signed
-                  // SOAP note used to leave the sheet as the composer
-                  // started the next one, readable only on the full chart.
-                  EncounterRecentNotes(
-                    encounterId: encounter.id,
-                    inPlaceType: ClinicalEntryType.clinicalProgress,
-                    onOpenNotes: () => openEncounterPanel(
-                      context,
-                      encounter.id,
-                      const ChartTab(EncounterTab.notes),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  OpdSpecialtyLensCard(
-                    encounter: encounter,
-                    patient: activePatient,
-                    activeModules: activeModules,
-                    canEdit: canEdit,
-                  ),
-                ];
-                final ordersPanel = OpdPrescriptionsOrdersPanel(
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                OpdSpecialtyLensCard(
+                  encounter: encounter,
+                  patient: activePatient,
+                  activeModules: activeModules,
+                  canEdit: canEdit,
+                ),
+              ];
+              final ordersPanel = OpdPrescriptionsOrdersPanel(
+                encounter: encounter,
+                patient: activePatient,
+                actions: actions,
+                labResults: visitResults,
+                canEdit: canEdit,
+              );
+
+              return Scaffold(
+                appBar: _buildOpdAppBar(
+                  context,
                   encounter: encounter,
                   patient: activePatient,
                   actions: actions,
-                  labResults: visitResults,
                   canEdit: canEdit,
-                );
-
-                return Column(
+                ),
+                body: Column(
                   children: [
                     Expanded(
                       child: EncounterPanelLayout(
@@ -460,7 +468,8 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                               return SingleChildScrollView(
                                 padding: const EdgeInsets.all(AppSpacing.lg),
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     ...leftColumn,
                                     const SizedBox(height: AppSpacing.lg),
@@ -507,17 +516,15 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                         patient: activePatient,
                         hasSignedNote: hasSignedNote,
                         unsignedDraftCount: unsignedDrafts,
-                        diagnoses: [
-                          for (final d in diagnoses) d.diagnosisName,
-                        ],
+                        diagnoses: [for (final d in diagnoses) d.diagnosisName],
                         onConsultationCompleted: () => _afterSignOff(encounter),
                       ),
                   ],
-                );
-              },
-            );
-          },
-        ),
+                ),
+              );
+            },
+          );
+        },
       );
 
       // A note started in the Notes panel can float over the sheet or pin
@@ -535,32 +542,47 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     });
   }
 
+  /// The chart's header, as an admission's chart has it
+  /// (EncounterAppBarTitle): the patient, their status - and here the
+  /// clinic, where the visit stands and when it was - then allergies, what
+  /// is in force on their care, record numbers and the modules.
   PreferredSizeWidget _buildOpdAppBar(
     BuildContext context, {
     required ClinicalService encounter,
     required Patient patient,
+    required List<ClinicalAction> actions,
+    required bool canEdit,
   }) {
-    final facts = [
-      '${patient.age}y / ${patient.gender.displayName}',
-      if (patient.bloodGroup != null) patient.bloodGroup!,
-      patient.mrnLabel,
-    ].join(' · ');
-
     return AppBar(
-      toolbarHeight: AppDimensions.forText(context, 56, lines: 2),
+      // As the full chart's: three rows of 8.5-14.5pt text, 62 at 100%.
+      toolbarHeight: AppDimensions.forText(
+        context,
+        62,
+        fontSize: AppTypography.caption.fontSize!,
+        lines: 3,
+      ),
       leading: IconButton(
         icon: const Icon(LucideIcons.arrowLeft),
         tooltip: 'Back',
         onPressed: _leave,
       ),
       titleSpacing: 0,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(patient.name, style: context.text.cardTitle),
-          Text(facts, style: context.text.caption),
-        ],
+      centerTitle: false,
+      elevation: 0,
+      title: EncounterAppBarTitle(
+        patient: patient,
+        encounter: encounter,
+        accentColor: encounterAccentColor(encounter),
+        canEdit: canEdit,
+        actions: actions,
+        statusBadges: opdVisitBadges(context, encounter),
+        onOpenPatientProfile: () {
+          PatientScope.sessionOrFocused(context).selectedPatient.value =
+              patient;
+          context.go(
+            AppLinks.patient(patient.id, parentEncounterId: encounter.id),
+          );
+        },
       ),
       actions: [
         // The rest of the chart, one tab at a time beside the sheet.
@@ -584,56 +606,29 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
   }
 }
 
-/// The clinic, when the visit is, where it stands, and the clinical modules
-/// on it - in a Wrap, so none of it has to fit an app bar.
-class _VisitHeader extends StatelessWidget {
-  final ClinicalService encounter;
-  final Patient patient;
-  final bool canEdit;
-
-  const _VisitHeader({
-    required this.encounter,
-    required this.patient,
-    required this.canEdit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final clinicName = encounter.clinicName?.isNotEmpty == true
-        ? encounter.clinicName!
-        : 'Outpatient Clinic';
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        AppBadge(
-          label: clinicName,
-          color: colors.accent,
-          icon: LucideIcons.stethoscope,
-        ),
-        OpdVisitStateBadge(state: encounter.opdState),
-        // First thing on the sheet, before anything is prescribed; tapping
-        // it reviews the allergies.
-        AllergyBannerChip(
-          patient: patient,
-          onTap: canEdit
-              ? () => showEditAllergiesDialog(context, patient, encounter: encounter)
-              : null,
-        ),
-        Text(opdVisitTimeLine(encounter), style: context.text.caption),
-        EncounterModuleBar(
-          encounter: encounter,
-          patient: patient,
-          canEdit: canEdit,
-          leading: [ConsultingTeams(encounter: encounter)],
-          onOpen: (m) =>
-              openEncounterPanel(context, encounter.id, ChartTab.forModule(m)),
-        ),
-      ],
-    );
-  }
+/// What a clinic visit adds to the chart's header (EncounterAppBarTitle),
+/// beside the patient's status: the clinic, where the visit stands, and when
+/// it was. Allergies, the consulting teams and the modules are the header's
+/// own, as on an admission's chart.
+List<Widget> opdVisitBadges(BuildContext context, ClinicalService encounter) {
+  final clinicName = encounter.clinicName?.isNotEmpty == true
+      ? encounter.clinicName!
+      : 'Outpatient Clinic';
+  return [
+    AppBadge(
+      key: const Key('opd-clinic-badge'),
+      label: clinicName,
+      color: context.colors.accent,
+      icon: LucideIcons.stethoscope,
+      outlined: true,
+    ),
+    OpdVisitStateBadge(state: encounter.opdState),
+    Text(
+      opdVisitTimeLine(encounter),
+      key: const Key('opd-visit-time'),
+      style: context.text.caption.copyWith(color: context.colors.textSecondary),
+    ),
+  ];
 }
 
 /// A visit not yet under way, or no longer going ahead, says so above the
@@ -772,14 +767,21 @@ class _VisitStateBanner extends StatelessWidget {
             if (state == OpdVisitState.done)
               OutlinedButton.icon(
                 key: const Key('opd-reprint-visit-summary'),
-                onPressed: () => printOpdVisitSummary(
-                  patient: patient,
-                  encounterId: encounter.id,
-                  diagnoses: diagnoses,
-                ).catchError((Object e) {
-                  AppToast.error('Not Printed', '$e'.replaceFirst('Bad state: ', ''));
-                }),
-                icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                onPressed: () =>
+                    printOpdVisitSummary(
+                      patient: patient,
+                      encounterId: encounter.id,
+                      diagnoses: diagnoses,
+                    ).catchError((Object e) {
+                      AppToast.error(
+                        'Not Printed',
+                        '$e'.replaceFirst('Bad state: ', ''),
+                      );
+                    }),
+                icon: const Icon(
+                  LucideIcons.printer,
+                  size: AppDimensions.iconSm,
+                ),
                 label: const Text('Print Visit Summary'),
               ),
           ],

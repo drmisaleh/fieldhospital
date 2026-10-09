@@ -24,6 +24,9 @@ import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/order_row.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
 
 class _FakeAuthController extends GetxController implements AuthController {
   @override
@@ -36,6 +39,12 @@ class _FakeAuthController extends GetxController implements AuthController {
       roleDisplayName: 'Attending Physician',
     ),
   );
+
+  @override
+  final RxBool rolesLoaded = true.obs;
+
+  @override
+  bool get permissionsReady => true;
 
   @override
   bool can(dynamic permission) => true;
@@ -76,6 +85,65 @@ void main() {
 
   tearDown(() {
     Get.reset();
+  });
+
+  group("the clinic visit's header is the admission chart's", () {
+    // EncounterAppBarTitle, with the clinic, where the visit stands and when
+    // it was beside the patient's status.
+    Future<void> pumpHeader(WidgetTester tester, {Size size = const Size(1200, 800), double scale = 1}) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put(PatientController(PatientRepository(db)));
+      final encounter = _encounter();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              appBar: AppBar(
+                toolbarHeight: AppDimensions.forText(
+                  context,
+                  62,
+                  fontSize: AppTypography.caption.fontSize!,
+                  lines: 3,
+                ),
+                titleSpacing: 0,
+                title: EncounterAppBarTitle(
+                  patient: _patient(),
+                  encounter: encounter,
+                  accentColor: Colors.teal,
+                  canEdit: true,
+                  onOpenPatientProfile: () {},
+                  statusBadges: opdVisitBadges(context, encounter),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('says the clinic, where the visit stands and when', (tester) async {
+      await pumpHeader(tester);
+      expect(find.text('Outpatient Clinic Test Patient'), findsOneWidget);
+      expect(find.text('General Surgery & Antenatal OPD'), findsOneWidget);
+      expect(find.byType(OpdVisitStateBadge), findsOneWidget);
+      expect(find.byKey(const Key('opd-visit-time')), findsOneWidget);
+    });
+
+    testWidgets('fits a phone at 200% text', (tester) async {
+      await pumpHeader(tester, size: const Size(360, 800), scale: 2);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('opd-clinic-badge')), findsOneWidget);
+    });
   });
 
   group('OPD Vitals Intake Bar', () {
