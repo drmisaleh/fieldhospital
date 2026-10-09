@@ -9,6 +9,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../../../data/services/database_service.dart';
 import '../../../widgets/attachment_section.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
@@ -22,10 +23,15 @@ class RadiologyFormView extends StatefulWidget {
 }
 
 class _RadiologyFormViewState extends State<RadiologyFormView> {
-  late final Patient patient;
-  late final ClinicalService encounter;
-  late final RadiologyActionOrder? existingRequest;
-  late final bool isRequestingMode;
+  late Patient patient;
+  late ClinicalService encounter;
+  RadiologyActionOrder? existingRequest;
+  late bool isRequestingMode;
+
+  /// Whether the order, its visit or its patient is still being read: a
+  /// link opened for an order the live worklist does not hold, or before
+  /// the patients have arrived.
+  bool _hydrating = false;
 
   final findingsCtrl = TextEditingController();
   final techNotesCtrl = TextEditingController();
@@ -61,7 +67,10 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
       RadiologyActionOrder? resolvedExistingRequest = args['existingRequest'] as RadiologyActionOrder?;
 
       // Hydration from address bar path parameter if direct URL refresh or link
-      if ((resolvedPatient == null || resolvedEncounter == null) && reqIdFromPath != null && reqIdFromPath != 'new') {
+      if ((resolvedPatient == null || resolvedEncounter == null) &&
+          reqIdFromPath != null &&
+          reqIdFromPath != 'new' &&
+          Get.isRegistered<DashboardController>()) {
         final dashCtrl = Get.find<DashboardController>();
         final patientCtrl = Get.find<PatientController>();
 
@@ -98,16 +107,66 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
       // Imaging is ordered from the chart, from the imaging catalog; this
       // page only reports a request. It used to order from a list of its own.
       isRequestingMode = resolvedExistingRequest == null;
+      _fillFrom(existingRequest);
 
-      if (existingRequest != null) {
-        findingsCtrl.text = existingRequest!.result ?? '';
-        techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
-        attachments = List<String>.from(existingRequest!.attachments);
-        _critical = existingRequest!.criticalFinding != null;
-        criticalCtrl.text = existingRequest!.criticalFinding ?? '';
+      // What was not to hand is read: the order, its visit, its patient.
+      final missing = resolvedExistingRequest == null || resolvedPatient == null || resolvedEncounter == null;
+      if (missing && reqIdFromPath != null && reqIdFromPath != 'new') {
+        _hydrating = true;
+        _hydrate(reqIdFromPath, order: resolvedExistingRequest, patient: resolvedPatient, encounter: resolvedEncounter);
       }
 
       isInitialized = true;
+    }
+  }
+
+  void _fillFrom(RadiologyActionOrder? request) {
+    if (request == null) return;
+    findingsCtrl.text = request.result ?? '';
+    techNotesCtrl.text = request.technicianNotes ?? '';
+    attachments = List<String>.from(request.attachments);
+    _critical = request.criticalFinding != null;
+    criticalCtrl.text = request.criticalFinding ?? '';
+  }
+
+  /// Reads order [id] and what it needs that was not to hand. The patient
+  /// is the one the patient list brings (a department reads the patients it
+  /// has orders for); it is waited for a little, as the list may still be
+  /// arriving.
+  Future<void> _hydrate(
+    String id, {
+    RadiologyActionOrder? order,
+    Patient? patient,
+    ClinicalService? encounter,
+  }) async {
+    try {
+      final db = Get.find<DatabaseService>();
+      final found = order ?? await db.getRadiologyRequest(id);
+      if (found == null) return;
+      final enc = encounter ??
+          (Get.isRegistered<DashboardController>()
+              ? Get.find<DashboardController>().allEncounters.firstWhereOrNull((e) => e.id == found.encounterId)
+              : null) ??
+          await db.getEncounterById(found.encounterId);
+      final patients = Get.find<PatientController>().patients;
+      final who = patient ??
+          patients.firstWhereOrNull((p) => p.id == found.patientId) ??
+          await patients.stream
+              .map((list) => list.firstWhereOrNull((p) => p.id == found.patientId))
+              .firstWhere((p) => p != null)
+              .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      if (!mounted) return;
+      setState(() {
+        existingRequest = found;
+        isRequestingMode = false;
+        if (enc != null) encounter = enc;
+        if (who != null) this.patient = who;
+        if (order == null) _fillFrom(found);
+      });
+    } catch (e) {
+      debugPrint('RadiologyFormView: request $id: $e');
+    } finally {
+      if (mounted) setState(() => _hydrating = false);
     }
   }
 
@@ -189,7 +248,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
             child: ElevatedButton.icon(
-              onPressed: _isSaving || _withdrawn || isRequestingMode ? null : _submitForm,
+              onPressed: _isSaving || _withdrawn || isRequestingMode || _hydrating ? null : _submitForm,
               icon: _isSaving
                   ? const SizedBox(
                       width: 16,
@@ -207,7 +266,14 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           ),
         ],
       ),
-      body: SafeArea(
+      body: _hydrating
+          ? const Center(
+              child: AppLoadingState(
+                key: Key('radiology-form-loading'),
+                message: 'Loading the request…',
+              ),
+            )
+          : SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Center(

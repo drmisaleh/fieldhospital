@@ -88,4 +88,29 @@ void main() {
     expect(find.text('Save Findings'), findsOneWidget, reason: 'still open');
     expect(find.text('Left basal consolidation.'), findsOneWidget);
   });
+
+  testWidgets('a link to an order the worklist does not hold reads it by its id', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    Get.put(PatientController(PatientRepository(db)));
+    late String id;
+    await tester.runAsync(() async {
+      final patient = (await db.getPatientsOnce()).first;
+      final study = BuiltInImagingCatalog.standard.firstWhere((s) => s.code == 'xr_skull');
+      id = await db.addRadiologyRequest(
+        RadiologyActionOrder.fromStudy(study, patientId: patient.id, encounterId: 'e1', createdAt: DateTime(2026, 9, 1))
+            .copyWith(status: 'completed', completedAt: DateTime(2026, 9, 1), reportSummary: 'No fracture.'),
+      );
+    });
+    await tester.pumpWidget(GetMaterialApp(home: RadiologyFormView(requestId: id)));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('radiology-form-not-found')), findsNothing);
+    expect(find.text('No fracture.'), findsOneWidget);
+  });
 }

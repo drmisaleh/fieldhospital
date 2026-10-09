@@ -166,6 +166,9 @@ void main() {
     expect(line, contains('in 2h'));
     // A study only requested has no time yet.
     expect(find.byKey(Key('radiology-booked-$openId')), findsNothing);
+    // Its time may be moved.
+    expect(find.byKey(Key('radiology-rebook-$bookedId')), findsOneWidget);
+    expect(find.byKey(Key('radiology-book-$bookedId')), findsNothing);
   });
 
   testWidgets('the catalog is a view of the portal', (tester) async {

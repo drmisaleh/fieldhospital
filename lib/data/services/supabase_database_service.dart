@@ -5149,6 +5149,12 @@ class SupabaseDatabaseService implements DatabaseService {
   );
 
   @override
+  Future<RadiologyActionOrder?> getRadiologyRequest(String id) async {
+    final row = await _db.from('actions').select().eq('id', id).eq('category', 'radiology').maybeSingle();
+    return row == null ? null : _actionFromRow(row) as RadiologyActionOrder;
+  }
+
+  @override
   Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to) async {
     final rows = await _allPages(
       (a, b) async => await _db.rpc('radiology_done_between', params: {

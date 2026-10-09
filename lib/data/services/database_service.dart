@@ -1205,6 +1205,11 @@ abstract class DatabaseService {
   );
   Future<String> addRadiologyRequest(RadiologyActionOrder request);
 
+  /// Imaging order [id], read on its own: a report page opened by its link
+  /// for an order the live worklist no longer holds. Null when there is
+  /// none, or the reader may not see it.
+  Future<RadiologyActionOrder?> getRadiologyRequest(String id);
+
   /// The imaging studies completed or cancelled in [from, to): the radiology
   /// portal's record of a day, whenever it was (radiology_done_between).
   Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to);
@@ -9331,6 +9336,11 @@ class MockDatabaseService implements DatabaseService {
         'reservedForPatientId':
             status.isHeld ? unit.reservedForPatientId : null,
       });
+
+  @override
+  Future<RadiologyActionOrder?> getRadiologyRequest(String id) async =>
+      _radiologyRequests.firstWhereOrNull((r) => r.id == id) ??
+      _clinicalActions.whereType<RadiologyActionOrder>().toList().firstWhereOrNull((a) => a.id == id);
 
   @override
   Future<List<RadiologyActionOrder>> getRadiologyDoneBetween(DateTime from, DateTime to) async {

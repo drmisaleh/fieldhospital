@@ -174,12 +174,13 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
     ].any((s) => s.toLowerCase().contains(q));
   }
 
-  /// The radiographer writes the report on the report page.
+  /// The radiographer writes the report on the report page. A patient not
+  /// yet in the list is read by the page itself: the button used to do
+  /// nothing at all.
   void _openReport(RadiologyActionOrder o) {
     final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == o.patientId);
-    if (patient == null) return;
     context.push('${Routes.RADIOLOGY_PORTAL}/${o.id}', extra: {
-      'patient': patient,
+      'patient': ?patient,
       'encounter': _encounterOf(o),
       'existingRequest': o,
       'isRequestingMode': false,
@@ -248,13 +249,12 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
           child: const Text('Record findings'),
         ),
       if (open && o.isRadiographerWork) ...[
-        if (o.portable &&
-            !o.isBooked &&
-            (_can(AppPermissions.uploadImaging) || _can(AppPermissions.createClinicalPlan)))
+        // Booked, or booked again when the time is missed or moved.
+        if (o.portable && (_can(AppPermissions.uploadImaging) || _can(AppPermissions.createClinicalPlan)))
           OutlinedButton.icon(
-            key: Key('radiology-book-${o.id}'),
+            key: Key(o.isBooked ? 'radiology-rebook-${o.id}' : 'radiology-book-${o.id}'),
             icon: const Icon(LucideIcons.calendarClock, size: AppDimensions.iconSm),
-            label: const Text('Book'),
+            label: Text(o.isBooked ? 'Rebook' : 'Book'),
             onPressed: () => _book(o),
           ),
         if (_can(AppPermissions.uploadImaging))

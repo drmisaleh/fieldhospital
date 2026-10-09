@@ -303,6 +303,9 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
       if (action is RadiologyActionOrder && !(action.isRadiographerWork && action.portable)) {
         return null;
       }
+      // A booked bedside study whose time is missed, or moved, is booked
+      // again: there was no way to change the time once set.
+      if (status == 'scheduled') return const ActionStep.status('Rebook', 'scheduled');
       return nextStatusStep(action.actionCategory, status);
     default:
       return nextStatusStep(action.actionCategory, status);

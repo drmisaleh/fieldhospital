@@ -284,7 +284,11 @@ void main() {
         nextActionStep(order(ActionCategory.radiology, extra: portable)),
         isA<ActionStep>().having((s) => s.toStatus, 'to', 'scheduled'),
       );
-      expect(nextActionStep(order(ActionCategory.radiology, status: 'scheduled', extra: portable)), isNull);
+      // Booked, it may be booked again when the time is missed or moved.
+      final rebook = nextActionStep(order(ActionCategory.radiology, status: 'scheduled', extra: portable))!;
+      expect(rebook.label, 'Rebook');
+      expect(rebook.schedulesStudy, isTrue);
+      expect(rebook.closesOrder, isFalse);
     });
 
     test('only a bedside study is booked: not a department one, a doctor\'s, or a referral', () {
