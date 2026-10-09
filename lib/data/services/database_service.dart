@@ -1901,6 +1901,31 @@ abstract class DatabaseService {
     required int ageYears,
     String? description,
   });
+
+  /// The identity awaiting a second check for [patientId], if any.
+  Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId);
+
+  /// Says who an unknown patient is and how that is known; the patient then
+  /// awaits a second person's check. Returns the proposal id.
+  Future<String> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  });
+
+  /// A second person (merge_patient, not the proposer) confirms: the same
+  /// record takes the name and keeps its MRN.
+  Future<void> confirmPatientIdentity(String proposalId, {String? note});
+
+  /// Rejects a proposal (or the proposer withdraws it); [disputed] leaves the
+  /// patient's identity marked disputed.
+  Future<void> rejectPatientIdentity(String proposalId, {required String reason, bool disputed = false});
   Stream<List<TriageEvent>> getTriageEventsStream(String encounterId);
   Future<void> retriageEncounter({
     required String encounterId,
@@ -13527,6 +13552,145 @@ class MockDatabaseService implements DatabaseService {
       ageYears: ageYears,
       description: description,
     );
+  }
+
+  final List<PatientIdentityProposal> _identityProposals = [];
+
+  UserProfile? get _mockActor =>
+      Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+
+  void _setPatient(Patient patient) {
+    final i = _patients.indexWhere((p) => p.id == patient.id);
+    if (i >= 0) _patients[i] = patient;
+    _patients.refresh();
+  }
+
+  // Mirrors identity_refuse_known_national_id: that person has a record.
+  void _refuseKnownNationalId(String patientId, String? nationalId) {
+    final nid = nationalId?.trim().toUpperCase() ?? '';
+    if (nid.isEmpty) return;
+    final owner = _patients.firstWhereOrNull(
+      (p) => p.id != patientId && !p.isMerged && p.nationalId.trim().toUpperCase() == nid,
+    );
+    if (owner != null) {
+      throw StateError(
+        'National ID ${nationalId!.trim()} belongs to ${owner.mrnLabel} (${owner.name}). '
+        'This person already has a record: merge into it instead.',
+      );
+    }
+  }
+
+  @override
+  Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) async =>
+      _identityProposals.firstWhereOrNull((p) => p.patientId == patientId && p.isPending);
+
+  @override
+  Future<String> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  }) async {
+    final patient = _patients.firstWhereOrNull((p) => p.id == patientId);
+    if (patient == null) throw StateError('Patient $patientId not found');
+    if (patient.isMerged) throw StateError('This record was merged into another; identify the surviving record');
+    if (!patient.isUnidentified) throw StateError('This patient is already identified');
+    if (patient.identityStatus == PatientIdentityStatus.verificationPending) {
+      throw StateError('An identity for this patient is already awaiting a second check');
+    }
+    if (name.trim().isEmpty) throw ArgumentError('A name is required');
+    if (evidence.trim().isEmpty) throw ArgumentError('Say how this identity is known');
+    _refuseKnownNationalId(patientId, nationalId);
+    final actor = _mockActor;
+    final nid = nationalId?.trim() ?? '';
+    final proposal = PatientIdentityProposal(
+      id: 'idp_${DateTime.now().microsecondsSinceEpoch}',
+      patientId: patientId,
+      name: name.trim(),
+      dateOfBirth: dateOfBirth,
+      dobIsEstimated: dobIsEstimated,
+      gender: gender,
+      nationalId: nid.isEmpty ? null : nid,
+      phoneNumbers: [for (final n in phoneNumbers) if (n.trim().isNotEmpty) n.trim()],
+      source: source,
+      evidence: evidence.trim(),
+      proposedBy: actor?.uid ?? 'mock_user_id',
+      proposedByName: actor?.name ?? 'Staff',
+      proposedAt: DateTime.now(),
+    );
+    _identityProposals.add(proposal);
+    _setPatient(patient.copyWith(
+      identityStatus: PatientIdentityStatus.verificationPending,
+      updatedAt: DateTime.now(),
+    ));
+    return proposal.id;
+  }
+
+  @override
+  Future<void> confirmPatientIdentity(String proposalId, {String? note}) async {
+    final i = _identityProposals.indexWhere((p) => p.id == proposalId);
+    if (i < 0) throw StateError('Identity proposal $proposalId not found');
+    final proposal = _identityProposals[i];
+    if (!proposal.isPending) throw StateError('This identity was already ${proposal.status.name}');
+    final actor = _mockActor;
+    if (proposal.proposedBy == (actor?.uid ?? 'mock_user_id')) {
+      throw StateError('An identity is confirmed by a second person, not by the one who entered it');
+    }
+    final patient = _patients.firstWhere((p) => p.id == proposal.patientId);
+    if (patient.isMerged || !patient.isUnidentified) {
+      throw StateError('This patient is no longer awaiting identification');
+    }
+    _refuseKnownNationalId(patient.id, proposal.nationalId);
+    final now = DateTime.now();
+    _setPatient(patient.copyWith(
+      name: proposal.name,
+      dateOfBirth: proposal.dateOfBirth,
+      dobIsEstimated: proposal.dobIsEstimated,
+      gender: proposal.gender,
+      nationalId: proposal.nationalId ?? patient.nationalId,
+      phoneNumbers: {...patient.phoneNumbers, ...proposal.phoneNumbers}.toList(),
+      isUnidentified: false,
+      identityStatus: PatientIdentityStatus.confirmed,
+      identifiedAt: now,
+      identifiedById: actor?.uid,
+      createdViaRapidIntake: false,
+      updatedAt: now,
+    ));
+    _identityProposals[i] = proposal.copyWith(
+      status: IdentityProposalStatus.confirmed,
+      decidedByName: actor?.name ?? 'Staff',
+      decidedAt: now,
+      decisionNote: note,
+    );
+  }
+
+  @override
+  Future<void> rejectPatientIdentity(String proposalId, {required String reason, bool disputed = false}) async {
+    final i = _identityProposals.indexWhere((p) => p.id == proposalId);
+    if (i < 0) throw StateError('Identity proposal $proposalId not found');
+    final proposal = _identityProposals[i];
+    if (!proposal.isPending) throw StateError('This identity was already ${proposal.status.name}');
+    if (reason.trim().isEmpty) throw ArgumentError('A reason is required');
+    final actor = _mockActor;
+    final withdraw = proposal.proposedBy == (actor?.uid ?? 'mock_user_id');
+    _identityProposals[i] = proposal.copyWith(
+      status: withdraw ? IdentityProposalStatus.withdrawn : IdentityProposalStatus.rejected,
+      decidedByName: actor?.name ?? 'Staff',
+      decidedAt: DateTime.now(),
+      decisionNote: reason.trim(),
+    );
+    final patient = _patients.firstWhereOrNull((p) => p.id == proposal.patientId);
+    if (patient != null && patient.identityStatus == PatientIdentityStatus.verificationPending) {
+      _setPatient(patient.copyWith(
+        identityStatus: disputed ? PatientIdentityStatus.disputed : PatientIdentityStatus.unidentified,
+        updatedAt: DateTime.now(),
+      ));
+    }
   }
 
   @override

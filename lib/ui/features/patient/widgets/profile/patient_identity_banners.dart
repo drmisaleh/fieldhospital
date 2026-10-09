@@ -6,10 +6,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/merge_mci_patient_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
 
 /// What a clinician must know about who this record is before acting on
 /// it: that it was merged into another (new care belongs there), that the
@@ -23,9 +25,6 @@ class PatientIdentityBanners extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final canMerge = Get.isRegistered<AuthController>() &&
-        Get.find<AuthController>().can(AppPermissions.mergePatient);
-    final label = patient.unidentifiedLabel?.trim() ?? '';
     final banners = <Widget>[
       if (patient.isMerged)
         _IdentityBanner(
@@ -45,21 +44,7 @@ class PatientIdentityBanners extends StatelessWidget {
                 ),
         )
       else if (patient.isUnidentified)
-        _IdentityBanner(
-          key: const Key('patient-unidentified-banner'),
-          hue: colors.warningStrong,
-          icon: LucideIcons.userX,
-          message: 'Unidentified patient${label.isEmpty ? '' : ': $label'}. '
-              'Name and age are not confirmed; check the tag before acting.',
-          action: canMerge
-              ? OutlinedButton.icon(
-                  key: const Key('patient-unidentified-reconcile'),
-                  onPressed: () => showMergeMciPatientDialog(context, patient),
-                  icon: const Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm),
-                  label: const Text('Reconcile Record'),
-                )
-              : null,
-        ),
+        _UnidentifiedBanner(patient: patient),
       if (patient.motherPatientId != null) _mother(context),
     ];
     if (banners.isEmpty) return const SizedBox.shrink();
@@ -103,6 +88,124 @@ class PatientIdentityBanners extends StatelessWidget {
         .patients
         .firstWhereOrNull((p) => p.id == id)
         ?.name;
+  }
+}
+
+bool _can(String permission) =>
+    Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
+
+/// An unknown patient: where identification stands, and what the person
+/// looking may do about it - enter who the patient is, check an identity
+/// someone else entered, withdraw their own, or merge into an existing
+/// record.
+class _UnidentifiedBanner extends StatefulWidget {
+  final Patient patient;
+
+  const _UnidentifiedBanner({required this.patient});
+
+  @override
+  State<_UnidentifiedBanner> createState() => _UnidentifiedBannerState();
+}
+
+class _UnidentifiedBannerState extends State<_UnidentifiedBanner> {
+  Future<PatientIdentityProposal?>? _pending;
+
+  bool get _awaitingCheck => widget.patient.identityStatus == PatientIdentityStatus.verificationPending;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_UnidentifiedBanner old) {
+    super.didUpdateWidget(old);
+    // Every change to the identity changes the patient row, which the live
+    // directory brings here; that is the moment to read the proposal again.
+    if (old.patient.id != widget.patient.id ||
+        old.patient.identityStatus != widget.patient.identityStatus ||
+        old.patient.updatedAt != widget.patient.updatedAt) {
+      _load();
+    }
+  }
+
+  void _load() {
+    _pending = _awaitingCheck && Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().pendingIdentityProposal(widget.patient.id)
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final patient = widget.patient;
+    final label = patient.unidentifiedLabel?.trim() ?? '';
+    final canMerge = _can(AppPermissions.mergePatient);
+    final reconcile = OutlinedButton.icon(
+      key: const Key('patient-unidentified-reconcile'),
+      onPressed: () => showMergeMciPatientDialog(context, patient),
+      icon: const Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm),
+      label: const Text('Reconcile Record'),
+    );
+
+    if (_awaitingCheck) {
+      return FutureBuilder<PatientIdentityProposal?>(
+        future: _pending,
+        builder: (context, snap) {
+          final proposal = snap.data;
+          final me = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null;
+          final isProposer = proposal != null && proposal.proposedBy == me;
+          final canConfirm = proposal != null && canMerge && !isProposer;
+          return _IdentityBanner(
+            key: const Key('patient-identity-pending-banner'),
+            hue: colors.warningStrong,
+            icon: LucideIcons.shieldQuestion,
+            message: proposal == null
+                ? '${patient.name}: an identity awaits a second check.'
+                : '${patient.name}: identity awaiting a second check - ${proposal.name}, '
+                    'entered by ${proposal.proposedByName}. Still unidentified until confirmed.',
+            action: proposal == null || !(canConfirm || isProposer)
+                ? null
+                : OutlinedButton.icon(
+                    key: const Key('patient-identity-review'),
+                    onPressed: () => showReviewIdentityDialog(
+                      context,
+                      patient,
+                      proposal,
+                      canConfirm: canConfirm,
+                      isProposer: isProposer,
+                    ),
+                    icon: const Icon(LucideIcons.shieldCheck, size: AppDimensions.iconSm),
+                    label: Text(isProposer ? 'View or withdraw' : 'Check identity'),
+                  ),
+          );
+        },
+      );
+    }
+
+    final disputed = patient.identityStatus == PatientIdentityStatus.disputed;
+    final actions = <Widget>[
+      if (_can(AppPermissions.editEncounter))
+        OutlinedButton.icon(
+          key: const Key('patient-identify'),
+          onPressed: () => showIdentifyPatientDialog(context, patient),
+          icon: const Icon(LucideIcons.userCheck, size: AppDimensions.iconSm),
+          label: const Text('Identify'),
+        ),
+      if (canMerge) reconcile,
+    ];
+    return _IdentityBanner(
+      key: const Key('patient-unidentified-banner'),
+      hue: disputed ? colors.dangerStrong : colors.warningStrong,
+      icon: LucideIcons.userX,
+      message: '${disputed ? 'Identity disputed' : 'Unidentified patient'}'
+          '${label.isEmpty ? '' : ': $label'}. '
+          'Name and age are not confirmed; check the band before acting.',
+      action: actions.isEmpty
+          ? null
+          : Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: actions),
+    );
   }
 }
 

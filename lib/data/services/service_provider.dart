@@ -2512,6 +2512,42 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
+  Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) =>
+      _sp.db.getPendingIdentityProposal(patientId);
+
+  @override
+  Future<String> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  }) =>
+      _sp.db.proposePatientIdentity(
+        patientId: patientId,
+        name: name,
+        dateOfBirth: dateOfBirth,
+        dobIsEstimated: dobIsEstimated,
+        gender: gender,
+        nationalId: nationalId,
+        phoneNumbers: phoneNumbers,
+        source: source,
+        evidence: evidence,
+      );
+
+  @override
+  Future<void> confirmPatientIdentity(String proposalId, {String? note}) =>
+      _sp.db.confirmPatientIdentity(proposalId, note: note);
+
+  @override
+  Future<void> rejectPatientIdentity(String proposalId, {required String reason, bool disputed = false}) =>
+      _sp.db.rejectPatientIdentity(proposalId, reason: reason, disputed: disputed);
+
+  @override
   Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) =>
       _sp.db.getTriageEventsStream(encounterId);
 

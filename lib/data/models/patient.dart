@@ -2,8 +2,10 @@ import '../../app/utils/app_datetime_utils.dart';
 import '../services/allergy_check_service.dart';
 import 'medical_record_number.dart';
 import 'patient_allergy.dart';
+import 'patient_identity.dart';
 
 export 'medical_record_number.dart';
+export 'patient_identity.dart';
 
 enum Gender {
   male,
@@ -80,6 +82,10 @@ class Patient {
   final DateTime? identifiedAt;
   final String? identifiedById;
 
+  /// Where identification stands; null on a patient registered by name.
+  /// Set only by the database (20261226200000).
+  final PatientIdentityStatus? identityStatus;
+
   /// Post-MCI record reconciliation & merge tracking
   final bool isMerged;
   final String? mergedIntoId;
@@ -117,6 +123,7 @@ class Patient {
     this.unidentifiedLabel,
     this.identifiedAt,
     this.identifiedById,
+    this.identityStatus,
     this.isMerged = false,
     this.mergedIntoId,
     this.mergedAt,
@@ -250,6 +257,7 @@ class Patient {
     String? unidentifiedLabel,
     DateTime? identifiedAt,
     String? identifiedById,
+    PatientIdentityStatus? identityStatus,
     bool? isMerged,
     String? mergedIntoId,
     DateTime? mergedAt,
@@ -282,6 +290,7 @@ class Patient {
       unidentifiedLabel: unidentifiedLabel ?? this.unidentifiedLabel,
       identifiedAt: identifiedAt ?? this.identifiedAt,
       identifiedById: identifiedById ?? this.identifiedById,
+      identityStatus: identityStatus ?? this.identityStatus,
       isMerged: isMerged ?? this.isMerged,
       mergedIntoId: mergedIntoId ?? this.mergedIntoId,
       mergedAt: mergedAt ?? this.mergedAt,
@@ -317,6 +326,7 @@ class Patient {
       'unidentified_label': unidentifiedLabel,
       'identified_at': AppDateTimeUtils.toUtcIso(identifiedAt),
       'identified_by_id': identifiedById,
+      'identity_status': identityStatus?.wire,
       'is_merged': isMerged,
       'merged_into_id': mergedIntoId,
       'merged_at': AppDateTimeUtils.toUtcIso(mergedAt),
@@ -363,6 +373,8 @@ class Patient {
       identifiedAt: AppDateTimeUtils.parseToLocal(
           map['identified_at'] ?? map['identifiedAt']),
       identifiedById: map['identified_by_id'] ?? map['identifiedById'],
+      identityStatus: PatientIdentityStatus.fromWire(
+          map['identity_status'] ?? map['identityStatus']),
       isMerged: map['is_merged'] ?? map['isMerged'] ?? false,
       mergedIntoId: map['merged_into_id'] ?? map['mergedIntoId'],
       mergedAt: AppDateTimeUtils.parseToLocal(

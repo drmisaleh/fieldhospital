@@ -69,6 +69,38 @@ class PatientRepository {
     );
   }
 
+  Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) =>
+      _db.getPendingIdentityProposal(patientId);
+
+  Future<String> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  }) =>
+      _db.proposePatientIdentity(
+        patientId: patientId,
+        name: name,
+        dateOfBirth: dateOfBirth,
+        dobIsEstimated: dobIsEstimated,
+        gender: gender,
+        nationalId: nationalId,
+        phoneNumbers: phoneNumbers,
+        source: source,
+        evidence: evidence,
+      );
+
+  Future<void> confirmPatientIdentity(String proposalId, {String? note}) =>
+      _db.confirmPatientIdentity(proposalId, note: note);
+
+  Future<void> rejectPatientIdentity(String proposalId, {required String reason, bool disputed = false}) =>
+      _db.rejectPatientIdentity(proposalId, reason: reason, disputed: disputed);
+
   Future<void> updatePatient(Patient patient) {
     return _db.updatePatient(patient);
   }

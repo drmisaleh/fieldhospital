@@ -861,6 +861,78 @@ class PatientController extends GetxController {
     }
   }
 
+  /// The identity awaiting a second check for [patientId], if any.
+  Future<PatientIdentityProposal?> pendingIdentityProposal(String patientId) =>
+      _patientRepo.getPendingIdentityProposal(patientId);
+
+  void _patchLocalPatient(String id, Patient Function(Patient p) change) {
+    final current = patients.firstWhereOrNull((p) => p.id == id);
+    if (current == null) return;
+    // An open chart's session adopts the change from [patients].
+    mergePatient(change(current));
+  }
+
+  /// Enters who an unknown patient is; they then await a second check.
+  /// Throws with the database's reason when it refuses.
+  Future<void> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  }) async {
+    await _patientRepo.proposePatientIdentity(
+      patientId: patientId,
+      name: name,
+      dateOfBirth: dateOfBirth,
+      dobIsEstimated: dobIsEstimated,
+      gender: gender,
+      nationalId: nationalId,
+      phoneNumbers: phoneNumbers,
+      source: source,
+      evidence: evidence,
+    );
+    _patchLocalPatient(patientId, (p) => p.copyWith(
+          identityStatus: PatientIdentityStatus.verificationPending,
+          updatedAt: DateTime.now(),
+        ));
+  }
+
+  /// A second person confirms [proposal]: the same record takes the name.
+  Future<void> confirmPatientIdentity(PatientIdentityProposal proposal, {String? note}) async {
+    await _patientRepo.confirmPatientIdentity(proposal.id, note: note);
+    _patchLocalPatient(proposal.patientId, (p) => p.copyWith(
+          name: proposal.name,
+          dateOfBirth: proposal.dateOfBirth,
+          dobIsEstimated: proposal.dobIsEstimated,
+          gender: proposal.gender,
+          nationalId: proposal.nationalId ?? p.nationalId,
+          phoneNumbers: {...p.phoneNumbers, ...proposal.phoneNumbers}.toList(),
+          isUnidentified: false,
+          identityStatus: PatientIdentityStatus.confirmed,
+          identifiedAt: DateTime.now(),
+          createdViaRapidIntake: false,
+          updatedAt: DateTime.now(),
+        ));
+  }
+
+  /// Rejects [proposal], or withdraws it when the proposer does.
+  Future<void> rejectPatientIdentity(
+    PatientIdentityProposal proposal, {
+    required String reason,
+    bool disputed = false,
+  }) async {
+    await _patientRepo.rejectPatientIdentity(proposal.id, reason: reason, disputed: disputed);
+    _patchLocalPatient(proposal.patientId, (p) => p.copyWith(
+          identityStatus: disputed ? PatientIdentityStatus.disputed : PatientIdentityStatus.unidentified,
+          updatedAt: DateTime.now(),
+        ));
+  }
+
   Future<void> updatePatient(Patient patient) async {
     try {
       isLoading.value = true;

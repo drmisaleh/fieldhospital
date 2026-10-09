@@ -564,8 +564,9 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   // What a patient row never takes from the app: its id, its record number
-  // (issued on insert, never changed: 20261223100000), and the allergy
-  // status the database derives from patient_allergies (20260928100000).
+  // (issued on insert, never changed: 20261223100000), the allergy status
+  // the database derives from patient_allergies (20260928100000), and who
+  // the patient is - identification and merge set those (20261226200000).
   static const Set<String> _patientServerKeys = {
     'id',
     'mrn',
@@ -574,6 +575,15 @@ class SupabaseDatabaseService implements DatabaseService {
     'allergyReviewedAt',
     'allergyReviewedById',
     'allergyReviewedByName',
+    'is_unidentified',
+    'identity_status',
+    'identified_at',
+    'identified_by_id',
+    'is_merged',
+    'merged_into_id',
+    'merged_at',
+    'merged_by_id',
+    'merge_notes',
   };
 
   // What an allergy row never takes from the app: the guard stamps who
@@ -8047,6 +8057,72 @@ class SupabaseDatabaseService implements DatabaseService {
     final id = (res as Map)['patient_id'] as String;
     final row = await _db.from('patients').select().eq('id', id).single();
     return Patient.fromMap(_toModelMap(row), docId: id);
+  }
+
+  @override
+  Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) async {
+    final row = await _db
+        .from('patient_identity_proposals')
+        .select()
+        .eq('patient_id', patientId)
+        .eq('status', 'pending')
+        .maybeSingle();
+    return row == null ? null : PatientIdentityProposal.fromMap(row);
+  }
+
+  @override
+  Future<String> proposePatientIdentity({
+    required String patientId,
+    required String name,
+    required DateTime dateOfBirth,
+    required bool dobIsEstimated,
+    required Gender gender,
+    String? nationalId,
+    List<String> phoneNumbers = const [],
+    required IdentitySource source,
+    required String evidence,
+  }) async {
+    final res = await _identityCall(() => _db.rpc(
+      'propose_patient_identity',
+      params: {
+        'p_patient_id': patientId,
+        'p_name': name,
+        'p_date_of_birth': AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
+        'p_dob_is_estimated': dobIsEstimated,
+        'p_gender': gender.name,
+        'p_national_id': nationalId,
+        'p_phone_numbers': phoneNumbers,
+        'p_source': source.wire,
+        'p_evidence': evidence,
+      },
+    ));
+    return res as String;
+  }
+
+  /// The identification functions refuse in words meant for the person at
+  /// the screen (a national ID another record holds, no second person).
+  Future<T> _identityCall<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> confirmPatientIdentity(String proposalId, {String? note}) async {
+    await _identityCall(() => _db.rpc(
+      'confirm_patient_identity',
+      params: {'p_proposal_id': proposalId, 'p_note': note},
+    ));
+  }
+
+  @override
+  Future<void> rejectPatientIdentity(String proposalId, {required String reason, bool disputed = false}) async {
+    await _identityCall(() => _db.rpc(
+      'reject_patient_identity',
+      params: {'p_proposal_id': proposalId, 'p_reason': reason, 'p_disputed': disputed},
+    ));
   }
 
   @override
