@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../../data/services/live_feeds.dart';
 import '../controllers/auth_controller.dart';
 
 /// Says so when the session is running on less than it should have.
@@ -13,7 +14,9 @@ import '../controllers/auth_controller.dart';
 /// `can()` denies while it is absent and the buttons simply are not there.
 ///
 /// One bar rather than two: a clinician does not care which cache is empty,
-/// only that something is missing and that pressing here mends it. The
+/// only that something is missing and that pressing here mends it. Live
+/// feeds that are down (LiveFeeds) are named here too while this bar is up,
+/// rather than on a second bar beneath it. The
 /// wording carries the severity, not a colour they would have to learn.
 ///
 /// Deliberately not dismissible. Both conditions change what the screen says
@@ -38,7 +41,7 @@ class DegradedAccessBanner extends StatelessWidget {
         return const SizedBox.shrink();
       }
 
-      final String message;
+      String message;
       if (rolesDown && usersDown) {
         message = 'Permissions and staff names unavailable - actions you hold '
             'may be hidden, and records will show IDs';
@@ -47,6 +50,12 @@ class DegradedAccessBanner extends StatelessWidget {
             'be hidden';
       } else {
         message = 'Staff names unavailable - records will show IDs instead';
+      }
+      // One bar, not two: live feeds that are down are said here too while
+      // this bar is up, and LiveDataBanner stands aside (LiveFeeds).
+      final notLive = LiveFeeds.instance.failingFeeds;
+      if (notLive.isNotEmpty) {
+        message = '$message. Not live: ${notLive.join(', ')}';
       }
 
       final retrying =
@@ -126,6 +135,7 @@ class DegradedAccessBanner extends StatelessWidget {
                     if (usersDown) {
                       authCtrl.retryUsersCache();
                     }
+                    LiveFeeds.instance.retryAll();
                   },
                 ),
             ],

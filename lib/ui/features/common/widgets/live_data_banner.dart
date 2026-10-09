@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/services/live_feeds.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../../design_system/design_system.dart';
 
 /// Says which live data is not current, across the top of the workspace.
@@ -17,9 +18,17 @@ class LiveDataBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final feeds = LiveFeeds.instance;
+    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
     return Obx(() {
       final failing = feeds.failingFeeds;
       if (failing.isEmpty) return const SizedBox.shrink();
+      // One bar, not two: while the permissions or staff names are down,
+      // DegradedAccessBanner says this as well.
+      if (auth != null &&
+          auth.user.value != null &&
+          (auth.rolesError.value != null || auth.usersError.value != null)) {
+        return const SizedBox.shrink();
+      }
       final colors = context.colors;
       final why = {for (final e in feeds.failures.values) e}.join('\n');
       return Container(
