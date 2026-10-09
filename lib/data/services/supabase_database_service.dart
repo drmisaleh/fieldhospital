@@ -8074,6 +8074,13 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code) async {
+    if (code.trim().isEmpty) return const [];
+    final rows = await _db.rpc('find_patients_by_code', params: {'p_code': code});
+    return [for (final r in (rows as List)) PatientCodeMatch.fromMap(Map<String, dynamic>.from(r as Map))];
+  }
+
+  @override
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,

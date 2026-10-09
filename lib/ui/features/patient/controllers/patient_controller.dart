@@ -861,6 +861,10 @@ class PatientController extends GetxController {
   Future<PatientIdentityProposal?> pendingIdentityProposal(String patientId) =>
       _patientRepo.getPendingIdentityProposal(patientId);
 
+  /// Whose a scanned or typed code is (MRN, retired MRN, alias, tag).
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code) =>
+      _patientRepo.findPatientsByCode(code);
+
   void _patchLocalPatient(String id, Patient Function(Patient p) change) {
     final current = patients.firstWhereOrNull((p) => p.id == id);
     if (current == null) return;

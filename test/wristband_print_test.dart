@@ -31,6 +31,9 @@ Patient _patient({
     );
 
 void main() {
+  // The PDF loads its fonts from the asset bundle.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('carries the record number, never the UUID', () {
     final band = WristbandContent.of(_patient())!;
     expect(band.mrn, '10000011');
@@ -42,9 +45,23 @@ void main() {
     expect(WristbandContent.of(_patient(mrn: null)), isNull);
   });
 
-  test('an unidentified casualty keeps their tag on the band', () {
-    final band = WristbandContent.of(_patient(name: 'Unknown', unidentified: true))!;
-    expect(band.name, 'Unknown (MCI-2-004)');
+  test("an unknown patient's band: alias and sex in capitals, UNIDENTIFIED, an age range, arrival", () {
+    final band = WristbandContent.of(_patient(name: 'Unknown 0154', unidentified: true))!;
+    expect(band.name, 'UNKNOWN 0154 · FEMALE');
+    expect(band.identifier, startsWith('UNIDENTIFIED · '));
+    expect(band.identifier, contains('arrived 1 Oct 2026 00:00'));
+    expect(band.unidentified, isTrue, reason: 'it carries a QR code too');
+    expect(band.mrn, '10000011');
+  });
+
+  test('an estimated age is printed as a range for an adult', () {
+    expect(WristbandContent.ageRange(34), '30-40 years');
+    expect(WristbandContent.ageRange(8), 'about 8 years');
+  });
+
+  test('the unknown band lays out', () async {
+    final band = WristbandContent.of(_patient(name: 'Unknown 0154', unidentified: true))!;
+    expect((await patientWristbandPdf(band)).isNotEmpty, isTrue);
   });
 
   group('allergies', () {

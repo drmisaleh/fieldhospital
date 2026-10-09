@@ -137,3 +137,29 @@ class PatientIdentityProposal {
     );
   }
 }
+
+/// Whose a scanned or typed code is (find_patients_by_code, 20261228100000).
+class PatientCodeMatch {
+  final String patientId;
+
+  /// mrn, retired_mrn, alias or casualty_tag.
+  final String matchedBy;
+  final String value;
+
+  const PatientCodeMatch({required this.patientId, required this.matchedBy, required this.value});
+
+  factory PatientCodeMatch.fromMap(Map<String, dynamic> m) => PatientCodeMatch(
+        patientId: (m['patient_id'] ?? m['patientId']) as String,
+        matchedBy: (m['matched_by'] ?? m['matchedBy']) as String,
+        value: (m['matched_value'] ?? m['value'] ?? '') as String,
+      );
+
+  /// How the code led to the patient, for the person about to act on it.
+  String get how => switch (matchedBy) {
+        'mrn' => 'Their MRN',
+        'retired_mrn' => 'An MRN from a record merged into this one',
+        'alias' => 'The alias they were registered under',
+        'casualty_tag' => 'A casualty tag on one of their visits',
+        _ => matchedBy,
+      };
+}

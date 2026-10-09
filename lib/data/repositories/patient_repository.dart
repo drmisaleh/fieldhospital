@@ -72,6 +72,8 @@ class PatientRepository {
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) =>
       _db.getPendingIdentityProposal(patientId);
 
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code) => _db.findPatientsByCode(code);
+
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,

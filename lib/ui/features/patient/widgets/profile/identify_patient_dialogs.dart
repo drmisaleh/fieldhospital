@@ -438,7 +438,8 @@ class _ReviewIdentityDialogState extends State<ReviewIdentityDialog> {
     }
     final note = _note.text.trim();
     _run((c) => c.confirmPatientIdentity(widget.proposal, note: note.isEmpty ? null : note),
-        'Patient identified', '${widget.patient.name} is now ${widget.proposal.name}.');
+        'Patient identified',
+        '${widget.patient.name} is now ${widget.proposal.name}. Print a new wristband: the old one carries the alias.');
   }
 
   void _reject() {

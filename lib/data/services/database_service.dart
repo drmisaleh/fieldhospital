@@ -1904,6 +1904,10 @@ abstract class DatabaseService {
   /// The identity awaiting a second check for [patientId], if any.
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId);
 
+  /// Whose [code] is: an MRN (a merged record's leads to its survivor), an
+  /// alias or a casualty tag. Several when the code is ambiguous.
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code);
+
   /// Says who an unknown patient is and how that is known; the patient then
   /// awaits a second person's check. Returns the proposal id.
   Future<String> proposePatientIdentity({
@@ -13570,6 +13574,36 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) async =>
       _identityProposals.firstWhereOrNull((p) => p.patientId == patientId && p.isPending);
+
+  @override
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code) async {
+    final raw = code.trim().toUpperCase();
+    if (raw.isEmpty) return const [];
+    final digits = code.replaceAll(RegExp(r'[\s-]'), '');
+    final alias = RegExp(r'^UNKNOWN[\s-]*0*(\d+)$').firstMatch(raw)?.group(1);
+    final found = <String, PatientCodeMatch>{};
+    String open(Patient p) => p.isMerged ? (p.mergedIntoId ?? p.id) : p.id;
+    for (final p in _patients) {
+      if (p.mrn != null && p.mrn == digits) {
+        found.putIfAbsent(open(p), () => PatientCodeMatch(
+            patientId: open(p), matchedBy: p.isMerged ? 'retired_mrn' : 'mrn', value: p.mrn!));
+      }
+      final name = p.name.toUpperCase();
+      final isAlias = name.startsWith('UNKNOWN ') &&
+          (name == raw || (alias != null && name == 'UNKNOWN ${alias.padLeft(4, '0')}'));
+      if (isAlias) {
+        found.putIfAbsent(open(p), () => PatientCodeMatch(patientId: open(p), matchedBy: 'alias', value: name));
+      }
+    }
+    for (final e in _encounters) {
+      if ((e.casualtyTag ?? '').trim().toUpperCase() == raw) {
+        found.putIfAbsent(e.patientId, () => PatientCodeMatch(patientId: e.patientId, matchedBy: 'casualty_tag', value: e.casualtyTag!));
+      }
+    }
+    return found.values
+        .where((m) => _patients.any((p) => p.id == m.patientId && !p.isMerged))
+        .toList();
+  }
 
   @override
   Future<String> proposePatientIdentity({

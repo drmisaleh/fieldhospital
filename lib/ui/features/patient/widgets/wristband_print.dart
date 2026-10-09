@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -30,13 +31,26 @@ class WristbandContent {
   /// Printed inverted so it cannot be missed on a monochrome band.
   final bool allergyAlert;
 
+  /// An unknown patient's band: their alias in capitals, UNIDENTIFIED, and a
+  /// QR code of the record number beside the barcode, for a phone camera.
+  final bool unidentified;
+
   const WristbandContent({
     required this.name,
     required this.identifier,
     required this.mrn,
     required this.allergy,
     required this.allergyAlert,
+    this.unidentified = false,
   });
+
+  /// "30-40 years" for an adult whose age is a guess; a child's guess is
+  /// narrower, and said as one.
+  static String ageRange(int age) {
+    if (age < 18) return 'about $age years';
+    final from = age ~/ 10 * 10;
+    return '$from-${from + 10} years';
+  }
 
   /// The band for [patient]. Null until the database has issued the record
   /// number: a band without one is a band nobody can scan.
@@ -51,6 +65,22 @@ class WristbandContent {
       // Not recorded is not NKDA, and says so as loudly as an allergy.
       _ => ('ALLERGIES NOT RECORDED', true),
     };
+    if (patient.isUnidentified) {
+      final sex = switch (patient.gender) {
+        Gender.male => 'MALE',
+        Gender.female => 'FEMALE',
+        Gender.other => 'SEX NOT KNOWN',
+      };
+      return WristbandContent(
+        name: '${patient.name.toUpperCase()} · $sex',
+        identifier: 'UNIDENTIFIED · ${ageRange(patient.age)} · '
+            'arrived ${DateFormat('d MMM yyyy HH:mm').format(patient.createdAt)}',
+        mrn: mrn,
+        allergy: allergy,
+        allergyAlert: alert,
+        unidentified: true,
+      );
+    }
     return WristbandContent(
       name: patient.displayIdentifier,
       identifier: labPatientIdentifier(patient),
@@ -93,6 +123,13 @@ Future<Uint8List> patientWristbandPdf(WristbandContent band) async {
             drawText: false,
           ),
         ),
+        if (band.unidentified) ...[
+          pw.SizedBox(width: 2 * mm),
+          pw.SizedBox(
+            width: 21 * mm,
+            child: pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: band.mrn),
+          ),
+        ],
         pw.SizedBox(width: 3 * mm),
         pw.Expanded(
           flex: 4,

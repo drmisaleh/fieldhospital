@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_cont
 import 'package:icrc_fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../models/command_item.dart';
+import '../../../patient/widgets/profile/find_patient_by_code_dialog.dart';
 
 typedef ContextualCommandsProvider = List<CommandItem> Function(BuildContext context);
 
@@ -138,6 +139,16 @@ class CommandRegistryService extends GetxService {
           category: CommandCategory.navigation,
           keywords: const ['unidentified', 'unknown', 'alias', 'identify', 'casualty', 'mci'],
           onExecute: () => navigate(Routes.UNIDENTIFIED),
+        ),
+      if (mayOpen(Routes.PATIENTS))
+        CommandItem(
+          id: 'nav_find_by_code',
+          title: 'Scan a Wristband or Tag',
+          subtitle: 'Find whose band, MCI tag, MRN or alias this is, before opening the chart',
+          icon: LucideIcons.scanLine,
+          category: CommandCategory.navigation,
+          keywords: const ['scan', 'wristband', 'band', 'barcode', 'qr', 'tag', 'mrn', 'alias', 'unknown'],
+          onExecute: () => showFindPatientByCodeDialog(context),
         ),
       if (mayOpen(Routes.ER_PORTAL))
         CommandItem(

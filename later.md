@@ -55,7 +55,7 @@ The MRN is already on the chart headers, the patient profile, the wristband, spe
   - [ ] Ward handover sheet (`ward_handover_print.dart`).
   - [ ] Fluid balance report and generated documents (`fluid_balance_report_dialog.dart`, `generate_document_dialog.dart`).
 - [ ] **Blood bank checks the MRN against the wristband**: the patient picker tells staff to check the name and ICRC ID against the band (`blood_patient_picker.dart`); it should be the name and MRN, and accept a scan of the band's barcode.
-- [ ] **Scan a wristband anywhere to open the chart**: scanning the band's barcode (from the command palette or a scan button) finds the patient by MRN and opens their chart.
+- [x] **Scan a wristband anywhere to open the chart** (done: "Scan a Wristband or Tag" in the command palette and on Unidentified Patients; MRN, retired MRN, alias or casualty tag): scanning the band's barcode (from the command palette or a scan button) finds the patient by MRN and opens their chart.
 - [ ] **Registration shows the new MRN**: after registering a patient (and after MCI rapid intake), show the issued MRN and offer "Print wristband" straight away.
 - [ ] **A merged record names the survivor's MRN**: an MCI record merged into another keeps its own MRN, and says "merged into MRN …" wherever it still appears. The chart banner does (step 3 of the identity work); the MCI casualty rows and boards do not yet.
 - [ ] **Clinical form headers show the MRN beside the name**: vitals, anthropometrics, encounter form, verbal order dialog, delivery card.

@@ -16,7 +16,9 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../../mci/controllers/mci_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../widgets/profile/find_patient_by_code_dialog.dart';
 import '../widgets/profile/identify_patient_dialogs.dart';
+import '../widgets/wristband_print.dart';
 
 /// Every patient in the hospital whose identity is not yet confirmed,
 /// wherever they came in, until they are identified. One list, so the ER's
@@ -129,6 +131,12 @@ class _UnidentifiedPatientsViewState extends State<UnidentifiedPatientsView> {
       icon: LucideIcons.userX,
       color: context.colors.warningStrong,
       actions: [
+        OutlinedButton.icon(
+          key: const Key('unidentified-scan'),
+          onPressed: () => showFindPatientByCodeDialog(context),
+          icon: const Icon(LucideIcons.scanLine, size: AppDimensions.iconSm),
+          label: const Text('Scan band or tag'),
+        ),
         if (_can(AppPermissions.createEncounter))
           FilledButton.icon(
             key: const Key('unidentified-register'),
@@ -390,6 +398,13 @@ class _UnknownPatientCard extends StatelessWidget {
                 icon: const Icon(LucideIcons.arrowRight, size: AppDimensions.iconSm),
                 label: const Text('Open record'),
               ),
+              if (p.mrn != null)
+                OutlinedButton.icon(
+                  key: Key('unidentified-print-${p.id}'),
+                  onPressed: () => printPatientWristband(p),
+                  icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                  label: const Text('Print band'),
+                ),
               if (mayIdentify)
                 OutlinedButton.icon(
                   key: Key('unidentified-identify-${p.id}'),

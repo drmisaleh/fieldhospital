@@ -2512,6 +2512,9 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getPendingIdentityProposal(patientId);
 
   @override
+  Future<List<PatientCodeMatch>> findPatientsByCode(String code) => _sp.db.findPatientsByCode(code);
+
+  @override
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,
