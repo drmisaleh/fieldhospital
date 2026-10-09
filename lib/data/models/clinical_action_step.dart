@@ -78,6 +78,15 @@ enum ActionStepKind {
   /// A doctor who performs ultrasound records the study's findings, which
   /// completes it (actions_guard_imaging_order, 20261224300001).
   imagingReport,
+
+  /// A study done at another hospital is referred there: the receiving
+  /// hospital, and any appointment, recorded as the patient is sent
+  /// (20261224300002).
+  imagingReferral,
+
+  /// A referred study's outside report is entered, which completes it for
+  /// the ordering doctor to sign off.
+  outsideReport,
 }
 
 class ActionStep {
@@ -146,6 +155,10 @@ class ActionStep {
 
   /// A doctor's ultrasound is reported by the doctor who performs it.
   static const reportImaging = ActionStep._(ActionStepKind.imagingReport, 'Record findings');
+
+  /// A study done elsewhere: the patient is referred, then its report entered.
+  static const referImaging = ActionStep._(ActionStepKind.imagingReferral, 'Refer out');
+  static const enterOutsideReport = ActionStep._(ActionStepKind.outsideReport, 'Enter outside report');
 
   /// Whether taking the step closes the order - it leaves the pending list
   /// for Completed - so it is asked before it is taken, never one tap:
@@ -277,7 +290,14 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
       // radiographer brings the portable machine to the ward. A department
       // study is done as the patient arrives, and a doctor's ultrasound or a
       // referral is not the department's to book (20261224300000).
-      if (action is RadiologyActionOrder && action.isDoctorPerformed && !action.isReferral) {
+      if (action is RadiologyActionOrder && action.isReferral) {
+        return switch (status) {
+          'requested' => ActionStep.referImaging,
+          'referred' => ActionStep.enterOutsideReport,
+          _ => null,
+        };
+      }
+      if (action is RadiologyActionOrder && action.isDoctorPerformed) {
         return ActionStep.reportImaging;
       }
       if (action is RadiologyActionOrder && !(action.isRadiographerWork && action.portable)) {
@@ -411,6 +431,11 @@ bool mayTakeActionStep(
       // actions_guard_imaging_order: a doctor's study is reported by
       // perform_ultrasound, never by the radiographers.
       return can(AppPermissions.performUltrasound);
+    case ActionStepKind.imagingReferral:
+    case ActionStepKind.outsideReport:
+      // The ordering team or imaging staff (actions_update; the outside
+      // report's critical finding, guard_critical_finding).
+      return can(AppPermissions.createClinicalPlan) || can(AppPermissions.uploadImaging);
     case ActionStepKind.cancelOrder:
       // Whoever may place orders (cancel_order).
       return can(AppPermissions.createClinicalPlan);

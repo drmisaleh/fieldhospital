@@ -1145,6 +1145,17 @@ class RadiologyActionOrder extends ClinicalAction {
   /// recorded them. Null for every other study.
   final EfastFindings? efastFindings;
 
+  /// A referred study: when the patient was referred for it, the
+  /// appointment at the receiving hospital when one was made, and when it
+  /// was done there, as its outside report says.
+  final DateTime? referredAt;
+  final DateTime? appointmentAt;
+  final DateTime? outsidePerformedAt;
+
+  /// Whether a referred study's patient has been sent, its report not yet
+  /// entered.
+  bool get isReferredOut => status.toLowerCase() == 'referred';
+
   bool get isReferral => availability == ImagingAvailability.referral;
   bool get isDoctorPerformed => performedBy == ImagingPerformer.clinician;
 
@@ -1183,6 +1194,9 @@ class RadiologyActionOrder extends ClinicalAction {
     this.laterality,
     this.referralFacility,
     this.efastFindings,
+    this.referredAt,
+    this.appointmentAt,
+    this.outsidePerformedAt,
   })  : criticalFinding =
             criticalFinding?.trim().isEmpty ?? true ? null : criticalFinding!.trim(),
         performedBy = performedBy ?? _performerByModality(modality),
@@ -1280,6 +1294,10 @@ class RadiologyActionOrder extends ClinicalAction {
     String? criticalFinding,
     bool? portable,
     EfastFindings? efastFindings,
+    String? referralFacility,
+    DateTime? referredAt,
+    DateTime? appointmentAt,
+    DateTime? outsidePerformedAt,
   }) {
     return RadiologyActionOrder(
       id: id ?? this.id,
@@ -1309,8 +1327,11 @@ class RadiologyActionOrder extends ClinicalAction {
       availability: availability,
       portable: portable ?? this.portable,
       laterality: laterality,
-      referralFacility: referralFacility,
+      referralFacility: referralFacility ?? this.referralFacility,
       efastFindings: efastFindings ?? this.efastFindings,
+      referredAt: referredAt ?? this.referredAt,
+      appointmentAt: appointmentAt ?? this.appointmentAt,
+      outsidePerformedAt: outsidePerformedAt ?? this.outsidePerformedAt,
     );
   }
 
@@ -1356,6 +1377,9 @@ class RadiologyActionOrder extends ClinicalAction {
       'laterality': ?laterality,
       'referralFacility': ?referralFacility,
       'efastFindings': ?efastFindings?.toMap(),
+      'referredAt': ?AppDateTimeUtils.toUtcIso(referredAt),
+      'appointmentAt': ?AppDateTimeUtils.toUtcIso(appointmentAt),
+      'outsidePerformedAt': ?AppDateTimeUtils.toUtcIso(outsidePerformedAt),
     };
   }
 
@@ -1396,6 +1420,9 @@ class RadiologyActionOrder extends ClinicalAction {
       laterality: map['laterality'] as String?,
       referralFacility: map['referralFacility'] as String?,
       efastFindings: EfastFindings.fromMap(map['efastFindings']),
+      referredAt: AppDateTimeUtils.parseToLocal(map['referredAt']),
+      appointmentAt: AppDateTimeUtils.parseToLocal(map['appointmentAt']),
+      outsidePerformedAt: AppDateTimeUtils.parseToLocal(map['outsidePerformedAt']),
     );
   }
 }

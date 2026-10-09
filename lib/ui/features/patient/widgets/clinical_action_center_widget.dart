@@ -1091,6 +1091,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       case ActionStepKind.cancelFollowUp:
       case ActionStepKind.stopSeries:
       case ActionStepKind.imagingReport:
+      case ActionStepKind.imagingReferral:
+      case ActionStepKind.outsideReport:
         return false;
     }
   }
