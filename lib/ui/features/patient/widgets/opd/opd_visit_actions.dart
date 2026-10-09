@@ -247,17 +247,26 @@ String _inRoom(ClinicalService visit) {
 /// Moves [visit] to [target] (set_opd_visit_state). A cancellation asks why
 /// first; marking a patient ready asks which room. Returns whether the visit
 /// moved; the server's refusal is shown.
+/// The reason "Left Unseen" chooses for the desk.
+const opdLeftUnseenReason = 'Left without being seen';
+
 Future<bool> changeOpdVisitState(
   BuildContext context,
   ClinicalService visit,
-  OpdVisitState target,
-) async {
+  OpdVisitState target, {
+  String? cancelReason,
+}) async {
   String? reason;
   String? room;
   if (target == OpdVisitState.cancelled) {
+    // "Left Unseen" opens with its reason chosen: the nurse used to pick it
+    // again in a blank "Cancel Visit".
     reason = await showAppDialog<String>(
       context: context,
-      builder: (_) => const _CancelVisitDialog(),
+      builder: (_) => _CancelVisitDialog(
+        reason: cancelReason,
+        title: cancelReason == opdLeftUnseenReason ? 'Left Unseen' : 'Cancel Visit',
+      ),
     );
     if (reason == null) return false;
   } else if (target == OpdVisitState.ready) {
@@ -279,6 +288,23 @@ Future<bool> changeOpdVisitState(
           // is not moved again from here.
           expected: visit.opdState,
         );
+    // No-show sits beside Check In, and the list re-sorts as it is tapped:
+    // a slip is undone from the toast, not hunted for in the list.
+    if (target == OpdVisitState.noShow) {
+      AppToast.info(
+        'Marked No-show',
+        'The booking is in the Missed list.',
+        duration: const Duration(seconds: 8),
+        actionLabel: 'Undo',
+        onAction: () => Get.find<PatientController>()
+            .patientRepo
+            .restoreOpdVisit(visit.id, expected: OpdVisitState.noShow)
+            .catchError((Object e) {
+          AppToast.error('Not Undone', '$e'.replaceFirst('Bad state: ', ''));
+          return OpdVisitState.noShow;
+        }),
+      );
+    }
     return true;
   } catch (e) {
     AppToast.error('Visit Not Changed', '$e'.replaceFirst('Bad state: ', ''));
@@ -344,18 +370,22 @@ Future<bool> restoreOpdVisit(ClinicalService visit) async {
 
 /// Why a visit is cancelled. Pops the reason, or null.
 class _CancelVisitDialog extends StatefulWidget {
-  const _CancelVisitDialog();
+  /// The reason chosen already, still to be confirmed.
+  final String? reason;
+  final String title;
+
+  const _CancelVisitDialog({this.reason, this.title = 'Cancel Visit'});
 
   @override
   State<_CancelVisitDialog> createState() => _CancelVisitDialogState();
 }
 
 class _CancelVisitDialogState extends State<_CancelVisitDialog> {
-  final _reason = TextEditingController();
+  late final _reason = TextEditingController(text: widget.reason ?? '');
 
   static const _common = [
     'Patient cancelled',
-    'Left without being seen',
+    opdLeftUnseenReason,
     'Booked in error',
     'Seen elsewhere',
     'Could not be reached',
@@ -371,7 +401,7 @@ class _CancelVisitDialogState extends State<_CancelVisitDialog> {
   Widget build(BuildContext context) {
     final text = _reason.text.trim();
     return AppDialog(
-      title: 'Cancel Visit',
+      title: widget.title,
       icon: LucideIcons.ban,
       color: context.colors.dangerStrong,
       maxWidth: AppDimensions.dialogSmall,
@@ -384,7 +414,7 @@ class _CancelVisitDialogState extends State<_CancelVisitDialog> {
           key: const Key('opd-cancel-visit-confirm'),
           style: AppButtonStyles.destructive(context),
           onPressed: text.isEmpty ? null : () => Navigator.of(context).pop(text),
-          child: const Text('Cancel Visit'),
+          child: Text(widget.title),
         ),
       ],
       child: Column(

@@ -146,7 +146,7 @@ class WardOrderSignalsController extends GetxController {
     final kinds = _holders.isEmpty ? const {ServiceType.admission} : _holders.keys.toSet();
     final ids = {
       for (final e in encounters)
-        if (kinds.contains(e.type) && e.isOpen) e.id,
+        if (kinds.contains(e.type) && e.isOpen && _onBoard(e)) e.id,
     };
     if (ids.length == _boundIds.length && ids.containsAll(_boundIds)) return;
     _boundIds = ids;
@@ -166,6 +166,14 @@ class WardOrderSignalsController extends GetxController {
       ..add(_db.getMedicationAdministrationsForEncountersStream(list).listen(_doses.assignAll))
       ..add(_db.getDoseOccurrencesForEncountersStream(list).listen(_occurrences.assignAll));
   }
+
+  /// An outpatient visit is on its board once the patient is here: a
+  /// booking for next month has no orders waiting on anyone yet.
+  static bool _onBoard(ClinicalService e) =>
+      e.type != ServiceType.opd ||
+      e.opdState == OpdVisitState.waiting ||
+      e.opdState == OpdVisitState.ready ||
+      e.opdState == OpdVisitState.inConsultation;
 
   void _count() {
     final latestVitals = <String, DateTime>{};

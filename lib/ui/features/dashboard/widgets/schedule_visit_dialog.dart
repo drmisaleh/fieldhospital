@@ -2160,6 +2160,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         );
         _applyClinic(clinic);
       }
+    } else {
+      // Opened from a board filtered to one clinic: that clinic, for now.
+      _applyBoardClinic();
     }
 
     _searchCtrl.addListener(() {
@@ -2189,7 +2192,20 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
       _selectedPatient = p;
       _allergiesCtrl.text = p.allergies ?? '';
       _resetCareUnit();
+      _applyBoardClinic();
     });
+  }
+
+  /// The clinic the board was showing when the dialog was opened, if any:
+  /// the desk at that clinic no longer picks it for every walk-in.
+  void _applyBoardClinic() {
+    if (widget.patient != null) return;
+    final clinic = patientCtrl.outpatientClinics
+        .firstWhereOrNull((c) => c.id == widget.clinicId);
+    if (clinic == null) return;
+    _serviceLineId = clinic.serviceLineId;
+    _clinicTouched = true;
+    _applyClinic(clinic);
   }
 
   /// A newly chosen patient starts on no service line, at a general clinic.
