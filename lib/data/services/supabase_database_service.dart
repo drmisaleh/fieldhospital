@@ -6391,6 +6391,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   }) async {
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     if (collectionName == 'medication_orders') {
@@ -6435,6 +6436,15 @@ class SupabaseDatabaseService implements DatabaseService {
         params: {
           'p_action_id': actionId,
           'p_patch': {'technicianNotes': notes, 'consultantNotes': notes},
+        },
+      );
+    }
+    if (scheduledAt != null) {
+      await _db.rpc(
+        'merge_action_details',
+        params: {
+          'p_action_id': actionId,
+          'p_patch': {'scheduledAt': AppDateTimeUtils.toUtcIsoRequired(scheduledAt)},
         },
       );
     }

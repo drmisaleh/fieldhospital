@@ -1377,11 +1377,14 @@ abstract class DatabaseService {
   /// Sets an order's status. Throws a [StateError] carrying
   /// [kActionNotUpdatedMessage] when no order was changed - the caller may not
   /// update it, or it no longer exists - rather than returning as if it had.
+  /// An imaging study is scheduled with [scheduledAt], when it is booked for,
+  /// kept in its details.
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   });
 
   // Medication Orders & MAR Architecture
@@ -11031,6 +11034,7 @@ class MockDatabaseService implements DatabaseService {
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
     if (collectionName == 'medication_orders') {
@@ -11068,6 +11072,9 @@ class MockDatabaseService implements DatabaseService {
     if (notes != null && notes.isNotEmpty) {
       map['technicianNotes'] = notes;
       map['consultantNotes'] = notes;
+    }
+    if (scheduledAt != null) {
+      map['scheduledAt'] = AppDateTimeUtils.toUtcIsoRequired(scheduledAt);
     }
     _clinicalActions[idx] = parseClinicalActionFromMap(map);
   }

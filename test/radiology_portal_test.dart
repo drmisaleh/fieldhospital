@@ -25,6 +25,7 @@ void main() {
   late String openId;
   late String cancelledId;
   late String oldCancelId;
+  late String bookedId;
 
   RadiologyActionOrder study(String patientId, String encounterId, String site, String status) {
     // Earlier today, never yesterday: just after midnight, "30 minutes ago"
@@ -75,6 +76,8 @@ void main() {
       // Withdrawn before cancel_order existed (20261214200000).
       oldCancelId =
           await db.addRadiologyRequest(study(patient.id, encounterId, 'Abdomen', 'discontinued'));
+      bookedId = await db.addRadiologyRequest(study(patient.id, encounterId, 'Spine', 'scheduled')
+          .copyWith(scheduledAt: DateTime.now().add(const Duration(hours: 3))));
     });
 
     Get.put(PatientController(PatientRepository(db)));
@@ -110,5 +113,15 @@ void main() {
     expect(find.byKey(Key('radiology-cancelled-$cancelledId')), findsOneWidget);
     expect(find.byKey(Key('radiology-cancelled-$oldCancelId')), findsOneWidget);
     expect(find.byKey(Key('radiology-cancelled-$openId')), findsNothing);
+  });
+
+  testWidgets('a scheduled study says when it is booked for', (tester) async {
+    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL);
+    final booked = find.byKey(Key('radiology-booked-$bookedId'));
+    expect(booked, findsOneWidget);
+    expect(find.descendant(of: booked, matching: find.textContaining('Booked for')), findsOneWidget);
+    expect(find.descendant(of: booked, matching: find.textContaining('in 2h')), findsOneWidget);
+    // A study only requested has no time yet.
+    expect(find.byKey(Key('radiology-booked-$openId')), findsNothing);
   });
 }

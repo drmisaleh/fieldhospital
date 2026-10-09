@@ -146,6 +146,10 @@ class ActionStep {
   /// complete. Schedule leaves the order open.
   bool get closesOrder =>
       kind == ActionStepKind.status && toStatus != null && toStatus != 'scheduled';
+
+  /// Whether taking the step books an imaging study, which is asked for the
+  /// date and time it is booked for.
+  bool get schedulesStudy => kind == ActionStepKind.status && toStatus == 'scheduled';
 }
 
 /// Orders of these kinds are withdrawn with a reason while not yet done

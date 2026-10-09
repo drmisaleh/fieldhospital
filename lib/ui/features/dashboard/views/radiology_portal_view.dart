@@ -9,6 +9,7 @@ import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
@@ -536,6 +537,8 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
                                     ),
                                   ],
                                 ),
+                                if (!isCompleted && order.request.scheduledAt != null)
+                                  _bookedLine(order.request.id, order.request.scheduledAt!),
                                 const SizedBox(height: 12),
                                 Container(
                                   padding: const EdgeInsets.all(12),
@@ -681,6 +684,39 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab>
       );
     }
     return AppBadge(label: 'Pending', color: colors.warning, icon: LucideIcons.clock, outlined: true);
+  }
+
+  /// When a scheduled study is booked for: "Booked for Thu 10 Oct 14:30 ·
+  /// in 2h", amber once its time has come and the report is still to write.
+  Widget _bookedLine(String id, DateTime bookedAt) {
+    final now = DateTime.now();
+    final ahead = bookedAt.difference(now);
+    final due = !ahead.isNegative ? null : DueState.due.color;
+    final minutes = ahead.inMinutes % 60;
+    final span = ahead.inMinutes < 60
+        ? '${ahead.inMinutes}m'
+        : ahead.inHours < 24
+            ? (minutes == 0 ? '${ahead.inHours}h' : '${ahead.inHours}h ${minutes}m')
+            : '${ahead.inDays}d';
+    final text = 'Booked for ${DateFormat('EEE d MMM HH:mm').format(bookedAt)}'
+        '${due == null ? ' · in $span' : ' · report awaited'}';
+    final color = due ?? AppTheme.actionBright;
+    return Padding(
+      key: Key('radiology-booked-$id'),
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Icon(LucideIcons.calendarClock, size: 14, color: color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              style: context.text.caption.copyWith(fontWeight: FontWeight.bold, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildMetricCard(

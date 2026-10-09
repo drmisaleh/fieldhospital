@@ -54,6 +54,7 @@ class _PlanDb extends MockDatabaseService {
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   }) async {
     if (refuseStatusWrites) throw StateError(kActionNotUpdatedMessage);
     statusWrites.add((actionId, newStatus));

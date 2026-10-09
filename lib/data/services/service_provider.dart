@@ -2047,12 +2047,14 @@ class DelegatingDatabaseService implements DatabaseService {
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   }) =>
       _sp.db.updateActionStatus(
         collectionName: collectionName,
         actionId: actionId,
         newStatus: newStatus,
         notes: notes,
+        scheduledAt: scheduledAt,
       );
 
   // Medication Orders & MAR Architecture

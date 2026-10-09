@@ -238,6 +238,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           contrast: existingRequest!.contrast,
           reportSummary: findings.isNotEmpty ? findings : null,
           technicianNotes: notes.isNotEmpty ? notes : null,
+          scheduledAt: existingRequest!.scheduledAt,
           completedAt: DateTime.now(),
           tests: existingRequest!.tests,
           attachments: attachments,
@@ -457,6 +458,18 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                               'Requested: ${DateFormat('yyyy-MM-dd HH:mm').format(existingRequest!.timestamp)}',
                               style: const TextStyle(fontSize: 12, color: Colors.grey),
                             ),
+                            if (existingRequest!.scheduledAt case final bookedAt?)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'Booked for: ${DateFormat('yyyy-MM-dd HH:mm').format(bookedAt)}',
+                                  key: const Key('radiology-form-booked'),
+                                  style: context.text.caption.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.actionBright,
+                                  ),
+                                ),
+                              ),
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 6,

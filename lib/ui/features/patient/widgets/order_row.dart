@@ -25,6 +25,7 @@ import 'consents/consent_gate.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import 'result_report_sheet.dart';
+import 'schedule_study_dialog.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
 import 'order_reason_dialog.dart';
@@ -238,12 +239,14 @@ class OrderRow extends StatelessWidget {
 
   /// Executes a single status, specimen, or review step for [action].
   /// Returns true if successfully updated. A critical result is signed off
-  /// with [criticalResponse], what was done about it.
+  /// with [criticalResponse], what was done about it; an imaging study is
+  /// scheduled for [scheduledAt].
   static Future<bool> executeStep(
     ClinicalAction action,
     ActionStep step, {
     String? criticalResponse,
     String? reason,
+    DateTime? scheduledAt,
   }) async {
     final db = Get.find<DatabaseService>();
     // Both keep the reason on the order's history.
@@ -304,6 +307,7 @@ class OrderRow extends StatelessWidget {
         collectionName: action.actionCategory.collectionName,
         actionId: action.id,
         newStatus: step.toStatus!,
+        scheduledAt: scheduledAt,
       );
       return true;
     }
@@ -385,6 +389,13 @@ class OrderRow extends StatelessWidget {
       reason = await _askReason(context, step.kind);
       if (reason == null) return;
     }
+    // A study is scheduled for a time, which the ward then sees on it.
+    DateTime? scheduledAt;
+    if (step.schedulesStudy) {
+      if (!context.mounted) return;
+      scheduledAt = await ScheduleStudyDialog.show(context, orderTitle: action.title);
+      if (scheduledAt == null) return;
+    }
     // A critical value, or an imaging report's critical finding, is signed
     // off with what was done about it, which review_result refuses to go
     // without.
@@ -413,6 +424,7 @@ class OrderRow extends StatelessWidget {
         step,
         criticalResponse: criticalResponse,
         reason: reason,
+        scheduledAt: scheduledAt,
       );
       if (!success) return;
       if (step.kind == ActionStepKind.review) {
@@ -461,6 +473,14 @@ class OrderRow extends StatelessWidget {
       if (step.kind == ActionStepKind.acknowledge) {
         AppToast.success('Acknowledged', '${action.title}: seen by nursing.',
             duration: const Duration(seconds: 2));
+        return;
+      }
+      if (scheduledAt != null) {
+        AppToast.success(
+          'Study scheduled',
+          '${action.title}: ${DateFormat('EEE d MMM HH:mm').format(scheduledAt)}.',
+          duration: const Duration(seconds: 2),
+        );
         return;
       }
       if (step.kind == ActionStepKind.check) {
@@ -562,6 +582,8 @@ class OrderRow extends StatelessWidget {
   ///
   /// A follow-up says when it is due by: "Due by Thu 3 Oct 14:00 · in 2d",
   /// "Overdue by 6h · was due Wed 2 Oct 08:00".
+  ///
+  /// A scheduled imaging study says when it is booked for.
   ({String line, String when, DueState state})? _dueLine(DateTime at) {
     String clock(DateTime t) {
       final sameDay = t.year == at.year && t.month == at.month && t.day == at.day;
@@ -599,6 +621,22 @@ class OrderRow extends StatelessWidget {
         line: state == DueState.overdue ? '$when · was due $by' : 'Due by $by · in ${_span(followUp.dueAt.difference(at))}',
         when: when,
         state: state,
+      );
+    }
+
+    // A booked imaging study: "Booked for 14:30 · in 2h", then "Booked for
+    // 14:30 · report awaited" once its time has come.
+    final study = action;
+    if (study is RadiologyActionOrder &&
+        study.status.toLowerCase() == 'scheduled' &&
+        study.scheduledAt != null) {
+      final bookedAt = study.scheduledAt!;
+      final when = 'Booked for ${clock(bookedAt)}';
+      final upcoming = at.isBefore(bookedAt);
+      return (
+        line: upcoming ? '$when · in ${_span(bookedAt.difference(at))}' : '$when · report awaited',
+        when: when,
+        state: upcoming ? DueState.upcoming : DueState.due,
       );
     }
 

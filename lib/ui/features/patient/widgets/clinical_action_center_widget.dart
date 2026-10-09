@@ -1069,7 +1069,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// Whether [step] on [a] may be swept up in a batch. Discontinuing,
   /// cancelling, releasing a held order and cosigning are each asked order
   /// by order: a cosign attests to one doctor's order, a release puts an
-  /// order in force. A timed draw not yet due is never marked drawn in a
+  /// order in force. Scheduling a study asks for its own time. A timed draw not yet due is never marked drawn in a
   /// batch: drawn early, it is asked about on its own row.
   bool _batchable(ClinicalAction a, ActionStep step) {
     switch (step.kind) {
@@ -1077,7 +1077,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       case ActionStepKind.review:
       case ActionStepKind.check:
       case ActionStepKind.acknowledge:
-        return step.toStatus != ActionStep.discontinue.toStatus;
+        // A study is booked for its own time, asked on its own row.
+        return step.toStatus != ActionStep.discontinue.toStatus && !step.schedulesStudy;
       case ActionStepKind.specimen:
         return !(step.toStage == LabSpecimenStage.collected && isScheduledDraw(a, DateTime.now()));
       case ActionStepKind.release:

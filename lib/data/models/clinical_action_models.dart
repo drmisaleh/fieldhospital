@@ -1104,6 +1104,10 @@ class RadiologyActionOrder extends ClinicalAction {
   final bool contrast;
   final String? reportSummary;
   final String? technicianNotes;
+
+  /// When the study is booked for, set as it is scheduled. Null while it is
+  /// only requested, and for studies scheduled before a time was asked.
+  final DateTime? scheduledAt;
   final DateTime? completedAt;
   final List<String> tests;
   final List<String> attachments;
@@ -1136,6 +1140,7 @@ class RadiologyActionOrder extends ClinicalAction {
     this.contrast = false,
     this.reportSummary,
     this.technicianNotes,
+    this.scheduledAt,
     this.completedAt,
     List<String>? tests,
     this.attachments = const [],
@@ -1168,6 +1173,7 @@ class RadiologyActionOrder extends ClinicalAction {
     bool? contrast,
     String? reportSummary,
     String? technicianNotes,
+    DateTime? scheduledAt,
     DateTime? completedAt,
     List<String>? tests,
     List<String>? attachments,
@@ -1191,6 +1197,7 @@ class RadiologyActionOrder extends ClinicalAction {
       contrast: contrast ?? this.contrast,
       reportSummary: reportSummary ?? this.reportSummary,
       technicianNotes: technicianNotes ?? this.technicianNotes,
+      scheduledAt: scheduledAt ?? this.scheduledAt,
       completedAt: completedAt ?? this.completedAt,
       tests: tests ?? this.tests,
       attachments: attachments ?? this.attachments,
@@ -1228,6 +1235,7 @@ class RadiologyActionOrder extends ClinicalAction {
       'contrast': contrast,
       'reportSummary': reportSummary,
       'technicianNotes': technicianNotes,
+      'scheduledAt': AppDateTimeUtils.toUtcIso(scheduledAt),
       'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'tests': tests,
       'attachments': attachments,
@@ -1257,6 +1265,7 @@ class RadiologyActionOrder extends ClinicalAction {
       contrast: map['contrast'] ?? false,
       reportSummary: map['reportSummary'] ?? map['result'],
       technicianNotes: map['technicianNotes'],
+      scheduledAt: AppDateTimeUtils.parseToLocal(map['scheduledAt']),
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       tests: map['tests'] != null ? List<String>.from(map['tests']) : null,
       attachments: List<String>.from(map['attachments'] ?? []),

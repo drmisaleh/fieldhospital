@@ -27,6 +27,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/verbal_order_dial
 import 'package:icrc_fieldhospital/ui/design_system/app_dialog.dart';
 import 'package:icrc_fieldhospital/ui/design_system/app_states.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/intl.dart';
 
 /// Stands in for the chart and its database. It holds the encounter's plans
 /// and orders as the chart's streams do - [pushPlans] is a new plan arriving
@@ -172,10 +173,15 @@ class _EncounterDb extends MockDatabaseService {
     required String actionId,
     required String newStatus,
     String? notes,
+    DateTime? scheduledAt,
   }) async {
     if (refused[actionId] case final why?) throw StateError(why);
     statusUpdates.add((actionId, newStatus));
+    if (scheduledAt != null) scheduledFor[actionId] = scheduledAt;
   }
+
+  /// When each study was scheduled for.
+  final scheduledFor = <String, DateTime>{};
 
   /// What each sign-off said was done about a critical result.
   final criticalResponses = <String, String?>{};
@@ -2713,7 +2719,7 @@ void main() {
       expect(db.statusUpdates, [('cons1', 'seen')]);
     });
 
-    testWidgets('Schedule is not: the order stays open', (tester) async {
+    testWidgets('Schedule is not: the order stays open, booked for a time', (tester) async {
       final db = _EncounterDb(orders: [
         order('rad1', 'plan1', ActionCategory.radiology,
             status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
@@ -2722,13 +2728,47 @@ void main() {
       await tester.tap(find.byKey(const Key('action-step-rad1')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('confirm-step-dialog')), findsNothing);
+      expect(find.byKey(const Key('schedule-study-dialog')), findsOneWidget);
+      await tester.tap(find.text('Tomorrow 08:00'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-schedule')));
+      await tester.pumpAndSettle();
       expect(db.statusUpdates, [('rad1', 'scheduled')]);
+      final now = DateTime.now();
+      expect(db.scheduledFor['rad1'], DateTime(now.year, now.month, now.day + 1, 8));
+    });
+
+    testWidgets('backing out of Schedule leaves the study requested', (tester) async {
+      final db = _EncounterDb(orders: [
+        order('rad1', 'plan1', ActionCategory.radiology,
+            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.byKey(const Key('action-step-rad1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, isEmpty);
     });
   });
 
   group('an imaging study is completed where its report is written', () {
     ClinicalAction scheduled() => order('rad1', 'plan1', ActionCategory.radiology,
         status: 'scheduled', fields: {'modality': 'X-ray', 'bodySite': 'Chest', ...seenByNursing});
+
+    testWidgets('the row says when it is booked for', (tester) async {
+      final at = DateTime.now().add(const Duration(days: 2));
+      final booked = order('rad1', 'plan1', ActionCategory.radiology, status: 'scheduled', fields: {
+        'modality': 'X-ray',
+        'bodySite': 'Chest',
+        'scheduledAt': at.toUtc().toIso8601String(),
+        ...seenByNursing,
+      });
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [booked]));
+      await chooseFilter(tester, 'All');
+      expect(find.textContaining('Booked for ${DateFormat('d MMM HH:mm').format(at)}'),
+          findsWidgets);
+    });
 
     testWidgets('the chart offers no Complete once it is scheduled', (tester) async {
       for (final role in ['doctor', 'xrayTech']) {
