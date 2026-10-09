@@ -141,6 +141,19 @@ void main() {
       expect(nextOpdPatient([theirs, nobodys, mine])!.id, 'theirs');
     });
 
+    // The febrile child waited behind every routine follow-up before them.
+    test('the urgent are seen first within their state, then priority, then routine', () {
+      final routine = _visit('routine', at: _at);
+      final priority = _visit('priority', at: _at.add(const Duration(minutes: 5)))
+          .copyWith(opdPriority: OpdPriority.priority);
+      final urgent = _visit('urgent', at: _at.add(const Duration(minutes: 10)))
+          .copyWith(opdPriority: OpdPriority.urgent);
+      final called = _visit('called', called: _at);
+      final queue = [routine, priority, urgent, called]..sort(compareOpdQueue);
+      expect(queue.map((v) => v.id), ['called', 'urgent', 'priority', 'routine']);
+      expect(nextOpdPatient([routine, priority, urgent])!.id, 'urgent');
+    });
+
     test('times read on the hospital\'s clock', () {
       // 22:30 UTC is 01:30 the next morning at UTC+3.
       final v = _visit('w', at: DateTime.utc(2026, 10, 6, 22, 30));
@@ -697,6 +710,17 @@ void main() {
 
       expect((await reload(walkIn.id)).attendingId, 'u1');
       expect((await reload(booked.id)).attendingId, 'drB');
+    });
+
+    test('a priority is set on a visit still to be seen, and not on one under way', () async {
+      final v = await add(_visit(''));
+      await db.setOpdPriority(v.id, OpdPriority.urgent);
+      expect((await reload(v.id)).opdPriority, OpdPriority.urgent);
+      await db.setOpdPriority(v.id, null);
+      expect((await reload(v.id)).opdPriority, isNull);
+
+      await db.setOpdVisitState(v.id, OpdVisitState.inConsultation);
+      expect(() => db.setOpdPriority(v.id, OpdPriority.urgent), throwsA(isA<StateError>()));
     });
 
     test('a signed-off visit and a non-OPD encounter are not moved', () async {

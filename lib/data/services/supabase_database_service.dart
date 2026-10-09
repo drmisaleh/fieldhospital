@@ -696,6 +696,8 @@ class SupabaseDatabaseService implements DatabaseService {
     'cancelReason',
     'readyAt',
     'opdRoom',
+    // Its place in the queue (20261223200005): set_opd_priority's.
+    'opdPriority',
     'noShowAt',
     'modules',
     'moduleSources',
@@ -959,6 +961,18 @@ class SupabaseDatabaseService implements DatabaseService {
       return OpdVisitState.fromWire(result as String?) ?? state;
     } on PostgrestException catch (e) {
       if (e.hint == 'opd_state_changed') throw OpdVisitMoved(e.message);
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> setOpdPriority(String encounterId, OpdPriority? priority) async {
+    try {
+      await _db.rpc('set_opd_priority', params: {
+        'p_encounter_id': encounterId,
+        'p_priority': priority?.wire,
+      });
+    } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
   }

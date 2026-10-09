@@ -169,6 +169,51 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
 
   void _leave() => context.goBack(fallback: '/dashboard');
 
+  /// Signed off: back to the board, with the next patient at this clinic a
+  /// tap away. The doctor used to go back, find the clinic and press Call
+  /// Next - a second trip for every patient of the day.
+  void _afterSignOff(ClinicalService visit) {
+    final router = GoRouter.of(context);
+    final me = Get.find<AuthController>().user.value?.uid;
+    final dashCtrl = Get.find<DashboardController>();
+    List<ClinicalService> queue() => [
+          for (final e in dashCtrl.allEncounters)
+            if (e.type == ServiceType.opd &&
+                e.id != visit.id &&
+                e.clinicId == visit.clinicId &&
+                (e.opdState == OpdVisitState.waiting || e.opdState == OpdVisitState.ready))
+              e,
+        ];
+    final waiting = queue().length;
+    _leave();
+    if (waiting == 0) return;
+    final clinic = visit.clinicName?.trim().isNotEmpty == true ? visit.clinicName! : 'this clinic';
+    // Also after a visit is closed as opened in error: the same next step.
+    AppToast.info(
+      'Next Patient',
+      '$waiting waiting at $clinic.',
+      duration: const Duration(seconds: 10),
+      actionLabel: 'Call next',
+      onAction: () async {
+        // The queue as it is when tapped; one called meanwhile is passed.
+        final passed = <String>{};
+        while (true) {
+          final next = nextOpdPatient(queue().where((v) => !passed.contains(v.id)), me: me);
+          if (next == null) return;
+          switch (await callOpdPatientIn(next)) {
+            case OpdCallIn.called:
+              router.go(AppLinks.encounter(next.id));
+              return;
+            case OpdCallIn.takenByOthers:
+              passed.add(next.id);
+            case OpdCallIn.failed:
+              return;
+          }
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dashCtrl = Get.isRegistered<DashboardController>()
@@ -465,7 +510,7 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                         diagnoses: [
                           for (final d in diagnoses) d.diagnosisName,
                         ],
-                        onConsultationCompleted: _leave,
+                        onConsultationCompleted: () => _afterSignOff(encounter),
                       ),
                   ],
                 );

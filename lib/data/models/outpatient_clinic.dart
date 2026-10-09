@@ -55,6 +55,11 @@ class OutpatientClinic {
   /// no limit. Booking past it is warned about, not refused.
   final int? dailyCapacity;
 
+  /// The rooms the clinic sees patients in (rooms, 20261223200005), in the
+  /// order the board offers them when a patient is roomed. Empty when the
+  /// clinic has not named them; a room is then typed.
+  final List<String> rooms;
+
   /// Its own wait limits in minutes (wait_long_minutes ...); null for
   /// [OpdWaitLimits.standard]'s.
   final int? waitLongMinutes;
@@ -80,6 +85,7 @@ class OutpatientClinic {
     this.serviceLineId,
     this.quickOrders = const [],
     this.dailyCapacity,
+    this.rooms = const [],
     this.waitLongMinutes,
     this.waitTooLongMinutes,
     this.readyLongMinutes,
@@ -229,6 +235,7 @@ class OutpatientClinic {
     bool clearServiceLineId = false,
     List<OpdQuickOrder>? quickOrders,
     int? dailyCapacity,
+    List<String>? rooms,
     bool clearDailyCapacity = false,
     int? waitLongMinutes,
     int? waitTooLongMinutes,
@@ -253,6 +260,7 @@ class OutpatientClinic {
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       quickOrders: quickOrders ?? this.quickOrders,
       dailyCapacity: clearDailyCapacity ? null : (dailyCapacity ?? this.dailyCapacity),
+      rooms: rooms ?? this.rooms,
       // Cleared together, then set: the editor writes all four.
       waitLongMinutes: waitLongMinutes ?? (clearWaitLimits ? null : this.waitLongMinutes),
       waitTooLongMinutes: waitTooLongMinutes ?? (clearWaitLimits ? null : this.waitTooLongMinutes),
@@ -278,6 +286,7 @@ class OutpatientClinic {
       'serviceLineId': serviceLineId,
       'quickOrders': quickOrders.map((q) => q.toMap()).toList(),
       'dailyCapacity': dailyCapacity,
+      'rooms': rooms,
       'waitLongMinutes': waitLongMinutes,
       'waitTooLongMinutes': waitTooLongMinutes,
       'readyLongMinutes': readyLongMinutes,
@@ -316,6 +325,10 @@ class OutpatientClinic {
       history: parsedHistory,
       serviceLineId: map['serviceLineId'] ?? map['service_line_id'],
       quickOrders: OpdQuickOrder.listFrom(map['quickOrders'] ?? map['quick_orders']),
+      rooms: [
+        for (final r in (map['rooms'] as List? ?? const []))
+          if (r.toString().trim().isNotEmpty) r.toString().trim(),
+      ],
       dailyCapacity: (map['dailyCapacity'] ?? map['daily_capacity'] as Object?) is num
           ? ((map['dailyCapacity'] ?? map['daily_capacity']) as num).toInt()
           : null,

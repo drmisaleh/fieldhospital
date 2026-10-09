@@ -2121,6 +2121,14 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   // to the server, which names the booker.
   String? _attendingId;
   final TextEditingController _chiefComplaintCtrl = TextEditingController();
+
+  /// An age in years when the date of birth is not known: the date is then
+  /// estimated (dobIsEstimated), as the ER desk's is for an unknown patient.
+  final TextEditingController _ageCtrl = TextEditingController();
+
+  /// With nothing typed, the patient list shows this many, the most
+  /// recently updated: it used to draw every patient the hospital had.
+  static const _browseLimit = 20;
   final TextEditingController _allergiesCtrl = TextEditingController();
   final TextEditingController _bpCtrl = TextEditingController();
   final TextEditingController _hrCtrl = TextEditingController();
@@ -2179,6 +2187,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     _nationalIdCtrl.dispose();
     _phoneCtrl.dispose();
     _chiefComplaintCtrl.dispose();
+    _ageCtrl.dispose();
     _allergiesCtrl.dispose();
     _bpCtrl.dispose();
     _hrCtrl.dispose();
@@ -2319,14 +2328,17 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 
   Future<void> _handleRegisterNewPatient() async {
     if (!_newPatientFormKey.currentState!.validate()) return;
-    if (_dob == null) {
+    final age = int.tryParse(_ageCtrl.text.trim());
+    final estimated = _dob == null && age != null && age >= 0 && age <= 120;
+    if (_dob == null && !estimated) {
       AppToast.snackbar(
         'Required Field',
-        'Please select Date of Birth',
+        'Give the date of birth, or an age in years.',
         snackPosition: SnackPosition.BOTTOM,
       );
       return;
     }
+    final dateOfBirth = _dob ?? DateTime(DateTime.now().year - age!, 1, 1);
     if (_isRegisteringPatient) return;
 
     setState(() => _isRegisteringPatient = true);
@@ -2334,7 +2346,8 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
       final phone = _phoneCtrl.text.trim();
       final newPatient = await patientCtrl.registerPatient(
         name: _nameCtrl.text.trim(),
-        dateOfBirth: _dob!,
+        dateOfBirth: dateOfBirth,
+        dobIsEstimated: estimated,
         nationalId: _nationalIdCtrl.text.trim(),
         gender: _gender,
         phoneNumbers: phone.isNotEmpty ? [phone] : ['N/A'],
@@ -2520,7 +2533,11 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           type: ClinicalEntryType.initialAssessment,
           authorId: currentUserId ?? '',
           authorName: authCtrl.user.value?.name ?? 'Unknown',
-          authorRole: 'Provider',
+          // Whoever took it at the desk, as they are: it was filed under
+          // "Provider" whatever their role.
+          authorRole: authCtrl.user.value?.roleDisplayName ??
+              authCtrl.user.value?.role ??
+              'Staff',
           createdAt: now,
           initialAssessment: InitialAssessmentData(
             chiefComplaint: _chiefComplaintCtrl.text.trim(),
@@ -2568,7 +2585,12 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     if (_searchQuery.isEmpty) {
       return patientCtrl.patients;
     }
-    return patientCtrl.patients.where((p) => p.matchesSearch(_searchQuery)).toList();
+    // By name, national ID, record number - or the phone the patient gives.
+    return patientCtrl.patients
+        .where((p) =>
+            p.matchesSearch(_searchQuery) ||
+            p.phoneNumbers.any((n) => n.toLowerCase().contains(_searchQuery)))
+        .toList();
   }
 
   @override
@@ -2912,6 +2934,25 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.md),
+              // No date of birth to hand: an age, and the date is estimated.
+              TextFormField(
+                key: const Key('opd-new-patient-age'),
+                controller: _ageCtrl,
+                enabled: _dob == null,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Or age in years (estimated)',
+                  helperText: 'When the date of birth is not known.',
+                  prefixIcon: Icon(LucideIcons.hourglass, size: AppDimensions.iconSm),
+                ),
+                validator: (v) {
+                  final t = v?.trim() ?? '';
+                  if (t.isEmpty) return null;
+                  final n = int.tryParse(t);
+                  return n == null || n < 0 || n > 120 ? 'An age from 0 to 120' : null;
+                },
+              ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -2972,7 +3013,13 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     }
 
     // Search Patient Interface
-    final results = _filteredPatients;
+    final all = _filteredPatients;
+    final results = _searchQuery.isEmpty && all.length > _browseLimit
+        ? (all.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
+            .take(_browseLimit)
+            .toList()
+        : all;
+    final more = all.length - results.length;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -3032,6 +3079,15 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           const SizedBox(height: 12),
 
           // Search Results
+          if (more > 0) ...[
+            Text(
+              'The $_browseLimit most recent of ${all.length} patients. '
+              'Type a name, MRN, national ID or phone to search them all.',
+              key: const Key('opd-patient-browse-limit'),
+              style: context.text.caption,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
           if (results.isEmpty) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),

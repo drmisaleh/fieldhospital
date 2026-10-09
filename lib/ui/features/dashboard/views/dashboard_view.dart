@@ -2383,6 +2383,14 @@ class _SettingsTabState extends State<_SettingsTab> {
     final capacityCtrl = TextEditingController(
       text: existingClinic?.dailyCapacity?.toString() ?? '',
     );
+    // Its rooms, comma separated, in the order the board offers them.
+    final roomsCtrl = TextEditingController(
+      text: existingClinic?.rooms.join(', ') ?? '',
+    );
+    List<String> roomsOf(String text) => [
+          for (final r in text.split(','))
+            if (r.trim().isNotEmpty) r.trim(),
+        ];
     // Its wait limits in minutes; blank keeps the standard ones.
     TextEditingController minutes(int? v) => TextEditingController(text: v?.toString() ?? '');
     final waitLongCtrl = minutes(existingClinic?.waitLongMinutes);
@@ -2573,6 +2581,17 @@ class _SettingsTabState extends State<_SettingsTab> {
                             return n == null || n < 1 ? 'A whole number, 1 or more, or blank' : null;
                           },
                         ),
+                        const SizedBox(height: AppSpacing.lg),
+                        TextFormField(
+                          key: const Key('clinic-rooms'),
+                          controller: roomsCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Rooms (optional)',
+                            hintText: 'e.g. Room 1, Room 2, Dressing room',
+                            helperText: 'Offered when a patient is roomed, and shown free or taken on the board.',
+                            prefixIcon: Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
+                          ),
+                        ),
                         const SizedBox(height: 16),
                         _waitLimitFields(
                           context,
@@ -2645,6 +2664,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   createdAt: DateTime.now(),
                                   serviceLineId: serviceLineId,
                                   dailyCapacity: capacity,
+                                  rooms: roomsOf(roomsCtrl.text),
                                   waitLongMinutes: m(waitLongCtrl),
                                   waitTooLongMinutes: m(waitTooLongCtrl),
                                   readyLongMinutes: m(readyLongCtrl),
@@ -2666,6 +2686,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   clearServiceLineId: serviceLineId == null,
                                   dailyCapacity: capacity,
                                   clearDailyCapacity: capacity == null,
+                                  rooms: roomsOf(roomsCtrl.text),
                                   clearWaitLimits: true,
                                   waitLongMinutes: m(waitLongCtrl),
                                   waitTooLongMinutes: m(waitTooLongCtrl),

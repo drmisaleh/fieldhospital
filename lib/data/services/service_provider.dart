@@ -410,6 +410,10 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
+  Future<void> setOpdPriority(String encounterId, OpdPriority? priority) =>
+      _sp.db.setOpdPriority(encounterId, priority);
+
+  @override
   Future<OpdVisitState> restoreOpdVisit(
     String encounterId, {
     OpdVisitState? expected,

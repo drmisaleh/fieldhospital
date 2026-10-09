@@ -53,7 +53,8 @@ void main() {
     await tester.runAsync(() async {
       await auth.login('admin@icrc-hospital.org', 'pw');
       await authController.loadRolesCache();
-      OutpatientClinic clinic(String id, String name, String code, {int? capacity}) => OutpatientClinic(
+      OutpatientClinic clinic(String id, String name, String code, {int? capacity, List<String> rooms = const []}) =>
+          OutpatientClinic(
             id: id,
             name: name,
             code: code,
@@ -61,9 +62,10 @@ void main() {
             startTime: '00:00',
             endTime: '23:59',
             dailyCapacity: capacity,
+            rooms: rooms,
             createdAt: DateTime(2026, 1, 1),
           );
-      await db.addOutpatientClinic(clinic(_busy, 'Dressing Clinic', 'DRS'));
+      await db.addOutpatientClinic(clinic(_busy, 'Dressing Clinic', 'DRS', rooms: ['R1', 'R2']));
       await db.addOutpatientClinic(clinic(_quiet, 'Antenatal Clinic', 'ANC', capacity: 20));
       patients = await db.getPatientsOnce();
       final now = DateTime.now();
@@ -77,11 +79,15 @@ void main() {
           );
       // Waiting now.
       await db.addEncounter(opd(0, now.subtract(const Duration(minutes: 20))));
-      // In consultation now.
-      await db.addEncounter(opd(1, now.subtract(const Duration(minutes: 40)))
-          .copyWith(consultStartedAt: now.subtract(const Duration(minutes: 10))));
+      // In consultation now, in R1.
+      final inR1 = await db.addEncounter(opd(1, now.subtract(const Duration(minutes: 40))));
+      await db.setOpdVisitState(inR1, OpdVisitState.ready, room: 'R1');
+      await db.setOpdVisitState(inR1, OpdVisitState.inConsultation);
       // Still waiting since yesterday evening.
       await db.addEncounter(opd(2, DateTime(now.year, now.month, now.day - 1, 22, 30)));
+      // Waiting, and urgent.
+      final urgent = await db.addEncounter(opd(4, now.subtract(const Duration(minutes: 5))));
+      await db.setOpdPriority(urgent, OpdPriority.urgent);
       // Booked for a day next week.
       await db.addEncounter(opd(3, now.add(const Duration(days: 8))).copyWith(isAdmissionScheduled: true));
     });
@@ -174,6 +180,30 @@ void main() {
     expect(field.controller!.text, 'Left without being seen');
     final confirm = tester.widget<FilledButton>(find.byKey(const Key('opd-cancel-visit-confirm')));
     expect(confirm.onPressed, isNotNull);
+  });
+
+  testWidgets('the clinic\'s rooms say who is in each, and which are free', (tester) async {
+    await pumpBoard(tester);
+    final strip = find.byKey(const Key('opd-rooms-$_busy'));
+    expect(strip, findsOneWidget);
+    expect(find.descendant(of: strip, matching: find.textContaining('R1: ${patients[1].name}')), findsOneWidget);
+    expect(find.descendant(of: strip, matching: find.text('R2 free')), findsOneWidget);
+  });
+
+  testWidgets('an urgent patient is marked, and heads the waiting', (tester) async {
+    await pumpBoard(tester);
+    expect(find.text('Urgent'), findsOneWidget);
+    final urgentY = tester.getTopLeft(find.text(patients[4].name)).dy;
+    final waitingY = tester.getTopLeft(find.text(patients[0].name)).dy;
+    expect(urgentY, lessThan(waitingY));
+  });
+
+  testWidgets('on a phone the counts are one line, each a filter', (tester) async {
+    await pumpBoard(tester, size: const Size(390, 1600));
+    expect(find.byKey(const Key('opd-counts-compact')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('opd-count-inConsultation')));
+    await tester.pump();
+    expect(location(), contains('state=inConsultation'));
   });
 
   testWidgets('lays out on a phone at 200% text', (tester) async {

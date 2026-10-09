@@ -364,6 +364,10 @@ class ClinicalService {
   /// sweep_missed_opd_visits. Kept when the visit is restored.
   final DateTime? noShowAt;
 
+  /// OPD: seen before the routine visits in the same state; null for
+  /// routine. Set only by set_opd_priority (20261223200005).
+  final OpdPriority? opdPriority;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -414,6 +418,7 @@ class ClinicalService {
     this.readyAt,
     this.opdRoom,
     this.noShowAt,
+    this.opdPriority,
   });
 
   /// Where an outpatient visit stands, read off the row exactly as the
@@ -519,6 +524,8 @@ class ClinicalService {
     DateTime? readyAt,
     String? opdRoom,
     DateTime? noShowAt,
+    OpdPriority? opdPriority,
+    bool clearOpdPriority = false,
     bool clearConsultStartedAt = false,
     bool clearReady = false,
     bool clearCancellation = false,
@@ -594,6 +601,7 @@ class ClinicalService {
       readyAt: clearReady ? null : (readyAt ?? this.readyAt),
       opdRoom: clearReady ? null : (opdRoom ?? this.opdRoom),
       noShowAt: noShowAt ?? this.noShowAt,
+      opdPriority: clearOpdPriority ? null : (opdPriority ?? this.opdPriority),
     );
   }
 
@@ -647,6 +655,7 @@ class ClinicalService {
       'readyAt': AppDateTimeUtils.toUtcIso(readyAt),
       'opdRoom': opdRoom,
       'noShowAt': AppDateTimeUtils.toUtcIso(noShowAt),
+      'opdPriority': opdPriority?.wire,
       // As for modules: null is stripped, so a whole-row update never wipes
       // injuries it was not given. Recording "none" goes through
       // setEncounterAnatomicalInjuries.
@@ -735,6 +744,7 @@ class ClinicalService {
       readyAt: AppDateTimeUtils.parseToLocal(map['readyAt']),
       opdRoom: map['opdRoom'],
       noShowAt: AppDateTimeUtils.parseToLocal(map['noShowAt']),
+      opdPriority: OpdPriority.fromWire(map['opdPriority'] ?? map['opd_priority']),
       anatomicalInjuries: AnatomicalInjury.parseNullableList(
         map['anatomicalInjuries'] ?? map['anatomical_injuries'],
       ),
@@ -915,6 +925,27 @@ class RadiologyRequest {
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       attachments: List<String>.from(map['attachments'] ?? []),
     );
+  }
+}
+
+/// How soon an outpatient is seen within their state: urgent, then
+/// priority, then routine (no priority). The desk or the nurse rooming them
+/// sets it (set_opd_priority): the febrile child, the late pregnancy, the
+/// red vitals are not left behind the routine follow-ups.
+enum OpdPriority {
+  urgent('urgent', 'Urgent'),
+  priority('priority', 'Priority');
+
+  const OpdPriority(this.wire, this.label);
+
+  final String wire;
+  final String label;
+
+  static OpdPriority? fromWire(Object? wire) {
+    for (final p in values) {
+      if (p.wire == wire) return p;
+    }
+    return null;
   }
 }
 

@@ -169,6 +169,11 @@ abstract class DatabaseService {
     OpdVisitState? expected,
   });
 
+  /// Sets [priority] on an outpatient visit still to be seen
+  /// (set_opd_priority): null for routine. Throws with the server's words
+  /// when it is refused.
+  Future<void> setOpdPriority(String encounterId, OpdPriority? priority);
+
   /// Undoes a no-show or a cancellation, putting the visit back where it
   /// was, with the orders held for it that the cancellation cancelled.
   /// [expected] as [setOpdVisitState].
@@ -3243,6 +3248,26 @@ class MockDatabaseService implements DatabaseService {
     return reasons;
   }
 
+  @override
+  Future<void> setOpdPriority(String encounterId, OpdPriority? priority) async {
+    // As set_opd_priority (20261223200005).
+    _requireCan('edit_encounter', 'change a visit');
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Visit $encounterId was not found.');
+    final enc = _encounters[idx];
+    if (enc.type != ServiceType.opd) {
+      throw StateError('Only an outpatient visit has a place in a clinic queue.');
+    }
+    if (!{OpdVisitState.booked, OpdVisitState.waiting, OpdVisitState.ready}.contains(enc.opdState)) {
+      throw StateError('Only a visit still waiting to be seen is moved up or down the queue.');
+    }
+    _encounters[idx] = enc.copyWith(
+      opdPriority: priority,
+      clearOpdPriority: priority == null,
+    );
+    _encounters.refresh();
+  }
+
   /// As set_opd_visit_state (20261223200000): a visit that has moved since
   /// the screen showed it is not moved again.
   static void _refuseStaleOpdState(OpdVisitState from, OpdVisitState? expected) {
@@ -3338,6 +3363,7 @@ class MockDatabaseService implements DatabaseService {
     'cancelReason',
     'readyAt',
     'opdRoom',
+    'opdPriority',
     'noShowAt',
     'modules',
     'moduleSources',

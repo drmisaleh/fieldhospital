@@ -136,6 +136,10 @@ class PatientRepository {
         expected: expected,
       );
 
+  /// See [DatabaseService.setOpdPriority].
+  Future<void> setOpdPriority(String encounterId, OpdPriority? priority) =>
+      _db.setOpdPriority(encounterId, priority);
+
   /// See [DatabaseService.restoreOpdVisit].
   Future<OpdVisitState> restoreOpdVisit(
     String encounterId, {

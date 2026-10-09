@@ -57,9 +57,24 @@ int _queueRank(OpdVisitState s) => switch (s) {
       OpdVisitState.cancelled => 6,
     };
 
+/// Urgent, then priority, then routine (20261223200005).
+int _priorityRank(ClinicalService v) => switch (v.opdPriority) {
+      OpdPriority.urgent => 0,
+      OpdPriority.priority => 1,
+      null => 2,
+    };
+
 int compareOpdQueue(ClinicalService a, ClinicalService b) {
   final r = _queueRank(a.opdState).compareTo(_queueRank(b.opdState));
   if (r != 0) return r;
+  // Within those still to be seen, the urgent first: the febrile child used
+  // to wait behind every routine follow-up that came before them.
+  if (a.opdState == OpdVisitState.booked ||
+      a.opdState == OpdVisitState.waiting ||
+      a.opdState == OpdVisitState.ready) {
+    final p = _priorityRank(a).compareTo(_priorityRank(b));
+    if (p != 0) return p;
+  }
   // Finished visits latest first; everything else in arrival or booking order.
   if (a.opdState == OpdVisitState.done) {
     return b.dischargeDateTime!.compareTo(a.dischargeDateTime!);
@@ -255,6 +270,8 @@ Future<bool> changeOpdVisitState(
   ClinicalService visit,
   OpdVisitState target, {
   String? cancelReason,
+  List<String> rooms = const [],
+  Map<String, String> busyRooms = const {},
 }) async {
   String? reason;
   String? room;
@@ -272,7 +289,11 @@ Future<bool> changeOpdVisitState(
   } else if (target == OpdVisitState.ready) {
     room = await showAppDialog<String>(
       context: context,
-      builder: (_) => _ReadyDialog(room: visit.opdRoom),
+      builder: (_) => _ReadyDialog(
+        room: visit.opdRoom,
+        rooms: rooms,
+        busyRooms: busyRooms,
+      ),
     );
     if (room == null) return false;
   }
@@ -310,6 +331,38 @@ Future<bool> changeOpdVisitState(
     AppToast.error('Visit Not Changed', '$e'.replaceFirst('Bad state: ', ''));
     return false;
   }
+}
+
+/// Sets [visit]'s place in its clinic's queue (set_opd_priority); null for
+/// routine. The server's refusal is shown.
+Future<bool> setOpdVisitPriority(ClinicalService visit, OpdPriority? priority) async {
+  try {
+    await Get.find<PatientController>().patientRepo.setOpdPriority(visit.id, priority);
+    return true;
+  } catch (e) {
+    AppToast.error('Priority Not Changed', '$e'.replaceFirst('Bad state: ', ''));
+    return false;
+  }
+}
+
+/// A visit's priority, as a badge: nothing for routine.
+class OpdPriorityBadge extends StatelessWidget {
+  final OpdPriority priority;
+
+  const OpdPriorityBadge({super.key, required this.priority});
+
+  @override
+  Widget build(BuildContext context) => AppBadge(
+        label: priority.label,
+        color: switch (priority) {
+          OpdPriority.urgent => context.colors.dangerStrong,
+          OpdPriority.priority => context.colors.warningStrong,
+        },
+        icon: switch (priority) {
+          OpdPriority.urgent => LucideIcons.siren,
+          OpdPriority.priority => LucideIcons.chevronsUp,
+        },
+      );
 }
 
 /// The states of a patient who is here.
@@ -451,7 +504,13 @@ class _CancelVisitDialogState extends State<_CancelVisitDialog> {
 class _ReadyDialog extends StatefulWidget {
   final String? room;
 
-  const _ReadyDialog({this.room});
+  /// The clinic's rooms, offered to tap; empty for a typed room.
+  final List<String> rooms;
+
+  /// Who is in each room now, by room.
+  final Map<String, String> busyRooms;
+
+  const _ReadyDialog({this.room, this.rooms = const [], this.busyRooms = const {}});
 
   @override
   State<_ReadyDialog> createState() => _ReadyDialogState();
@@ -485,16 +544,47 @@ class _ReadyDialogState extends State<_ReadyDialog> {
           child: const Text('Mark Ready'),
         ),
       ],
-      child: TextField(
-        key: const Key('opd-ready-room'),
-        controller: _room,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Room (optional)',
-          hintText: 'e.g. Room 2',
-          prefixIcon: Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
-        ),
-        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The clinic's rooms, the free ones plain and the taken ones
+          // saying who is in them: "Room 2" and "R2" were two rooms.
+          if (widget.rooms.isNotEmpty) ...[
+            Wrap(
+              spacing: AppSpacing.xsPlus,
+              runSpacing: AppSpacing.xsPlus,
+              children: [
+                for (final r in widget.rooms)
+                  ChoiceChip(
+                    key: Key('opd-ready-room-$r'),
+                    label: Text(
+                      widget.busyRooms[r] == null ? r : '$r · ${widget.busyRooms[r]}',
+                    ),
+                    avatar: Icon(
+                      widget.busyRooms[r] == null ? LucideIcons.doorOpen : LucideIcons.doorClosed,
+                      size: AppDimensions.iconXs,
+                    ),
+                    selected: _room.text.trim() == r,
+                    onSelected: (_) => setState(() => _room.text = r),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.field),
+          ],
+          TextField(
+            key: const Key('opd-ready-room'),
+            controller: _room,
+            autofocus: widget.rooms.isEmpty,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Room (optional)',
+              hintText: 'e.g. Room 2',
+              prefixIcon: Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
+            ),
+            onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+          ),
+        ],
       ),
     );
   }

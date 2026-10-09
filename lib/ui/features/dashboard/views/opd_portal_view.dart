@@ -673,10 +673,23 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         : 'Week of ${DateFormat('MMM d').format(from)} – '
               '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
 
+    // On a phone the search comes first: it is what the desk reaches for,
+    // and it used to sit below the tabs, the date and two dropdowns.
+    final compact = MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
+    final search = AppSearchField(
+      controller: _searchCtrl,
+      hintText: 'Search name, MRN, phone, ICRC ID, clinic, clinician or reason…',
+      onChanged: (val) {
+        portalMemory.search = val;
+        setState(() => _searchQuery = val.trim());
+      },
+    );
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (compact) ...[search, const SizedBox(height: AppSpacing.md)],
           Wrap(
             spacing: AppSpacing.md,
             runSpacing: AppSpacing.md,
@@ -786,15 +799,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
               },
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          AppSearchField(
-            controller: _searchCtrl,
-            hintText: 'Search patient name, ICRC ID, clinic or clinician…',
-            onChanged: (val) {
-              portalMemory.search = val;
-              setState(() => _searchQuery = val.trim());
-            },
-          ),
+          if (!compact) ...[const SizedBox(height: AppSpacing.md), search],
         ],
       ),
     );
@@ -902,8 +907,44 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.cancelled),
       ),
     ];
-    // Four to a row: the queue as it stands, then how the day ended.
-    return _tileGrid(tiles);
+    // Four to a row: the queue as it stands, then how the day ended. On a
+    // phone, one line of counts, each a filter as the tiles are: seven
+    // tiles two to a row pushed the queue two screens down.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth / AppDimensions.textFactor(context) >= AppBreakpoints.compact) {
+          return _tileGrid(tiles);
+        }
+        final counts = {
+          OpdVisitState.booked: booked,
+          OpdVisitState.waiting: waiting,
+          OpdVisitState.ready: ready,
+          OpdVisitState.inConsultation: inConsultation,
+          OpdVisitState.done: done,
+          OpdVisitState.noShow: noShow,
+          OpdVisitState.cancelled: cancelled,
+        };
+        return Wrap(
+          key: const Key('opd-counts-compact'),
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            for (final MapEntry(key: state, value: n) in counts.entries)
+              FilterChip(
+                key: Key('opd-count-${state.wire}'),
+                avatar: Icon(
+                  opdVisitStateIcon(state),
+                  size: AppDimensions.iconXs,
+                  color: opdVisitStateHue(context.colors, state),
+                ),
+                label: Text('${state.label} $n'),
+                selected: _stateFilter == state,
+                onSelected: (_) => _tileFilter(state)(),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   /// [tiles] four to a row, two on a phone, each row as tall as its tallest.
@@ -1080,6 +1121,17 @@ class _OpdPortalTabState extends State<OpdPortalTab>
   }
 
   // ── A section per clinic, for one day ──────────────────────────────────
+  /// Who is in each of [clinic]'s rooms now, by room: a patient ready or in
+  /// consultation there, with how long. Rooms named on no patient are free.
+  Map<String, ClinicalService> _roomsInUse(OutpatientClinic clinic) => {
+        for (final e in dashCtrl.allEncounters)
+          if (e.type == ServiceType.opd &&
+              e.clinicId == clinic.id &&
+              (e.opdState == OpdVisitState.ready || e.opdState == OpdVisitState.inConsultation) &&
+              (e.opdRoom?.trim().isNotEmpty ?? false))
+            e.opdRoom!.trim(): e,
+      };
+
   /// The clinics on screen that run on the day shown.
   List<OutpatientClinic> _clinicsRunning(List<OutpatientClinic> clinics) => [
         for (final c in clinics)
@@ -1164,6 +1216,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           patientsById: patientsById,
           canEdit: canEdit,
           showClinic: false,
+          clinic: clinic,
         ),
       );
     }
@@ -1226,8 +1279,15 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     required bool canEdit,
     required bool showClinic,
     bool allowCallNext = true,
+    OutpatientClinic? clinic,
   }) {
     final colors = context.colors;
+    final rooms = clinic?.rooms ?? const <String>[];
+    final inUse = clinic == null ? const <String, ClinicalService>{} : _roomsInUse(clinic);
+    final busyNames = {
+      for (final MapEntry(key: room, value: v) in inUse.entries)
+        room: patientsById[v.patientId]?.name ?? 'a patient',
+    };
     final waiting = visits
         .where((v) => v.opdState == OpdVisitState.waiting)
         .length;
@@ -1293,6 +1353,32 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                 ],
               ),
             ],
+            // The clinic's rooms: who is in each and since when, or free.
+            if (rooms.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                key: Key('opd-rooms-${clinic!.id}'),
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final r in rooms)
+                    if (inUse[r] case final v?)
+                      AppBadge(
+                        label: '$r: ${busyNames[r]} '
+                            '(${opdWaitLabel(v.consultStartedAt ?? v.readyAt ?? v.timestamp)})',
+                        color: opdVisitStateHue(colors, v.opdState),
+                        icon: LucideIcons.doorClosed,
+                      )
+                    else
+                      AppBadge(
+                        label: '$r free',
+                        color: colors.successStrong,
+                        icon: LucideIcons.doorOpen,
+                        outlined: true,
+                      ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             if (visits.isEmpty)
               Text('Nobody booked or here yet.', style: context.text.caption),
@@ -1321,6 +1407,13 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                   ),
                   onOpen: () => _open(visit),
                   onStart: _calling ? null : () => _startConsultation(visit),
+                  // The visit's own clinic's rooms, in a section of many.
+                  rooms: clinic?.rooms ??
+                      patientCtrl.outpatientClinics
+                          .firstWhereOrNull((c) => c.id == visit.clinicId)
+                          ?.rooms ??
+                      const [],
+                  busyRooms: busyNames,
                 ),
               ),
             ],
@@ -1360,12 +1453,18 @@ class _VisitCard extends StatelessWidget {
   /// Null while a call-in is under way.
   final VoidCallback? onStart;
 
+  /// The clinic's rooms, and who is in each, for rooming the patient.
+  final List<String> rooms;
+  final Map<String, String> busyRooms;
+
   const _VisitCard({
     required this.visit,
     required this.patient,
     this.reason,
     this.offset,
     this.sinceDay,
+    this.rooms = const [],
+    this.busyRooms = const {},
     this.waitLimits = OpdWaitLimits.standard,
     required this.showClinic,
     required this.canEdit,
@@ -1383,7 +1482,53 @@ class _VisitCard extends StatelessWidget {
         state == OpdVisitState.noShow ||
         state == OpdVisitState.cancelled;
 
+    final waitingToBeSeen = state == OpdVisitState.booked ||
+        state == OpdVisitState.waiting ||
+        state == OpdVisitState.ready;
     final steps = <Widget>[
+      // Seen sooner: the desk or the nurse rooming the patient says so.
+      if (canEdit && waitingToBeSeen)
+        // By wire name: a menu reads a null choice as no choice, so
+        // "Routine" is 'routine', not null.
+        PopupMenuButton<String>(
+          key: Key('opd-priority-${visit.id}'),
+          tooltip: 'Priority',
+          onSelected: (wire) => setOpdVisitPriority(visit, OpdPriority.fromWire(wire)),
+          itemBuilder: (_) => [
+            for (final p in OpdPriority.values)
+              CheckedPopupMenuItem<String>(
+                key: Key('opd-priority-${p.wire}'),
+                value: p.wire,
+                checked: visit.opdPriority == p,
+                child: Text(p.label),
+              ),
+            CheckedPopupMenuItem<String>(
+              key: const Key('opd-priority-routine'),
+              value: 'routine',
+              checked: visit.opdPriority == null,
+              child: const Text('Routine'),
+            ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.smPlus,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(LucideIcons.chevronsUp, size: AppDimensions.iconSm, color: colors.accent),
+                const SizedBox(width: AppSpacing.xs),
+                Flexible(
+                  child: Text(
+                    'Priority',
+                    style: context.text.button.copyWith(color: colors.accent),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       if (canEdit)
         ...switch (state) {
           OpdVisitState.booked => [
@@ -1414,14 +1559,26 @@ class _VisitCard extends StatelessWidget {
               OutlinedButton(
                 key: Key('opd-ready-${visit.id}'),
                 onPressed: () =>
-                    changeOpdVisitState(context, visit, OpdVisitState.ready),
+                    changeOpdVisitState(
+                      context,
+                      visit,
+                      OpdVisitState.ready,
+                      rooms: rooms,
+                      busyRooms: busyRooms,
+                    ),
                 child: const Text('Ready for Doctor'),
               ),
             ] else ...[
               FilledButton(
                 key: Key('opd-ready-${visit.id}'),
                 onPressed: () =>
-                    changeOpdVisitState(context, visit, OpdVisitState.ready),
+                    changeOpdVisitState(
+                      context,
+                      visit,
+                      OpdVisitState.ready,
+                      rooms: rooms,
+                      busyRooms: busyRooms,
+                    ),
                 child: const Text('Ready for Doctor'),
               ),
               // Nurse-led clinics see their own patients.
@@ -1514,6 +1671,7 @@ class _VisitCard extends StatelessWidget {
                     style: context.text.caption,
                   ),
                 OpdVisitStateBadge(state: state),
+              if (visit.opdPriority case final p?) OpdPriorityBadge(priority: p),
                 if (patient != null && !finished)
                   AllergyBannerChip(patient: patient!, compact: true),
                 if (visit.icrcId != null)
