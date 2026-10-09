@@ -1202,7 +1202,7 @@ class RadiologyActionOrder extends ClinicalAction {
     this.outsidePerformedAt,
   })  : criticalFinding =
             criticalFinding?.trim().isEmpty ?? true ? null : criticalFinding!.trim(),
-        performedBy = performedBy ?? _performerByModality(modality),
+        performedBy = performedBy ?? _performerByModality('$modality $bodySite'),
         tests = tests ?? [if (modality.isNotEmpty && bodySite.isNotEmpty) '$modality $bodySite' else modality],
         super(
           actionCategory: ActionCategory.radiology,
@@ -1264,10 +1264,11 @@ class RadiologyActionOrder extends ClinicalAction {
     return '$name$side${how.isEmpty ? '' : ' (${how.join(', ')})'}';
   }
 
-  /// Who performs an order written before the catalog: ultrasound and echo
+  /// Who performs an order written before the catalog, by its modality and
+  /// site ("Emergency Imaging eFAST Ultrasound Bedside"): ultrasound and echo
   /// are a doctor's here, everything else the radiographer's.
-  static ImagingPerformer _performerByModality(String modality) =>
-      switch (ImagingModality.fromLabel(modality)) {
+  static ImagingPerformer _performerByModality(String text) =>
+      switch (ImagingModality.fromLabel(text)) {
         ImagingModality.ultrasound || ImagingModality.echo => ImagingPerformer.clinician,
         _ => ImagingPerformer.radiographer,
       };
@@ -1419,7 +1420,12 @@ class RadiologyActionOrder extends ClinicalAction {
           ? null
           : ImagingPerformer.fromDb(map['performedBy'] as String?),
       availability: ImagingAvailability.fromDb(map['availability'] as String?),
-      portable: map['portable'] == true,
+      // Before the catalog, a bedside study said so only in its name
+      // ("Portable Chest X-Ray STAT").
+      portable: map['portable'] == true ||
+          (map['studyCode'] == null &&
+              RegExp('portable|bedside', caseSensitive: false)
+                  .hasMatch('${map['modality'] ?? ''} ${map['bodySite'] ?? ''}')),
       laterality: map['laterality'] as String?,
       referralFacility: map['referralFacility'] as String?,
       efastFindings: EfastFindings.fromMap(map['efastFindings']),

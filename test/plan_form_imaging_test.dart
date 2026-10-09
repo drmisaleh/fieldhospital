@@ -151,6 +151,21 @@ void main() {
     expect(legacy.studyCode, isNull);
     expect(legacy.isDoctorPerformed, isTrue, reason: 'ultrasound is a doctor\'s here');
     expect(legacy.title, 'Ultrasound / FAST Abdomen');
+    // The ER presets wrote the study into the site, the modality generic.
+    final preset = RadiologyActionOrder.fromMap({
+      ...legacy.toMap()..remove('performedBy')..remove('portable'),
+      'modality': 'Emergency Imaging',
+      'bodySite': 'eFAST Ultrasound Bedside',
+    });
+    expect(preset.isDoctorPerformed, isTrue);
+    expect(preset.portable, isTrue, reason: 'it said bedside');
+    final cxr = RadiologyActionOrder.fromMap({
+      ...legacy.toMap()..remove('performedBy')..remove('portable'),
+      'modality': 'Emergency Imaging',
+      'bodySite': 'Portable Chest X-Ray STAT',
+    });
+    expect(cxr.isRadiographerWork, isTrue);
+    expect(cxr.portable, isTrue);
     expect(
       ImagingStudy.matchLegacy('X-Ray', 'Chest (PA view)', BuiltInImagingCatalog.standard)?.code,
       'xr_chest',

@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
+import 'package:get/get.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../../design_system/design_system.dart';
 
 /// One imaging order on the radiology portal: who, where they are, what is
@@ -49,6 +51,12 @@ class RadiologyRequestCard extends StatelessWidget {
       return m == 0 ? '${d.inHours}h' : '${d.inHours}h ${m}m';
     }
     return '${d.inDays}d';
+  }
+
+  /// Who asked for it, by name: an order may carry only its orderer's id.
+  static String _requester(RadiologyActionOrder o) {
+    if (!Get.isRegistered<AuthController>()) return o.requestedBy;
+    return Get.find<AuthController>().getUserName(o.requestedById, fallback: o.requestedBy);
   }
 
   Widget _status(BuildContext context) {
@@ -143,7 +151,7 @@ class RadiologyRequestCard extends StatelessWidget {
             style: text.body,
           ),
           Text(
-            'Requested by ${o.requestedBy} · ${_span(at.difference(o.createdAt))} ago',
+            'Requested by ${_requester(o)} · ${_span(at.difference(o.createdAt))} ago',
             style: text.caption,
           ),
           if (o.clinicalIndication != null) ...[
