@@ -832,6 +832,35 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Registers an unknown patient; the database names them after a
+  /// never-reused alias ("Unknown 0154") and issues the MRN.
+  Future<Patient?> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  }) async {
+    try {
+      isLoading.value = true;
+      final registered = await _patientRepo.registerUnidentifiedPatient(
+        gender: gender,
+        ageYears: ageYears,
+        description: description,
+      );
+      if (!patients.any((p) => p.id == registered.id)) {
+        patients.insert(0, registered);
+      }
+      patients.refresh();
+      _filterPatients();
+      _showNotification('Patient Registered', registered.name);
+      return registered;
+    } catch (e) {
+      _showNotification('Registration Failed', e.toString());
+      return null;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   Future<void> updatePatient(Patient patient) async {
     try {
       isLoading.value = true;

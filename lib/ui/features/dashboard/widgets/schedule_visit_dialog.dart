@@ -357,41 +357,23 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 
     setState(() => _isRegisteringUnidentified = true);
     try {
-      final now = DateTime.now();
-      final ageStr = _unidentifiedAgeCtrl.text.trim();
       // The form's validator has read it.
-      final age = ClinicalNumber.parseWhole(ageStr)!;
-      final estimatedDob = DateTime(now.year - age, 1, 1);
+      final age = ClinicalNumber.parseWhole(_unidentifiedAgeCtrl.text.trim())!;
+      // A paper tag, when there is one, goes on the visit; the database names
+      // the patient after their alias.
+      final tag = _unidentifiedTagCtrl.text.trim().toUpperCase();
 
-      String tag = _unidentifiedTagCtrl.text.trim().toUpperCase();
-      if (tag.isEmpty) {
-        final monthStr = [
-          'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-          'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
-        ][now.month - 1];
-        final randSeq = (now.millisecondsSinceEpoch % 900 + 100).toString();
-        tag = 'UND-${now.day.toString().padLeft(2, '0')}$monthStr-$randSeq';
-      }
-
-      final desc = _unidentifiedDescCtrl.text.trim();
-
-      final newPatient = await patientCtrl.registerPatient(
-        name: 'Unidentified $tag',
-        dateOfBirth: estimatedDob,
-        nationalId: tag,
+      final newPatient = await patientCtrl.registerUnidentifiedPatient(
         gender: _unidentifiedGender!,
-        phoneNumbers: const [],
-        isUnidentified: true,
-        dobIsEstimated: true,
-        unidentifiedLabel: desc.isNotEmpty ? desc : null,
-        createdViaRapidIntake: true,
+        ageYears: age,
+        description: _unidentifiedDescCtrl.text.trim(),
       );
 
       if (newPatient != null) {
         if (mounted) {
           setState(() {
             _selectedPatient = newPatient;
-            _casualtyTag = tag;
+            _casualtyTag = tag.isEmpty ? null : tag;
             _isCreatingUnidentifiedPatient = false;
             _serviceLineId = null;
             _resuggestErRoom();
@@ -627,9 +609,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         icrcId: icrcId,
         chiefComplaint: _complaintCtrl.text.trim().isEmpty ? null : _complaintCtrl.text.trim(),
         triageLevel: _canTriage ? _triageLevel : null,
-        casualtyTag: _selectedPatient!.isUnidentified
-            ? (_casualtyTag ?? _selectedPatient!.nationalId)
-            : null,
+        casualtyTag: _selectedPatient!.isUnidentified ? _casualtyTag : null,
         referralSource: referralVal,
         referringFacility: referredHospital,
         arrivalMode: modeVal,
@@ -953,7 +933,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   const SizedBox(height: 2),
                   Text(
                     isUnidentified
-                        ? 'Tag: ${_casualtyTag ?? _selectedPatient!.nationalId}  •  Est. Age: ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}'
+                        ? '${_selectedPatient!.mrnLabel}${_casualtyTag == null ? '' : '  •  Tag: $_casualtyTag'}  •  Est. Age: ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}'
                         : 'National ID: ${_selectedPatient!.nationalId.isNotEmpty ? _selectedPatient!.nationalId : "N/A"}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
@@ -1232,8 +1212,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     child: TextFormField(
                       controller: _unidentifiedTagCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Physical Wristband Tag # (Optional)',
-                        hintText: 'e.g. UND-01 or auto-generated',
+                        labelText: 'Paper Tag # (Optional)',
+                        hintText: 'The number on a paper tag, if there is one',
                         prefixIcon: Icon(LucideIcons.tag, size: 18),
                       ),
                     ),

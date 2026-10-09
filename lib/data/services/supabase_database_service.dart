@@ -8030,6 +8030,26 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Patient> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  }) async {
+    final res = await _db.rpc(
+      'register_unidentified_patient',
+      params: {
+        'p_gender': gender.name,
+        'p_age_years': ageYears,
+        if (description != null && description.trim().isNotEmpty)
+          'p_description': description.trim(),
+      },
+    );
+    final id = (res as Map)['patient_id'] as String;
+    final row = await _db.from('patients').select().eq('id', id).single();
+    return Patient.fromMap(_toModelMap(row), docId: id);
+  }
+
+  @override
   Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) {
     return _db
         .from('triage_events')

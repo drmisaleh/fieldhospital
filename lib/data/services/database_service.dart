@@ -1892,6 +1892,15 @@ abstract class DatabaseService {
   });
   Future<void> standDownMciIncident(String incidentId);
   Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft);
+
+  /// Registers an unknown patient the one way both the ER form and MCI
+  /// intake use: an MRN, an estimated date of birth, and an alias that is
+  /// never issued twice ("Unknown 0154") as the name.
+  Future<Patient> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  });
   Stream<List<TriageEvent>> getTriageEventsStream(String encounterId);
   Future<void> retriageEncounter({
     required String encounterId,
@@ -13403,7 +13412,6 @@ class MockDatabaseService implements DatabaseService {
   Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft) async {
     final now = DateTime.now();
     final effectiveAge = draft.effectiveAge;
-    final dob = DateTime(now.year - effectiveAge, 1, 1);
 
     String tag = draft.tag?.trim() ?? '';
     if (tag.isEmpty) {
@@ -13415,28 +13423,20 @@ class MockDatabaseService implements DatabaseService {
           _mciIncidents[idx] = incident.copyWith(casualtySeq: nextSeq);
         }
         tag = '${incident.tagPrefix}${nextSeq.toString().padLeft(3, '0')}';
-      } else {
-        tag = 'MCI-${now.day}-${(DateTime.now().millisecondsSinceEpoch % 900 + 100).toString()}';
       }
     }
 
-    final patId = 'pat_${DateTime.now().millisecondsSinceEpoch}';
     final encId = 'enc_${DateTime.now().millisecondsSinceEpoch}';
-
-    final patient = Patient(
-      id: patId,
-      name: 'Unidentified $tag',
-      dateOfBirth: dob,
-      nationalId: '',
+    final incidentId = draft.incidentId ?? _mciIncidents.firstWhereOrNull((i) => i.isLive)?.id;
+    final patient = _addUnidentifiedPatient(
       gender: draft.gender,
-      phoneNumbers: const [],
-      createdAt: now,
-      updatedAt: now,
-      isUnidentified: true,
-      dobIsEstimated: true,
-      unidentifiedLabel: draft.unidentifiedLabel,
+      ageYears: effectiveAge,
+      description: draft.unidentifiedLabel,
+      mciIncidentId: incidentId,
     );
-    _patients.add(patient);
+    final patId = patient.id;
+    // No live MCI and no typed tag: the alias stands in for the tag.
+    if (tag.isEmpty) tag = patient.name.toUpperCase();
 
     final currentUserId = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser?.uid
@@ -13448,7 +13448,7 @@ class MockDatabaseService implements DatabaseService {
       type: ServiceType.er,
       timestamp: now,
       triageLevel: draft.triageLevel,
-      mciIncidentId: draft.incidentId ?? _mciIncidents.firstWhereOrNull((i) => i.isLive)?.id,
+      mciIncidentId: incidentId,
       casualtyTag: tag,
       referralSource: draft.chiefComplaint,
       anatomicalInjuries: draft.injuries,
@@ -13477,6 +13477,55 @@ class MockDatabaseService implements DatabaseService {
       patientId: patId,
       encounterId: encId,
       casualtyTag: tag,
+      alias: patient.name.toUpperCase(),
+    );
+  }
+
+  int _aliasSeq = 0;
+
+  /// Mirrors register_unidentified_patient: the next alias, never reused,
+  /// is the name ("Unknown 0154").
+  Patient _addUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+    String? mciIncidentId,
+  }) {
+    final now = DateTime.now();
+    final n = ++_aliasSeq;
+    final desc = description?.trim() ?? '';
+    final patient = Patient(
+      id: 'pat_${now.microsecondsSinceEpoch}',
+      name: 'Unknown ${n.toString().padLeft(4, '0')}',
+      dateOfBirth: DateTime(now.year - ageYears, 1, 1),
+      nationalId: '',
+      gender: gender,
+      phoneNumbers: const [],
+      createdAt: now,
+      updatedAt: now,
+      isUnidentified: true,
+      dobIsEstimated: true,
+      unidentifiedLabel: desc.isEmpty ? null : desc,
+      createdViaRapidIntake: true,
+      mciIncidentId: mciIncidentId,
+      createdBy: Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser?.uid
+          : null,
+    );
+    _patients.add(patient);
+    return patient;
+  }
+
+  @override
+  Future<Patient> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  }) async {
+    return _addUnidentifiedPatient(
+      gender: gender,
+      ageYears: ageYears,
+      description: description,
     );
   }
 

@@ -57,6 +57,18 @@ class PatientRepository {
     return _db.addPatient(patient);
   }
 
+  Future<Patient> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  }) {
+    return _db.registerUnidentifiedPatient(
+      gender: gender,
+      ageYears: ageYears,
+      description: description,
+    );
+  }
+
   Future<void> updatePatient(Patient patient) {
     return _db.updatePatient(patient);
   }

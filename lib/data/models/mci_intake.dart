@@ -372,10 +372,14 @@ class MciIntakeResult {
   final String encounterId;
   final String casualtyTag;
 
+  /// The never-reused alias the casualty was registered under ("UNKNOWN 0154").
+  final String? alias;
+
   const MciIntakeResult({
     required this.patientId,
     required this.encounterId,
     required this.casualtyTag,
+    this.alias,
   });
 
   factory MciIntakeResult.fromMap(Map<String, dynamic> map) {
@@ -383,6 +387,7 @@ class MciIntakeResult {
       patientId: map['patient_id'] ?? map['patientId'] ?? '',
       encounterId: map['encounter_id'] ?? map['encounterId'] ?? '',
       casualtyTag: map['casualty_tag'] ?? map['casualtyTag'] ?? '',
+      alias: map['alias'] as String?,
     );
   }
 
@@ -390,5 +395,6 @@ class MciIntakeResult {
         'patient_id': patientId,
         'encounter_id': encounterId,
         'casualty_tag': casualtyTag,
+        if (alias != null) 'alias': alias,
       };
 }

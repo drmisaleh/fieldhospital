@@ -2500,6 +2500,18 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.rapidIntake(draft);
 
   @override
+  Future<Patient> registerUnidentifiedPatient({
+    required Gender gender,
+    required int ageYears,
+    String? description,
+  }) =>
+      _sp.db.registerUnidentifiedPatient(
+        gender: gender,
+        ageYears: ageYears,
+        description: description,
+      );
+
+  @override
   Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) =>
       _sp.db.getTriageEventsStream(encounterId);
 
