@@ -31,6 +31,8 @@ import '../widgets/encounter/encounter_chart_panel.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/notes/encounter_note_row.dart';
 import '../widgets/er/er_visit_header.dart';
+import '../widgets/encounter/encounter_detail_shared.dart';
+import '../widgets/encounter/encounter_hero_header.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/services/shared_stream.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
@@ -240,24 +242,28 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
       final panel = widget.panel;
 
-      final scaffold = Scaffold(
-        backgroundColor: context.colors.background,
-        appBar: _buildErAppBar(
-          context,
-          encounter: encounter,
-          patient: activePatient,
-        ),
-        body: StreamBuilder<List<ClinicalPlan>>(
-          stream: _plansStream,
-          builder: (context, plansSnap) {
-            final plans = plansSnap.data ?? const [];
+      // The orders feed the header (what is in force on the patient's care)
+      // as well as the board, so both are read once, above the Scaffold.
+      final scaffold = StreamBuilder<List<ClinicalPlan>>(
+        stream: _plansStream,
+        builder: (context, plansSnap) {
+          final plans = plansSnap.data ?? const [];
 
-            return StreamBuilder<List<ClinicalAction>>(
-              stream: _actionsStream,
-              builder: (context, actionsSnap) {
-                final actions = actionsSnap.data ?? const [];
+          return StreamBuilder<List<ClinicalAction>>(
+            stream: _actionsStream,
+            builder: (context, actionsSnap) {
+              final actions = actionsSnap.data ?? const [];
 
-                return Column(
+              return Scaffold(
+                backgroundColor: context.colors.background,
+                appBar: _buildErAppBar(
+                  context,
+                  encounter: encounter,
+                  patient: activePatient,
+                  actions: actions,
+                  canEdit: canEdit,
+                ),
+                body: Column(
                   children: [
                     if (encounter.isClosed)
                       ClosedEncounterBanner(encounter: encounter),
@@ -281,35 +287,32 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                               return SingleChildScrollView(
                                 padding: const EdgeInsets.all(AppSpacing.lg),
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
-                                    ErVisitHeader(
+                                    EncounterAttendingLine(
                                       encounter: encounter,
-                                      patient: activePatient,
-                                      canEdit: canEdit,
-                                      now: DateTime.now(),
-                                      onOpenModule: (m) => openEncounterPanel(
-                                        context,
-                                        encounter.id,
-                                        ChartTab.forModule(m),
-                                      ),
                                     ),
-                                    const SizedBox(height: AppSpacing.md),
-                                    EncounterAttendingLine(encounter: encounter),
                                     const SizedBox(height: AppSpacing.md),
                                     PatientOpenFollowUps(
                                       encounter: encounter,
                                       patient: activePatient,
-                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                      margin: const EdgeInsets.only(
+                                        bottom: AppSpacing.lg,
+                                      ),
                                     ),
                                     EncounterCheckpointForms(
                                       encounter: encounter,
-                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                      margin: const EdgeInsets.only(
+                                        bottom: AppSpacing.lg,
+                                      ),
                                     ),
                                     EncounterConsents(
                                       encounter: encounter,
                                       patient: activePatient,
-                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                      margin: const EdgeInsets.only(
+                                        bottom: AppSpacing.lg,
+                                      ),
                                     ),
                                     _buildBedsideVitalsCard(context, encounter),
                                     const SizedBox(height: AppSpacing.lg),
@@ -355,35 +358,34 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          ErVisitHeader(
+                                          EncounterAttendingLine(
                                             encounter: encounter,
-                                            patient: activePatient,
-                                            canEdit: canEdit,
-                                            now: DateTime.now(),
-                                            onOpenModule: (m) => openEncounterPanel(
-                                              context,
-                                              encounter.id,
-                                              ChartTab.forModule(m),
-                                            ),
                                           ),
-                                          const SizedBox(height: AppSpacing.md),
-                                          EncounterAttendingLine(encounter: encounter),
                                           const SizedBox(height: AppSpacing.md),
                                           PatientOpenFollowUps(
                                             encounter: encounter,
                                             patient: activePatient,
-                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                            margin: const EdgeInsets.only(
+                                              bottom: AppSpacing.lg,
+                                            ),
                                           ),
                                           EncounterCheckpointForms(
                                             encounter: encounter,
-                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                            margin: const EdgeInsets.only(
+                                              bottom: AppSpacing.lg,
+                                            ),
                                           ),
                                           EncounterConsents(
                                             encounter: encounter,
                                             patient: activePatient,
-                                            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                            margin: const EdgeInsets.only(
+                                              bottom: AppSpacing.lg,
+                                            ),
                                           ),
-                                          _buildBedsideVitalsCard(context, encounter),
+                                          _buildBedsideVitalsCard(
+                                            context,
+                                            encounter,
+                                          ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _buildGeneralAssessmentCard(
                                             context,
@@ -434,11 +436,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                       canEdit: canEdit,
                     ),
                   ],
-                );
-              },
-            );
-          },
-        ),
+                ),
+              );
+            },
+          );
+        },
       );
 
       // A note started in the Notes panel can float over the board or pin
@@ -458,36 +460,48 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     });
   }
 
-  /// The patient: their name, and under it what a clinician checks first
-  /// - age and sex, blood group, record number - as the clinic sheet's app
-  /// bar has it. Where the visit stands is the board's first line
-  /// ([ErVisitHeader]), which wraps; it used to share one Row with the name.
+  /// The chart's header, as an admission's chart has it
+  /// (EncounterAppBarTitle): the patient, their status and bed - and here
+  /// how long they have been in the ER and any mass-casualty tag - then
+  /// allergies, what is in force on their care, record numbers, triage and
+  /// the modules.
   PreferredSizeWidget _buildErAppBar(
     BuildContext context, {
     required ClinicalService encounter,
     required Patient patient,
+    required List<ClinicalAction> actions,
+    required bool canEdit,
   }) {
-    final facts = [
-      '${patient.age}y / ${patient.gender.displayName}',
-      if (patient.bloodGroup != null) patient.bloodGroup!,
-      patient.mrnLabel,
-    ].join(' · ');
-
     return AppBar(
-      toolbarHeight: AppDimensions.forText(context, 56, lines: 2),
+      // As the full chart's: three rows of 8.5-14.5pt text, 62 at 100%.
+      toolbarHeight: AppDimensions.forText(
+        context,
+        62,
+        fontSize: AppTypography.caption.fontSize!,
+        lines: 3,
+      ),
       leading: IconButton(
         icon: const Icon(LucideIcons.arrowLeft),
         tooltip: 'Back',
         onPressed: () => context.goBack(fallback: '/dashboard'),
       ),
       titleSpacing: 0,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(patient.name, style: context.text.cardTitle),
-          Text(facts, style: context.text.caption),
-        ],
+      centerTitle: false,
+      elevation: 0,
+      title: EncounterAppBarTitle(
+        patient: patient,
+        encounter: encounter,
+        accentColor: encounterAccentColor(encounter),
+        canEdit: canEdit,
+        actions: actions,
+        statusBadges: erVisitBadges(context, encounter, DateTime.now()),
+        onOpenPatientProfile: () {
+          PatientScope.sessionOrFocused(context).selectedPatient.value =
+              patient;
+          context.go(
+            AppLinks.patient(patient.id, parentEncounterId: encounter.id),
+          );
+        },
       ),
       actions: [
         // The rest of the chart, one tab at a time beside the board.
@@ -498,7 +512,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             key: const ValueKey('er-chart-menu-btn'),
             onPressed: toggle,
             style: AppButtonStyles.dense(),
-            icon: const Icon(LucideIcons.panelRight, size: AppDimensions.iconXs),
+            icon: const Icon(
+              LucideIcons.panelRight,
+              size: AppDimensions.iconXs,
+            ),
             label: const Text('Chart'),
           ),
         ),
@@ -753,7 +770,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     );
                   },
                   style: AppButtonStyles.dense(),
-                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconXs),
+                  icon: const Icon(
+                    LucideIcons.plus,
+                    size: AppDimensions.iconXs,
+                  ),
                   label: const Text('Add Dx'),
                 ),
             ],

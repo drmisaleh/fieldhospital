@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../data/models/app_permissions.dart';
 import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
@@ -9,6 +10,7 @@ import '../../../../design_system/design_system.dart';
 import '../../../../widgets/edit_allergies_dialog.dart';
 import '../../../../widgets/allergy_banner_chip.dart';
 import '../../../../widgets/edit_triage_dialog.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../../dashboard/widgets/care_unit_config_panels.dart';
 import '../triage_audit_timeline.dart';
 import 'care_status_strip.dart';
@@ -54,6 +56,10 @@ class EncounterAppBarTitle extends StatelessWidget {
   /// on the patient's care: code status, isolation, diet (CareStatusStrip).
   final List<ClinicalAction> actions;
 
+  /// What the service adds beside the patient's status: an ER visit's time
+  /// in the ER and its mass-casualty tag.
+  final List<Widget> statusBadges;
+
   const EncounterAppBarTitle({
     super.key,
     required this.patient,
@@ -62,7 +68,15 @@ class EncounterAppBarTitle extends StatelessWidget {
     required this.canEdit,
     required this.onOpenPatientProfile,
     this.actions = const [],
+    this.statusBadges = const [],
   });
+
+  /// Re-triage is triage_patient's, as the database has it, on a visit
+  /// still open; editing the encounter is neither needed nor enough.
+  bool get _mayTriage =>
+      !encounter.isClosed &&
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.triagePatient);
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +165,7 @@ class EncounterAppBarTitle extends StatelessWidget {
                             color: colors.textSecondary,
                             outlined: true,
                           ),
+                        ...statusBadges,
                       ],
                     ),
                   ),
@@ -192,10 +207,10 @@ class EncounterAppBarTitle extends StatelessWidget {
                     if (encounter.triageLevel != null) ...[
                       const SizedBox(width: AppSpacing.xsPlus),
                       GestureDetector(
-                        // A closed visit is not re-triaged.
-                        onTap: encounter.isClosed
-                            ? null
-                            : () => showEditTriageDialog(context, encounter),
+                        key: const Key('hero-triage-badge'),
+                        onTap: _mayTriage
+                            ? () => showEditTriageDialog(context, encounter)
+                            : null,
                         child: AppBadge(
                           label: encounter.triageLevel!.shortName,
                           icon: encounter.triageLevel!.icon,
@@ -233,7 +248,9 @@ class EncounterAppBarTitle extends StatelessWidget {
                       const SizedBox(width: AppSpacing.xsPlus),
                       GestureDetector(
                         key: const Key('hero-triage-now'),
-                        onTap: () => showEditTriageDialog(context, encounter),
+                        onTap: _mayTriage
+                            ? () => showEditTriageDialog(context, encounter)
+                            : null,
                         child: AppBadge(
                           label: 'Not triaged',
                           icon: LucideIcons.circleHelp,

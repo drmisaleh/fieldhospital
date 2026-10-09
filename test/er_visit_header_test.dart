@@ -1,7 +1,6 @@
-// The ER board's header ran its patient, triage, stay, tag, allergies and
-// modules along one Row in the app bar: it ran off a tablet, and off any
-// screen at a larger text size. The patient now sits in the app bar and the
-// visit in a wrapping header on the board. These tests hold the header to
+// The ER chart's header is the admission chart's: the patient, status and
+// bed, here with the time in the ER and the tag, then allergies, record
+// numbers, triage and modules. These tests hold the header to
 // a phone at 200% text, and hold the rule that an ER or clinic visit is
 // never swapped for the full chart by a link.
 
@@ -23,6 +22,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import 'package:icrc_fieldhospital/ui/features/patient/views/encounter_detail_view.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/er_encounter_view.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_visit_header.dart';
 
 final _t0 = DateTime(2026, 10, 8, 9);
@@ -116,6 +116,8 @@ void main() {
   });
 
   group('the ER visit header', () {
+    // The ER chart's header is the admission chart's (EncounterAppBarTitle),
+    // with the time in the ER and the tag beside the patient's status.
     Future<void> pump(
       WidgetTester tester, {
       Size size = const Size(1200, 800),
@@ -146,15 +148,23 @@ void main() {
             ).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: ErVisitHeader(
-                encounter: encounter,
-                patient: _patient,
-                canEdit: closedAt == null,
-                now: _t0.add(const Duration(hours: 5, minutes: 12)),
-                onOpenModule: (_) {},
+          home: Builder(
+            builder: (context) => Scaffold(
+              appBar: AppBar(
+                toolbarHeight: AppDimensions.forText(context, 62, fontSize: 11, lines: 3),
+                titleSpacing: 0,
+                title: EncounterAppBarTitle(
+                  patient: _patient,
+                  encounter: encounter,
+                  accentColor: Colors.red,
+                  canEdit: closedAt == null,
+                  onOpenPatientProfile: () {},
+                  statusBadges: erVisitBadges(
+                    context,
+                    encounter,
+                    _t0.add(const Duration(hours: 5, minutes: 12)),
+                  ),
+                ),
               ),
             ),
           ),
@@ -163,9 +173,11 @@ void main() {
       await tester.pump();
     }
 
-    Finder retriage() => find.ancestor(
-      of: find.byKey(const Key('er-triage-badge')),
-      matching: find.byType(InkWell),
+    Finder retriage() => find.byWidgetPredicate(
+      (w) =>
+          w is GestureDetector &&
+          w.key == const Key('hero-triage-badge') &&
+          w.onTap != null,
     );
 
     setUp(Get.reset);
@@ -175,16 +187,16 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      expect(find.byKey(const Key('er-triage-badge')), findsOneWidget);
+      expect(find.byKey(const Key('hero-triage-badge')), findsOneWidget);
       expect(find.text('In ER 5 h 12 min'), findsOneWidget);
       expect(find.text('Tag MCI-0042'), findsOneWidget);
-      expect(find.byKey(const Key('er-allergy-chip')), findsOneWidget);
+      expect(find.byKey(const Key('er-stay-badge')), findsOneWidget);
     });
 
     testWidgets('fits a phone at 200% text', (tester) async {
       await pump(tester, size: const Size(360, 800), scale: 2.0);
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('er-triage-badge')), findsOneWidget);
+      expect(find.byKey(const Key('hero-triage-badge')), findsOneWidget);
       expect(find.byKey(const Key('er-stay-badge')), findsOneWidget);
     });
 
