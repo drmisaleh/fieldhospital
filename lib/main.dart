@@ -12,6 +12,7 @@ import 'supabase_options.dart';
 import 'ui/features/auth/widgets/shared_device_host.dart';
 import 'ui/features/common/widgets/app_toast.dart';
 import 'ui/features/patient/controllers/draft_persistence.dart';
+import 'data/services/realtime_channel_counter.dart';
 import 'data/services/secure_session_storage.dart';
 
 void main() async {
@@ -37,6 +38,9 @@ void main() async {
   } catch (e) {
     debugPrint("Supabase configuration not detected or initialized: $e");
   }
+
+  // Debug builds log the realtime channels held, against the server's 100.
+  RealtimeChannelCounter.start();
 
   // Unsaved form input from the last run, read off disk before anything can
   // ask for it: FormDraftStore restores synchronously in its constructor, so

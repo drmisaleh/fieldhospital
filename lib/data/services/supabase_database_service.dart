@@ -48,6 +48,7 @@ import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
+import 'scoped_channels.dart';
 import 'shared_stream.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -606,10 +607,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) {
-    return _db
-        .from('patient_allergies')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('patient_allergies', 'patient_id', patientId)
         .map((rows) => [
               for (final r in rows) PatientAllergy.fromMap(_toModelMap(r), docId: r['id'] as String),
             ]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)));
@@ -672,10 +670,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ClinicalService>> getEncountersStream(String patientId) {
-    return _db
-        .from('encounters')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('encounters', 'patient_id', patientId)
         .map((rows) {
           final list = rows
               .map(
@@ -1104,10 +1099,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(String patientId) {
-    return _db
-        .from('clinical_entries')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('clinical_entries', 'patient_id', patientId)
         .map((rows) {
           final list = rows.map(_clinicalEntryFromRow).toList();
           list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -1307,10 +1299,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<VitalEntry>> getVitalsForPatientStream(String patientId) {
-    return _db
-        .from('vitals')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('vitals', 'patient_id', patientId)
         .map((rows) {
           final list = rows
               .map(
@@ -2074,10 +2063,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<CheckpointFormResponse>> getCheckpointFormResponsesStream(
     String encounterId,
   ) {
-    return _db
-        .from('checkpoint_form_responses')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('checkpoint_form_responses', 'encounter_id', encounterId)
         .map(
           (rows) => [
             for (final r in rows)
@@ -2147,10 +2133,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<ConsentRecord>> getEncounterConsentsStream(String encounterId) {
-    return _db
-        .from('consents')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('consents', 'encounter_id', encounterId)
         .map(
           (rows) => [
             for (final r in rows)
@@ -2533,6 +2516,31 @@ class SupabaseDatabaseService implements DatabaseService {
       if (chunk.length < _pageSize) return rows;
     }
   }
+
+  /// Every list about one patient, or one encounter, shares one realtime
+  /// channel instead of opening its own (ScopedChannels): a chart opened
+  /// about a dozen, and the server refuses a client's 101st.
+  late final ScopedChannels _scoped = ScopedChannels(() => _db);
+
+  /// The rows of [table] where [column] = [value] (and each of [also]),
+  /// read in pages and read again when the patient's or encounter's shared
+  /// channel reports a change to [table].
+  Stream<List<Map<String, dynamic>>> _scopedRows(
+    String table,
+    String column,
+    String value, {
+    Map<String, Object> also = const {},
+    String? orderBy,
+    bool ascending = true,
+  }) =>
+      _scoped.watch(table, column, value, () => _allPages((a, b) {
+            var q = _db.from(table).select().eq(column, value);
+            for (final e in also.entries) {
+              q = q.eq(e.key, e.value);
+            }
+            final ordered = orderBy == null ? q.order('id') : q.order(orderBy, ascending: ascending).order('id');
+            return ordered.range(a, b);
+          }));
 
   /// [fetch] now, and again a moment after any change to [tables]: a
   /// filtered read that is never cut short, kept up to date without
@@ -4568,10 +4576,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
   ) {
-    return _db
-        .from('anthropometrics')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('anthropometrics', 'patient_id', patientId)
         .map((rows) {
           final list = rows
               .map(
@@ -4590,10 +4595,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<AnthropometricMeasurement>> getEncounterAnthropometricsStream(
     String encounterId,
   ) {
-    return _db
-        .from('anthropometrics')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('anthropometrics', 'encounter_id', encounterId)
         .map((rows) {
           final list = rows
               .map(
@@ -4703,11 +4705,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<LabActionOrder>> getLabRequestsForPatientStream(
     String patientId,
   ) {
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
-        .eq('category', 'laboratory')
+    return _scopedRows('actions', 'patient_id', patientId, also: const {'category': 'laboratory'})
         .map((rows) {
           final list = rows
               .map((r) => _actionFromRow(r) as LabActionOrder)
@@ -5196,11 +5194,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<RadiologyActionOrder>> getRadiologyRequestsForPatientStream(
     String patientId,
   ) {
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
-        .eq('category', 'radiology')
+    return _scopedRows('actions', 'patient_id', patientId, also: const {'category': 'radiology'})
         .map((rows) {
           final list = rows
               .map((r) => _actionFromRow(r) as RadiologyActionOrder)
@@ -6187,10 +6181,7 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatientStream(String patientId) {
     // One filter per realtime stream: the patient's, then the category here.
-    return _db
-        .from('actions')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('actions', 'patient_id', patientId)
         .map((rows) => rows
             .where((r) => r['category'] == ActionCategory.followUp.name)
             .map(_actionFromRow)
@@ -6604,10 +6595,7 @@ class SupabaseDatabaseService implements DatabaseService {
   final Map<String, SharedReplayStream<List<MedicationOrder>>> _encounterMedicationOrders = {};
 
   Stream<List<MedicationOrder>> _openEncounterMedicationOrders(String encounterId) {
-    return _db
-        .from('medication_orders')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('medication_orders', 'encounter_id', encounterId)
         .map((rows) {
           final list = rows
               .map(
@@ -6646,10 +6634,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(
     String patientId,
   ) {
-    return _db
-        .from('medication_orders')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('medication_orders', 'patient_id', patientId)
         .map((rows) {
           final list = rows
               .map(
@@ -6823,10 +6808,7 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Stream<List<TransfusionObservation>>
   getTransfusionObservationsForPatientStream(String patientId) {
-    return _db
-        .from('transfusion_observations')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('transfusion_observations', 'patient_id', patientId)
         .map(
           (rows) => [
             for (final r in rows)
@@ -7085,10 +7067,7 @@ class SupabaseDatabaseService implements DatabaseService {
   final Map<String, SharedReplayStream<List<MedicationAdministrationRecord>>> _encounterAdministrations = {};
 
   Stream<List<MedicationAdministrationRecord>> _openEncounterAdministrations(String encounterId) {
-    return _db
-        .from('medication_administration')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('medication_administration', 'encounter_id', encounterId)
         .map((rows) {
           final list = rows
               .map(
@@ -7106,10 +7085,7 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForPatientStream(String patientId) {
-    return _db
-        .from('medication_administration')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
+    return _scopedRows('medication_administration', 'patient_id', patientId)
         .map((rows) {
           final list = rows
               .map(
@@ -7206,10 +7182,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
     String encounterId,
   ) {
-    return _db
-        .from('medication_occurrences')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
+    return _scopedRows('medication_occurrences', 'encounter_id', encounterId)
         .map((rows) {
           final list = rows
               .map(
@@ -7392,11 +7365,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
     String encounterId,
   ) {
-    return _db
-        .from('fluid_records')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
-        .order('timestamp', ascending: false)
+    return _scopedRows('fluid_records', 'encounter_id', encounterId, orderBy: 'timestamp', ascending: false)
         .map(
           (rows) => rows
               .map(
