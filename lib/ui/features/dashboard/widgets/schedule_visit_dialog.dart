@@ -121,8 +121,13 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   final _unidentifiedPatientFormKey = GlobalKey<FormState>();
   final _unidentifiedTagCtrl = TextEditingController();
   final _unidentifiedDescCtrl = TextEditingController();
-  final _unidentifiedAgeCtrl = TextEditingController(text: '30');
-  Gender _unidentifiedGender = Gender.male;
+  // Neither is filled in for the clerk: an unconscious child or a pregnant
+  // woman registered without changing "30, male" passed every age and
+  // pregnancy check (the 2026-10-09 review). Both are asked; "Not known" is
+  // an answer, recorded as other, which every pregnancy check treats as
+  // possible.
+  final _unidentifiedAgeCtrl = TextEditingController();
+  Gender? _unidentifiedGender;
   bool _isRegisteringUnidentified = false;
 
   // Visit Form Controllers & State
@@ -335,8 +340,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   void _openUnidentifiedPatientForm() {
     _unidentifiedTagCtrl.clear();
     _unidentifiedDescCtrl.clear();
-    _unidentifiedAgeCtrl.text = '30';
-    _unidentifiedGender = Gender.male;
+    _unidentifiedAgeCtrl.clear();
+    _unidentifiedGender = null;
     setState(() {
       _isCreatingNewPatient = false;
       _isCreatingUnidentifiedPatient = true;
@@ -351,7 +356,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     try {
       final now = DateTime.now();
       final ageStr = _unidentifiedAgeCtrl.text.trim();
-      final age = int.tryParse(ageStr) ?? 30;
+      // The form's validator has read it.
+      final age = ClinicalNumber.parseWhole(ageStr)!;
       final estimatedDob = DateTime(now.year - age, 1, 1);
 
       String tag = _unidentifiedTagCtrl.text.trim().toUpperCase();
@@ -370,7 +376,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         name: 'Unidentified $tag',
         dateOfBirth: estimatedDob,
         nationalId: tag,
-        gender: _unidentifiedGender,
+        gender: _unidentifiedGender!,
         phoneNumbers: const [],
         isUnidentified: true,
         dobIsEstimated: true,
@@ -1236,12 +1242,12 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
                         labelText: 'Estimated Age (Years) *',
-                        hintText: 'e.g. 30',
+                        hintText: 'Best estimate; 0 for a baby',
                         prefixIcon: Icon(LucideIcons.calendar, size: 18),
                       ),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'Required';
-                        final num = int.tryParse(val.trim());
+                        final num = ClinicalNumber.parseWhole(val);
                         if (num == null || num < 0 || num > 130) {
                           return 'Valid age (0-130)';
                         }
@@ -1253,20 +1259,20 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<Gender>(
+                key: const Key('unidentified-sex'),
                 initialValue: _unidentifiedGender,
                 decoration: const InputDecoration(
-                  labelText: 'Estimated Gender',
+                  labelText: 'Sex *',
                   prefixIcon: Icon(LucideIcons.users, size: 18),
                 ),
-                items: Gender.values.map((g) {
-                  return DropdownMenuItem(
-                    value: g,
-                    child: Text(g.displayName),
-                  );
-                }).toList(),
-                onChanged: (g) {
-                  if (g != null) setState(() => _unidentifiedGender = g);
-                },
+                items: const [
+                  DropdownMenuItem(value: Gender.male, child: Text('Male')),
+                  DropdownMenuItem(value: Gender.female, child: Text('Female')),
+                  // Recorded as other: a pregnancy is not excluded.
+                  DropdownMenuItem(value: Gender.other, child: Text('Not known')),
+                ],
+                validator: (g) => g == null ? 'Required - choose Not known if unsure' : null,
+                onChanged: (g) => setState(() => _unidentifiedGender = g),
               ),
               const SizedBox(height: 12),
               TextFormField(

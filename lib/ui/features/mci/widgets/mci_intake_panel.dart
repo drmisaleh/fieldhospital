@@ -36,8 +36,11 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
   String? _lastRegisteredTag;
 
   ErTriageLevel _triageLevel = ErTriageLevel.immediate;
-  MciAgeBand _ageBand = MciAgeBand.adult;
-  Gender _gender = Gender.male;
+  // Not chosen for the responder: a casualty registered without changing
+  // "adult, male" passed every age and pregnancy check. Both are asked;
+  // "Unknown" is an answer, recorded as other.
+  MciAgeBand? _ageBand;
+  Gender? _gender;
   final TextEditingController _labelCtrl = TextEditingController();
   final TextEditingController _tagCtrl = TextEditingController();
   final TextEditingController _complaintCtrl = TextEditingController();
@@ -74,8 +77,8 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
   void _resetForm() {
     setState(() {
       _triageLevel = ErTriageLevel.immediate;
-      _ageBand = MciAgeBand.adult;
-      _gender = Gender.male;
+      _ageBand = null;
+      _gender = null;
       _labelCtrl.clear();
       _tagCtrl.clear();
       _complaintCtrl.clear();
@@ -92,6 +95,14 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
 
   Future<void> _submitIntake({bool openChart = false}) async {
     if (_isSubmitting) return;
+    if (_ageBand == null || _gender == null) {
+      AppToast.error(
+        'Age group and sex',
+        'Choose the age group and the sex - Unknown is an answer. Doses and '
+            'pregnancy checks are read from them.',
+      );
+      return;
+    }
     // Anything typed that is not a whole number is refused by name, not
     // dropped from the casualty's first observations.
     final unreadable = ClinicalNumber.unreadable(wholes: {
@@ -120,8 +131,8 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
         incidentId: incidentId,
         eventId: eventId,
         tag: _tagCtrl.text.trim().isNotEmpty ? _tagCtrl.text.trim() : null,
-        gender: _gender,
-        ageBand: _ageBand,
+        gender: _gender!,
+        ageBand: _ageBand!,
         unidentifiedLabel: _labelCtrl.text.trim().isNotEmpty ? _labelCtrl.text.trim() : null,
         triageLevel: _triageLevel,
         chiefComplaint: _complaintCtrl.text.trim().isNotEmpty ? _complaintCtrl.text.trim() : null,
@@ -591,8 +602,9 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
               ButtonSegment(value: Gender.female, label: Text('Female')),
               ButtonSegment(value: Gender.other, label: Text('Unknown / Other')),
             ],
-            selected: {_gender},
-            onSelectionChanged: (set) => setState(() => _gender = set.first),
+            emptySelectionAllowed: true,
+            selected: {?_gender},
+            onSelectionChanged: (set) => setState(() => _gender = set.isEmpty ? null : set.first),
           ),
           const SizedBox(height: 14),
 

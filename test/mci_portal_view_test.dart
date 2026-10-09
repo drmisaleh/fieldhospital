@@ -223,6 +223,7 @@ void main() {
       find.byType(TextField).first,
       'Patient One: Shrapnel wound',
     );
+    await pickAgeAndSex(tester);
 
     final nextBtn = find.text('REGISTER & NEXT (<10s)');
     await tester.ensureVisible(nextBtn);
@@ -241,6 +242,8 @@ void main() {
       find.byType(TextField).first,
       'Patient Two: Blast concussion',
     );
+    // The cleared form asks again: nothing carries over from the last casualty.
+    await pickAgeAndSex(tester);
     await tester.ensureVisible(nextBtn);
     await tester.tap(nextBtn);
     await tester.pumpAndSettle();
@@ -368,4 +371,16 @@ void main() {
     expect(find.text('No Casualties on Board'), findsOneWidget);
     expect(find.text('Regular Walk-in ER Patient'), findsNothing);
   });
+}
+
+/// The age group and sex the responder chooses: neither is chosen for them.
+Future<void> pickAgeAndSex(WidgetTester tester) async {
+  final adult = find.widgetWithText(FilterChip, 'Adult (18-64y)');
+  await tester.ensureVisible(adult);
+  await tester.tap(adult);
+  await tester.pumpAndSettle();
+  final unknown = find.text('Unknown / Other');
+  await tester.ensureVisible(unknown);
+  await tester.tap(unknown);
+  await tester.pumpAndSettle();
 }

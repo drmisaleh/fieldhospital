@@ -241,6 +241,18 @@ void main() {
           reason: 'twelve today');
     });
 
+    // An unidentified patient's age is a guess: "14" may be 11. Without a
+    // weight, a fixed adult dose waits (the 2026-10-09 review).
+    test('an estimated age under 18 with no weight is dosed by weight', () {
+      final guessed = _born(DateTime(2012, 1, 1)).copyWith(dobIsEstimated: true);
+      expect(adultPresetRefusal(patient: guessed, now: now), contains('only estimated (14 years)'));
+      expect(adultPresetRefusal(patient: guessed, now: now, weightKg: 52), isNull, reason: 'weighed: the weight decides');
+      expect(adultPresetRefusal(patient: _born(DateTime(2012, 1, 1)), now: now), isNull,
+          reason: 'a known age of 14 is not a guess');
+      expect(adultPresetRefusal(patient: _born(DateTime(1996, 1, 1)).copyWith(dobIsEstimated: true), now: now),
+          isNull, reason: 'an estimated adult');
+    });
+
     test('a drug avoided in pregnancy waits while pregnancy is possible', () {
       const caution = {PresetCaution.notInPregnancy};
       final woman = _born(DateTime(1996, 1, 1), gender: Gender.female);

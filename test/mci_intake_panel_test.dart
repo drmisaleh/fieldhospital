@@ -66,7 +66,15 @@ void main() {
     expect(registerNextBtn, findsOneWidget);
     expect(registerOpenBtn, findsOneWidget);
 
-    // Scroll to and tap submit (Register & Next)
+    // Nothing is chosen for the responder: registering without an age group
+    // and sex is refused, and nothing is created.
+    await tester.tap(registerNextBtn);
+    await tester.pumpAndSettle();
+    expect(registered, isFalse);
+    expect((await mockDb.getPatientsOnce()).any((p) => p.isUnidentified), isFalse);
+
+    await pickAgeAndSex(tester);
+    await tester.ensureVisible(registerNextBtn);
     await tester.tap(registerNextBtn);
     await tester.pumpAndSettle();
 
@@ -103,6 +111,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await pickAgeAndSex(tester);
     final registerOpenBtn = find.text('REGISTER & OPEN CHART');
     await tester.ensureVisible(registerOpenBtn);
     await tester.tap(registerOpenBtn);
@@ -112,4 +121,16 @@ void main() {
     expect(capturedResult, isNotNull);
     expect(capturedResult!.casualtyTag, isNotEmpty);
   });
+}
+
+/// The age group and sex the responder chooses: neither is chosen for them.
+Future<void> pickAgeAndSex(WidgetTester tester) async {
+  final adult = find.widgetWithText(FilterChip, 'Adult (18-64y)');
+  await tester.ensureVisible(adult);
+  await tester.tap(adult);
+  await tester.pumpAndSettle();
+  final unknown = find.text('Unknown / Other');
+  await tester.ensureVisible(unknown);
+  await tester.tap(unknown);
+  await tester.pumpAndSettle();
 }

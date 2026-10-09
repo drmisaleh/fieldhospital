@@ -39,6 +39,13 @@ String? adultPresetRefusal({
   if (age < adultPresetMinAgeYears) {
     return 'a fixed adult dose is not given to a child ($age ${age == 1 ? 'year' : 'years'} old)';
   }
+  // An age only estimated - an unidentified patient's - is not enough to
+  // give a teenager an adult dose: the guess may be years out. Weighed, the
+  // weight decides.
+  if (patient.dobIsEstimated && weightKg == null && age < 18) {
+    return 'the age is only estimated ($age years) and no weight is recorded: '
+        'weigh the patient, or dose by weight';
+  }
   if (weightKg != null && weightKg < adultPresetMinWeightKg) {
     return 'a fixed adult dose is not given under ${adultPresetMinWeightKg.round()} kg '
         '(${_kg(weightKg)} kg recorded)';
