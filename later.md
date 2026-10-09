@@ -36,3 +36,28 @@ Things to change in the app later. Tick an item when it's done.
   - [ ] Score shown on each bed tile and in the patient list, with the set it came from.
   - [ ] Bands (0-4, 5-6, 7+, or 3 in any single parameter) set how often vitals are due, in place of the order's fixed interval.
   - [ ] A score of 5 or more, or 7 or more, prompts the response the hospital sets (review by the clinician, or the emergency team).
+
+## Medical record number (MRN)
+
+The MRN is already on the chart headers, the patient profile, the wristband, specimen labels, the lab bench sheet, the visit summary, the prescription sheet, dispensing labels and the discharge and transfer printouts. Use `Patient.mrnLabel` / `MedicalRecordNumber.value` everywhere; never print `patient.id`.
+
+- [ ] **Boards and worklists show the MRN on each patient**: today they show the name, sometimes with the ICRC ID or national ID.
+  - [ ] ER board cards (`er_visit_card.dart`) and the OPD board.
+  - [ ] Inpatient bed matrix and patient list (`inpatient_portal/bed_matrix.dart`, `patient_list.dart`).
+  - [ ] MCI casualty rows and the MCI merge dialog.
+  - [ ] Surgery calendar and OT list.
+  - [ ] Lab and radiology worklists and request forms (`lab_form_view.dart`, `radiology_form_view.dart`).
+  - [ ] Pharmacy queue cards.
+- [ ] **Board searches find by MRN**: use `Patient.matchesSearch`. The ER, OPD, inpatient, MCI and surgery calendar searches, the MCI merge dialog and the lab/radiology worklists still match on name and ICRC ID only.
+- [ ] **Remaining prints carry the MRN**:
+  - [ ] Consent form (`consent_print.dart`).
+  - [ ] Clinical note PDF (`clinical_markdown_pdf.dart`).
+  - [ ] Ward handover sheet (`ward_handover_print.dart`).
+  - [ ] Fluid balance report and generated documents (`fluid_balance_report_dialog.dart`, `generate_document_dialog.dart`).
+- [ ] **Blood bank checks the MRN against the wristband**: the patient picker tells staff to check the name and ICRC ID against the band (`blood_patient_picker.dart`); it should be the name and MRN, and accept a scan of the band's barcode.
+- [ ] **Scan a wristband anywhere to open the chart**: scanning the band's barcode (from the command palette or a scan button) finds the patient by MRN and opens their chart.
+- [ ] **Registration shows the new MRN**: after registering a patient (and after MCI rapid intake), show the issued MRN and offer "Print wristband" straight away.
+- [ ] **A merged record names the survivor's MRN**: an MCI record merged into another keeps its own MRN, and says "merged into MRN …" wherever it still appears.
+- [ ] **Clinical form headers show the MRN beside the name**: vitals, anthropometrics, encounter form, verbal order dialog, delivery card.
+- [ ] **Note templates use `@MRN@`**: the built-in Discharge Summary template names the patient by `@NAME@` but not by record number (`smart_phrase.dart`).
+- [ ] **Lower the surgical dossier's design-system allowance**: its MRN chip became an `AppBadge`, so `test/design_system_baseline.json` can come down (`dart run tool/design_system_baseline.dart`, keeping only that file's entry).
