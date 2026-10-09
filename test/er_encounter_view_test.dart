@@ -167,12 +167,20 @@ void main() {
       expect(find.byKey(const Key('er-order-rad-1')), findsOneWidget);
       final sameDay = bookedAt.day == DateTime.now().day;
       final clock = (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(bookedAt);
+      // A badge beside the study's name, not the end of the grey line.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('order-booked-rad-1')),
+          matching: find.textContaining('Booked for $clock'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: find.byKey(const Key('order-compact-meta-rad-1')),
-          matching: find.textContaining('Booked for $clock', findRichText: true),
+          matching: find.textContaining('Booked for', findRichText: true),
         ),
-        findsOneWidget,
+        findsNothing,
       );
     });
   });

@@ -626,11 +626,7 @@ class OrderRow extends StatelessWidget {
 
     // A booked imaging study: "Booked for 14:30 · in 2h", then "Booked for
     // 14:30 · report awaited" once its time has come.
-    final study = action;
-    if (study is RadiologyActionOrder &&
-        study.status.toLowerCase() == 'scheduled' &&
-        study.scheduledAt != null) {
-      final bookedAt = study.scheduledAt!;
+    if (_bookedAt case final bookedAt?) {
       final when = 'Booked for ${clock(bookedAt)}';
       final upcoming = at.isBefore(bookedAt);
       return (
@@ -660,6 +656,14 @@ class OrderRow extends StatelessWidget {
       when: when,
       state: state,
     );
+  }
+
+  /// When a scheduled imaging study is booked for; null for any other order.
+  DateTime? get _bookedAt {
+    final study = action;
+    return study is RadiologyActionOrder && study.status.toLowerCase() == 'scheduled'
+        ? study.scheduledAt
+        : null;
   }
 
   /// "45m", "2h", "2h 10m", "3d".
@@ -785,11 +789,24 @@ class OrderRow extends StatelessWidget {
             // A verbal order nobody has cosigned is a doctor's to do.
             if (verbal != null && !verbal.isCosigned)
               _Pill(label: 'Awaiting cosign', color: ActionStanding.pending.color),
+            // A booked study says when beside its name, where the eye lands,
+            // not at the end of the grey line under it.
+            if (_bookedAt != null)
+              _timed((at) {
+                final booked = _dueLine(at ?? schedule.now)!;
+                return AppBadge(
+                  key: Key('order-booked-${action.id}'),
+                  label: booked.line,
+                  icon: LucideIcons.calendarClock,
+                  color: booked.state == DueState.upcoming ? colors.info : booked.state.color,
+                );
+              }),
           ],
         ),
         const SizedBox(height: AppSpacing.xxs),
         _timed((at) {
-          final due = _dueLine(at ?? schedule.now);
+          // A booked study's time is its badge, above.
+          final due = _bookedAt != null ? null : _dueLine(at ?? schedule.now);
           final dueNow = due != null && due.state != DueState.upcoming;
           return Text.rich(
             key: Key('order-compact-meta-${action.id}'),
