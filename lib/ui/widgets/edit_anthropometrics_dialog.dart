@@ -718,6 +718,9 @@ void showEditAnthropometricsDialog(
                           if (context.mounted) {
                             Navigator.pop(dialogContext);
                           }
+                        } on Object {
+                          // The controller said why; the dialog stays open
+                          // with the measurements in it.
                         } finally {
                           if (context.mounted) {
                             setState(() => isSaving = false);

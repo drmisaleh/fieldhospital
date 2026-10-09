@@ -2525,6 +2525,17 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         encounterId = await patientCtrl.addEncounter(encounter);
       }
 
+      // The visit is open by now, so a part that fails is named, not retried
+      // by saving the dialog again (which would open a second visit).
+      final failed = <String>[];
+      Future<void> keep(String what, Future<Object?> save) async {
+        try {
+          await save;
+        } on Object {
+          failed.add(what);
+        }
+      }
+
       if (_chiefComplaintCtrl.text.trim().isNotEmpty || (allergiesVal != null && allergiesVal.isNotEmpty)) {
         final entry = ClinicalEntry(
           id: '',
@@ -2547,7 +2558,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             physicalExam: PhysicalExamData(generalAppearance: ''),
           ),
         );
-        await patientCtrl.addClinicalEntry(entry);
+        await keep('Complaint and allergies', patientCtrl.addClinicalEntry(entry));
       }
 
       // Vitals are measured on a patient who is here. A booking takes none.
@@ -2564,7 +2575,16 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           weight: weight,
           createdBy: authCtrl.user.value?.uid,
         );
-        await patientCtrl.addVitalEntry(vital);
+        await keep(
+          'Vitals (${[_bpCtrl, _hrCtrl, _tempCtrl, _weightCtrl].map((c) => c.text.trim()).where((t) => t.isNotEmpty).join(', ')})',
+          patientCtrl.addVitalEntry(vital),
+        );
+      }
+      if (failed.isNotEmpty) {
+        AppToast.error(
+          'Visit opened, not all of it saved',
+          'Not saved: ${failed.join('; ')}. Enter them on the chart.',
+        );
       }
 
       if (mounted) {

@@ -270,8 +270,14 @@ void showEncounterAddDiagnosisDialog(
                       diagnosis: diagData,
                       updatedAt: DateTime.now(),
                     );
-                    Navigator.of(dialogCtx).pop();
-                    await patientCtrl.updateClinicalEntry(updatedEntry);
+                    // Saved before the dialog closes: a refused save keeps
+                    // it open with the diagnosis in it.
+                    try {
+                      await patientCtrl.updateClinicalEntry(updatedEntry);
+                    } on Object {
+                      return;
+                    }
+                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                   } else if (existingItem != null &&
                       existingItem.sourceEntry == null) {
                     Navigator.of(dialogCtx).pop();
@@ -290,12 +296,16 @@ void showEncounterAddDiagnosisDialog(
                       diagnosis: diagData,
                     );
 
-                    Navigator.of(dialogCtx).pop();
-                    if (existingItem != null) {
-                      await patientCtrl.updateClinicalEntry(entry);
-                    } else {
-                      await patientCtrl.addClinicalEntry(entry);
+                    try {
+                      if (existingItem != null) {
+                        await patientCtrl.updateClinicalEntry(entry);
+                      } else {
+                        await patientCtrl.addClinicalEntry(entry);
+                      }
+                    } on Object {
+                      return;
                     }
+                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                   }
                 },
               ),

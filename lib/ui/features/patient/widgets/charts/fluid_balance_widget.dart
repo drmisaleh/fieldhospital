@@ -879,7 +879,13 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                     final addAnyway = await _confirmPossibleDuplicate(ctx, charted);
                     if (addAnyway != true) return;
                   }
-                  widget.patientCtrl.addFluidRecord(record);
+                  try {
+                    await widget.patientCtrl.addFluidRecord(record);
+                  } on Object {
+                    // The controller said why; the entry stays to save again
+                    // rather than missing from the balance.
+                    return;
+                  }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 },
                 child: const Text('Save'),

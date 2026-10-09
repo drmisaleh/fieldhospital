@@ -2238,6 +2238,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       if (mounted) {
         _navigateBack();
       }
+    } on Object {
+      // The controller said why it failed; the form stays open with the
+      // readings in it and the draft kept, to be saved again.
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

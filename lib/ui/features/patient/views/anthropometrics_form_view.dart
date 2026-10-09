@@ -288,8 +288,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
       }
 
       _navigateBack();
-    } catch (e) {
-      AppToast.snackbar('Error', 'Failed to save measurement: $e');
+    } on Object {
+      // The controller said why; the form stays open with the measurements
+      // in it and the draft kept, to be saved again.
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

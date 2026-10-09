@@ -752,8 +752,9 @@ class _LabFormViewState extends State<LabFormView> {
         'Draft saved',
         'Kept for the bench only. Nothing is on the chart until results are saved.',
       );
-    } catch (e) {
-      AppToast.snackbar('Draft not saved', '$e');
+    } on Object {
+      // The controller said why ("Failed to update lab request"); the
+      // values stay on the bench form, not marked as kept.
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -803,6 +804,9 @@ class _LabFormViewState extends State<LabFormView> {
         await patientCtrl.addLabRequest(newRequest);
 
         _leave();
+      } on Object {
+        // The controller said why; the order stays on the form to place
+        // again, not left as if it were placed.
       } finally {
         if (mounted) {
           setState(() => _isSaving = false);

@@ -304,9 +304,22 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   }) async {
     final patientCtrl = Get.find<PatientController>();
     final activeUser = Get.find<AuthController>().user.value;
+    // The visit is open by now, so a part that fails is named, not retried
+    // by saving the form again (which would open a second visit).
+    final failed = <String>[];
+    Future<void> keep(String what, Future<Object?> save) async {
+      try {
+        await save;
+      } on Object {
+        failed.add(what);
+      }
+    }
+
+    String typed(List<TextEditingController> fields) =>
+        fields.map((c) => c.text.trim()).where((t) => t.isNotEmpty).join(', ');
 
     if (bpCtrl.text.isNotEmpty || hrCtrl.text.isNotEmpty || tempCtrl.text.isNotEmpty || spo2Ctrl.text.isNotEmpty) {
-      await patientCtrl.addVitalEntry(
+      await keep('Vitals (${typed([bpCtrl, hrCtrl, tempCtrl, spo2Ctrl])})', patientCtrl.addVitalEntry(
         VitalEntry(
           id: '',
           patientId: patientId,
@@ -318,11 +331,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           spo2: int.tryParse(spo2Ctrl.text.trim()),
           createdBy: activeUser?.uid,
         ),
-      );
+      ));
     }
 
     if (weightCtrl.text.isNotEmpty || heightCtrl.text.isNotEmpty || muacCtrl.text.isNotEmpty) {
-      await patientCtrl.addAnthropometricMeasurement(
+      await keep('Measurements (${typed([weightCtrl, heightCtrl, muacCtrl])})', patientCtrl.addAnthropometricMeasurement(
         AnthropometricMeasurement(
           id: '',
           patientId: patientId,
@@ -333,12 +346,12 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           muac: double.tryParse(muacCtrl.text.trim()),
           recordedById: activeUser?.uid,
         ),
-      );
+      ));
     }
 
     // Automatically seed structured clinical entries if notes entered (skip chief complaint for ER visits)
     if (visitType != ServiceType.er && complaintCtrl.text.trim().isNotEmpty) {
-      await patientCtrl.addClinicalEntry(
+      await keep('Complaint', patientCtrl.addClinicalEntry(
         ClinicalEntry(
           id: '',
           encounterId: encId,
@@ -361,10 +374,10 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             initialImpression: diagCtrl.text.trim().isNotEmpty ? diagCtrl.text.trim() : null,
           ),
         ),
-      );
+      ));
     }
     if (diagCtrl.text.trim().isNotEmpty) {
-      await patientCtrl.addClinicalEntry(
+      await keep('Impression', patientCtrl.addClinicalEntry(
         ClinicalEntry(
           id: '',
           encounterId: encId,
@@ -381,10 +394,10 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             priority: DiagnosisPriority.primary,
           ),
         ),
-      );
+      ));
     }
     if (planCtrl.text.trim().isNotEmpty) {
-      await patientCtrl.addClinicalEntry(
+      await keep('Plan', patientCtrl.addClinicalEntry(
         ClinicalEntry(
           id: '',
           encounterId: encId,
@@ -402,6 +415,12 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             followUpPlan: planCtrl.text.trim(),
           ),
         ),
+      ));
+    }
+    if (failed.isNotEmpty) {
+      AppToast.error(
+        'Visit opened, not all of it saved',
+        'Not saved: ${failed.join('; ')}. Enter them on the chart.',
       );
     }
   }

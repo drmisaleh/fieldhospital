@@ -372,6 +372,9 @@ class _QuickVitalsDialogState extends State<_QuickVitalsDialog> {
   final _wt = TextEditingController();
   final _ht = TextEditingController();
   bool _saving = false;
+  // Set once the vitals are saved, so saving again after the height failed
+  // does not record them twice.
+  bool _vitalsSaved = false;
 
   @override
   void dispose() {
@@ -418,7 +421,7 @@ class _QuickVitalsDialogState extends State<_QuickVitalsDialog> {
     final patientCtrl = Get.find<PatientController>();
     final now = DateTime.now();
     try {
-      if (measuredVitals) {
+      if (measuredVitals && !_vitalsSaved) {
         await patientCtrl.addVitalEntry(
           VitalEntry(
             id: '',
@@ -438,6 +441,7 @@ class _QuickVitalsDialogState extends State<_QuickVitalsDialog> {
             takenBy: auth.user.value?.name,
           ),
         );
+        _vitalsSaved = true;
       }
       // Height is not a vital sign; it is an anthropometric measurement,
       // kept with the patient so the next visit's BMI has it too.

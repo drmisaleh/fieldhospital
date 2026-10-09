@@ -421,7 +421,12 @@ class _MciEncounterResuscitationTabState
               );
 
               final patientCtrl = Get.find<PatientController>();
-              await patientCtrl.addVitalEntry(entry);
+              try {
+                await patientCtrl.addVitalEntry(entry);
+              } on Object {
+                // The controller said why; the readings stay to save again.
+                return;
+              }
               if (ctx.mounted) Navigator.of(ctx).pop();
             },
             child: const Text('Save Vitals'),

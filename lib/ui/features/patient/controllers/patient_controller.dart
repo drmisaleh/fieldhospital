@@ -1680,10 +1680,14 @@ class PatientController extends GetxController {
     }
   }
 
+  /// A failed save is shown and rethrown, so the caller keeps its form and
+  /// draft open rather than closing on a reading that was never saved.
   Future<void> addAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
+    var written = false;
     try {
       isLoading.value = true;
       final id = await _patientRepo.addAnthropometricMeasurement(measurement);
+      written = true;
       final saved = measurement.copyWith(id: id);
       final allIdx = allAnthropometrics.indexWhere((a) => a.id == id);
       if (allIdx >= 0) {
@@ -1718,19 +1722,25 @@ class PatientController extends GetxController {
         'Anthropometric measurement recorded',
       );
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification(
         'Error',
         'Failed to log anthropometrics: $e',
       );
+      rethrow;
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> updateAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
+    var written = false;
     try {
       isLoading.value = true;
       await _patientRepo.updateAnthropometricMeasurement(measurement);
+      written = true;
       final allIdx = allAnthropometrics.indexWhere((a) => a.id == measurement.id);
       if (allIdx >= 0) {
         allAnthropometrics[allIdx] = measurement;
@@ -1751,10 +1761,14 @@ class PatientController extends GetxController {
         'Anthropometric record updated',
       );
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification(
         'Error',
         'Failed to update anthropometrics: $e',
       );
+      rethrow;
     } finally {
       isLoading.value = false;
     }
@@ -2271,10 +2285,14 @@ class PatientController extends GetxController {
   }
 
   // --- LAB REQUEST METHODS ---
+  /// A failed save is shown and rethrown, so the caller keeps its form and
+  /// draft open rather than closing on a reading that was never saved.
   Future<String?> addLabRequest(LabActionOrder request) async {
+    String? written;
     try {
       isLoading.value = true;
       final requestId = await _patientRepo.addLabRequest(request);
+      written = requestId;
       final saved = request.copyWith(id: requestId);
       final allIdx = allLabRequests.indexWhere((r) => r.id == saved.id);
       if (allIdx >= 0) {
@@ -2300,20 +2318,25 @@ class PatientController extends GetxController {
       );
       return requestId;
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written != null) return written;
       _showNotification(
         'Error',
         'Failed to save lab request: $e',
       );
-      return null;
+      rethrow;
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> updateLabRequest(LabActionOrder request) async {
+    var written = false;
     try {
       isLoading.value = true;
       await _patientRepo.updateLabRequest(request);
+      written = true;
       final allIdx = allLabRequests.indexWhere((r) => r.id == request.id);
       if (allIdx >= 0) {
         allLabRequests[allIdx] = request;
@@ -2329,10 +2352,14 @@ class PatientController extends GetxController {
         'Lab request updated successfully',
       );
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification(
         'Error',
         'Failed to update lab request: $e',
       );
+      rethrow;
     } finally {
       isLoading.value = false;
     }
@@ -2449,10 +2476,14 @@ class PatientController extends GetxController {
   void bindEncounterAnthropometrics(String encounterId) =>
       session.bindEncounterAnthropometrics(encounterId);
 
+  /// A failed save is shown and rethrown, so the caller keeps its form and
+  /// draft open rather than closing on a reading that was never saved.
   Future<String?> addVitalEntry(VitalEntry entry) async {
+    String? written;
     try {
       isLoading.value = true;
       final id = await _patientRepo.addVitalEntry(entry);
+      written = id;
       final saved = entry.copyWith(id: id);
       final allIdx = allVitals.indexWhere((v) => v.id == id);
       if (allIdx >= 0) {
@@ -2488,17 +2519,22 @@ class PatientController extends GetxController {
       );
       return id;
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written != null) return written;
       _showNotification('Error', 'Failed to record vitals: $e');
-      return null;
+      rethrow;
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> updateVitalEntry(VitalEntry entry) async {
+    var written = false;
     try {
       isLoading.value = true;
       await _patientRepo.updateVitalEntry(entry);
+      written = true;
       final allIdx = allVitals.indexWhere((v) => v.id == entry.id);
       if (allIdx >= 0) {
         allVitals[allIdx] = entry;
@@ -2519,7 +2555,11 @@ class PatientController extends GetxController {
         'Vitals updated successfully',
       );
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification('Error', 'Failed to update vitals: $e');
+      rethrow;
     } finally {
       isLoading.value = false;
     }
@@ -2542,10 +2582,14 @@ class PatientController extends GetxController {
     }
   }
 
+  /// A failed save is shown and rethrown, so the caller keeps its form and
+  /// draft open rather than closing on a reading that was never saved.
   Future<String?> addClinicalEntry(ClinicalEntry entry) async {
+    String? written;
     try {
       isLoading.value = true;
       final id = await _patientRepo.addClinicalEntry(entry);
+      written = id;
       final newEntry = entry.copyWith(id: id);
       final idx = selectedEncounterClinicalEntries.indexWhere((e) => e.id == id);
       if (idx >= 0) {
@@ -2560,17 +2604,22 @@ class PatientController extends GetxController {
       );
       return id;
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written != null) return written;
       _showNotification('Error', 'Failed to add clinical entry: $e');
-      return null;
+      rethrow;
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> updateClinicalEntry(ClinicalEntry entry) async {
+    var written = false;
     try {
       isLoading.value = true;
       await _patientRepo.updateClinicalEntry(entry);
+      written = true;
       final idx = selectedEncounterClinicalEntries.indexWhere((e) => e.id == entry.id);
       if (idx >= 0) {
         selectedEncounterClinicalEntries[idx] = entry;
@@ -2581,7 +2630,11 @@ class PatientController extends GetxController {
         '${entry.type.displayName} entry updated (v${entry.version + 1})',
       );
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification('Error', 'Failed to update clinical entry: $e');
+      rethrow;
     } finally {
       isLoading.value = false;
     }
@@ -2629,10 +2682,14 @@ class PatientController extends GetxController {
   void bindEncounterCheckpointResponses(String encounterId) =>
       session.bindEncounterCheckpointResponses(encounterId);
 
+  /// A failed save is shown and rethrown, so the caller keeps its form and
+  /// draft open rather than closing on a reading that was never saved.
   Future<String?> addFluidRecord(FluidRecord record) async {
+    String? written;
     try {
       isLoading.value = true;
       final id = await _patientRepo.addFluidRecord(record);
+      written = id;
       final saved = record.copyWith(id: id);
       final idx = selectedEncounterFluidRecords.indexWhere((f) => f.id == id);
       if (idx >= 0) {
@@ -2644,24 +2701,33 @@ class PatientController extends GetxController {
       _showNotification('Success', 'Fluid record saved');
       return id;
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written != null) return written;
       _showNotification('Error', 'Failed to save fluid record: $e');
-      return null;
+      rethrow;
     } finally {
       isLoading.value = false;
     }
   }
 
   Future<void> updateFluidRecord(FluidRecord record) async {
+    var written = false;
     try {
       isLoading.value = true;
       await _patientRepo.updateFluidRecord(record);
+      written = true;
       final idx = selectedEncounterFluidRecords.indexWhere((f) => f.id == record.id);
       if (idx >= 0) {
         selectedEncounterFluidRecords[idx] = record;
         selectedEncounterFluidRecords.refresh();
       }
     } catch (e) {
+      // Saved, and only the local copy failed to follow: the stream
+      // brings it. Not a failure to save again, which would duplicate it.
+      if (written) return;
       _showNotification('Error', 'Failed to update fluid record: $e');
+      rethrow;
     } finally {
       isLoading.value = false;
     }
