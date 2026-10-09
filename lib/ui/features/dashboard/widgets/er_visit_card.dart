@@ -418,6 +418,24 @@ class _ErCardSignals extends StatelessWidget {
 
   const _ErCardSignals({required this.visit, required this.now});
 
+  /// "X-ray Chest · 14:30 · in 2 h", then "· report awaited" once its time
+  /// has come, as the order row says it.
+  Widget _bookedBadge(BuildContext context, RadiologyActionOrder study) {
+    final colors = context.colors;
+    final at = study.scheduledAt!;
+    final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
+    final clock = (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(at);
+    final ahead = at.difference(now);
+    final upcoming = !ahead.isNegative;
+    return AppBadge(
+      key: Key('er-booked-${study.id}'),
+      icon: LucideIcons.calendarClock,
+      label: '${study.title} · $clock · '
+          '${upcoming ? 'in ${ErBoard.formatStay(ahead)}' : 'report awaited'}',
+      color: upcoming ? colors.info : colors.warning,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -438,6 +456,15 @@ class _ErCardSignals extends StatelessWidget {
       }
       final critical = latest != null && VitalCriticality.isCritical(latest);
       final age = latest == null ? null : now.difference(latest.timestamp);
+      // Imaging booked for a time, the soonest first: the patient may have
+      // to be ready, or be away from the bay, then.
+      final booked = [
+        for (final a in signals?.actionsFor(visit.id) ?? const <ClinicalAction>[])
+          if (a is RadiologyActionOrder &&
+              a.status.toLowerCase() == 'scheduled' &&
+              a.scheduledAt != null)
+            a,
+      ]..sort((a, b) => a.scheduledAt!.compareTo(b.scheduledAt!));
       return Wrap(
         key: Key('er-signals-${visit.id}'),
         spacing: AppSpacing.sm,
@@ -451,6 +478,7 @@ class _ErCardSignals extends StatelessWidget {
               label: 'Ordered: ${awaiting.disposition.displayName}, not yet carried out',
               color: colors.info,
             ),
+          for (final study in booked) _bookedBadge(context, study),
           if (critical)
             AppBadge(
               key: Key('er-critical-vitals-${visit.id}'),

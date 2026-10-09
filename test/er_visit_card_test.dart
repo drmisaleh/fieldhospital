@@ -166,6 +166,58 @@ void main() {
     expect(Get.isRegistered<WardOrderSignalsController>(), isFalse);
   });
 
+  testWidgets('an imaging study booked for a time says when, the soonest first', (tester) async {
+    final v = visit(triage: ErTriageLevel.urgent);
+    final now = DateTime.now();
+    RadiologyActionOrder study(String id, String site, String status, DateTime? at) =>
+        RadiologyActionOrder(
+          id: id,
+          patientId: 'p1',
+          encounterId: 'v1',
+          planId: 'plan1',
+          createdAt: now,
+          updatedAt: now,
+          status: status,
+          modality: 'X-ray',
+          bodySite: site,
+          scheduledAt: at,
+        );
+    await pumpCard(tester, v, signals: true, seed: () async {
+      await db.addEncounter(v);
+      await db.createClinicalPlanWithActions(
+        plan: ClinicalPlan(
+          id: 'plan1',
+          patientId: 'p1',
+          encounterId: 'v1',
+          title: 'Imaging',
+          planType: PlanType.initialManagement,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        actions: [
+          study('later', 'Pelvis', 'scheduled', now.add(const Duration(hours: 3))),
+          study('sooner', 'Chest', 'scheduled', now.add(const Duration(minutes: 40))),
+          // Only requested, or booked before a time was asked: nothing to say.
+          study('asked', 'Spine', 'requested', null),
+          study('untimed', 'Skull', 'scheduled', null),
+        ],
+      );
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final sooner = find.byKey(const Key('er-booked-sooner'));
+    final later = find.byKey(const Key('er-booked-later'));
+    expect(sooner, findsOneWidget);
+    expect(later, findsOneWidget);
+    expect(find.descendant(of: sooner, matching: find.textContaining('X-ray Chest')), findsOneWidget);
+    expect(find.descendant(of: sooner, matching: find.textContaining('in ')), findsOneWidget);
+    expect(tester.getTopLeft(sooner).dx <= tester.getTopLeft(later).dx ||
+        tester.getTopLeft(sooner).dy < tester.getTopLeft(later).dy, isTrue);
+    expect(find.byKey(const Key('er-booked-asked')), findsNothing);
+    expect(find.byKey(const Key('er-booked-untimed')), findsNothing);
+    WardOrderSignalsController.release(ServiceType.er);
+  });
+
   testWidgets('a visit with no vitals says so', (tester) async {
     await pumpCard(tester, visit(triage: ErTriageLevel.urgent));
     expect(find.byKey(const Key('er-no-vitals-v1')), findsOneWidget);
