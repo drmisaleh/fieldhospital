@@ -43,6 +43,7 @@ import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/mhpss_episode.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/imaging_models.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -484,6 +485,10 @@ class PatientController extends GetxController {
   /// The laboratory test & diagnostic catalog: all orderable tests/panels and analytes.
   final RxList<LabTest> labCatalog = <LabTest>[].obs;
 
+  /// The imaging studies, inactive ones included: the ordering screens offer
+  /// the active ones, the catalog panel shows them all.
+  final RxList<ImagingStudy> imagingCatalog = <ImagingStudy>[].obs;
+
   // The per-encounter binding guards that used to live here moved into
   // PatientSessionController, one set per open chart. A single slot could
   // never track two charts, which is what made them unsafe.
@@ -595,6 +600,7 @@ class PatientController extends GetxController {
       (_) => _allergyCatalog = null,
     );
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
+    imagingCatalog.bindStream(_patientRepo.getImagingCatalogStream(activeOnly: false));
     _feedLexicon();
   }
 
@@ -1985,6 +1991,25 @@ class PatientController extends GetxController {
       _showNotification(
         'Error',
         'Failed to save ${test.name}: ${e is StateError ? e.message : e}',
+      );
+      return false;
+    }
+  }
+
+  /// Writes [study] to the imaging catalog. Returns whether it was saved;
+  /// the catalog stream carries the change back.
+  Future<bool> saveImagingStudy(ImagingStudy study) async {
+    try {
+      await _patientRepo.saveImagingStudy(study);
+      _showNotification(
+        study.id.isEmpty ? 'Study Added' : 'Study Saved',
+        '${study.name} is in the imaging catalog.',
+      );
+      return true;
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to save ${study.name}: ${e is StateError ? e.message : e}',
       );
       return false;
     }

@@ -39,6 +39,7 @@ import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
 import '../models/lab_models.dart';
+import '../models/imaging_models.dart';
 import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/roster_models.dart';
@@ -1121,6 +1122,19 @@ abstract class DatabaseService {
   /// the catalog shows this, so a generic list is never mistaken for the
   /// formulary the lab actually runs.
   String? get labCatalogFallbackReason => null;
+
+  // Imaging study catalog (20261224300000)
+  Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = true});
+  Future<List<ImagingStudy>> getImagingCatalog({bool activeOnly = true});
+
+  /// Writes [study] to the imaging catalog and returns its id: created when
+  /// it has no id, replaced when it has. Throws a [StateError] when its code
+  /// is already another study's.
+  Future<String> saveImagingStudy(ImagingStudy study);
+
+  /// Why the last imaging catalog read served the built-in list instead of
+  /// the site's own, or null when it was the site's.
+  String? get imagingCatalogFallbackReason => null;
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId);
   Stream<List<LabResult>> getLabResultsForPatientStream(String patientId);
 
@@ -1874,6 +1888,12 @@ abstract class DatabaseService {
 class MockDatabaseService implements DatabaseService {
   @override
   String? get labCatalogFallbackReason => null;
+
+  @override
+  String? get imagingCatalogFallbackReason => null;
+
+  final RxList<ImagingStudy> _imagingCatalog =
+      <ImagingStudy>[...BuiltInImagingCatalog.standard].obs;
 
   final RxList<Patient> _patients = <Patient>[].obs;
   final RxList<ClinicalService> _encounters = <ClinicalService>[].obs;
@@ -7635,6 +7655,41 @@ class MockDatabaseService implements DatabaseService {
       _labCatalog.add(saved);
     } else {
       _labCatalog[idx] = saved;
+    }
+    return id;
+  }
+
+  @override
+  Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = true}) async* {
+    yield await getImagingCatalog(activeOnly: activeOnly);
+    await for (final _ in _imagingCatalog.stream) {
+      yield await getImagingCatalog(activeOnly: activeOnly);
+    }
+  }
+
+  @override
+  Future<List<ImagingStudy>> getImagingCatalog({bool activeOnly = true}) async {
+    final studies = activeOnly
+        ? _imagingCatalog.where((s) => s.isActive).toList()
+        : _imagingCatalog.toList();
+    return studies..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  @override
+  Future<String> saveImagingStudy(ImagingStudy study) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final id = study.id.isEmpty ? 'is_${DateTime.now().microsecondsSinceEpoch}' : study.id;
+    final clash = _imagingCatalog.firstWhereOrNull(
+      (s) => s.id != id && s.code == study.code,
+    );
+    if (clash != null) {
+      throw StateError('Code ${study.code} is already used by ${clash.name}.');
+    }
+    final idx = _imagingCatalog.indexWhere((s) => s.id == id);
+    if (idx == -1) {
+      _imagingCatalog.add(study.withId(id));
+    } else {
+      _imagingCatalog[idx] = study.withId(id);
     }
     return id;
   }

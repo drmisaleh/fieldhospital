@@ -72,6 +72,7 @@ import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_models.dart';
+import '../models/imaging_models.dart';
 import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/lab_worklist.dart';
@@ -4876,6 +4877,76 @@ class SupabaseDatabaseService implements DatabaseService {
     }
     final fallback = BuiltInLabCatalog.standard;
     return activeOnly ? fallback.where((t) => t.isActive).toList() : fallback;
+  }
+
+  // ===========================================================================
+  // Imaging study catalog (20261224300000)
+  // ===========================================================================
+
+  @override
+  Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = true}) async* {
+    yield await getImagingCatalog(activeOnly: activeOnly);
+    try {
+      yield* _db
+          .from('imaging_studies')
+          .stream(primaryKey: ['id'])
+          .asyncMap((_) => getImagingCatalog(activeOnly: activeOnly))
+          .handleError((e) {
+            debugPrint('imaging_studies stream error: $e');
+          });
+    } catch (e) {
+      debugPrint('imaging_studies stream subscription error: $e');
+    }
+  }
+
+  String? _imagingCatalogFallbackReason;
+
+  @override
+  String? get imagingCatalogFallbackReason => _imagingCatalogFallbackReason;
+
+  @override
+  Future<List<ImagingStudy>> getImagingCatalog({bool activeOnly = true}) async {
+    try {
+      var query = _db.from('imaging_studies').select();
+      if (activeOnly) {
+        query = query.eq('is_active', true);
+      }
+      final rows = await query.order('sort_order', ascending: true);
+      if (rows.isNotEmpty) {
+        _imagingCatalogFallbackReason = null;
+        return [for (final r in rows) ImagingStudy.fromMap(Map<String, dynamic>.from(r))];
+      }
+      _imagingCatalogFallbackReason = 'No imaging studies are configured in the site catalog.';
+    } catch (e) {
+      _imagingCatalogFallbackReason = 'The imaging catalog could not be read: $e';
+      debugPrint('getImagingCatalog fallback to BuiltInImagingCatalog: $e');
+    }
+    const fallback = BuiltInImagingCatalog.standard;
+    return activeOnly ? fallback.where((s) => s.isActive).toList() : fallback;
+  }
+
+  @override
+  Future<String> saveImagingStudy(ImagingStudy study) async {
+    // The server stamps updated_at (imaging_studies_touch_updated_at).
+    final row = study.toMap()..remove('id');
+    try {
+      if (study.id.isEmpty) {
+        final inserted = await _db.from('imaging_studies').insert(row).select('id').single();
+        return inserted['id'] as String;
+      }
+      final updated = await _db.from('imaging_studies').update(row).eq('id', study.id).select('id');
+      if (updated.isEmpty) {
+        // RLS refuses an update by changing no row rather than by an error.
+        throw StateError('${study.name} was not saved: the imaging catalog is not yours to change.');
+      }
+      return study.id;
+    } on PostgrestException catch (e) {
+      throw StateError(
+        e.code == '23505'
+            ? 'Code ${study.code} is already used by another study.'
+            : e.message,
+      );
+    }
   }
 
   @override

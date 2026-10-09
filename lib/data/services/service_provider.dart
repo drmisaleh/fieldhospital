@@ -52,6 +52,7 @@ import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
 import '../models/clinical_module_record.dart';
 import '../models/lab_models.dart';
+import '../models/imaging_models.dart';
 import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/stoma_pathway.dart';
@@ -278,6 +279,9 @@ class DelegatingAuthService implements AuthService {
 class DelegatingDatabaseService implements DatabaseService {
   @override
   String? get labCatalogFallbackReason => _sp.db.labCatalogFallbackReason;
+
+  @override
+  String? get imagingCatalogFallbackReason => _sp.db.imagingCatalogFallbackReason;
 
   ServiceProvider get _sp => Get.find<ServiceProvider>();
 
@@ -1723,6 +1727,17 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<String> saveLabTest(LabTest test) => _sp.db.saveLabTest(test);
+
+  @override
+  Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = true}) =>
+      _sp.db.getImagingCatalogStream(activeOnly: activeOnly);
+
+  @override
+  Future<List<ImagingStudy>> getImagingCatalog({bool activeOnly = true}) =>
+      _sp.db.getImagingCatalog(activeOnly: activeOnly);
+
+  @override
+  Future<String> saveImagingStudy(ImagingStudy study) => _sp.db.saveImagingStudy(study);
 
   @override
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId) =>

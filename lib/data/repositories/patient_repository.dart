@@ -35,6 +35,7 @@ import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
 import '../models/therapy_group_session.dart';
 import '../models/lab_models.dart';
+import '../models/imaging_models.dart';
 import '../models/consent.dart';
 
 class PatientRepository {
@@ -522,6 +523,11 @@ class PatientRepository {
       _db.getLabCatalog(activeOnly: activeOnly);
 
   Future<String> saveLabTest(LabTest test) => _db.saveLabTest(test);
+
+  Stream<List<ImagingStudy>> getImagingCatalogStream({bool activeOnly = false}) =>
+      _db.getImagingCatalogStream(activeOnly: activeOnly);
+
+  Future<String> saveImagingStudy(ImagingStudy study) => _db.saveImagingStudy(study);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
     return _db.getAnthropometricsStream(patientId);

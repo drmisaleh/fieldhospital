@@ -147,6 +147,12 @@ class AppPermissions {
   static const manageLabCatalog = 'manage_lab_catalog';
   static const accessRadiologyPortal = 'access_radiology_portal';
   static const uploadImaging = 'upload_imaging';
+
+  /// Keeping the imaging study catalog (20261224300000): which studies may
+  /// be ordered, who performs each, whether it can be done at the bedside,
+  /// and which are referred to another hospital. Not [uploadImaging]:
+  /// reporting a study is not deciding what may be asked for.
+  static const manageImagingCatalog = 'manage_imaging_catalog';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
 
   // --- Rehabilitation & Psychosocial ---
@@ -504,6 +510,14 @@ class AppPermissions {
       label: 'Upload / Report Imaging',
       category: 'Portals & Diagnostics',
       description: 'Upload imaging studies, X-ray captures, and radiologist impressions',
+    ),
+    AppPermissionItem(
+      code: manageImagingCatalog,
+      label: 'Maintain Imaging Catalog',
+      category: 'Portals & Diagnostics',
+      description:
+          'Add and edit orderable imaging studies: who performs each, whether it '
+          'can be done at the bedside, and which are referred to another hospital',
     ),
     AppPermissionItem(
       code: accessPharmacyPortal,

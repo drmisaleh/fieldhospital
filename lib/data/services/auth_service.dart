@@ -272,6 +272,7 @@ class MockAuthService implements AuthService {
       permissions: [
         AppPermissions.accessRadiologyPortal,
         AppPermissions.uploadImaging,
+        AppPermissions.manageImagingCatalog,
       ],
     ),
     // Mirrors 20260922110000_therapy_roles.sql. These had been seeded in the
