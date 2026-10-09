@@ -28,6 +28,10 @@ class WorkspacePortal {
   final IconData icon;
   final String permission;
 
+  /// Other permissions that open it too: the radiology portal's Ultrasound
+  /// view is the doctors who perform ultrasound's (20261224300001).
+  final List<String> alsoOpenedBy;
+
   const WorkspacePortal({
     required this.path,
     required this.label,
@@ -35,7 +39,12 @@ class WorkspacePortal {
     required this.icon,
     required this.permission,
     this.lineLabel,
+    this.alsoOpenedBy = const [],
   });
+
+  /// Whether someone holding the permissions [can] answers for may open it.
+  bool openableBy(bool Function(String permission) can) =>
+      can(permission) || alsoOpenedBy.any(can);
 
   static const opd = WorkspacePortal(
     path: Routes.OPD_PORTAL,
@@ -109,6 +118,7 @@ class WorkspacePortal {
     tabLabel: 'Radiology',
     icon: LucideIcons.eye,
     permission: AppPermissions.accessRadiologyPortal,
+    alsoOpenedBy: [AppPermissions.performUltrasound],
   );
   static const pharmacy = WorkspacePortal(
     path: Routes.PHARMACY_PORTAL,

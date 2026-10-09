@@ -7,7 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
+import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_portal.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/imaging_models.dart';
@@ -189,5 +192,22 @@ void main() {
     await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=ultrasound', extra: true, email: 'xray@icrc-hospital.org');
     expect(find.byKey(const Key('radiology-view-ultrasound')), findsNothing);
     expect(find.byKey(ValueKey(deptId)), findsOneWidget, reason: 'an unknown view opens the department');
+  });
+
+  testWidgets('a doctor who performs ultrasound opens it on the ultrasound', (tester) async {
+    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL, extra: true, email: 'doctor@icrc-hospital.org');
+    expect(find.byKey(const Key('radiology-view-department')), findsNothing);
+    expect(find.byKey(const Key('radiology-view-portable')), findsNothing);
+    expect(find.byKey(ValueKey(usId)), findsOneWidget);
+    expect(find.byKey(Key('radiology-record-us-$usId')), findsOneWidget);
+  });
+
+  test('perform_ultrasound opens the portal; it opens no other', () {
+    bool doctor(String p) => p == AppPermissions.performUltrasound;
+    expect(AppRouter.mayOpenSection(Routes.RADIOLOGY_PORTAL, doctor), isTrue);
+    expect(AppRouter.mayOpenSection(Routes.LAB_PORTAL, doctor), isFalse);
+    expect(WorkspacePortal.radiology.openableBy(doctor), isTrue);
+    expect(WorkspacePortal.lab.openableBy(doctor), isFalse);
+    expect(AppRouter.mayOpenSection(Routes.RADIOLOGY_PORTAL, (_) => false), isFalse);
   });
 }

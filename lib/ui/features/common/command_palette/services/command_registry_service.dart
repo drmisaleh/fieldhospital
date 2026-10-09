@@ -47,10 +47,10 @@ class CommandRegistryService extends GetxService {
   /// section table so a "Go to" command can never offer a screen the router
   /// would bounce them from. A location the table does not gate is open.
   static bool mayOpen(String location) {
-    final required = AppRouter.sectionPermissionFor(Uri.parse(location).path);
-    if (required == null) return true;
+    final path = Uri.parse(location).path;
+    if (AppRouter.sectionPermissionFor(path) == null) return true;
     return Get.isRegistered<AuthController>() &&
-        Get.find<AuthController>().can(required);
+        AppRouter.mayOpenSection(path, Get.find<AuthController>().can);
   }
 
   /// "Go to Maternity ER" and the like: one per portal a service line has

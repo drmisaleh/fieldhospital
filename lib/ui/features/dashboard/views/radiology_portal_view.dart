@@ -39,7 +39,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
   final DashboardController dashCtrl = Get.find<DashboardController>();
   final PatientController patientCtrl = Get.find<PatientController>();
 
-  RadiologyView _view = RadiologyView.department;
+  late RadiologyView _view = _views.first;
   DateTime _day = DateTime.now();
   final _searchCtrl = TextEditingController();
   String _query = '';
@@ -49,11 +49,20 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
 
   /// The views this user has a use for: the doctors' ultrasound only to
-  /// whoever performs it.
-  List<RadiologyView> get _views => [
-        for (final v in RadiologyView.values)
-          if (v != RadiologyView.ultrasound || _can(AppPermissions.performUltrasound)) v,
-      ];
+  /// whoever performs it, and the radiographers' lists only to radiology. A
+  /// doctor who performs ultrasound opens the portal for that alone.
+  List<RadiologyView> get _views {
+    final radiology = _can(AppPermissions.accessRadiologyPortal);
+    return [
+      for (final v in RadiologyView.values)
+        if (switch (v) {
+          RadiologyView.department || RadiologyView.portable => radiology,
+          RadiologyView.ultrasound => _can(AppPermissions.performUltrasound),
+          _ => true,
+        })
+          v,
+    ];
+  }
 
   @override
   void didChangeDependencies() {
@@ -66,8 +75,12 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
     try {
       final q = GoRouterState.of(context).uri.queryParameters;
       // Before the views, a link said scope=allPending or status=completed.
-      _view = q['status'] == 'completed' ? RadiologyView.completed : RadiologyView.fromSlug(q['view']);
-      if (!_views.contains(_view)) _view = RadiologyView.department;
+      final asked = q['status'] == 'completed'
+          ? RadiologyView.completed
+          : q['view'] == null
+              ? _views.first
+              : RadiologyView.fromSlug(q['view']);
+      _view = _views.contains(asked) ? asked : _views.first;
       if (DateTime.tryParse(q['date'] ?? '') case final d?) _day = d;
     } catch (_) {}
   }

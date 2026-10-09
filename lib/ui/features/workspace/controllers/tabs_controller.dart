@@ -416,7 +416,7 @@ class TabsController extends GetxController {
   void dropForbiddenPortals() {
     final forbidden = portalTabs.where((t) {
       final portal = WorkspacePortal.forKey(t.recordId ?? '');
-      return portal != null && !_can(portal.permission);
+      return portal != null && !portal.openableBy(_can);
     }).toList();
     for (final tab in forbidden) {
       close(tab.id);

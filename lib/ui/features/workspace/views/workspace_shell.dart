@@ -469,7 +469,7 @@ class WorkspaceShell extends StatelessWidget {
 
                   // --- SECTION 2: DIAGNOSTICS & PHARMACY ---
                   if (authCtrl.can(AppPermissions.accessLabPortal) ||
-                      authCtrl.can(AppPermissions.accessRadiologyPortal) ||
+                      WorkspacePortal.radiology.openableBy(authCtrl.can) ||
                       authCtrl.can(AppPermissions.accessPharmacyPortal) ||
                       authCtrl.can(AppPermissions.accessBloodBank)) ...[
                     _buildCategoryHeader('Diagnostics & Meds', isCollapsed),
@@ -482,7 +482,7 @@ class WorkspaceShell extends StatelessWidget {
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),
-                    if (authCtrl.can(AppPermissions.accessRadiologyPortal))
+                    if (WorkspacePortal.radiology.openableBy(authCtrl.can))
                       _sidebarItem(
                         context,
                         8,

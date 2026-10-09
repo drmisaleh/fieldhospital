@@ -83,6 +83,20 @@ class AppRouter {
     Routes.SETTINGS: AppPermissions.configureFacility,
   };
 
+  /// Other permissions that open a section too: the radiology portal's
+  /// Ultrasound view is the doctors who perform ultrasound's.
+  static const Map<String, List<String>> _sectionAlsoOpenedBy = {
+    Routes.RADIOLOGY_PORTAL: [AppPermissions.performUltrasound],
+  };
+
+  /// Whether someone holding the permissions [can] answers for may open
+  /// [location]. A location the table does not gate is open.
+  static bool mayOpenSection(String location, bool Function(String permission) can) {
+    final required = _sectionPermissions[location];
+    if (required == null) return true;
+    return can(required) || (_sectionAlsoOpenedBy[location] ?? const []).any(can);
+  }
+
   /// The permission a dashboard section needs, or null when it is open to
   /// anyone signed in. Public so a test can assert a new portal was actually
   /// gated rather than merely routed.
@@ -189,8 +203,7 @@ class AppRouter {
       // legitimate deep link or page refresh straight to the dashboard. The
       // refreshListenable below re-runs this redirect when the matrix arrives.
       if (authCtrl != null && authCtrl.permissionsReady) {
-        final required = _sectionPermissions[state.matchedLocation];
-        if (required != null && !authCtrl.can(required)) {
+        if (!mayOpenSection(state.matchedLocation, authCtrl.can)) {
           return Routes.DASHBOARD;
         }
       }
