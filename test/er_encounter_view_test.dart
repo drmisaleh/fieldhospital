@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_dispos
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
+import 'package:intl/intl.dart';
 
 Patient _patient({int ageYears = 30, Gender gender = Gender.male}) {
   return Patient(
@@ -123,6 +124,53 @@ void main() {
         find.textContaining(
           'Normal Saline 0.9% 1000 mL STAT Bolus',
           findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('says when a scheduled study is booked for', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient();
+      final encounter = _encounter();
+      final bookedAt = DateTime.now().add(const Duration(hours: 3));
+      final film = RadiologyActionOrder(
+        id: 'rad-1',
+        encounterId: encounter.id,
+        patientId: patient.id,
+        planId: 'plan-1',
+        status: 'scheduled',
+        modality: 'X-ray',
+        bodySite: 'Chest',
+        scheduledAt: bookedAt,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ErStatOrdersPanel(
+              encounter: encounter,
+              patient: patient,
+              actions: [film],
+              canEdit: true,
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('er-order-rad-1')), findsOneWidget);
+      final sameDay = bookedAt.day == DateTime.now().day;
+      final clock = (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(bookedAt);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('order-compact-meta-rad-1')),
+          matching: find.textContaining('Booked for $clock', findRichText: true),
         ),
         findsOneWidget,
       );
