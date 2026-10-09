@@ -150,7 +150,7 @@ void main() {
       recordedAt: DateTime.now(),
     ));
 
-    await db.mergeMciPatient(sourcePatientId: source, targetPatientId: target);
+    await db.mergePatients(sourcePatientId: source, targetPatientId: target, reason: 'Same person');
 
     final rows = await db.getPatientAllergiesOnce(target);
     expect(rows, hasLength(3));

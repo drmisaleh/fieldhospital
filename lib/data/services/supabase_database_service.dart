@@ -8163,19 +8163,19 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<Map<String, dynamic>> mergeMciPatient({
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   }) async {
-    final res = await _db.rpc(
-      'merge_mci_patient',
+    final res = await _identityCall(() => _db.rpc(
+      'merge_patients',
       params: {
         'p_source_id': sourcePatientId,
         'p_target_id': targetPatientId,
-        if (notes != null && notes.isNotEmpty) 'p_notes': notes,
+        'p_reason': reason,
       },
-    );
+    ));
     return Map<String, dynamic>.from(res as Map);
   }
 

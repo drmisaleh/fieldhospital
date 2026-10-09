@@ -204,15 +204,15 @@ class PatientRepository {
     );
   }
 
-  Future<Map<String, dynamic>> mergeMciPatient({
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   }) {
-    return _db.mergeMciPatient(
+    return _db.mergePatients(
       sourcePatientId: sourcePatientId,
       targetPatientId: targetPatientId,
-      notes: notes,
+      reason: reason,
     );
   }
 

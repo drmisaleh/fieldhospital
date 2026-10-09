@@ -8,7 +8,7 @@ import '../../../../data/models/mci_incident.dart';
 import '../../../../data/models/patient.dart';
 import '../controllers/mci_controller.dart';
 import 'mci_theme.dart';
-import 'merge_mci_patient_dialog.dart';
+import '../../patient/widgets/profile/merge_patient_dialog.dart';
 
 extension MciIncidentTypeUI on MciIncidentType {
   IconData get icon {
@@ -641,7 +641,7 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
               ),
               icon: const Icon(LucideIcons.userCheck, size: 14),
               label: const Text('Merge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => showMergeMciPatientDialog(context, pat),
+              onPressed: () => showMergePatientDialog(context, pat),
             ),
             const SizedBox(width: 6),
           ],

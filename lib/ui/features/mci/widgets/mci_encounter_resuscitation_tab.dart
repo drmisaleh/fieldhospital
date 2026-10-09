@@ -19,7 +19,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import 'anatomical_injury_selector.dart';
 import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
-import 'merge_mci_patient_dialog.dart';
+import '../../patient/widgets/profile/merge_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
@@ -144,7 +144,7 @@ class _MciEncounterResuscitationTabState
                   .patientId] ??
               widget.patient)
         : widget.patient;
-    showMergeMciPatientDialog(context, effectivePatient);
+    showMergePatientDialog(context, effectivePatient);
   }
 
   Future<void> _openInjuryEditor() async {

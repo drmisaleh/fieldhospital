@@ -6,7 +6,7 @@ import '../../../../data/models/casualty_board.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../mci/controllers/mci_controller.dart';
 import '../../mci/widgets/mci_theme.dart';
-import '../../mci/widgets/merge_mci_patient_dialog.dart';
+import '../../patient/widgets/profile/merge_patient_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class CasualtyRowWidget extends StatelessWidget {
@@ -156,7 +156,7 @@ class CasualtyRowWidget extends StatelessWidget {
                 constraints:
                     const BoxConstraints(minWidth: 28, minHeight: 28),
                 onPressed: () =>
-                    showMergeMciPatientDialog(context, pat),
+                    showMergePatientDialog(context, pat),
               ),
               const SizedBox(width: 4),
             ],

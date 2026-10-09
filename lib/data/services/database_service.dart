@@ -1931,10 +1931,13 @@ abstract class DatabaseService {
     required ErTriageLevel newLevel,
     String? reason,
   });
-  Future<Map<String, dynamic>> mergeMciPatient({
+  /// Moves everything recorded on [sourcePatientId] to [targetPatientId] and
+  /// closes the source (merge_patients: merge_patient only, [reason]
+  /// required; the source MRN stays findable on the survivor).
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   });
   Future<Map<String, dynamic>> enrollEncounterInMci({
     required String encounterId,
@@ -13765,18 +13768,36 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<Map<String, dynamic>> mergeMciPatient({
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   }) async {
     final sIdx = _patients.indexWhere((p) => p.id == sourcePatientId);
     final tIdx = _patients.indexWhere((p) => p.id == targetPatientId);
-    if (sIdx == -1) throw Exception('Source patient $sourcePatientId not found');
-    if (tIdx == -1) throw Exception('Target patient $targetPatientId not found');
+    if (sIdx == -1) throw StateError('Source patient $sourcePatientId not found');
+    if (tIdx == -1) throw StateError('Target patient $targetPatientId not found');
 
     final source = _patients[sIdx];
     final target = _patients[tIdx];
+    // The rules merge_patients keeps (20261226300000).
+    if (reason.trim().isEmpty) throw StateError('Say why these records are the same person');
+    if (sourcePatientId == targetPatientId) throw StateError('Source patient and target patient must be distinct');
+    if (source.isMerged) throw StateError('This record was already merged into another');
+    if (target.isMerged) throw StateError('That record has itself been merged; merge into the surviving record instead');
+    if (!source.isUnidentified && target.isUnidentified) {
+      throw StateError('Merge the unidentified record into the identified one, not the other way round');
+    }
+    for (var i = 0; i < _identityProposals.length; i++) {
+      final p = _identityProposals[i];
+      if (p.patientId == sourcePatientId && p.isPending) {
+        _identityProposals[i] = p.copyWith(
+          status: IdentityProposalStatus.withdrawn,
+          decidedAt: DateTime.now(),
+          decisionNote: 'Record merged into ${target.mrnLabel}',
+        );
+      }
+    }
 
     // 1. Re-point encounters
     int encMoved = 0;
@@ -13806,17 +13827,6 @@ class MockDatabaseService implements DatabaseService {
     }
     _clinicalEntries.refresh();
 
-    // 4. Preserve casualty tag on target patient
-    final tagToPreserve = source.unidentifiedLabel ??
-        (source.name.startsWith('MCI-') ? source.name : null);
-    if (tagToPreserve != null &&
-        (target.unidentifiedLabel == null || target.unidentifiedLabel!.isEmpty)) {
-      _patients[tIdx] = target.copyWith(
-        unidentifiedLabel: tagToPreserve,
-        updatedAt: DateTime.now(),
-      );
-    }
-
     // 4b. Allergies move with everything else; one the target already has
     // is folded into the target's row.
     _moveAllergiesOnMerge(sourcePatientId, targetPatientId);
@@ -13827,7 +13837,7 @@ class MockDatabaseService implements DatabaseService {
       mergedIntoId: targetPatientId,
       isUnidentified: false,
       mergedAt: DateTime.now(),
-      mergeNotes: notes,
+      mergeNotes: reason.trim(),
       updatedAt: DateTime.now(),
     );
     _patients.refresh();

@@ -9,9 +9,9 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/merge_mci_patient_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/merge_patient_dialog.dart';
 
 /// What a clinician must know about who this record is before acting on
 /// it: that it was merged into another (new care belongs there), that the
@@ -61,8 +61,9 @@ class PatientIdentityBanners extends StatelessWidget {
     final when = patient.mergedAt == null
         ? ''
         : ' on ${DateFormat('MMM d, yyyy').format(patient.mergedAt!)}';
-    final into = _patientName(patient.mergedIntoId);
-    return 'This record was merged into ${into ?? 'another record'}$when. '
+    final survivor = _patient(patient.mergedIntoId);
+    final into = survivor == null ? 'another record' : '${survivor.name} (${survivor.mrnLabel})';
+    return 'This record (${patient.mrnLabel}) was merged into $into$when. '
         'Record new care on the surviving record.';
   }
 
@@ -82,13 +83,12 @@ class PatientIdentityBanners extends StatelessWidget {
     );
   }
 
-  static String? _patientName(String? id) {
+  static Patient? _patient(String? id) {
     if (id == null || !Get.isRegistered<PatientController>()) return null;
-    return Get.find<PatientController>()
-        .patients
-        .firstWhereOrNull((p) => p.id == id)
-        ?.name;
+    return Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == id);
   }
+
+  static String? _patientName(String? id) => _patient(id)?.name;
 }
 
 bool _can(String permission) =>
@@ -144,9 +144,9 @@ class _UnidentifiedBannerState extends State<_UnidentifiedBanner> {
     final canMerge = _can(AppPermissions.mergePatient);
     final reconcile = OutlinedButton.icon(
       key: const Key('patient-unidentified-reconcile'),
-      onPressed: () => showMergeMciPatientDialog(context, patient),
+      onPressed: () => showMergePatientDialog(context, patient),
       icon: const Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm),
-      label: const Text('Reconcile Record'),
+      label: const Text('Merge into existing record'),
     );
 
     if (_awaitingCheck) {

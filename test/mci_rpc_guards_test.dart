@@ -85,10 +85,13 @@ void main() {
       final body = liveBodyOf('mci_rapid_intake');
 
       final check = body.indexOf("has_permission('create_encounter')");
-      final firstWrite = body.indexOf('insert into public.patients');
+      // The patient is created by register_unidentified_patient since
+      // 20261226100000, which asks for the same permission itself.
+      final firstWrite = body.indexOf('public.register_unidentified_patient(');
       final counterBump = body.indexOf('casualty_seq = casualty_seq + 1');
 
       expect(check, greaterThan(-1));
+      expect(firstWrite, greaterThan(-1));
       expect(check, lessThan(firstWrite),
           reason: 'no patient row before the caller is allowed one');
       expect(check, lessThan(counterBump),
@@ -98,7 +101,7 @@ void main() {
 
   group('what a merge will not merge onto', () {
     test('a target that has itself been merged is refused', () {
-      final body = liveBodyOf('merge_mci_patient');
+      final body = liveBodyOf('merge_patients');
 
       expect(
         RegExp(r'if\s+v_target\.is_merged\s+then').hasMatch(body),
@@ -109,7 +112,7 @@ void main() {
     });
 
     test('the source is still refused too', () {
-      final body = liveBodyOf('merge_mci_patient');
+      final body = liveBodyOf('merge_patients');
 
       expect(
         RegExp(r'if\s+v_source\.is_merged\s+then').hasMatch(body),
@@ -118,7 +121,7 @@ void main() {
     });
 
     test('both checks run before any row is repointed', () {
-      final body = liveBodyOf('merge_mci_patient');
+      final body = liveBodyOf('merge_patients');
 
       final targetCheck = body.indexOf('v_target.is_merged');
       final firstRepoint = body.indexOf('update public.encounters');
@@ -132,7 +135,7 @@ void main() {
     });
 
     test('the refusal names the surviving record', () {
-      final body = liveBodyOf('merge_mci_patient');
+      final body = liveBodyOf('merge_patients');
 
       // Following merged_into_id automatically would redirect an irreversible
       // operation to a patient the operator did not choose. Naming it lets

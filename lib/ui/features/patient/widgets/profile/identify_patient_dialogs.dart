@@ -6,8 +6,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../app/utils/clinical_number.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../design_system/design_system.dart';
-import '../../../mci/widgets/merge_mci_patient_dialog.dart';
+import '../../../../../data/models/app_permissions.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
+import 'merge_patient_dialog.dart';
 
 String _reason(Object e) => switch (e) {
       StateError(:final message) => message,
@@ -161,6 +163,20 @@ class _IdentifyPatientDialogState extends State<IdentifyPatientDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (Get.isRegistered<AuthController>() &&
+                Get.find<AuthController>().can(AppPermissions.mergePatient))
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const Key('identify-merge-link'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    showMergePatientDialog(context, widget.patient);
+                  },
+                  icon: const Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm),
+                  label: const Text('Already has a record here? Merge instead'),
+                ),
+              ),
             TextFormField(
               key: const Key('identify-name'),
               controller: _name,
@@ -333,7 +349,7 @@ class _ExistingRecords extends StatelessWidget {
               key: const Key('identify-merge-instead'),
               onPressed: () {
                 Navigator.of(context).pop();
-                showMergeMciPatientDialog(context, patient);
+                showMergePatientDialog(context, patient);
               },
               icon: const Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm),
               label: const Text('Merge instead'),

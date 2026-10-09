@@ -183,7 +183,7 @@ void main() {
     test('the merge still repoints clinical entries', () {
       // Belt and braces on the above: if the merge ever stops touching
       // clinical_entries, notes are orphaned on a tombstone instead.
-      expect(liveBodyOf('merge_mci_patient'),
+      expect(liveBodyOf('merge_patients'),
           contains('update public.clinical_entries'));
     });
   });

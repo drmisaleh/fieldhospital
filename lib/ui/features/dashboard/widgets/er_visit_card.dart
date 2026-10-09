@@ -15,7 +15,7 @@ import '../../../design_system/design_system.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../mci/widgets/merge_mci_patient_dialog.dart';
+import '../../patient/widgets/profile/identify_patient_dialogs.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/encounter/disposition/encounter_discharge_card.dart'
@@ -320,11 +320,9 @@ class ErVisitCard extends StatelessWidget {
           foregroundColor: context.colors.warning,
           side: BorderSide(color: context.colors.warning),
         ),
-        onPressed: () => showMergeMciPatientDialog(
-          context,
-          patient!,
-          onMerged: () => AppToast.success('Patient identified', 'Unidentified record merged.'),
-        ),
+        // Entering who they are; a second person confirms it. Someone who
+        // already has a record here is merged from the same dialog.
+        onPressed: () => showIdentifyPatientDialog(context, patient!),
       );
 
   /// How a visit that has ended ended, and what may still be done to it.

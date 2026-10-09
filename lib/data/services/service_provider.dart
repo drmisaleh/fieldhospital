@@ -2560,15 +2560,15 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
-  Future<Map<String, dynamic>> mergeMciPatient({
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   }) =>
-      _sp.db.mergeMciPatient(
+      _sp.db.mergePatients(
         sourcePatientId: sourcePatientId,
         targetPatientId: targetPatientId,
-        notes: notes,
+        reason: reason,
       );
 
   @override

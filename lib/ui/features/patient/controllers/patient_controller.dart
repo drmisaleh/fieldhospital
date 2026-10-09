@@ -1283,17 +1283,20 @@ class PatientController extends GetxController {
     }
   }
 
-  Future<Map<String, dynamic>> mergeMciPatient({
+  /// Merges [sourcePatientId] into [targetPatientId] (merge_patient only;
+  /// [reason] required). Throws with the database's reason when refused;
+  /// the dialog shows it.
+  Future<Map<String, dynamic>> mergePatients({
     required String sourcePatientId,
     required String targetPatientId,
-    String? notes,
+    required String reason,
   }) async {
     try {
       isLoading.value = true;
-      final result = await _patientRepo.mergeMciPatient(
+      final result = await _patientRepo.mergePatients(
         sourcePatientId: sourcePatientId,
         targetPatientId: targetPatientId,
-        notes: notes,
+        reason: reason,
       );
 
       // Re-point local in-memory patients
@@ -1302,7 +1305,8 @@ class PatientController extends GetxController {
         patients[sIdx] = patients[sIdx].copyWith(
           isMerged: true,
           mergedIntoId: targetPatientId,
-          isUnidentified: false,
+          mergedAt: DateTime.now(),
+          mergeNotes: reason.trim(),
         );
         patients.refresh();
       }
@@ -1315,18 +1319,7 @@ class PatientController extends GetxController {
         }
       }
       allEncounters.refresh();
-
-      _showNotification(
-        'Records Reconciled',
-        'Casualty records successfully merged into patient profile',
-      );
       return result;
-    } catch (e) {
-      _showNotification(
-        'Merge Failed',
-        'Unable to merge records: $e',
-      );
-      rethrow;
     } finally {
       isLoading.value = false;
     }
