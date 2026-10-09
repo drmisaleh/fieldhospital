@@ -703,6 +703,64 @@ void main() {
       expect(submitted.single.medicationName, 'Ceftriaxone 1 g injection (own supply)');
     });
 
+    // A preset linked only when one product had its exact name: "Morphine"
+    // or "Paracetamol" with two forms, and "Heparin Infusion" with none,
+    // were prescribed unlinked, so a high-alert drug was charted with no
+    // witness. The preset names its drug and is matched by its route.
+    /// Taps the preset [name], scrolling the row of presets to it.
+    Future<void> tapPreset(WidgetTester tester, String name) async {
+      final row = find
+          .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.right)
+          .first;
+      final chip = find.widgetWithText(ChoiceChip, name);
+      await tester.scrollUntilVisible(chip, 150, scrollable: row);
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a preset links its drug\'s product given by its route', (tester) async {
+      await pumpForm(tester);
+      await tapPreset(tester, 'Paracetamol');
+      expect(find.text('From the formulary: 1 g/100 mL infusion'), findsOneWidget,
+          reason: 'IV paracetamol is the infusion, not the tablet');
+
+      await tapPreset(tester, 'Morphine');
+      expect(find.textContaining('Controlled drug'), findsOneWidget);
+      expect(find.textContaining('High-alert medicine'), findsOneWidget);
+    });
+
+    testWidgets('a preset named for an infusion links the drug it is', (tester) async {
+      const heparin = DrugProduct(
+        id: 'dp_hep', genericName: 'Heparin', form: DrugForm.injection, strength: '5000 units/mL (5 mL)',
+        doseUnit: 'units', routes: ['IV', 'SC'], dispensingUnit: 'vial', isHighAlert: true, sortOrder: 300,
+      );
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<PatientRepository>(PatientRepository(db));
+      Get.put(PatientSessionRegistry());
+      addTearDown(Get.reset);
+      tester.view.physicalSize = const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: UnifiedMedicationFormDialog(
+            patientId: 'p1',
+            encounterId: 'e1',
+            planId: 'plan1',
+            drugProducts: const [...formulary, heparin],
+            onSubmit: (order, {changes, adjustmentReason}) {},
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tapPreset(tester, 'Heparin Infusion');
+      expect(tester.widget<TextFormField>(find.byKey(const Key('med-name'))).controller!.text, 'Heparin Infusion');
+      expect(find.textContaining('High-alert medicine'), findsOneWidget);
+    });
+
     testWidgets('a drug not in the formulary is still prescribed by name', (tester) async {
       final submitted = await pumpForm(tester);
       await tester.enterText(find.byKey(const Key('med-name')), 'Artesunate');

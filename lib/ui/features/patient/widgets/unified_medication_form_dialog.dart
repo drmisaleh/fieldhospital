@@ -234,6 +234,7 @@ class _UnifiedMedicationFormDialogState
     ...?widget.originalOrder?.schedule.holdParameters,
   ];
   String? _newHoldVital;
+  String? _newHoldProblem;
   String _newHoldOp = '<';
   final _newHoldValue = TextEditingController();
   late TextEditingController _customIntervalController;
@@ -263,6 +264,7 @@ class _UnifiedMedicationFormDialogState
     },
     {
       'name': 'Noradrenaline Infusion',
+      'generic': 'Noradrenaline',
       'dose': '4',
       'unit': 'mg',
       'route': 'IV',
@@ -276,6 +278,7 @@ class _UnifiedMedicationFormDialogState
     },
     {
       'name': 'Heparin Infusion',
+      'generic': 'Heparin',
       'dose': '25000',
       'unit': 'units',
       'route': 'IV',
@@ -289,6 +292,7 @@ class _UnifiedMedicationFormDialogState
     },
     {
       'name': 'Insulin Regular Infusion',
+      'generic': 'Insulin, soluble',
       'dose': '100',
       'unit': 'units',
       'route': 'IV',
@@ -302,6 +306,7 @@ class _UnifiedMedicationFormDialogState
     },
     {
       'name': 'Propofol 1% Infusion',
+      'generic': 'Propofol',
       'dose': '1000',
       'unit': 'mg',
       'route': 'IV',
@@ -581,7 +586,10 @@ class _UnifiedMedicationFormDialogState
               onPressed: () {
                 final value = num.tryParse(_newHoldValue.text.trim());
                 if (_newHoldVital == null || value == null) return;
+                final problem = HoldParameter.problemWith(_newHoldVital!, value);
                 setState(() {
+                  _newHoldProblem = problem;
+                  if (problem != null) return;
                   _holdParameters.add(HoldParameter(vital: _newHoldVital!, op: _newHoldOp, value: value));
                   _newHoldVital = null;
                   _newHoldValue.clear();
@@ -590,6 +598,15 @@ class _UnifiedMedicationFormDialogState
             ),
           ],
         ),
+        if (_newHoldProblem != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Text(
+              _newHoldProblem!,
+              key: const Key('med-hold-problem'),
+              style: context.text.helper.copyWith(color: colors.danger),
+            ),
+          ),
         if (_holdParameters.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xxs),
@@ -602,16 +619,22 @@ class _UnifiedMedicationFormDialogState
   void _applyCatalogItem(Map<String, String> item) {
     setState(() {
       _medNameController.text = item['name']!;
-      // The formulary's product of that name, when there is exactly one: its
-      // high-alert flag, daily ceiling and pharmacy link come with it. A
-      // preset no product matches is prescribed by name.
-      final name = item['name']!.trim().toLowerCase();
+      // The formulary's product of the preset's drug given by its route,
+      // when there is exactly one: its high-alert flag (and so the witness),
+      // daily ceiling and pharmacy link come with it. "Heparin Infusion" is
+      // the drug Heparin, and Morphine IV is the injection, not the tablet.
+      // A preset no product matches is prescribed by name.
+      final generic = (item['generic'] ?? item['name']!).trim().toLowerCase();
+      final route = item['route'];
       final matches = _allDrugProducts()
-          .where((p) => p.genericName.trim().toLowerCase() == name)
+          .where((p) =>
+              p.genericName.trim().toLowerCase() == generic &&
+              (route == null || p.routes.contains(route)))
           .toList();
       _selectedDrug = matches.length == 1 ? matches.single : null;
       _drugProductId = _selectedDrug?.id;
-      _linkedName = _selectedDrug?.genericName.trim();
+      // What the pick put in the name field, so typing over it unlinks.
+      _linkedName = _selectedDrug == null ? null : item['name']!.trim();
       _doseController.text = item['dose']!;
       _unitController.text = item['unit']!;
       _selectedRoute = item['route']!;

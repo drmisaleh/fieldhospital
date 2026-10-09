@@ -405,8 +405,23 @@ class HoldParameter {
     'rr': ('Respiratory rate', '/min'),
     'spo2': ('SpO2', '%'),
     'temp': ('Temperature', '°C'),
-    'glucose': ('Blood glucose', 'mmol/L'),
+    // mg/dL, as the vitals form records it (blood_glucose_level): the two
+    // are compared number to number, so the hold is in the reading's unit.
+    'glucose': ('Blood glucose', 'mg/dL'),
   };
+
+  /// Why [value] cannot hold a dose of [vital], or null when it can. A
+  /// glucose under 36 is a mmol/L figure (2 mmol/L is 36 mg/dL) that would
+  /// be compared with a mg/dL reading and never be met; the database refuses
+  /// the same (medication_orders_glucose_hold_in_mg_dl).
+  static String? problemWith(String vital, num value) {
+    if (vital == 'glucose' && (value < 36 || value > 600)) {
+      return value < 36
+          ? 'Blood glucose is in mg/dL: ${_fmt(value)} mmol/L is ${(value * 18).round()} mg/dL.'
+          : 'A blood glucose hold is between 36 and 600 mg/dL.';
+    }
+    return null;
+  }
 
   String get vitalLabel => vitals[vital]?.$1 ?? vital;
   String get unit => vitals[vital]?.$2 ?? '';

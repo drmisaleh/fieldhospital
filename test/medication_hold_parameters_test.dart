@@ -39,6 +39,23 @@ void main() {
     updatedAt: now,
   );
 
+  // The vitals form records glucose in mg/dL and the two are compared
+  // number to number: a hold labelled mmol/L ("< 4") never fired against a
+  // reading of 54 (20261225100001).
+  group('a blood glucose hold', () {
+    test('is in mg/dL, the unit the reading is in', () {
+      expect(const HoldParameter(vital: 'glucose', op: '<', value: 72).label, 'Hold if Blood glucose < 72 mg/dL');
+      expect(const HoldParameter(vital: 'glucose', op: '<', value: 72).isMetBy(54), isTrue);
+    });
+
+    test('in mmol/L is refused, with what it is in mg/dL', () {
+      expect(HoldParameter.problemWith('glucose', 4), 'Blood glucose is in mg/dL: 4 mmol/L is 72 mg/dL.');
+      expect(HoldParameter.problemWith('glucose', 700), isNotNull);
+      expect(HoldParameter.problemWith('glucose', 70), isNull);
+      expect(HoldParameter.problemWith('sbp', 4), isNull, reason: 'only glucose has two units');
+    });
+  });
+
   test('they travel with the schedule', () {
     final back = MedicationSchedule.fromMap(bisoprolol.schedule.toMap());
     expect(back.holdParameters.map((h) => h.label),
