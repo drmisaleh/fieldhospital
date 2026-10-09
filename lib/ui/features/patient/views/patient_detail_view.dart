@@ -9,6 +9,7 @@ import '../../workspace/widgets/workspace_back.dart';
 import '../../../../data/models/patient.dart';
 import '../../../design_system/design_system.dart';
 import '../../../../app/routes/app_links.dart';
+import '../widgets/history/patient_history_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/profile/patient_encounter_history.dart';
 import '../widgets/profile/patient_identity_banners.dart';
@@ -17,8 +18,9 @@ import '../widgets/profile/patient_profile_header.dart';
 import '../widgets/profile/patient_summary_card.dart';
 
 /// The patient page: who the patient is, what a clinician needs first
-/// (where they are, problems, medicines, teams, consents, follow-ups), the
-/// latest measurements, and every encounter as a row that opens it.
+/// (where they are, problems, medicines, teams, consents, follow-ups), their
+/// history, the latest measurements, and every encounter as a row that
+/// opens it.
 class PatientDetailView extends StatelessWidget {
   final String? patientId;
 
@@ -87,6 +89,12 @@ class PatientDetailView extends StatelessWidget {
         _OpenFollowUps(session: session, patient: patient),
       ];
       final measures = PatientMeasurementsCard(patient: patient, measurements: measurements);
+      // Reviews and additions made here count for the visit the patient is
+      // on now, if any.
+      final patientHistory = PatientHistoryCard(
+        patient: patient,
+        encounterId: PatientSummaryCard.current(encounters).firstOrNull?.id,
+      );
       final history = PatientEncounterHistory(
         patient: patient,
         encounters: encounters,
@@ -133,7 +141,7 @@ class PatientDetailView extends StatelessWidget {
                                   flex: 4,
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: [...glance, gap, measures],
+                                    children: [...glance, gap, patientHistory, gap, measures],
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.section),
@@ -148,6 +156,8 @@ class PatientDetailView extends StatelessWidget {
                             ...identity,
                             gap,
                             ...glance,
+                            gap,
+                            patientHistory,
                             gap,
                             history,
                             gap,

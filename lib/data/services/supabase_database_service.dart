@@ -20,6 +20,7 @@ import '../models/staff_credentials.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
 import '../models/immunisation.dart';
+import '../models/patient_history.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_authorship.dart';
@@ -659,6 +660,125 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> reviewPatientAllergies(String patientId) async {
     try {
       await _db.rpc('review_patient_allergies', params: {'p_patient_id': patientId});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  // ===========================================================================
+  // Patient history (20261229100000): read with the chart, written by RPC
+  // ===========================================================================
+
+  @override
+  Stream<List<PatientHistoryEntry>> getPatientHistoryEntriesStream(String patientId) =>
+      _scopedRows('patient_history_entries', 'patient_id', patientId, orderBy: 'recorded_at').map((rows) => [
+            for (final r in rows) PatientHistoryEntry.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]);
+
+  @override
+  Stream<List<PatientHistoryReview>> getPatientHistoryReviewsStream(String patientId) =>
+      _scopedRows('patient_history_reviews', 'patient_id', patientId, orderBy: 'reviewed_at', ascending: false)
+          .map((rows) => [
+                for (final r in rows) PatientHistoryReview.fromMap(_toModelMap(r), docId: r['id'] as String),
+              ].whereType<PatientHistoryReview>().toList());
+
+  @override
+  Stream<List<SurgeryActionOrder>> getSurgeriesForPatientStream(String patientId) =>
+      _scopedRows('actions', 'patient_id', patientId, also: const {'category': 'surgery'})
+          .map((rows) => [for (final r in rows) _actionFromRow(r) as SurgeryActionOrder]);
+
+  @override
+  Future<String> savePatientHistoryEntry(PatientHistoryEntry entry, {String? encounterId}) async {
+    try {
+      final id = await _db.rpc('save_patient_history_entry', params: {
+        'p_id': entry.id.isEmpty ? null : entry.id,
+        'p_patient_id': entry.patientId,
+        'p_section': entry.section.wire,
+        'p_summary': entry.summary,
+        'p_details': entry.details,
+        'p_occurred_on': AppDateTimeUtils.toDateOnlyIso(entry.occurredOn),
+        'p_occurred_precision': entry.occurredPrecision?.wire,
+        'p_occurred_note': entry.occurredNote,
+        'p_source': entry.source.wire,
+        'p_status': entry.status.wire,
+        'p_status_reason': entry.statusReason,
+        'p_notes': entry.notes,
+        'p_encounter_id': encounterId,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> strikePatientHistoryEntry(String entryId, String reason) async {
+    try {
+      await _db.rpc('strike_patient_history_entry', params: {'p_id': entryId, 'p_reason': reason});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<String> addReportedCondition({
+    required String patientId,
+    required String name,
+    String? icd10Code,
+    String? icd10Title,
+    DateTime? onsetDate,
+    bool resolved = false,
+    HistorySource source = HistorySource.patient,
+    String? notes,
+  }) async {
+    try {
+      final id = await _db.rpc('add_reported_condition', params: {
+        'p_patient_id': patientId,
+        'p_name': name,
+        'p_icd10_code': icd10Code,
+        'p_icd10_title': icd10Title,
+        'p_onset_date': AppDateTimeUtils.toDateOnlyIso(onsetDate),
+        'p_resolved': resolved,
+        'p_source': source.wire,
+        'p_notes': notes,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> reviewPatientHistory(
+    String patientId,
+    Set<HistorySection> sections, {
+    String? encounterId,
+    Set<HistorySection> nothingToReport = const {},
+  }) async {
+    try {
+      await _db.rpc('review_patient_history', params: {
+        'p_patient_id': patientId,
+        'p_sections': [for (final s in sections) s.wire],
+        'p_encounter_id': encounterId,
+        'p_nothing_to_report': [for (final s in nothingToReport) s.wire],
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<HistoryReviewPolicy> getHistoryReviewPolicy() async {
+    final row = await _db.from('hospital_settings').select('history_review_days').maybeSingle();
+    return HistoryReviewPolicy.fromJson(row?['history_review_days']);
+  }
+
+  @override
+  Future<void> setHistoryReviewDays(Map<HistorySection, int> days) async {
+    try {
+      await _db.rpc('set_history_review_days', params: {
+        'p_days': {for (final e in days.entries) e.key.wire: e.value},
+      });
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -4456,11 +4576,8 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId) => _db
-      .from('immunisations')
-      .stream(primaryKey: ['id'])
-      .eq('patient_id', patientId)
-      .map((rows) => [
+  Stream<List<Immunisation>> getImmunisationsForPatientStream(String patientId) =>
+      _scopedRows('immunisations', 'patient_id', patientId).map((rows) => [
             for (final r in rows) Immunisation.fromMap(_toModelMap(r), docId: r['id'] as String),
           ]);
 
@@ -5235,28 +5352,20 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<DiagnosisModel>> getDiagnosesForEncounterStream(
     String encounterId,
   ) {
-    return _db
-        .from('diagnoses')
-        .stream(primaryKey: ['id'])
-        .eq('encounter_id', encounterId)
-        .map((rows) {
-          final list = rows.map(_diagnosisFromRow).toList();
-          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return list;
-        });
+    return _scopedRows('diagnoses', 'encounter_id', encounterId).map((rows) {
+      final list = rows.map(_diagnosisFromRow).toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
   }
 
   @override
   Stream<List<DiagnosisModel>> getDiagnosesForPatientStream(String patientId) {
-    return _db
-        .from('diagnoses')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
-        .map((rows) {
-          final list = rows.map(_diagnosisFromRow).toList();
-          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return list;
-        });
+    return _scopedRows('diagnoses', 'patient_id', patientId).map((rows) {
+      final list = rows.map(_diagnosisFromRow).toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
   }
 
   @override
@@ -5266,16 +5375,11 @@ class SupabaseDatabaseService implements DatabaseService {
     // `scope` was a client-side filter over Firestore's patientId-only
     // query; it's a real WHERE clause here (see diagnoses table comment in
     // clinical_tables.sql).
-    return _db
-        .from('diagnoses')
-        .stream(primaryKey: ['id'])
-        .eq('patient_id', patientId)
-        .eq('scope', 'chronicProblem')
-        .map((rows) {
-          final list = rows.map(_diagnosisFromRow).toList();
-          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return list;
-        });
+    return _scopedRows('diagnoses', 'patient_id', patientId, also: const {'scope': 'chronicProblem'}).map((rows) {
+      final list = rows.map(_diagnosisFromRow).toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
   }
 
   @override

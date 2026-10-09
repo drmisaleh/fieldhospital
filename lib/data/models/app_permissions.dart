@@ -102,6 +102,11 @@ class AppPermissions {
   /// Confirm or refute an allergy, or strike one out as entered in error.
   static const verifyAllergy = 'verify_allergy';
 
+  /// Record what a patient reports of their history (operations elsewhere,
+  /// transfusions, home medicines, family and social history, past
+  /// conditions) and mark its sections reviewed.
+  static const updatePatientHistory = 'update_patient_history';
+
   // --- Medication & Pharmacy ---
   static const prescribeMedication = 'prescribe_medication';
   static const modifyMedicationOrder = 'modify_medication_order';
@@ -380,6 +385,13 @@ class AppPermissions {
       label: 'Verify Allergies',
       category: 'Clinical Decisions',
       description: 'Confirm or refute a recorded allergy, or strike one out as entered in error',
+    ),
+    AppPermissionItem(
+      code: updatePatientHistory,
+      label: 'Record Patient History',
+      category: 'Clinical Decisions',
+      description: 'Record reported history (operations, transfusions, home medicines, family and social history, '
+          'past conditions) and mark its sections reviewed',
     ),
 
     // Medication & Pharmacy

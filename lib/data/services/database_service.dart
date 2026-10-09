@@ -18,6 +18,7 @@ import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/immunisation.dart';
+import '../models/patient_history.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_note_version.dart';
@@ -746,6 +747,52 @@ abstract class DatabaseService {
 
   /// Records that the list was checked with the patient, now, by the user.
   Future<void> reviewPatientAllergies(String patientId);
+
+  // --- Patient history (20261229100000) ---
+
+  /// What the patient reported, struck-out entries included.
+  Stream<List<PatientHistoryEntry>> getPatientHistoryEntriesStream(String patientId);
+
+  /// Every review of every section, newest first.
+  Stream<List<PatientHistoryReview>> getPatientHistoryReviewsStream(String patientId);
+
+  /// Every operation booked for the patient here, on any visit.
+  Stream<List<SurgeryActionOrder>> getSurgeriesForPatientStream(String patientId);
+
+  /// Records [entry] (new when its id is empty) and returns its id. Taken in
+  /// [encounterId] when given. Throws [StateError] with the reason.
+  Future<String> savePatientHistoryEntry(PatientHistoryEntry entry, {String? encounterId});
+
+  /// Strikes an entry out as entered in error, saying why.
+  Future<void> strikePatientHistoryEntry(String entryId, String reason);
+
+  /// Puts a reported condition on the problem list, marked as reported.
+  Future<String> addReportedCondition({
+    required String patientId,
+    required String name,
+    String? icd10Code,
+    String? icd10Title,
+    DateTime? onsetDate,
+    bool resolved = false,
+    HistorySource source = HistorySource.patient,
+    String? notes,
+  });
+
+  /// Records that [sections] were reviewed with the patient now, in
+  /// [encounterId] when given; [nothingToReport] are those with nothing
+  /// (refused where something is on the record).
+  Future<void> reviewPatientHistory(
+    String patientId,
+    Set<HistorySection> sections, {
+    String? encounterId,
+    Set<HistorySection> nothingToReport = const {},
+  });
+
+  /// How long a review of each section lasts.
+  Future<HistoryReviewPolicy> getHistoryReviewPolicy();
+
+  /// Sets it, for whoever configures the facility.
+  Future<void> setHistoryReviewDays(Map<HistorySection, int> days);
 
   /// The pharmacy portal's queue (docs/pharmacy-portal-design.md §4), newest
   /// first: every active or on-hold medication order in the hospital, and
@@ -5658,6 +5705,149 @@ class MockDatabaseService implements DatabaseService {
       allergyReviewedById: _mockUserId,
       allergyReviewedByName: _mockUserName,
     );
+  }
+
+  final RxList<PatientHistoryEntry> _historyEntries = <PatientHistoryEntry>[].obs;
+  final RxList<PatientHistoryReview> _historyReviews = <PatientHistoryReview>[].obs;
+  HistoryReviewPolicy _historyPolicy = const HistoryReviewPolicy();
+
+  @override
+  Stream<List<PatientHistoryEntry>> getPatientHistoryEntriesStream(String patientId) =>
+      _watchWhere(_historyEntries, (e) => e.patientId == patientId);
+
+  @override
+  Stream<List<PatientHistoryReview>> getPatientHistoryReviewsStream(String patientId) =>
+      _watchWhere(_historyReviews, (r) => r.patientId == patientId);
+
+  @override
+  Stream<List<SurgeryActionOrder>> getSurgeriesForPatientStream(String patientId) =>
+      _watchWhere(_surgicalRecords, (s) => s.patientId == patientId);
+
+  @override
+  Future<String> savePatientHistoryEntry(PatientHistoryEntry entry, {String? encounterId}) async {
+    if (entry.summary.trim().isEmpty) throw StateError('Say what it is.');
+    final idx = entry.id.isEmpty ? -1 : _historyEntries.indexWhere((e) => e.id == entry.id);
+    final id = idx == -1 ? _mockId('hist') : entry.id;
+    final saved = PatientHistoryEntry(
+      id: id,
+      patientId: entry.patientId,
+      encounterId: idx == -1 ? encounterId : _historyEntries[idx].encounterId ?? encounterId,
+      section: entry.section,
+      summary: entry.summary.trim(),
+      occurredOn: entry.occurredOn,
+      occurredPrecision: entry.occurredPrecision,
+      occurredNote: entry.occurredNote,
+      source: entry.source,
+      status: entry.status,
+      statusReason: entry.statusReason,
+      details: entry.details,
+      notes: entry.notes,
+      recordedByName: idx == -1 ? _mockUserName : _historyEntries[idx].recordedByName,
+      recordedAt: idx == -1 ? DateTime.now() : _historyEntries[idx].recordedAt,
+      updatedByName: _mockUserName,
+      updatedAt: DateTime.now(),
+    );
+    if (idx == -1) {
+      _historyEntries.add(saved);
+    } else {
+      _historyEntries[idx] = saved;
+    }
+    return id;
+  }
+
+  @override
+  Future<void> strikePatientHistoryEntry(String entryId, String reason) async {
+    if (reason.trim().isEmpty) throw StateError('Say why the entry is struck out.');
+    final idx = _historyEntries.indexWhere((e) => e.id == entryId);
+    if (idx == -1) throw StateError('No history entry $entryId.');
+    final e = _historyEntries[idx];
+    _historyEntries[idx] = PatientHistoryEntry(
+      id: e.id,
+      patientId: e.patientId,
+      encounterId: e.encounterId,
+      section: e.section,
+      summary: e.summary,
+      occurredOn: e.occurredOn,
+      occurredPrecision: e.occurredPrecision,
+      occurredNote: e.occurredNote,
+      source: e.source,
+      status: HistoryEntryStatus.enteredInError,
+      statusReason: reason.trim(),
+      details: e.details,
+      notes: e.notes,
+      recordedByName: e.recordedByName,
+      recordedAt: e.recordedAt,
+      updatedByName: _mockUserName,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<String> addReportedCondition({
+    required String patientId,
+    required String name,
+    String? icd10Code,
+    String? icd10Title,
+    DateTime? onsetDate,
+    bool resolved = false,
+    HistorySource source = HistorySource.patient,
+    String? notes,
+  }) {
+    final now = DateTime.now();
+    return addDiagnosis(DiagnosisModel(
+      id: '',
+      patientId: patientId,
+      scope: DiagnosisScope.chronicProblem,
+      diagnosisName: name.trim(),
+      icd10Code: icd10Code,
+      icd10Title: icd10Title,
+      stage: DiagnosisStage.chronicCondition,
+      status: resolved ? DiagnosisClinicalStatus.resolved : DiagnosisClinicalStatus.active,
+      priority: DiagnosisPriority.secondary,
+      isPrimary: false,
+      onsetDate: onsetDate,
+      notes: notes,
+      reportedSource: source.wire,
+      diagnosedById: _mockUserId ?? '',
+      diagnosedByName: _mockUserName ?? 'Staff',
+      createdAt: now,
+      updatedAt: now,
+    ));
+  }
+
+  @override
+  Future<void> reviewPatientHistory(
+    String patientId,
+    Set<HistorySection> sections, {
+    String? encounterId,
+    Set<HistorySection> nothingToReport = const {},
+  }) async {
+    if (sections.isEmpty) throw StateError('Name the sections reviewed.');
+    for (final s in sections) {
+      if (s == HistorySection.allergies) {
+        await reviewPatientAllergies(patientId);
+        continue;
+      }
+      _historyReviews.add(PatientHistoryReview(
+        id: _mockId('hrev'),
+        patientId: patientId,
+        encounterId: encounterId,
+        section: s,
+        nothingToReport: nothingToReport.contains(s),
+        reviewedByName: _mockUserName,
+        reviewedAt: DateTime.now(),
+      ));
+    }
+  }
+
+  @override
+  Future<HistoryReviewPolicy> getHistoryReviewPolicy() async => _historyPolicy;
+
+  @override
+  Future<void> setHistoryReviewDays(Map<HistorySection, int> days) async {
+    _historyPolicy = HistoryReviewPolicy({
+      for (final s in HistorySection.values) s: days[s] ?? _historyPolicy.daysFor(s),
+    });
   }
 
   /// The merge's step 8c for allergies, with the guard's fold: an allergy

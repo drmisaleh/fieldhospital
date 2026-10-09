@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// its count below; a file not listed may have none.
 const _allowed = <String, Map<String, int>>{
   'lib/data/services/supabase_database_service.dart': {
-    '.stream(primaryKey:': 79,
+    '.stream(primaryKey:': 75,
     '_liveQuery([': 6,
     // The one inside _liveQuery itself.
     '.channel(': 1,

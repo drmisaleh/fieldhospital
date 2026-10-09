@@ -331,6 +331,11 @@ class DiagnosisModel {
   final String? relatedChronicConditionId;
   final String? notes;
 
+  /// Set when the condition was reported (by the patient, a relative, a
+  /// referral letter, old records) rather than diagnosed here: patient,
+  /// relative, referral, oldRecords, healthCard, other.
+  final String? reportedSource;
+
   // Audit Metadata
   final String diagnosedById;
   final String diagnosedByName;
@@ -379,6 +384,7 @@ class DiagnosisModel {
     this.complications = const [],
     this.relatedChronicConditionId,
     this.notes,
+    this.reportedSource,
     required this.diagnosedById,
     required this.diagnosedByName,
     this.diagnosedByRole,
@@ -396,6 +402,9 @@ class DiagnosisModel {
     this.linkedSurgicalRecordIds = const [],
     this.linkedClinicalEntryIds = const [],
   });
+
+  /// Reported history rather than a diagnosis made here.
+  bool get isReported => reportedSource != null;
 
   Map<String, dynamic> toMap() {
     return {
@@ -426,6 +435,7 @@ class DiagnosisModel {
       'complications': complications,
       'relatedChronicConditionId': relatedChronicConditionId,
       'notes': notes,
+      'reportedSource': reportedSource,
       'diagnosedById': diagnosedById,
       'diagnosedByName': diagnosedByName,
       'diagnosedByRole': diagnosedByRole,
@@ -474,6 +484,7 @@ class DiagnosisModel {
       complications: List<String>.from(map['complications'] ?? []),
       relatedChronicConditionId: map['relatedChronicConditionId'],
       notes: map['notes'],
+      reportedSource: map['reportedSource'],
       diagnosedById: map['diagnosedById'] ?? map['authorId'] ?? '',
       diagnosedByName: map['diagnosedByName'] ?? map['authorName'] ?? 'Clinician',
       diagnosedByRole: map['diagnosedByRole'] ?? map['authorRole'],
@@ -524,6 +535,7 @@ class DiagnosisModel {
     List<String>? complications,
     String? relatedChronicConditionId,
     String? notes,
+    String? reportedSource,
     String? diagnosedById,
     String? diagnosedByName,
     String? diagnosedByRole,
@@ -569,6 +581,7 @@ class DiagnosisModel {
       complications: complications ?? this.complications,
       relatedChronicConditionId: relatedChronicConditionId ?? this.relatedChronicConditionId,
       notes: notes ?? this.notes,
+      reportedSource: reportedSource ?? this.reportedSource,
       diagnosedById: diagnosedById ?? this.diagnosedById,
       diagnosedByName: diagnosedByName ?? this.diagnosedByName,
       diagnosedByRole: diagnosedByRole ?? this.diagnosedByRole,

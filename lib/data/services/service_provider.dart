@@ -29,6 +29,7 @@ import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/immunisation.dart';
+import '../models/patient_history.dart';
 import '../models/clinical_note_type.dart';
 import '../models/checkpoint_form.dart';
 import '../models/clinical_note_version.dart';
@@ -1019,6 +1020,63 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> reviewPatientAllergies(String patientId) => _sp.db.reviewPatientAllergies(patientId);
+
+  @override
+  Stream<List<PatientHistoryEntry>> getPatientHistoryEntriesStream(String patientId) =>
+      _sp.db.getPatientHistoryEntriesStream(patientId);
+
+  @override
+  Stream<List<PatientHistoryReview>> getPatientHistoryReviewsStream(String patientId) =>
+      _sp.db.getPatientHistoryReviewsStream(patientId);
+
+  @override
+  Stream<List<SurgeryActionOrder>> getSurgeriesForPatientStream(String patientId) =>
+      _sp.db.getSurgeriesForPatientStream(patientId);
+
+  @override
+  Future<String> savePatientHistoryEntry(PatientHistoryEntry entry, {String? encounterId}) =>
+      _sp.db.savePatientHistoryEntry(entry, encounterId: encounterId);
+
+  @override
+  Future<void> strikePatientHistoryEntry(String entryId, String reason) =>
+      _sp.db.strikePatientHistoryEntry(entryId, reason);
+
+  @override
+  Future<String> addReportedCondition({
+    required String patientId,
+    required String name,
+    String? icd10Code,
+    String? icd10Title,
+    DateTime? onsetDate,
+    bool resolved = false,
+    HistorySource source = HistorySource.patient,
+    String? notes,
+  }) =>
+      _sp.db.addReportedCondition(
+        patientId: patientId,
+        name: name,
+        icd10Code: icd10Code,
+        icd10Title: icd10Title,
+        onsetDate: onsetDate,
+        resolved: resolved,
+        source: source,
+        notes: notes,
+      );
+
+  @override
+  Future<void> reviewPatientHistory(
+    String patientId,
+    Set<HistorySection> sections, {
+    String? encounterId,
+    Set<HistorySection> nothingToReport = const {},
+  }) =>
+      _sp.db.reviewPatientHistory(patientId, sections, encounterId: encounterId, nothingToReport: nothingToReport);
+
+  @override
+  Future<HistoryReviewPolicy> getHistoryReviewPolicy() => _sp.db.getHistoryReviewPolicy();
+
+  @override
+  Future<void> setHistoryReviewDays(Map<HistorySection, int> days) => _sp.db.setHistoryReviewDays(days);
 
   @override
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() =>
