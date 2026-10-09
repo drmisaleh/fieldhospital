@@ -37,8 +37,8 @@ abstract class NotificationService {
   /// that is never optimistic in the UI: the clinician stays in front of the
   /// alert until the database has stored the receipt.
   ///
-  /// A critical laboratory result ([AppNotification.needsActionNote]) is
-  /// acknowledged with [action], what the clinician will do, through
+  /// A critical alert ([AppNotification.needsActionNote]) is acknowledged
+  /// with [action], what the clinician will do, through
   /// acknowledge_critical_result; the database refuses it without.
   Future<void> acknowledge(String notificationId, {String? action});
 

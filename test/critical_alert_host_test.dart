@@ -128,6 +128,7 @@ void main() {
     service.inbox.add([_alert(id: 'c1')]);
     await pumpHost(tester);
 
+    await sayWhatWillBeDone(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Acknowledge'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -144,6 +145,7 @@ void main() {
     service.inbox.add([_alert(id: 'c1')]);
     await pumpHost(tester);
 
+    await sayWhatWillBeDone(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Acknowledge'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -162,6 +164,7 @@ void main() {
     ]);
     await pumpHost(tester);
 
+    await sayWhatWillBeDone(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Acknowledge'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -201,13 +204,24 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('any other critical alert needs no words', (tester) async {
+  // Every critical alert is answered with what will be done
+  // (20261225400000): a bare tap on a critical observation stopped its
+  // escalation for everyone and said nothing.
+  testWidgets('every other critical alert is answered with what will be done too', (tester) async {
     service.inbox.add([_alert(id: 'c1')]);
     await pumpHost(tester);
-    expect(find.byKey(const Key('critical-alert-action')), findsNothing);
-    await tester.tap(find.byKey(const Key('critical-alert-acknowledge')));
+    final acknowledge = find.byKey(const Key('critical-alert-acknowledge'));
+    expect(tester.widget<FilledButton>(acknowledge).onPressed, isNull);
+    await sayWhatWillBeDone(tester);
+    await tester.tap(acknowledge);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(service.actions, [null]);
+    expect(service.actions, ['Reviewed at the bedside']);
   });
+}
+
+/// What the clinician says they will do, which every critical alert asks.
+Future<void> sayWhatWillBeDone(WidgetTester tester) async {
+  await tester.enterText(find.byKey(const Key('critical-alert-action')), 'Reviewed at the bedside');
+  await tester.pump();
 }

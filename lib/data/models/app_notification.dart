@@ -87,11 +87,12 @@ class AppNotification {
   bool get needsAcknowledgement =>
       severity == NotificationSeverity.critical && acknowledgedAt == null;
 
-  /// A critical laboratory result is acknowledged with what the clinician
-  /// will do about it (acknowledge_critical_result, 20261221200004): a bare
-  /// acknowledgement stopped its escalation and said nothing.
-  bool get needsActionNote =>
-      severity == NotificationSeverity.critical && sourceTable == 'lab_results';
+  /// A critical alert is acknowledged with what the clinician will do about
+  /// it (acknowledge_critical_result): a bare acknowledgement stopped its
+  /// escalation and said nothing. Laboratory results first (20261221200004),
+  /// every critical alert since 20261225400000 - an observation, an imaging
+  /// finding, an escalation.
+  bool get needsActionNote => severity == NotificationSeverity.critical;
 
   AppNotification copyWith({
     String? id,

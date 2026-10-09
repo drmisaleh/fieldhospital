@@ -229,6 +229,9 @@ void main() {
       await pumpCritical(tester);
       expect(find.text('Acknowledge & open chart'), findsOneWidget);
 
+      // Every critical alert says what will be done (20261225400000).
+      await tester.enterText(find.byKey(const Key('critical-alert-action')), 'Reviewed at the bedside');
+      await tester.pump();
       await tester.tap(find.text('Acknowledge & open chart'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -246,6 +249,9 @@ void main() {
       svc.failWrites = true;
       await pumpCritical(tester);
 
+      // Every critical alert says what will be done (20261225400000).
+      await tester.enterText(find.byKey(const Key('critical-alert-action')), 'Reviewed at the bedside');
+      await tester.pump();
       await tester.tap(find.text('Acknowledge & open chart'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

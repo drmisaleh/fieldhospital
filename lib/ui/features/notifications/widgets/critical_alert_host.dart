@@ -92,7 +92,7 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
   bool _saving = false;
   String? _error;
 
-  /// What the clinician will do, for a critical laboratory result.
+  /// What the clinician will do about the alert.
   final _action = TextEditingController();
 
   bool get _actionMissing =>
@@ -172,7 +172,7 @@ class _CriticalAlertDialogState extends State<_CriticalAlertDialog> {
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'What will you do about it?',
-                  hintText: 'e.g. Repeat K+ now, start insulin-dextrose, ECG',
+                  hintText: 'e.g. Reviewed at the bedside, oxygen up, repeat in 15 min',
                 ),
               ),
             ],
