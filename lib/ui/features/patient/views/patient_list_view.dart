@@ -413,7 +413,9 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
   final List<TextEditingController> _phoneCtrls = [TextEditingController()];
 
   DateTime? _dob;
-  Gender _gender = Gender.male;
+  // Asked, never assumed: a default of male passed every pregnancy check
+  // for a woman registered in a hurry.
+  Gender? _gender;
 
   @override
   void initState() {
@@ -501,7 +503,7 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
         name: _nameCtrl.text.trim(),
         dateOfBirth: _dob!,
         nationalId: _nationalIdCtrl.text.trim(),
-        gender: _gender,
+        gender: _gender!,
         phoneNumbers: phoneNumbers,
       );
 
@@ -628,9 +630,10 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
 
                       // Gender Dropdown
                       DropdownButtonFormField<Gender>(
+                        key: const Key('register-patient-sex'),
                         initialValue: _gender,
                         decoration: const InputDecoration(
-                          labelText: 'Gender',
+                          labelText: 'Sex *',
                           prefixIcon: Icon(LucideIcons.info, size: 20),
                         ),
                         items: Gender.values.map((g) {
@@ -639,11 +642,8 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
                             child: Text(g.displayName),
                           );
                         }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _gender = val);
-                          }
-                        },
+                        validator: (g) => g == null ? 'Required' : null,
+                        onChanged: (val) => setState(() => _gender = val),
                       ),
                       const SizedBox(height: 24),
 

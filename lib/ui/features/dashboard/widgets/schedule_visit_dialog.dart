@@ -114,7 +114,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   final _nationalIdCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   DateTime? _dob;
-  Gender _gender = Gender.male;
+  // Asked, never assumed: a default of male passed every pregnancy check
+  // for a woman registered in a hurry.
+  Gender? _gender;
   String? _bloodGroup;
 
   // Unidentified Patient Form Controllers
@@ -318,6 +320,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   }
 
   void _openNewPatientForm() {
+    _gender = null;
     final query = _searchCtrl.text.trim();
     _nameCtrl.clear();
     _nationalIdCtrl.clear();
@@ -421,7 +424,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         name: _nameCtrl.text.trim(),
         dateOfBirth: _dob!,
         nationalId: _nationalIdCtrl.text.trim(),
-        gender: _gender,
+        gender: _gender!,
         phoneNumbers: phone.isNotEmpty ? [phone] : ['N/A'],
         bloodGroup: _bloodGroup,
       );
@@ -1089,9 +1092,10 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<Gender>(
+                      key: const Key('new-patient-sex'),
                       initialValue: _gender,
                       decoration: const InputDecoration(
-                        labelText: 'Gender',
+                        labelText: 'Sex *',
                         prefixIcon: Icon(LucideIcons.users, size: 18),
                       ),
                       items: Gender.values.map((g) {
@@ -1100,9 +1104,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                           child: Text(g.displayName),
                         );
                       }).toList(),
-                      onChanged: (g) {
-                        if (g != null) setState(() => _gender = g);
-                      },
+                      validator: (g) => g == null ? 'Required' : null,
+                      onChanged: (g) => setState(() => _gender = g),
                     ),
                   ),
                 ],
@@ -2133,7 +2136,9 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   final _nationalIdCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   DateTime? _dob;
-  Gender _gender = Gender.male;
+  // Asked, never assumed: a default of male passed every pregnancy check
+  // for a woman registered in a hurry.
+  Gender? _gender;
   String? _bloodGroup;
 
   // Visit Form Controllers & State
@@ -2330,6 +2335,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   }
 
   void _openNewPatientForm() {
+    _gender = null;
     final query = _searchCtrl.text.trim();
     _nameCtrl.clear();
     _nationalIdCtrl.clear();
@@ -2371,7 +2377,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         dateOfBirth: dateOfBirth,
         dobIsEstimated: estimated,
         nationalId: _nationalIdCtrl.text.trim(),
-        gender: _gender,
+        gender: _gender!,
         phoneNumbers: phone.isNotEmpty ? [phone] : ['N/A'],
         bloodGroup: _bloodGroup,
       );
@@ -2935,9 +2941,10 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<Gender>(
+                      key: const Key('new-patient-sex'),
                       initialValue: _gender,
                       decoration: const InputDecoration(
-                        labelText: 'Gender',
+                        labelText: 'Sex *',
                         prefixIcon: Icon(LucideIcons.users, size: 18),
                       ),
                       items: Gender.values.map((g) {
@@ -2946,9 +2953,8 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                           child: Text(g.displayName),
                         );
                       }).toList(),
-                      onChanged: (g) {
-                        if (g != null) setState(() => _gender = g);
-                      },
+                      validator: (g) => g == null ? 'Required' : null,
+                      onChanged: (g) => setState(() => _gender = g),
                     ),
                   ),
                 ],

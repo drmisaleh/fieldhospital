@@ -90,6 +90,14 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, 'Full Name *'), 'Amal Test Patient');
     await tester.enterText(find.widgetWithText(TextFormField, 'National ID / Passport *'), 'NID-TEST-77');
     await tester.enterText(find.byKey(const Key('opd-new-patient-age')), '40');
+    // Sex is asked, never assumed: the file is not opened without it.
+    await tester.tap(find.byKey(const Key('opd-register-patient')));
+    await tester.pump();
+    expect((await tester.runAsync(() => db.getPatientsOnce()))!.where((p) => p.nationalId == 'NID-TEST-77'), isEmpty);
+    await tester.tap(find.byKey(const Key('new-patient-sex')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Female').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opd-register-patient')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
     await tester.pump(const Duration(milliseconds: 300));
@@ -97,6 +105,7 @@ void main() {
     final saved = (await tester.runAsync(() => db.getPatientsOnce()))!
         .firstWhere((p) => p.nationalId == 'NID-TEST-77');
     expect(saved.dobIsEstimated, isTrue);
+    expect(saved.gender, Gender.female);
     expect(saved.dateOfBirth.year, DateTime.now().year - 40);
     expect(find.text('2. OPD Visit Parameters'), findsOneWidget);
   });
