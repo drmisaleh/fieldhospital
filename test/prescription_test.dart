@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_prescriptions.dart';
 import 'package:icrc_fieldhospital/data/models/prescription_sheet.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_print.dart';
+import 'package:icrc_fieldhospital/ui/features/pharmacy/widgets/dispensing_label.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
 import 'package:icrc_fieldhospital/data/models/prescription.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
@@ -598,6 +599,17 @@ void main() {
         'Age ${p.ageString}',
       );
       expect(PrescriptionSheet.patientDetailsOf(null), isEmpty);
+    });
+
+    test('a dispensing label carries the record number the wristband does', () async {
+      final line = TakeHomeLine(order: _order(), product: _amoxicillin);
+      final label = DispensingLabel.of(line, patientName: 'Amina', mrn: '10000011');
+      expect(label.mrn, '10000011');
+      // Not yet on this device: no placeholder on the box.
+      expect(DispensingLabel.of(line, patientName: 'Amina').mrn, isNull);
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final bytes = await dispensingLabelsPdf([label]);
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     });
 
     final at = DateTime(2026, 9, 14, 12);

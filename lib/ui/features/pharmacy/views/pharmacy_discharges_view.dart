@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/prescription_sheet.dart';
@@ -85,6 +86,10 @@ class PharmacyDischargesView extends StatelessWidget {
     });
   }
 
+  /// The patient going home, for the record number on what is printed.
+  Patient? _patient(String id) =>
+      Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == id);
+
   Widget _card(BuildContext context, PharmacyDischarge d, DateTime at) {
     final colors = context.colors;
     final o = d.disposition;
@@ -155,7 +160,7 @@ class PharmacyDischargesView extends StatelessWidget {
                     icon: const Icon(LucideIcons.tag, size: AppDimensions.iconSm),
                     label: const Text('Print labels'),
                     onPressed: () => printDispensingLabels([
-                      for (final l in supplied) DispensingLabel.of(l, patientName: d.patientName),
+                      for (final l in supplied) DispensingLabel.of(l, patientName: d.patientName, mrn: _patient(o.patientId)?.mrn),
                     ]),
                   ),
                 TextButton.icon(
@@ -165,9 +170,7 @@ class PharmacyDischargesView extends StatelessWidget {
                   label: const Text('Print for patient'),
                   onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
                     patientName: d.patientName,
-                    patientDetails: PrescriptionSheet.patientDetailsOf(Get.find<PatientController>()
-                        .patients
-                        .firstWhereOrNull((p) => p.id == d.disposition.patientId)),
+                    patientDetails: PrescriptionSheet.patientDetailsOf(_patient(o.patientId)),
                     visit: [o.disposition.displayName, if (d.location.isNotEmpty) d.location].join(' · '),
                     prescriptions: [for (final l in d.lines) l.order],
                     supplied: {for (final l in d.lines) if (l.hasSupply) l.order.id: '${stockQty(l.quantity)} ${l.unit}'},

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../../../data/models/pharmacy_prescriptions.dart';
 import '../../../../data/models/pharmacy_stock.dart';
@@ -88,6 +89,10 @@ class PharmacyPrescriptionsView extends StatelessWidget {
     });
   }
 
+  /// The visit's patient, for the record number on what is printed.
+  Patient? _patient(String? id) =>
+      Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == id);
+
   Widget _card(BuildContext context, PharmacyPrescriptionVisit v) {
     final colors = context.colors;
     final allSupplied = v.suppliedCount == v.lines.length;
@@ -136,7 +141,7 @@ class PharmacyPrescriptionsView extends StatelessWidget {
                     icon: const Icon(LucideIcons.tag, size: AppDimensions.iconSm),
                     label: const Text('Print labels'),
                     onPressed: () => printDispensingLabels([
-                      for (final l in supplied) DispensingLabel.of(l, patientName: v.patientName),
+                      for (final l in supplied) DispensingLabel.of(l, patientName: v.patientName, mrn: _patient(v.encounter?.patientId)?.mrn),
                     ]),
                   ),
                 TextButton.icon(
@@ -146,9 +151,7 @@ class PharmacyPrescriptionsView extends StatelessWidget {
                   label: const Text('Print for patient'),
                   onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
                     patientName: v.patientName,
-                    patientDetails: PrescriptionSheet.patientDetailsOf(Get.find<PatientController>()
-                        .patients
-                        .firstWhereOrNull((p) => p.id == v.encounter?.patientId)),
+                    patientDetails: PrescriptionSheet.patientDetailsOf(_patient(v.encounter?.patientId)),
                     visit: [if (v.encounter != null) v.encounter!.type.displayName, if (v.location.isNotEmpty) v.location]
                         .join(' · '),
                     prescriptions: [for (final l in v.lines) l.order],

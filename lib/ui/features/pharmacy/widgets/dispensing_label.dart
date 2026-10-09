@@ -5,16 +5,22 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../../../data/models/medical_record_number.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
 import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/prescription_sheet.dart';
 import '../../patient/widgets/prescription_print.dart';
 
-/// What goes on the box a medicine goes home in: who it is for, what it is,
+/// What goes on the box a medicine goes home in: who it is for - name and
+/// record number, the one the wristband carries - what it is,
 /// how to take it in words a patient can follow (in English and Arabic, not
 /// the prescriber's "PO · Q6H"), how much is in it, and when it was given.
 class DispensingLabel {
   final String patientName;
+
+  /// Null when the patient's number has not reached this device: the label
+  /// prints without one rather than with a placeholder.
+  final String? mrn;
   final String medicine;
   final String howToTake;
   final String howToTakeAr;
@@ -24,6 +30,7 @@ class DispensingLabel {
 
   const DispensingLabel({
     required this.patientName,
+    this.mrn,
     required this.medicine,
     required this.howToTake,
     this.howToTakeAr = '',
@@ -33,10 +40,11 @@ class DispensingLabel {
   });
 
   /// The label for [line]'s supplies, given to [patientName].
-  factory DispensingLabel.of(TakeHomeLine line, {required String patientName}) {
+  factory DispensingLabel.of(TakeHomeLine line, {required String patientName, String? mrn}) {
     final o = line.order;
     return DispensingLabel(
       patientName: patientName,
+      mrn: mrn,
       medicine: [o.medicationName, if (o.formulation != null) o.formulation!].join(' '),
       howToTake: PrescriptionSheet.howToTake(o),
       howToTakeAr: PrescriptionSheet.howToTakeAr(o),
@@ -63,7 +71,8 @@ Future<Uint8List> dispensingLabelsPdf(List<DispensingLabel> labels) async {
           if (l.howToTakeAr.isNotEmpty) t.line(l.howToTakeAr, 9),
           if (l.course.isNotEmpty) t.line(l.course, 8),
           pw.Spacer(),
-          t.line('${l.patientName} · ${l.quantity}', 8, bold: true),
+          t.line(l.patientName, 8, bold: true),
+          t.line([if (l.mrn != null) MedicalRecordNumber.label(l.mrn), l.quantity].join(' · '), 8, bold: true),
           t.line('ICRC Field Hospital pharmacy · ${DateFormat('d MMM yyyy').format(l.dispensedAt)}', 7,
               color: BilingualPdf.muted),
         ],
