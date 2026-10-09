@@ -871,6 +871,27 @@ class PatientController extends GetxController {
   Future<List<IdentityCandidate>> identityCandidates(String patientId) =>
       _patientRepo.getIdentityCandidates(patientId);
 
+  /// The merge that closed [sourcePatientId], while it can be undone.
+  Future<PatientMerge?> undoableMerge(String sourcePatientId) => _patientRepo.getUndoableMerge(sourcePatientId);
+
+  /// Undoes [merge] (administrators only). The record that went reopens at
+  /// once here; its rows come back with the live feeds.
+  Future<Map<String, dynamic>> unmergePatients(PatientMerge merge, {required String reason}) async {
+    final result = await _patientRepo.unmergePatients(merge.id, reason: reason);
+    final source = patients.firstWhereOrNull((p) => p.id == merge.sourcePatientId);
+    if (source != null) {
+      mergePatient(Patient.fromMap({
+        ...source.toMap(),
+        'is_merged': false,
+        'merged_into_id': null,
+        'merged_at': null,
+        'merged_by_id': null,
+        'merge_notes': null,
+      }, docId: source.id));
+    }
+    return result;
+  }
+
   /// Looks again for [patientId]'s possible matches.
   Future<int> findIdentityCandidates(String patientId) => _patientRepo.findIdentityCandidates(patientId);
 

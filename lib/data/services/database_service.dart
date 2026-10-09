@@ -1931,6 +1931,13 @@ abstract class DatabaseService {
   /// "Not the same person", with why; the pair is not raised again.
   Future<void> dismissIdentityCandidate(String candidateId, {required String note});
 
+  /// The merge that closed [sourcePatientId], while it can still be undone.
+  Future<PatientMerge?> getUndoableMerge(String sourcePatientId);
+
+  /// Undoes a merge from its ledger (administrators only, with a reason).
+  /// Returns how many rows went back and how many could not.
+  Future<Map<String, dynamic>> unmergePatients(String mergeId, {required String reason});
+
   /// Says who an unknown patient is and how that is known; the patient then
   /// awaits a second person's check. Returns the proposal id.
   Future<String> proposePatientIdentity({
@@ -14052,6 +14059,20 @@ class MockDatabaseService implements DatabaseService {
 
     final source = _patients[sIdx];
     final target = _patients[tIdx];
+    final mergeId = 'merge_${DateTime.now().microsecondsSinceEpoch}';
+    // The ledger (20261228400000): what this merge moves, to put back.
+    _mergeLedger[mergeId] = (
+      merge: PatientMerge(
+        id: mergeId,
+        sourcePatientId: sourcePatientId,
+        targetPatientId: targetPatientId,
+        reason: reason.trim(),
+        mergedAt: DateTime.now(),
+      ),
+      encounters: {for (final e in _encounters) if (e.patientId == sourcePatientId) e.id},
+      vitals: {for (final v in _vitals) if (v.patientId == sourcePatientId) v.id},
+      entries: {for (final c in _clinicalEntries) if (c.patientId == sourcePatientId) c.id},
+    );
     // The rules merge_patients keeps (20261226300000).
     if (reason.trim().isEmpty) throw StateError('Say why these records are the same person');
     if (sourcePatientId == targetPatientId) throw StateError('Source patient and target patient must be distinct');
@@ -14125,8 +14146,78 @@ class MockDatabaseService implements DatabaseService {
       'target_patient_id': targetPatientId,
       'encounters_moved': encMoved,
       'vitals_moved': vitMoved,
+      'merge_id': mergeId,
       'merged_at': DateTime.now().toIso8601String(),
     };
+  }
+
+  final Map<String, ({PatientMerge merge, Set<String> encounters, Set<String> vitals, Set<String> entries})>
+      _mergeLedger = {};
+
+  @override
+  Future<PatientMerge?> getUndoableMerge(String sourcePatientId) async => _mergeLedger.values
+      .map((l) => l.merge)
+      .where((m) => m.sourcePatientId == sourcePatientId && m.isDone)
+      .lastOrNull;
+
+  @override
+  Future<Map<String, dynamic>> unmergePatients(String mergeId, {required String reason}) async {
+    if (reason.trim().isEmpty) throw StateError('Say why the merge is undone');
+    final l = _mergeLedger[mergeId];
+    if (l == null) throw StateError('Merge $mergeId not found');
+    if (!l.merge.isDone) throw StateError('This merge was already undone');
+    final m = l.merge;
+    final target = _patients.firstWhere((p) => p.id == m.targetPatientId);
+    if (target.isMerged) throw StateError('The surviving record has itself been merged since; undo that merge first');
+    var moved = 0;
+    for (var i = 0; i < _encounters.length; i++) {
+      final e = _encounters[i];
+      if (l.encounters.contains(e.id) && e.patientId == m.targetPatientId) {
+        _encounters[i] = e.copyWith(patientId: m.sourcePatientId);
+        moved++;
+      }
+    }
+    for (var i = 0; i < _vitals.length; i++) {
+      final v = _vitals[i];
+      if (l.vitals.contains(v.id) && v.patientId == m.targetPatientId) {
+        _vitals[i] = v.copyWith(patientId: m.sourcePatientId);
+        moved++;
+      }
+    }
+    for (var i = 0; i < _clinicalEntries.length; i++) {
+      final c = _clinicalEntries[i];
+      if (l.entries.contains(c.id) && c.patientId == m.targetPatientId) {
+        _clinicalEntries[i] = c.copyWith(patientId: m.sourcePatientId);
+        moved++;
+      }
+    }
+    _encounters.refresh();
+    _vitals.refresh();
+    _clinicalEntries.refresh();
+    final source = _patients.firstWhere((p) => p.id == m.sourcePatientId);
+    _setPatient(Patient.fromMap({
+      ...source.toMap(),
+      'is_merged': false,
+      'merged_into_id': null,
+      'merged_at': null,
+      'merged_by_id': null,
+      'merge_notes': null,
+    }, docId: source.id));
+    _mergeLedger[mergeId] = (
+      merge: PatientMerge(
+        id: m.id,
+        sourcePatientId: m.sourcePatientId,
+        targetPatientId: m.targetPatientId,
+        reason: m.reason,
+        mergedAt: m.mergedAt,
+        status: 'undone',
+      ),
+      encounters: l.encounters,
+      vitals: l.vitals,
+      entries: l.entries,
+    );
+    _refreshCandidates(m.sourcePatientId);
+    return {'source_patient_id': m.sourcePatientId, 'target_patient_id': m.targetPatientId, 'rows_moved_back': moved, 'rows_not_moved': 0};
   }
 
   @override

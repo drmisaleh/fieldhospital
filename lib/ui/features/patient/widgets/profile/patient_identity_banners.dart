@@ -13,6 +13,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identity_matches_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/merge_patient_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/unmerge_patient_dialog.dart';
 
 /// What a clinician must know about who this record is before acting on
 /// it: that it was merged into another (new care belongs there), that the
@@ -34,15 +35,29 @@ class PatientIdentityBanners extends StatelessWidget {
           icon: LucideIcons.gitMerge,
           message: _mergedMessage(),
           detail: patient.mergeNotes,
-          action: patient.mergedIntoId == null
-              ? null
-              : OutlinedButton.icon(
+          action: Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              if (patient.mergedIntoId != null)
+                OutlinedButton.icon(
                   key: const Key('patient-merged-open-survivor'),
                   onPressed: () =>
                       context.go(AppLinks.patient(patient.mergedIntoId)),
                   icon: const Icon(LucideIcons.arrowRight, size: AppDimensions.iconSm),
                   label: const Text('Open Surviving Record'),
                 ),
+              // Undoing a merge is the administrator's (unmerge_patients).
+              if (Get.isRegistered<AuthController>() &&
+                  Get.find<AuthController>().user.value?.role == AppRoles.admin)
+                OutlinedButton.icon(
+                  key: const Key('patient-merged-undo'),
+                  onPressed: () => showUnmergePatientDialog(context, patient),
+                  icon: const Icon(LucideIcons.undo2, size: AppDimensions.iconSm),
+                  label: const Text('Undo merge'),
+                ),
+            ],
+          ),
         )
       else if (patient.isUnidentified)
         _UnidentifiedBanner(patient: patient),

@@ -2511,6 +2511,13 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
+  Future<PatientMerge?> getUndoableMerge(String sourcePatientId) => _sp.db.getUndoableMerge(sourcePatientId);
+
+  @override
+  Future<Map<String, dynamic>> unmergePatients(String mergeId, {required String reason}) =>
+      _sp.db.unmergePatients(mergeId, reason: reason);
+
+  @override
   Future<List<MciTagBatch>> getMciTagBatches() => _sp.db.getMciTagBatches();
 
   @override

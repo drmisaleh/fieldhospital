@@ -83,6 +83,11 @@ class PatientRepository {
   Future<void> dismissIdentityCandidate(String candidateId, {required String note}) =>
       _db.dismissIdentityCandidate(candidateId, note: note);
 
+  Future<PatientMerge?> getUndoableMerge(String sourcePatientId) => _db.getUndoableMerge(sourcePatientId);
+
+  Future<Map<String, dynamic>> unmergePatients(String mergeId, {required String reason}) =>
+      _db.unmergePatients(mergeId, reason: reason);
+
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,

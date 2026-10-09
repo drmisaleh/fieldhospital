@@ -215,3 +215,34 @@ class IdentityCandidate {
         status: (m['status'] as String?) ?? 'open',
       );
 }
+
+/// A merge and its ledger (patient_merges, 20261228400000): an
+/// administrator can undo it while it is done.
+class PatientMerge {
+  final String id;
+  final String sourcePatientId;
+  final String targetPatientId;
+  final String reason;
+  final DateTime mergedAt;
+  final String status;
+
+  const PatientMerge({
+    required this.id,
+    required this.sourcePatientId,
+    required this.targetPatientId,
+    required this.reason,
+    required this.mergedAt,
+    this.status = 'done',
+  });
+
+  bool get isDone => status == 'done';
+
+  factory PatientMerge.fromMap(Map<String, dynamic> m) => PatientMerge(
+        id: m['id'] as String,
+        sourcePatientId: (m['source_patient_id'] ?? m['sourcePatientId']) as String,
+        targetPatientId: (m['target_patient_id'] ?? m['targetPatientId']) as String,
+        reason: (m['reason'] as String?) ?? '',
+        mergedAt: AppDateTimeUtils.parseToLocalRequired(m['merged_at'] ?? m['mergedAt']),
+        status: (m['status'] as String?) ?? 'done',
+      );
+}

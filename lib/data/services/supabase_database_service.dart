@@ -8077,6 +8077,26 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<PatientMerge?> getUndoableMerge(String sourcePatientId) async {
+    final row = await _db
+        .from('patient_merges')
+        .select()
+        .eq('source_patient_id', sourcePatientId)
+        .eq('status', 'done')
+        .order('merged_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return row == null ? null : PatientMerge.fromMap(row);
+  }
+
+  @override
+  Future<Map<String, dynamic>> unmergePatients(String mergeId, {required String reason}) async {
+    final res = await _identityCall(
+        () => _db.rpc('unmerge_patients', params: {'p_merge_id': mergeId, 'p_reason': reason}));
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
   Future<List<MciTagBatch>> getMciTagBatches() async {
     final rows = await _db.from('mci_tag_batch_summary').select().order('created_at', ascending: false);
     return [for (final r in rows) MciTagBatch.fromMap(r)];
