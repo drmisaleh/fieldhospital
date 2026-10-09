@@ -163,3 +163,55 @@ class PatientCodeMatch {
         _ => matchedBy,
       };
 }
+
+/// An unknown patient and a record that may be the same person
+/// (identity_candidates, 20261228200000).
+class IdentityCandidate {
+  final String id;
+  final String unknownPatientId;
+  final String candidatePatientId;
+
+  /// duplicate_unknown (another unknown patient) or existing_record (a known
+  /// record matching an identity entered for the unknown one).
+  final String kind;
+  final int score;
+  final List<String> reasons;
+  final String status;
+
+  const IdentityCandidate({
+    required this.id,
+    required this.unknownPatientId,
+    required this.candidatePatientId,
+    required this.kind,
+    required this.score,
+    this.reasons = const [],
+    this.status = 'open',
+  });
+
+  bool get isOpen => status == 'open';
+  bool get isDuplicate => kind == 'duplicate_unknown';
+
+  /// The other side of the pair, seen from [patientId].
+  String otherThan(String patientId) =>
+      unknownPatientId == patientId ? candidatePatientId : unknownPatientId;
+
+  IdentityCandidate copyWith({String? status}) => IdentityCandidate(
+        id: id,
+        unknownPatientId: unknownPatientId,
+        candidatePatientId: candidatePatientId,
+        kind: kind,
+        score: score,
+        reasons: reasons,
+        status: status ?? this.status,
+      );
+
+  factory IdentityCandidate.fromMap(Map<String, dynamic> m) => IdentityCandidate(
+        id: m['id'] as String,
+        unknownPatientId: (m['unknown_patient_id'] ?? m['unknownPatientId']) as String,
+        candidatePatientId: (m['candidate_patient_id'] ?? m['candidatePatientId']) as String,
+        kind: m['kind'] as String,
+        score: (m['score'] as num?)?.toInt() ?? 0,
+        reasons: List<String>.from((m['reasons'] as List?) ?? const []),
+        status: (m['status'] as String?) ?? 'open',
+      );
+}

@@ -865,6 +865,27 @@ class PatientController extends GetxController {
   Future<List<PatientCodeMatch>> findPatientsByCode(String code) =>
       _patientRepo.findPatientsByCode(code);
 
+  /// Records that may be the same person as [patientId].
+  Future<List<IdentityCandidate>> identityCandidates(String patientId) =>
+      _patientRepo.getIdentityCandidates(patientId);
+
+  /// Looks again for [patientId]'s possible matches.
+  Future<int> findIdentityCandidates(String patientId) => _patientRepo.findIdentityCandidates(patientId);
+
+  /// "Not the same person". With nothing else open, both records go back
+  /// to Unidentified; the live feed brings that, and this says it at once.
+  Future<void> dismissIdentityCandidate(IdentityCandidate candidate, {required String note}) async {
+    await _patientRepo.dismissIdentityCandidate(candidate.id, note: note);
+    for (final id in [candidate.unknownPatientId, candidate.candidatePatientId]) {
+      final left = await _patientRepo.getIdentityCandidates(id);
+      if (left.isEmpty) {
+        _patchLocalPatient(id, (p) => p.identityStatus == PatientIdentityStatus.suspected
+            ? p.copyWith(identityStatus: PatientIdentityStatus.unidentified, updatedAt: DateTime.now())
+            : p);
+      }
+    }
+  }
+
   void _patchLocalPatient(String id, Patient Function(Patient p) change) {
     final current = patients.firstWhereOrNull((p) => p.id == id);
     if (current == null) return;

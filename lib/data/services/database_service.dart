@@ -1908,6 +1908,15 @@ abstract class DatabaseService {
   /// alias or a casualty tag. Several when the code is ambiguous.
   Future<List<PatientCodeMatch>> findPatientsByCode(String code);
 
+  /// The open pairs [patientId] is in: records that may be the same person.
+  Future<List<IdentityCandidate>> getIdentityCandidates(String patientId);
+
+  /// Looks again for [patientId]'s possible matches; returns how many are new.
+  Future<int> findIdentityCandidates(String patientId);
+
+  /// "Not the same person", with why; the pair is not raised again.
+  Future<void> dismissIdentityCandidate(String candidateId, {required String note});
+
   /// Says who an unknown patient is and how that is known; the patient then
   /// awaits a second person's check. Returns the proposal id.
   Future<String> proposePatientIdentity({
@@ -13529,7 +13538,8 @@ class MockDatabaseService implements DatabaseService {
           : null,
     );
     _patients.add(patient);
-    return patient;
+    _refreshCandidates(patient.id);
+    return _patients.firstWhere((p) => p.id == patient.id);
   }
 
   @override
@@ -13574,6 +13584,116 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<PatientIdentityProposal?> getPendingIdentityProposal(String patientId) async =>
       _identityProposals.firstWhereOrNull((p) => p.patientId == patientId && p.isPending);
+
+  final List<IdentityCandidate> _identityCandidates = [];
+
+  // Mirrors refresh_identity_candidates (20261228200000).
+  int _refreshCandidates(String patientId) {
+    final p = _patients.firstWhereOrNull((x) => x.id == patientId);
+    if (p == null || p.isMerged || !p.isUnidentified) {
+      for (var i = 0; i < _identityCandidates.length; i++) {
+        final c = _identityCandidates[i];
+        if (c.isOpen && (c.unknownPatientId == patientId || c.candidatePatientId == patientId) &&
+            (p == null || p.isMerged || !c.isDuplicate)) {
+          _identityCandidates[i] = c.copyWith(status: 'closed');
+        }
+      }
+      return 0;
+    }
+    bool paired(String other) => _identityCandidates.any((c) =>
+        {c.unknownPatientId, c.candidatePatientId}.containsAll({patientId, other}));
+    var found = 0;
+    for (final o in _patients) {
+      if (o.id == p.id || !o.isUnidentified || o.isMerged || paired(o.id)) continue;
+      final sexOk = o.gender == p.gender || o.gender == Gender.other || p.gender == Gender.other;
+      final years = (o.dateOfBirth.year - p.dateOfBirth.year).abs();
+      final hours = o.createdAt.difference(p.createdAt).inMinutes.abs() / 60;
+      if (!sexOk || years > 5 || hours > 6 || o.mciIncidentId != p.mciIncidentId) continue;
+      _identityCandidates.add(IdentityCandidate(
+        id: 'idc_${DateTime.now().microsecondsSinceEpoch}_${o.id}',
+        unknownPatientId: p.id,
+        candidatePatientId: o.id,
+        kind: 'duplicate_unknown',
+        score: (o.gender == p.gender ? 2 : 1) + 5 - years,
+        reasons: [
+          o.gender == p.gender ? 'same sex' : 'sex not known on one',
+          'estimated ages $years years apart',
+        ],
+      ));
+      found++;
+    }
+    final proposal = _identityProposals
+        .where((x) =>
+            x.patientId == p.id &&
+            (x.status == IdentityProposalStatus.pending || x.status == IdentityProposalStatus.rejected))
+        .lastOrNull;
+    if (proposal != null) {
+      final words = proposal.name.toLowerCase().split(RegExp(r'\s+'));
+      for (final k in _patients) {
+        if (k.id == p.id || k.isUnidentified || k.isMerged || paired(k.id)) continue;
+        final sameNid = (proposal.nationalId ?? '').isNotEmpty &&
+            k.nationalId.trim().toUpperCase() == proposal.nationalId!.trim().toUpperCase();
+        final name = k.name.toLowerCase();
+        final sameName = words.first.length >= 2 &&
+            name.contains(words.first) &&
+            name.contains(words.last) &&
+            (k.dateOfBirth.year - proposal.dateOfBirth.year).abs() <= 2;
+        if (!sameNid && !sameName) continue;
+        _identityCandidates.add(IdentityCandidate(
+          id: 'idc_${DateTime.now().microsecondsSinceEpoch}_${k.id}',
+          unknownPatientId: p.id,
+          candidatePatientId: k.id,
+          kind: 'existing_record',
+          score: sameNid ? 10 : 5,
+          reasons: [if (sameNid) 'same national ID', if (sameName) 'name ${proposal.name} and born ${k.dateOfBirth.year}'],
+        ));
+        found++;
+      }
+    }
+    _setCandidateStatus(p.id);
+    for (final c in _identityCandidates.where((c) => c.isDuplicate)) {
+      if (c.unknownPatientId == p.id) _setCandidateStatus(c.candidatePatientId);
+      if (c.candidatePatientId == p.id) _setCandidateStatus(c.unknownPatientId);
+    }
+    return found;
+  }
+
+  void _setCandidateStatus(String patientId) {
+    final p = _patients.firstWhereOrNull((x) => x.id == patientId);
+    if (p == null || !p.isUnidentified || p.isMerged) return;
+    if (p.identityStatus != null &&
+        p.identityStatus != PatientIdentityStatus.unidentified &&
+        p.identityStatus != PatientIdentityStatus.suspected) {
+      return;
+    }
+    final open = _identityCandidates.any((c) =>
+        c.isOpen && (c.unknownPatientId == patientId || c.candidatePatientId == patientId));
+    _setPatient(p.copyWith(
+      identityStatus: open ? PatientIdentityStatus.suspected : PatientIdentityStatus.unidentified,
+      updatedAt: DateTime.now(),
+    ));
+  }
+
+  @override
+  Future<List<IdentityCandidate>> getIdentityCandidates(String patientId) async => [
+        for (final c in _identityCandidates)
+          if (c.isOpen && (c.unknownPatientId == patientId || c.candidatePatientId == patientId)) c,
+      ];
+
+  @override
+  Future<int> findIdentityCandidates(String patientId) async => _refreshCandidates(patientId);
+
+  @override
+  Future<void> dismissIdentityCandidate(String candidateId, {required String note}) async {
+    if (note.trim().isEmpty) throw StateError('Say why these are not the same person');
+    final i = _identityCandidates.indexWhere((c) => c.id == candidateId);
+    if (i < 0) throw StateError('Match $candidateId not found');
+    final c = _identityCandidates[i];
+    if (!c.isOpen) throw StateError('This match was already ${c.status}');
+    _identityCandidates[i] = c.copyWith(status: 'dismissed');
+    _setCandidateStatus(c.unknownPatientId);
+    _setCandidateStatus(c.candidatePatientId);
+  }
 
   @override
   Future<List<PatientCodeMatch>> findPatientsByCode(String code) async {
@@ -13645,7 +13765,8 @@ class MockDatabaseService implements DatabaseService {
       proposedAt: DateTime.now(),
     );
     _identityProposals.add(proposal);
-    _setPatient(patient.copyWith(
+    _refreshCandidates(patientId);
+    _setPatient(_patients.firstWhere((p) => p.id == patientId).copyWith(
       identityStatus: PatientIdentityStatus.verificationPending,
       updatedAt: DateTime.now(),
     ));
@@ -13875,6 +13996,11 @@ class MockDatabaseService implements DatabaseService {
       updatedAt: DateTime.now(),
     );
     _patients.refresh();
+    _refreshCandidates(sourcePatientId);
+    for (final c in _identityCandidates) {
+      _setCandidateStatus(c.unknownPatientId);
+      _setCandidateStatus(c.candidatePatientId);
+    }
 
     return {
       'success': true,

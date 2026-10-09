@@ -2515,6 +2515,17 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<List<PatientCodeMatch>> findPatientsByCode(String code) => _sp.db.findPatientsByCode(code);
 
   @override
+  Future<List<IdentityCandidate>> getIdentityCandidates(String patientId) =>
+      _sp.db.getIdentityCandidates(patientId);
+
+  @override
+  Future<int> findIdentityCandidates(String patientId) => _sp.db.findIdentityCandidates(patientId);
+
+  @override
+  Future<void> dismissIdentityCandidate(String candidateId, {required String note}) =>
+      _sp.db.dismissIdentityCandidate(candidateId, note: note);
+
+  @override
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,

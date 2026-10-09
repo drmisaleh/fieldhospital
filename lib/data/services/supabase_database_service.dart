@@ -8074,6 +8074,31 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<IdentityCandidate>> getIdentityCandidates(String patientId) async {
+    final rows = await _db
+        .from('identity_candidates')
+        .select()
+        .eq('status', 'open')
+        .or('unknown_patient_id.eq.$patientId,candidate_patient_id.eq.$patientId')
+        .order('score', ascending: false);
+    return [for (final r in rows) IdentityCandidate.fromMap(r)];
+  }
+
+  @override
+  Future<int> findIdentityCandidates(String patientId) async {
+    final res = await _identityCall(() => _db.rpc('find_identity_candidates', params: {'p_patient_id': patientId}));
+    return (res as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<void> dismissIdentityCandidate(String candidateId, {required String note}) async {
+    await _identityCall(() => _db.rpc(
+          'dismiss_identity_candidate',
+          params: {'p_candidate_id': candidateId, 'p_note': note},
+        ));
+  }
+
+  @override
   Future<List<PatientCodeMatch>> findPatientsByCode(String code) async {
     if (code.trim().isEmpty) return const [];
     final rows = await _db.rpc('find_patients_by_code', params: {'p_code': code});

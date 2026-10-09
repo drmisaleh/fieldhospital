@@ -11,6 +11,7 @@ import 'patient.dart';
 /// The registry's views, one per question staff ask of it.
 enum UnidentifiedView {
   notIdentified('Not identified'),
+  possibleMatch('Possible match'),
   awaitingCheck('Awaiting check'),
   disputed('Disputed'),
   deceased('Deceased'),
@@ -95,6 +96,7 @@ class UnidentifiedRow {
 
   bool inView(UnidentifiedView view) => switch (view) {
         UnidentifiedView.notIdentified => patient.isUnidentified && !deceased,
+        UnidentifiedView.possibleMatch => status == PatientIdentityStatus.suspected,
         UnidentifiedView.awaitingCheck => status == PatientIdentityStatus.verificationPending,
         UnidentifiedView.disputed => status == PatientIdentityStatus.disputed,
         UnidentifiedView.deceased => patient.isUnidentified && deceased,

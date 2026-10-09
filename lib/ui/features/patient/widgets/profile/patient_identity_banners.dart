@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identity_matches_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/merge_patient_dialog.dart';
 
 /// What a clinician must know about who this record is before acting on
@@ -185,7 +186,15 @@ class _UnidentifiedBannerState extends State<_UnidentifiedBanner> {
     }
 
     final disputed = patient.identityStatus == PatientIdentityStatus.disputed;
+    final suspected = patient.identityStatus == PatientIdentityStatus.suspected;
     final actions = <Widget>[
+      if (suspected)
+        FilledButton.icon(
+          key: const Key('patient-review-matches'),
+          onPressed: () => showIdentityMatchesDialog(context, patient),
+          icon: const Icon(LucideIcons.users, size: AppDimensions.iconSm),
+          label: const Text('Review possible matches'),
+        ),
       if (_can(AppPermissions.editEncounter))
         OutlinedButton.icon(
           key: const Key('patient-identify'),
@@ -199,9 +208,12 @@ class _UnidentifiedBannerState extends State<_UnidentifiedBanner> {
       key: const Key('patient-unidentified-banner'),
       hue: disputed ? colors.dangerStrong : colors.warningStrong,
       icon: LucideIcons.userX,
-      message: '${disputed ? 'Identity disputed' : 'Unidentified patient'}'
-          '${label.isEmpty ? '' : ': $label'}. '
-          'Name and age are not confirmed; check the band before acting.',
+      message: suspected
+          ? 'Possible match: another record may be this same person. '
+              'Review it before the two charts grow apart.'
+          : '${disputed ? 'Identity disputed' : 'Unidentified patient'}'
+              '${label.isEmpty ? '' : ': $label'}. '
+              'Name and age are not confirmed; check the band before acting.',
       action: actions.isEmpty
           ? null
           : Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: actions),

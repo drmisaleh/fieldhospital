@@ -74,6 +74,13 @@ class PatientRepository {
 
   Future<List<PatientCodeMatch>> findPatientsByCode(String code) => _db.findPatientsByCode(code);
 
+  Future<List<IdentityCandidate>> getIdentityCandidates(String patientId) => _db.getIdentityCandidates(patientId);
+
+  Future<int> findIdentityCandidates(String patientId) => _db.findIdentityCandidates(patientId);
+
+  Future<void> dismissIdentityCandidate(String candidateId, {required String note}) =>
+      _db.dismissIdentityCandidate(candidateId, note: note);
+
   Future<String> proposePatientIdentity({
     required String patientId,
     required String name,

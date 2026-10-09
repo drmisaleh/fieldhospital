@@ -32,17 +32,25 @@ List<Patient> mergeCandidates(Iterable<Patient> everyone, Patient source, String
 /// Merges [source] into the record of the same person: everything recorded
 /// on it moves there, it is closed, and its MRN keeps finding them. For an
 /// unknown patient with no record here, Identify is the way instead.
-Future<void> showMergePatientDialog(BuildContext context, Patient source, {VoidCallback? onMerged}) =>
+Future<void> showMergePatientDialog(
+  BuildContext context,
+  Patient source, {
+  Patient? into,
+  VoidCallback? onMerged,
+}) =>
     showDialog<void>(
       context: context,
-      builder: (_) => MergePatientDialog(source: source, onMerged: onMerged),
+      builder: (_) => MergePatientDialog(source: source, initialTarget: into, onMerged: onMerged),
     );
 
 class MergePatientDialog extends StatefulWidget {
   final Patient source;
+
+  /// The surviving record already chosen, when a possible match was opened.
+  final Patient? initialTarget;
   final VoidCallback? onMerged;
 
-  const MergePatientDialog({super.key, required this.source, this.onMerged});
+  const MergePatientDialog({super.key, required this.source, this.initialTarget, this.onMerged});
 
   @override
   State<MergePatientDialog> createState() => _MergePatientDialogState();
@@ -51,7 +59,7 @@ class MergePatientDialog extends StatefulWidget {
 class _MergePatientDialogState extends State<MergePatientDialog> {
   final _reason = TextEditingController();
   String _query = '';
-  Patient? _target;
+  late Patient? _target = widget.initialTarget;
   bool _samePerson = false;
   bool _saving = false;
   String? _error;
