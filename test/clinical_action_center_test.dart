@@ -2722,7 +2722,7 @@ void main() {
     testWidgets('Schedule is not: the order stays open, booked for a time', (tester) async {
       final db = _EncounterDb(orders: [
         order('rad1', 'plan1', ActionCategory.radiology,
-            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
+            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest', 'studyCode': 'xr_chest', 'portable': true}),
       ]);
       await pumpCentre(tester, role: 'doctor', db: db);
       await tester.tap(find.byKey(const Key('action-step-rad1')));
@@ -2738,10 +2738,19 @@ void main() {
       expect(db.scheduledFor['rad1'], DateTime(now.year, now.month, now.day + 1, 8));
     });
 
+    testWidgets('a department study is not booked: it is done as the patient arrives', (tester) async {
+      final db = _EncounterDb(orders: [
+        order('rad1', 'plan1', ActionCategory.radiology,
+            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest', 'studyCode': 'xr_chest', ...seenByNursing}),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      expect(find.byKey(const Key('action-step-rad1')), findsNothing);
+    });
+
     testWidgets('backing out of Schedule leaves the study requested', (tester) async {
       final db = _EncounterDb(orders: [
         order('rad1', 'plan1', ActionCategory.radiology,
-            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest'}),
+            status: 'requested', fields: {'modality': 'X-ray', 'bodySite': 'Chest', 'studyCode': 'xr_chest', 'portable': true}),
       ]);
       await pumpCentre(tester, role: 'doctor', db: db);
       await tester.tap(find.byKey(const Key('action-step-rad1')));

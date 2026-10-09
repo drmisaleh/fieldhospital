@@ -265,6 +265,15 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
       return ActionStep.dossier;
     case ActionCategory.disposition:
       return ActionStep.discharge;
+    case ActionCategory.radiology:
+      // Only a study done at the bedside is booked for a time: the
+      // radiographer brings the portable machine to the ward. A department
+      // study is done as the patient arrives, and a doctor's ultrasound or a
+      // referral is not the department's to book (20261224300000).
+      if (action is RadiologyActionOrder && !(action.isRadiographerWork && action.portable)) {
+        return null;
+      }
+      return nextStatusStep(action.actionCategory, status);
     default:
       return nextStatusStep(action.actionCategory, status);
   }

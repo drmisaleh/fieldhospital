@@ -277,12 +277,26 @@ void main() {
   group('imaging is completed where its report is written', () {
     // "Complete" marked a study completed - resulted, for a clinician to
     // review - with no report at all.
-    test('it is scheduled from the chart, and then nothing more', () {
+    const portable = {'studyCode': 'xr_chest', 'portable': true};
+
+    test('a bedside study is scheduled from the chart, and then nothing more', () {
       expect(
-        nextActionStep(order(ActionCategory.radiology)),
+        nextActionStep(order(ActionCategory.radiology, extra: portable)),
         isA<ActionStep>().having((s) => s.toStatus, 'to', 'scheduled'),
       );
-      expect(nextActionStep(order(ActionCategory.radiology, status: 'scheduled')), isNull);
+      expect(nextActionStep(order(ActionCategory.radiology, status: 'scheduled', extra: portable)), isNull);
+    });
+
+    test('only a bedside study is booked: not a department one, a doctor\'s, or a referral', () {
+      for (final extra in [
+        {'studyCode': 'xr_chest', 'portable': false},
+        {'studyCode': 'us_abdomen', 'performedBy': 'clinician', 'portable': true},
+        {'studyCode': 'ct_head', 'availability': 'referral'},
+        // Before the catalog no order said it was portable.
+        {'modality': 'X-ray', 'bodySite': 'Chest'},
+      ]) {
+        expect(nextActionStep(order(ActionCategory.radiology, extra: extra)), isNull, reason: '$extra');
+      }
     });
 
     test('no step on it ever writes completed', () {
@@ -436,7 +450,12 @@ void main() {
       ActionCategory category, [
       String? status,
     ]) {
-      final step = nextActionStep(order(category, status: status))!;
+      // An imaging study's one step, Schedule, is a bedside study's.
+      final step = nextActionStep(order(
+        category,
+        status: status,
+        extra: category == ActionCategory.radiology ? const {'studyCode': 'xr_chest', 'portable': true} : const {},
+      ))!;
       return mayTakeActionStep(step, category, can);
     }
 
