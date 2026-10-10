@@ -313,34 +313,57 @@ class PrimarySurvey {
     return 'GCS $total${gcsVerbalUntestable ? 'T' : ''} (E$gcsEye $v M$gcsMotor)';
   }
 
-  /// What makes this survey critical, in the order of the survey. Mirrors
-  /// primary_survey_is_critical in 20261231500000; change both together.
+  /// What makes this survey critical, by letter, in the order of the
+  /// survey. Mirrors primary_survey_is_critical in 20261231500000; change
+  /// both together.
+  Map<SurveyLetter, List<String>> get criticalByLetter {
+    final byLetter = <SurveyLetter, List<String>>{
+      SurveyLetter.haemorrhage: [
+        if (haemorrhage == CatastrophicHaemorrhage.tourniquet) 'Tourniquet on',
+        if (haemorrhage == CatastrophicHaemorrhage.uncontrolled)
+          'Uncontrolled haemorrhage',
+      ],
+      SurveyLetter.airway: [
+        if (airway == SurveyAirway.atRisk) 'Airway at risk',
+        if (airway == SurveyAirway.obstructed) 'Airway obstructed',
+      ],
+      SurveyLetter.breathing: [
+        for (final b in breathing)
+          if (b != BreathingFinding.normal &&
+              b != BreathingFinding.reducedAirEntry)
+            b.label,
+      ],
+      SurveyLetter.circulation: [
+        if (circulation == SurveyCirculation.decompensatedShock)
+          'Decompensated shock',
+        if (circulation == SurveyCirculation.noCentralPulse) 'No central pulse',
+      ],
+      SurveyLetter.disability: [
+        if (!gcsVerbalUntestable && gcsTotal != null && gcsTotal! <= 8)
+          'GCS $gcsTotal',
+        if (gcsVerbalUntestable && gcsMotor != null && gcsMotor! <= 4)
+          'Motor score $gcsMotor',
+        if (avpu == Avpu.pain) 'Responds to pain only',
+        if (avpu == Avpu.unresponsive) 'Unresponsive',
+        if (leftPupil?.reactive == false || rightPupil?.reactive == false)
+          'Fixed pupil',
+        if (leftPupil?.mm != null &&
+            rightPupil?.mm != null &&
+            (leftPupil!.mm! - rightPupil!.mm!).abs() > 1)
+          'Unequal pupils',
+      ],
+      SurveyLetter.exposure: [
+        if (exposure.contains(ExposureFinding.hypothermic)) 'Hypothermic',
+      ],
+      SurveyLetter.efast: [if (efast == EfastResult.positive) 'eFAST positive'],
+    };
+    byLetter.removeWhere((_, v) => v.isEmpty);
+    return byLetter;
+  }
+
+  /// [criticalByLetter], one list.
   List<String> get criticalFindings => [
-    if (haemorrhage == CatastrophicHaemorrhage.tourniquet) 'Tourniquet on',
-    if (haemorrhage == CatastrophicHaemorrhage.uncontrolled)
-      'Uncontrolled haemorrhage',
-    if (airway == SurveyAirway.atRisk) 'Airway at risk',
-    if (airway == SurveyAirway.obstructed) 'Airway obstructed',
-    for (final b in breathing)
-      if (b != BreathingFinding.normal && b != BreathingFinding.reducedAirEntry)
-        b.label,
-    if (circulation == SurveyCirculation.decompensatedShock)
-      'Decompensated shock',
-    if (circulation == SurveyCirculation.noCentralPulse) 'No central pulse',
-    if (!gcsVerbalUntestable && gcsTotal != null && gcsTotal! <= 8)
-      'GCS $gcsTotal',
-    if (gcsVerbalUntestable && gcsMotor != null && gcsMotor! <= 4)
-      'Motor score $gcsMotor',
-    if (avpu == Avpu.pain) 'Responds to pain only',
-    if (avpu == Avpu.unresponsive) 'Unresponsive',
-    if (leftPupil?.reactive == false || rightPupil?.reactive == false)
-      'Fixed pupil',
-    if (leftPupil?.mm != null &&
-        rightPupil?.mm != null &&
-        (leftPupil!.mm! - rightPupil!.mm!).abs() > 1)
-      'Unequal pupils',
-    if (exposure.contains(ExposureFinding.hypothermic)) 'Hypothermic',
-    if (efast == EfastResult.positive) 'eFAST positive',
+    for (final v in criticalByLetter.values) ...v,
   ];
 
   bool get isCriticalNow => criticalFindings.isNotEmpty;

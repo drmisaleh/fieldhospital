@@ -384,11 +384,23 @@ List<ComposerSection> composerSectionsFor(
 /// The catalogue's section template for [note]'s type, or null when the
 /// catalogue is not loaded or has none: the composer then shows the
 /// built-in list.
-List<NoteSectionSpec>? noteSectionTemplateOf(ClinicalEntry note) {
-  if (!Get.isRegistered<PatientController>()) return null;
-  final match = Get.find<PatientController>().noteTypes.firstWhereOrNull(
-    (t) => t.code == note.typeCode,
-  );
+List<NoteSectionSpec>? noteSectionTemplateOf(ClinicalEntry note) =>
+    noteSectionTemplateFor(note.typeCode);
+
+/// The catalogue's section template for note type [typeCode]: the loaded
+/// catalogue's, else the seeded one, so a type the app relies on (the
+/// trauma assessment) has its sections before the catalogue has loaded.
+/// Null when neither has a template.
+List<NoteSectionSpec>? noteSectionTemplateFor(String typeCode) {
+  final loaded = Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().noteTypes.firstWhereOrNull(
+          (t) => t.code == typeCode,
+        )
+      : null;
+  final match = loaded ??
+      ClinicalNoteTypeDefinition.seeded().firstWhereOrNull(
+        (t) => t.code == typeCode,
+      );
   if (match == null || match.sections.isEmpty) return null;
   return match.sections;
 }

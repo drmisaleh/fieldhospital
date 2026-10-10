@@ -64,6 +64,11 @@ enum ClinicalNoteStatus {
   bool get isRetracted => this == ClinicalNoteStatus.enteredInError;
 }
 
+/// The trauma assessment's code (20261231700000): a catalogue note type,
+/// not one of the built-in shapes, whose structured body the app looks up
+/// by this code. Never changes.
+const String traumaAssessmentCode = 'traumaAssessment';
+
 enum ClinicalEntryType {
   initialAssessment,
   fullHxEx,
@@ -955,6 +960,12 @@ class ClinicalEntry {
     );
     return spaced.isEmpty ? key : spaced[0].toUpperCase() + spaced.substring(1);
   }
+
+  /// Whether this is a visit's assessment: the initial assessment, or the
+  /// trauma assessment an injured patient has instead. One per ER visit.
+  bool get isVisitAssessment =>
+      type == ClinicalEntryType.initialAssessment ||
+      typeCode == traumaAssessmentCode;
 
   String get entryTitle {
     if (type == ClinicalEntryType.genericNote &&

@@ -20,11 +20,13 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/smart_tools/fishbone.dart';
+import '../../../../../data/models/smart_tools/note_snapshot.dart';
 import '../../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../controllers/patient_controller.dart';
 import '../allergies/patient_allergy_panel.dart';
 import 'fishbone_widget.dart';
+import 'note_snapshot_widget.dart';
 
 class _CollapsibleGroup {
   final int index;
@@ -712,6 +714,10 @@ class _MarkdownBuilder {
         final fishbone = Fishbone.fromCodeBlock(node);
         if (fishbone != null) {
           return FishboneWidget(fishbone: fishbone, base: base);
+        }
+        final snapshot = NoteSnapshot.fromCodeBlock(node);
+        if (snapshot != null) {
+          return NoteSnapshotWidget(snapshot: snapshot, base: base);
         }
         return Container(
           width: double.infinity,

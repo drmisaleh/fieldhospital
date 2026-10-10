@@ -17,15 +17,19 @@ import 'structured_note_body.dart';
 ///
 /// The most recent unsigned note of that type on [encounterId]. A signed
 /// note is not returned: an inline host that finds one starts a new draft
-/// rather than reopening what was attested.
+/// rather than reopening what was attested. With [typeCode], the draft of
+/// that catalogue type (the trauma assessment), which [type] alone cannot
+/// tell from any other generic-shaped note.
 ClinicalEntry? openDraftOf(
   Iterable<ClinicalEntry> entries,
   ClinicalEntryType type,
-  String encounterId,
-) {
+  String encounterId, {
+  String? typeCode,
+}) {
   ClinicalEntry? latest;
   for (final e in entries) {
-    if (e.type != type || e.encounterId != encounterId) continue;
+    final matches = typeCode != null ? e.typeCode == typeCode : e.type == type;
+    if (!matches || e.encounterId != encounterId) continue;
     if (!e.status.isEditable) continue;
     if (latest == null || e.createdAt.isAfter(latest.createdAt)) latest = e;
   }
@@ -44,6 +48,11 @@ class EmbeddedClinicalNoteComposer extends StatefulWidget {
   final String patientId;
   final String encounterId;
   final ClinicalEntryType type;
+
+  /// A catalogue type's code when the note is one (the trauma assessment):
+  /// its draft is found and started by the code, with its template's
+  /// sections. Null for a built-in shape, named by [type].
+  final String? typeCode;
   final bool canEdit;
   final double height;
 
@@ -56,6 +65,7 @@ class EmbeddedClinicalNoteComposer extends StatefulWidget {
     required this.patientId,
     required this.encounterId,
     required this.type,
+    this.typeCode,
     this.canEdit = true,
     this.visitClosed = false,
     this.height = 560,
@@ -83,7 +93,8 @@ class _EmbeddedClinicalNoteComposerState
     super.didUpdateWidget(old);
     if (old.encounterId != widget.encounterId ||
         old.patientId != widget.patientId ||
-        old.type != widget.type) {
+        old.type != widget.type ||
+        old.typeCode != widget.typeCode) {
       _close();
       _open();
     }
@@ -110,6 +121,7 @@ class _EmbeddedClinicalNoteComposerState
         ).selectedEncounterClinicalEntries,
         widget.type,
         widget.encounterId,
+        typeCode: widget.typeCode,
       );
     }
     if (draft == null) {
@@ -122,8 +134,13 @@ class _EmbeddedClinicalNoteComposerState
         _refusal = ClinicalAuthor.refusalMessage;
         return;
       }
+      final code = widget.typeCode;
       draft = blankNoteDraft(
         type: widget.type,
+        typeCode: code,
+        sections: code == null
+            ? const []
+            : noteSectionTemplateFor(code) ?? const [],
         encounterId: widget.encounterId,
         patientId: widget.patientId,
         author: author,

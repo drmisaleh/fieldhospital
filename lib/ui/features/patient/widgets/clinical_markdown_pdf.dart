@@ -20,6 +20,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../../../data/models/smart_tools/fishbone.dart';
+import '../../../../data/models/smart_tools/note_snapshot.dart';
 import '../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 
 /// Arabic script: a run with any in it reads right to left.
@@ -181,6 +182,8 @@ class _PdfBuilder {
       case 'pre':
         final fishbone = Fishbone.fromCodeBlock(node);
         if (fishbone != null) return _fishbone(fishbone);
+        final snapshot = NoteSnapshot.fromCodeBlock(node);
+        if (snapshot != null) return _snapshot(snapshot);
         return pw.Container(
           width: double.infinity,
           margin: const pw.EdgeInsets.symmetric(vertical: 4),
@@ -201,6 +204,41 @@ class _PdfBuilder {
         return text.isEmpty ? null : _paragraph([_span(text, const _Run())]);
     }
   }
+
+  /// A survey or injury snapshot on paper: its title and caption, then a
+  /// line each, the critical ones in red, as the screen draws it.
+  pw.Widget _snapshot(NoteSnapshot snapshot) => pw.Container(
+    width: double.infinity,
+    margin: const pw.EdgeInsets.symmetric(vertical: 4),
+    padding: const pw.EdgeInsets.all(6),
+    decoration: pw.BoxDecoration(
+      border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        _paragraph([
+          _span(snapshot.kind.title, const _Run(bold: true)),
+          if (snapshot.caption.isNotEmpty)
+            _span('   ${snapshot.caption}', const _Run(italic: true)),
+        ]),
+        for (final line in snapshot.lines)
+          _paragraph([
+            _span(
+              '${line.critical ? '!! ' : ''}${line.label}  ',
+              _Run(
+                bold: true,
+                color: line.critical ? PdfColors.red800 : null,
+              ),
+            ),
+            _span(
+              line.value,
+              _Run(color: line.critical ? PdfColors.red800 : null),
+            ),
+          ]),
+      ],
+    ),
+  );
 
   /// The diagram on paper, from the same layout the screen uses. The lines
   /// are painted on a canvas whose origin is the bottom left, so y is

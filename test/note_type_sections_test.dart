@@ -168,6 +168,16 @@ void main() {
               Map<String, dynamic>.from(e as Map),
           ],
       };
+      // The trauma assessment is seeded by its own insert (20261231700000).
+      final trauma = RegExp(
+        r"\('(traumaAssessment)',[\s\S]*?'(\[[\s\S]*?\])'::jsonb",
+      ).firstMatch(File(
+        'supabase/migrations/20261231700000_a_trauma_assessment_is_a_note_type.sql',
+      ).readAsStringSync())!;
+      fromSql[trauma.group(1)!] = [
+        for (final e in jsonDecode(trauma.group(2)!) as List)
+          Map<String, dynamic>.from(e as Map),
+      ];
       final seeded = ClinicalNoteTypeDefinition.seeded();
       expect(fromSql.keys.toSet(), seeded.map((t) => t.code).toSet());
       for (final t in seeded) {

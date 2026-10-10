@@ -339,6 +339,34 @@ class ClinicalNoteTypeDefinition {
     );
   }
 
+  /// The trauma assessment as 20261231700000 seeds it: the order an injured
+  /// patient is assessed in, on the trauma module.
+  static final ClinicalNoteTypeDefinition traumaAssessment =
+      ClinicalNoteTypeDefinition(
+    id: 'nt_$traumaAssessmentCode',
+    code: traumaAssessmentCode,
+    name: 'Trauma Assessment',
+    description:
+        "An injured patient's assessment, in the order of the primary survey",
+    category: 'assessment',
+    sortOrder: 15,
+    clinicalModule: ClinicalModule.trauma,
+    sections: const [
+      NoteSectionSpec('handover', 'Handover (MIST)',
+          hint: 'Mechanism, injuries found, signs, treatment so far'),
+      NoteSectionSpec('primarySurvey', 'Primary survey'),
+      NoteSectionSpec('adjuncts', 'Adjuncts',
+          hint: 'eFAST, chest and pelvis films, bloods, gas'),
+      NoteSectionSpec('ample', 'AMPLE history',
+          hint: 'Allergies, medicines, past history, last meal, events'),
+      NoteSectionSpec('secondarySurvey', 'Secondary survey',
+          hint: 'Head to toe, front and back'),
+      NoteSectionSpec('impression', 'Impression'),
+      NoteSectionSpec('plan', 'Plan'),
+    ],
+    createdAt: DateTime(2026, 12, 31),
+  );
+
   /// The catalogue as seeded by 20260923400000: the eight in-use codes
   /// active, six further ones inactive. What the mock offers, and what the
   /// panel shows before the table has loaded.
@@ -512,6 +540,7 @@ class ClinicalNoteTypeDefinition {
           s('outstandingTasks', 'Outstanding Tasks'),
         ],
       ),
+      traumaAssessment,
     ];
   }
 }

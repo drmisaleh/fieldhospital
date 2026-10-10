@@ -1,7 +1,8 @@
 # Trauma assessment
 
 Status: plan, 2026-10-10. Decisions confirmed; phase 1 built (migration
-`20261231500000`), phase 2 built (`20261231600000`), both on local.
+`20261231500000`), phase 2 built (`20261231600000`), phase 3 built
+(`20261231700000`), all on local.
 
 ## What this is
 
@@ -196,7 +197,22 @@ it until phase 5. pgTAP `28_injuries`, Flutter `test/injury_records_test.dart`.
   `DatabaseService.setEncounterAnatomicalInjuries` calls the RPC (the
   in-memory service mirrors it). The six callers are unchanged.
 
-### 3. The trauma assessment note
+### 3. The trauma assessment note (built)
+
+As built: `traumaAssessment` is seeded active on the trauma module
+(also in `ClinicalNoteTypeDefinition.seeded()`, so the app has its sections
+before the catalogue loads, via `noteSectionTemplateFor`). The body
+(`widgets/trauma/trauma_assessment_body.dart`) has two panels, the primary
+survey and the injuries; each records where its record lives and inserts a
+snapshot. The Adjuncts panel was not built: the section takes the composer's
+existing smart links (labs, vitals) and the survey's eFAST. Snapshots are
+`NoteSnapshot` (`primary-survey`, `injuries` fences), drawn by
+`NoteSnapshotWidget` and the PDF. `encounter_assessment_signed` counts a
+signed trauma assessment. `isVisitAssessment` is used by the timeline and
+the Notes tab's assessment filter; the OPD reason, the history note, the
+follow-up reason and document generation read the initial assessment's own
+fields and stay as they were. pgTAP `29_trauma_assessment`, Flutter
+`test/trauma_assessment_note_test.dart`.
 
 - Migration seeding the `traumaAssessment` catalogue row and its sections.
 - `structuredNoteBodyFor` falls back to a lookup by `note.typeCode`.

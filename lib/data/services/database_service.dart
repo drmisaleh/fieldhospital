@@ -3756,9 +3756,10 @@ class MockDatabaseService implements DatabaseService {
         if (i.id == null || !ids.contains(i.id)) i,
     ];
     final reason = removalReason?.trim();
+    // As encounter_assessment_signed (20261231700000).
     final signed = _clinicalEntries.any((c) =>
         c.encounterId == encounterId &&
-        c.type == ClinicalEntryType.initialAssessment &&
+        c.isVisitAssessment &&
         c.status == ClinicalNoteStatus.signed);
     final needsReason = removed.isNotEmpty &&
         (signed ||

@@ -112,12 +112,14 @@ void main() {
 
   group('MockDatabaseService catalogue', () {
     test(
-      'is seeded as the migration seeds it: eight active, six inactive',
+      'is seeded as the migrations seed it: eight active, six inactive, '
+      'and the trauma assessment (20261231700000)',
       () async {
         final db = MockDatabaseService();
         final types = await db.getClinicalNoteTypesStream().first;
-        expect(types.length, 14);
-        expect(types.where((t) => t.active).length, 8);
+        expect(types.length, 15);
+        expect(types.where((t) => t.active).length, 9);
+        expect(types.map((t) => t.code), contains('traumaAssessment'));
         expect(types.first.code, 'initialAssessment');
       },
     );

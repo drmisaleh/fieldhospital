@@ -480,7 +480,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       case 'consult':
         return entry.type == ClinicalEntryType.consultation;
       case 'assessment':
-        return entry.type == ClinicalEntryType.initialAssessment ||
+        return entry.isVisitAssessment ||
             entry.type == ClinicalEntryType.fullHxEx;
       case 'drafts':
         return entry.status == ClinicalNoteStatus.draft;
@@ -796,8 +796,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       final assessCount = notes
           .where(
             (e) =>
-                e.type == ClinicalEntryType.initialAssessment ||
-                e.type == ClinicalEntryType.fullHxEx,
+                e.isVisitAssessment || e.type == ClinicalEntryType.fullHxEx,
           )
           .length;
       final draftsCount = notes

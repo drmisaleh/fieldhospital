@@ -63,8 +63,7 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   for (final entry in clinicalEntries) {
     if (entry.type == ClinicalEntryType.diagnosis) continue;
     TimelineEventType itemType = TimelineEventType.progressNote;
-    if (entry.type == ClinicalEntryType.initialAssessment ||
-        entry.type == ClinicalEntryType.fullHxEx) {
+    if (entry.isVisitAssessment || entry.type == ClinicalEntryType.fullHxEx) {
       itemType = TimelineEventType.initialAssessment;
     } else if (entry.type == ClinicalEntryType.consultation) {
       itemType = TimelineEventType.consultation;

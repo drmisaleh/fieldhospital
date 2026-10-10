@@ -17,6 +17,7 @@ import '../controllers/patient_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'exam_normal_by_default_widget.dart';
 import 'ros_normal_by_default_widget.dart';
+import 'trauma/trauma_assessment_body.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The structured editor for the note [controller] holds, or null when its
@@ -44,12 +45,17 @@ Widget? structuredNoteBodyFor(ClinicalNoteComposerController controller) {
       return InitialAssessmentExamBody(controller: controller);
     case ClinicalEntryType.fullHxEx:
       return FullHxExStructuredBody(controller: controller);
+    case ClinicalEntryType.genericNote:
+      // A catalogue type with a body of its own is found by its code.
+      if (controller.note.typeCode == traumaAssessmentCode) {
+        return TraumaAssessmentBody(controller: controller);
+      }
+      return null;
     case ClinicalEntryType.diagnosis:
     case ClinicalEntryType.consultation:
     case ClinicalEntryType.planOrders:
     case ClinicalEntryType.clinicalProgress:
     case ClinicalEntryType.nurseProgress:
-    case ClinicalEntryType.genericNote:
       return null;
   }
 }
