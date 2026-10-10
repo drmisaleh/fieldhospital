@@ -1073,6 +1073,18 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.setComplaintModuleLinks(complaintCode, links);
 
   @override
+  Stream<List<EncounterComplaint>> getEncounterComplaintsStream(String encounterId) =>
+      _sp.db.getEncounterComplaintsStream(encounterId);
+
+  @override
+  Future<String?> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  }) =>
+      _sp.db.setEncounterComplaints(encounterId, complaints, addModules: addModules);
+
+  @override
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
       _sp.db.getPatientAllergiesStream(patientId);
 

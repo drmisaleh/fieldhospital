@@ -23,6 +23,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_mhpss_secti
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_complaints_card.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -296,6 +297,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       encounter: encounter,
                                     ),
                                     const SizedBox(height: AppSpacing.md),
+                                    ErComplaintsCard(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      canEdit: canEdit,
+                                    ),
+                                    const SizedBox(height: AppSpacing.lg),
                                     PatientOpenFollowUps(
                                       encounter: encounter,
                                       patient: activePatient,
@@ -364,6 +371,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                             encounter: encounter,
                                           ),
                                           const SizedBox(height: AppSpacing.md),
+                                          ErComplaintsCard(
+                                            encounter: encounter,
+                                            patient: activePatient,
+                                            canEdit: canEdit,
+                                          ),
+                                          const SizedBox(height: AppSpacing.lg),
                                           PatientOpenFollowUps(
                                             encounter: encounter,
                                             patient: activePatient,

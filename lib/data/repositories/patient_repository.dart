@@ -621,6 +621,14 @@ class PatientRepository {
       _db.updatePresentingComplaint(complaint);
   Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) =>
       _db.setComplaintModuleLinks(complaintCode, links);
+  Stream<List<EncounterComplaint>> getEncounterComplaintsStream(String encounterId) =>
+      _db.getEncounterComplaintsStream(encounterId);
+  Future<String?> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  }) =>
+      _db.setEncounterComplaints(encounterId, complaints, addModules: addModules);
 
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
       _db.getPatientAllergiesStream(patientId);

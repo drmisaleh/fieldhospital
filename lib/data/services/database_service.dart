@@ -800,6 +800,20 @@ abstract class DatabaseService {
   /// the complaint's audit trail.
   Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links);
 
+  /// A visit's complaints in order, the first the main one. Read with the
+  /// chart permission.
+  Stream<List<EncounterComplaint>> getEncounterComplaintsStream(String encounterId);
+
+  /// Corrects a visit's complaints (set_encounter_complaints,
+  /// 20261231300000): replaces them, recomposes its line and adds the
+  /// [addModules] the new complaints add, never one a clinician took off.
+  /// Returns the new line. A closed visit is refused with [StateError].
+  Future<String?> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  });
+
   /// A patient's allergy record (docs/allergy-design.md, phase 2): every
   /// row, whatever its state. The patient's allergy status and the
   /// patients.allergies summary follow the rows, server side.
@@ -3307,7 +3321,40 @@ class MockDatabaseService implements DatabaseService {
   }
 
   /// A visit's complaints, by encounter id, as encounter_complaints keeps them.
-  final Map<String, List<EncounterComplaint>> _encounterComplaints = {};
+  final RxMap<String, List<EncounterComplaint>> _encounterComplaints =
+      <String, List<EncounterComplaint>>{}.obs;
+
+  @override
+  Stream<List<EncounterComplaint>> getEncounterComplaintsStream(String encounterId) async* {
+    yield _encounterComplaints[encounterId] ?? const [];
+    await for (final _ in _encounterComplaints.stream) {
+      yield _encounterComplaints[encounterId] ?? const [];
+    }
+  }
+
+  @override
+  Future<String?> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  }) async {
+    // As set_encounter_complaints (20261231300000).
+    _requireCan('edit_encounter', "correct a visit's complaints");
+    final enc = _encounters.firstWhereOrNull((e) => e.id == encounterId);
+    if (enc == null) throw StateError('That visit was not found.');
+    if (!enc.isOpen) {
+      throw StateError('This visit is closed, so its complaints are no longer changed.');
+    }
+    _writeEncounterComplaints(
+      encounterId,
+      complaints,
+      [
+        for (final m in addModules)
+          if (enc.moduleSources[m.wire] != ModuleSource.removed) m,
+      ],
+    );
+    return _encounters.firstWhere((e) => e.id == encounterId).chiefComplaint;
+  }
 
   /// As _write_encounter_complaints and _add_complaint_modules
   /// (20261231200000): unknown codes kept as their detail, repeats once, the

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_module.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
+import '../../../../../data/models/presenting_complaint.dart';
 import '../../../../design_system/design_system.dart';
 import '../../controllers/patient_controller.dart';
 import '../order_reason_dialog.dart';
@@ -102,7 +103,11 @@ class EncounterModuleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctrl = Get.find<PatientController>();
-    return Obx(() {
+    // An ER visit's presenting complaints suggest the modules they bring.
+    return _ComplaintCodes(
+        encounterId: encounter.id,
+        live: canEdit && encounter.type == ServiceType.er,
+        builder: (complaintCodes) => Obx(() {
       // Touched up front: a chart with a set of its own short-circuits both
       // reads below, and this must still rebuild when the lines arrive or a
       // suggestion is waved away.
@@ -111,7 +116,7 @@ class EncounterModuleBar extends StatelessWidget {
 
       final modules = ctrl.modulesFor(encounter, patient);
       final suggestions = canEdit
-          ? ctrl.suggestedModulesFor(encounter, patient)
+          ? ctrl.suggestedModulesFor(encounter, patient, complaintCodes: complaintCodes)
           : const <ClinicalModule>[];
       final addable = addableModules(encounter, patient, modules);
       final reasoned = reasonedModules(encounter, patient, modules);
@@ -202,7 +207,7 @@ class EncounterModuleBar extends StatelessWidget {
             ),
         ],
       );
-    });
+    }));
   }
 
   /// Why a module is on the chart, in the words its menu shows.
@@ -589,6 +594,59 @@ class ModuleNotOnChartBanner extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Hands [builder] the codes of an ER visit's presenting complaints, live,
+/// or none when [live] is false. The stream is kept in the State, never made
+/// in build.
+class _ComplaintCodes extends StatefulWidget {
+  final String encounterId;
+  final bool live;
+  final Widget Function(List<String> codes) builder;
+
+  const _ComplaintCodes({
+    required this.encounterId,
+    required this.live,
+    required this.builder,
+  });
+
+  @override
+  State<_ComplaintCodes> createState() => _ComplaintCodesState();
+}
+
+class _ComplaintCodesState extends State<_ComplaintCodes> {
+  Stream<List<EncounterComplaint>>? _stream;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ComplaintCodes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.encounterId != widget.encounterId || oldWidget.live != widget.live) _open();
+  }
+
+  void _open() {
+    _stream = widget.live && Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().encounterComplaintsOf(widget.encounterId)
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stream = _stream;
+    if (stream == null) return widget.builder(const []);
+    return StreamBuilder<List<EncounterComplaint>>(
+      stream: stream,
+      builder: (context, snap) => widget.builder([
+        for (final c in snap.data ?? const <EncounterComplaint>[])
+          if (c.code != null) c.code!,
+      ]),
     );
   }
 }

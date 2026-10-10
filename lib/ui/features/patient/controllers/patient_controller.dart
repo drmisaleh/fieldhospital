@@ -241,9 +241,18 @@ class PatientController extends GetxController {
   ///
   /// Never one a clinician took off this chart: that decision is not
   /// re-litigated by a chip. Nor anything waved away this session.
+  ///
+  /// [complaintCodes] are the visit's presenting complaints: a module they
+  /// add or suggest is offered too, so MHPSS reaches the clinician as a
+  /// chip and a module the desk unticked is offered again.
   List<ClinicalModule> suggestedModulesFor(
-      ClinicalService encounter, Patient patient) {
+      ClinicalService encounter, Patient patient,
+      {Iterable<String> complaintCodes = const []}) {
     final active = modulesFor(encounter, patient).toSet();
+    final fromComplaints = complaintCodes.isEmpty
+        ? const ComplaintModules()
+        : complaintCatalog.modulesFor(complaintCodes,
+            service: encounter.type, patient: patient);
     return ClinicalModule.values.where((m) {
       if (active.contains(m)) return false;
       if (encounter.moduleSources[m.wire] == ModuleSource.removed) return false;
@@ -252,6 +261,9 @@ class PatientController extends GetxController {
       if (!m.definition.availableFor(patient)) return false;
       if (dismissedModuleSuggestions.contains(_suggestionKey(encounter.id, m))) {
         return false;
+      }
+      if (fromComplaints.attach.contains(m) || fromComplaints.offer.contains(m)) {
+        return true;
       }
       return m.definition
           .suggestsFor(patient, _suggestionContextFor(patient, m, encounter));
@@ -1691,6 +1703,32 @@ class PatientController extends GetxController {
       return true;
     } catch (e) {
       _showNotification('Error', 'Failed to save the complaint: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// A visit's complaints, live. Each call is a new listener on the one
+  /// shared query (the rows ride the encounter's channel and the latest list
+  /// is replayed), so a widget keeps its stream in its State.
+  Stream<List<EncounterComplaint>> encounterComplaintsOf(String encounterId) =>
+      _patientRepo.getEncounterComplaintsStream(encounterId);
+
+  /// Corrects [encounterId]'s complaints, adding the [addModules] the new
+  /// complaints add.
+  Future<bool> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  }) async {
+    try {
+      isLoading.value = true;
+      await _patientRepo.setEncounterComplaints(encounterId, complaints, addModules: addModules);
+      _showNotification('Saved', 'The presenting complaint is corrected.');
+      return true;
+    } catch (e) {
+      _showNotification('Not saved', '$e'.replaceFirst('Bad state: ', ''));
       return false;
     } finally {
       isLoading.value = false;

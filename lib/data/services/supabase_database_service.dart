@@ -2745,6 +2745,30 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<EncounterComplaint>> getEncounterComplaintsStream(String encounterId) {
+    return _scopedRows('encounter_complaints', 'encounter_id', encounterId, orderBy: 'position')
+        .map((rows) => [for (final r in rows) EncounterComplaint.fromMap(_toModelMap(r))]);
+  }
+
+  @override
+  Future<String?> setEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints, {
+    List<ClinicalModule> addModules = const [],
+  }) async {
+    try {
+      final line = await _db.rpc('set_encounter_complaints', params: {
+        'p_encounter': encounterId,
+        'p_complaints': [for (final c in complaints) c.toMap()],
+        'p_modules': [for (final m in addModules) m.wire],
+      });
+      return line as String?;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) async {
     // Upsert what stays, then delete what went: each row change is audited
     // by the table's trigger, so an unchanged link writes nothing.

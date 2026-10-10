@@ -1,6 +1,6 @@
 # Presenting complaints
 
-Status: phase 1 built 2026-10-10 (migration 20261231100000, test 24); phases 2-4 in progress.
+Status: phases 1-4 built 2026-10-10 (migrations 20261231100000-300000, database tests 24-26); phase 5 later.
 
 ## What this is
 
@@ -205,14 +205,20 @@ database, `supabase migration up --local`; never `db reset`.
 
 ### 4. On the chart and the board
 
-- ER visit header and board show the complaints; a confidential one shows
-  as "Confidential complaint" on the board and in lists (the chart itself
-  shows it to whoever can open the chart).
-- RPC `set_encounter_complaints` to correct complaints after registration,
-  audited; adding a complaint attaches its `attach` modules unless a
-  clinician removed them.
-- `offer` mappings reach `ModuleSuggestionContext`, so MHPSS appears as a
-  suggestion chip.
+- The board needed no change: it reads `encounters.chief_complaint`, which
+  already says "Confidential complaint" for a confidential one.
+- `ErComplaintsCard` on the ER chart lists the complaints in order, the
+  main one first, a confidential one named and marked (the chart is read
+  with the chart permission), and offers "Correct" to whoever may edit the
+  visit.
+- `set_encounter_complaints` (20261231300000) corrects them: edit_encounter,
+  not on a closed visit, audited as the line. It adds the ticked modules the
+  new complaints add, never one a clinician took off (`_add_complaint_modules`
+  now skips a `removed` source).
+- The module bar reads an ER visit's complaint codes (`encounterComplaintsOf`,
+  on the encounter's shared channel) and `suggestedModulesFor` offers what
+  they add or suggest: MHPSS appears as a chip, and a module the desk
+  unticked is offered again to the clinician.
 
 ### 5. Later (not this round)
 

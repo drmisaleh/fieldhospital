@@ -52,6 +52,7 @@ class ScopedChannels {
     ],
     'encounter_id': [
       'anthropometrics',
+      'encounter_complaints',
       'diagnoses',
       'medication_reconciliations',
       'fluid_records',
