@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_cont
 import 'package:icrc_fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../models/command_item.dart';
+import '../../../dashboard/widgets/settings_sections.dart';
 import '../../../patient/widgets/profile/find_patient_by_code_dialog.dart';
 
 typedef ContextualCommandsProvider = List<CommandItem> Function(BuildContext context);
@@ -316,13 +317,25 @@ class CommandRegistryService extends GetxService {
       if (mayOpen(Routes.SETTINGS))
         CommandItem(
           id: 'nav_settings',
-          title: 'Go to System Settings',
-          subtitle: 'Manage wards, clinics, configuration, and preferences',
+          title: 'Go to Settings',
+          subtitle: 'Clinics, wards, service lines, documentation and clinical rules',
           icon: LucideIcons.settings,
           category: CommandCategory.system,
           keywords: const ['settings', 'config', 'wards', 'clinics', 'admin'],
           onExecute: () => navigate(Routes.SETTINGS),
         ),
+      // Each section opens on its own, so it can be gone to by name.
+      if (mayOpen(Routes.SETTINGS))
+        for (final section in SettingsSection.values)
+          CommandItem(
+            id: 'nav_settings_${section.slug}',
+            title: 'Settings: ${section.label}',
+            subtitle: section.group.label,
+            icon: section.icon,
+            category: CommandCategory.system,
+            keywords: ['settings', 'config', ...section.label.toLowerCase().split(' ')],
+            onExecute: () => navigate(section.location),
+          ),
       CommandItem(
         id: 'nav_profile',
         title: 'View My User Profile',

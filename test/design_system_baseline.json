@@ -99,9 +99,9 @@
     "fontSizes": 3
   },
   "lib/ui/features/dashboard/views/dashboard_view.dart": {
-    "colours": 104,
-    "fontSizes": 40,
-    "radii": 21
+    "colours": 70,
+    "fontSizes": 31,
+    "radii": 10
   },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
     "colours": 18,

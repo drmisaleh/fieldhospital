@@ -562,7 +562,7 @@ class WorkspaceShell extends StatelessWidget {
                       context,
                       6,
                       LucideIcons.settings,
-                      'Settings & Engine',
+                      'Settings',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

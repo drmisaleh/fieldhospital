@@ -413,7 +413,9 @@ class AppRouter {
           path: Routes.SETTINGS,
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
-            child: DashboardView.settings(),
+            child: DashboardView.settings(
+              section: state.uri.queryParameters['section'],
+            ),
           ),
         ),
         GoRoute(

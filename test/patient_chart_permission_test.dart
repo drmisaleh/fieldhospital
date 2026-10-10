@@ -202,6 +202,8 @@ void main() {
       expect(ids, containsAll(['nav_patients', 'nav_opd', 'nav_er']));
       expect(ids, isNot(contains('nav_lab')));
       expect(ids, isNot(contains('nav_settings')));
+      // Nor any of Settings' sections, each of which has a command too.
+      expect(ids.where((id) => id.startsWith('nav_settings_')), isEmpty);
     });
 
     test('OPD is gated as a section', () {

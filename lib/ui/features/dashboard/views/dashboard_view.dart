@@ -29,6 +29,7 @@ import '../../../../data/models/ward.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/app_permissions.dart';
 import 'inpatient_portal_view.dart';
 import 'opd_portal_view.dart';
 import 'er_portal_view.dart';
@@ -47,6 +48,8 @@ import '../../mci/views/mci_portal_view.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import '../widgets/lab_round_times_panel.dart';
 import '../widgets/history_review_intervals_panel.dart';
+import '../widgets/settings_sections.dart';
+import '../../../../app/routes/app_router.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -92,8 +95,8 @@ class DashboardView extends StatelessWidget {
   factory DashboardView.resultsInbox() =>
       const DashboardView(body: ResultsInboxTab());
 
-  factory DashboardView.settings() =>
-      const DashboardView(body: _SettingsTab());
+  factory DashboardView.settings({String? section}) =>
+      DashboardView(body: _SettingsTab(section: SettingsSection.fromSlug(section)));
 
   factory DashboardView.labPortal() =>
       const DashboardView(body: LabPortalTab());
@@ -493,498 +496,164 @@ class _MetricsDashboardTabState extends State<_MetricsDashboardTab> {
 // SETTINGS / CONFIG WORKSPACE TAB
 // -------------------------------------------------------------
 
-enum _SettingsCategory {
-  services,
-  clinicalLines,
-  system,
-}
-
+/// The facility's settings: a list of sections, one open at a time.
+///
+/// The open section is the route's `?section=`. A wide screen shows the list
+/// beside it and opens the first section when none is named; a narrow one
+/// shows the list on its own page and each section on another.
 class _SettingsTab extends StatefulWidget {
-  const _SettingsTab();
+  final SettingsSection? section;
+
+  const _SettingsTab({this.section});
 
   @override
   State<_SettingsTab> createState() => _SettingsTabState();
 }
 
 class _SettingsTabState extends State<_SettingsTab> {
-  _SettingsCategory _selectedCategory = _SettingsCategory.services;
+  void _open(SettingsSection section) => context.go(section.location);
+
+  /// The catalogues kept in their portals, for those who may open them.
+  List<SettingsLink> _catalogueLinks() {
+    final authCtrl = Get.find<AuthController>();
+    bool may(String route) => AppRouter.mayOpenSection(route, authCtrl.can);
+    return [
+      if (may(Routes.PHARMACY_PORTAL))
+        SettingsLink(
+          label: 'Pharmacy formulary',
+          icon: LucideIcons.pill,
+          onTap: () => context.go('${Routes.PHARMACY_PORTAL}/formulary'),
+        ),
+      if (may(Routes.LAB_PORTAL))
+        SettingsLink(
+          label: 'Laboratory tests',
+          icon: LucideIcons.flaskConical,
+          onTap: () => context.go('${Routes.LAB_PORTAL}?mode=catalog'),
+        ),
+      if (may(Routes.RADIOLOGY_PORTAL))
+        SettingsLink(
+          label: 'Imaging studies',
+          icon: LucideIcons.scan,
+          onTap: () => context.go('${Routes.RADIOLOGY_PORTAL}?view=catalog'),
+        ),
+    ];
+  }
+
+  Widget _sectionBody(BuildContext context, SettingsSection section) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return switch (section) {
+      SettingsSection.clinics => _buildOutpatientClinicConfigPanel(context, theme, isDark),
+      SettingsSection.erRooms => const ErRoomConfigPanel(),
+      SettingsSection.wards => _buildWardConfigPanel(context, theme, isDark),
+      SettingsSection.theatres => _buildOTConfigPanel(context, theme, isDark),
+      SettingsSection.serviceLines => const ServiceLineConfigPanel(),
+      SettingsSection.modules => const ClinicalModulesConfigPanel(),
+      SettingsSection.noteTypes => const NoteTypeCatalogPanel(),
+      SettingsSection.carePrompts => const CheckpointFormCatalogPanel(),
+      SettingsSection.planTemplates => const ClinicalPlanTemplatesPanel(),
+      SettingsSection.smartPhrases => const SmartPhrasesPanel(),
+      SettingsSection.dictionary => const SharedDictionaryPanel(),
+      SettingsSection.roundTimes => const LabRoundTimesPanel(),
+      SettingsSection.reviewIntervals => const HistoryReviewIntervalsPanel(),
+      SettingsSection.device => const SharedDeviceSettingsCard(),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final padding = AppInsets.pageFor(constraints.maxWidth);
+        final wide = constraints.maxWidth / AppDimensions.textFactor(context) >= AppBreakpoints.twoColumn;
+        final title = Text('Settings', style: context.text.pageTitleCompact);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row with icon, title, active badge, and description
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.2 : 0.1),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.4 : 0.2),
-                  ),
-                ),
-                child: const Icon(LucideIcons.sliders, color: Color(0xFF0D9488), size: 26),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Facility Settings & Configuration',
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.2 : 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.4 : 0.2),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(LucideIcons.checkCircle2, size: 12, color: Color(0xFF10B981)),
-                              SizedBox(width: 5),
-                              Text(
-                                'ACTIVE',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Configure hospital care services, service lines, clinical modules, pathways, and system parameters.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Category Navigation TabBar (3 tabs: Services, Service Lines & Modules, System)
-          AppTabBar<_SettingsCategory>(
-            items: const [
-              AppTabItem(
-                value: _SettingsCategory.services,
-                label: 'Services (OPD, ER, Inpatient)',
-                icon: LucideIcons.hospital,
-              ),
-              AppTabItem(
-                value: _SettingsCategory.clinicalLines,
-                label: 'Service Lines, Modules & Pathways',
-                icon: LucideIcons.layers,
-              ),
-              AppTabItem(
-                value: _SettingsCategory.system,
-                label: 'System & Device',
-                icon: LucideIcons.sliders,
-              ),
-            ],
-            selectedValue: _selectedCategory,
-            onSelected: (v) => setState(() => _selectedCategory = v),
-          ),
-          const SizedBox(height: 24),
-
-          // 1. Care Services Section (OPD, ER, Inpatient & Surgery)
-          if (_selectedCategory == _SettingsCategory.services) ...[
-            _buildOutpatientClinicConfigPanel(context, theme, isDark),
-            const SizedBox(height: 24),
-            const ErRoomConfigPanel(),
-            const SizedBox(height: 24),
-            _buildWardConfigPanel(context, theme, isDark),
-            const SizedBox(height: 24),
-            _buildOTConfigPanel(context, theme, isDark),
-          ],
-
-          // 2. Service Lines, Clinical Modules & Pathways Section
-          if (_selectedCategory == _SettingsCategory.clinicalLines) ...[
-            const ServiceLineConfigPanel(),
-            const SizedBox(height: 24),
-            const ClinicalModulesConfigPanel(),
-            const SizedBox(height: 24),
-            const NoteTypeCatalogPanel(),
-            const SizedBox(height: 24),
-            const CheckpointFormCatalogPanel(),
-            const SizedBox(height: 24),
-            const ClinicalPlanTemplatesPanel(),
-            const SizedBox(height: 24),
-            const SmartPhrasesPanel(),
-            const SizedBox(height: 24),
-            const SharedDictionaryPanel(),
-          ],
-
-          // 3. System & Device Section
-          if (_selectedCategory == _SettingsCategory.system) ...[
-            _buildThemeSettingsCard(context, theme, isDark),
-            const SizedBox(height: 24),
-            const SharedDeviceSettingsCard(),
-            const SizedBox(height: 24),
-            const LabRoundTimesPanel(),
-            const SizedBox(height: 24),
-            const HistoryReviewIntervalsPanel(),
-            const SizedBox(height: 24),
-            _buildDatabaseStatusCard(context, theme, isDark),
-            const SizedBox(height: 24),
-            _buildDomainCatalogsHubCard(context, theme, isDark),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDatabaseStatusCard(
-    BuildContext context,
-    ThemeData theme,
-    bool isDark,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D9488).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  LucideIcons.cloud,
-                  color: Color(0xFF14B8A6),
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Database Engine Mode',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Connected to Supabase Production Services.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 32),
-          const Row(
-            children: [
-              Icon(LucideIcons.info, size: 16, color: Colors.grey),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Supabase is active. Firebase and the local mock engine have been decommissioned.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDomainCatalogsHubCard(
-    BuildContext context,
-    ThemeData theme,
-    bool isDark,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.actionBright.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(LucideIcons.bookOpen, color: AppTheme.actionBright, size: 24),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Departmental Formularies & Clinical Catalogs',
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Clinical masters and formularies are actively maintained within their specialized departmental workflows.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 32),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 700;
-              final pharmacyCard = _buildCatalogQuickLink(
-                context,
-                isDark,
-                title: 'Pharmacy Formulary',
-                subtitle: 'Active hospital drug formulary, IV fluid products, strengths, and dispensing units.',
-                icon: LucideIcons.pill,
-                accentColor: const Color(0xFF0284C7),
-                buttonLabel: 'Open Pharmacy Formulary',
-                onTap: () => context.go(Routes.PHARMACY_PORTAL),
-              );
-              final labCard = _buildCatalogQuickLink(
-                context,
-                isDark,
-                title: 'Laboratory Test Catalog',
-                subtitle: 'Diagnostic tests, subcategories, reference ranges, specimen types, and send-out routing.',
-                icon: LucideIcons.flaskConical,
-                accentColor: const Color(0xFF0D9488),
-                buttonLabel: 'Open Lab Catalog',
-                onTap: () => context.go('${Routes.LAB_PORTAL}?mode=catalog'),
-              );
-
-              if (isNarrow) {
-                return Column(
-                  children: [
-                    pharmacyCard,
-                    const SizedBox(height: 16),
-                    labCard,
-                  ],
-                );
-              }
-
-              return Row(
+        if (!wide) {
+          final section = widget.section;
+          if (section == null) {
+            return SingleChildScrollView(
+              key: const PageStorageKey('settings-list'),
+              padding: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: pharmacyCard),
-                  const SizedBox(width: 16),
-                  Expanded(child: labCard),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCatalogQuickLink(
-    BuildContext context,
-    bool isDark, {
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    required String buttonLabel,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: accentColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  const SizedBox(height: AppSpacing.md),
+                  SettingsSectionNav(
+                    selected: null,
+                    chevrons: true,
+                    links: _catalogueLinks(),
+                    onSelected: _open,
+                  ),
+                ],
+              ),
+            );
+          }
+          return SingleChildScrollView(
+            key: PageStorageKey('settings-${section.slug}'),
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('settings-back'),
+                    icon: const Icon(LucideIcons.chevronLeft, size: AppDimensions.iconSm),
+                    label: const Text('All settings'),
+                    onPressed: () => context.go(Routes.SETTINGS),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 12, color: Colors.grey, height: 1.4),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(LucideIcons.externalLink, size: 14),
-              label: Text(buttonLabel, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: accentColor,
-                side: BorderSide(color: accentColor.withValues(alpha: 0.4)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: onTap,
+                const SizedBox(height: AppSpacing.sm),
+                _sectionBody(context, section),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
+          );
+        }
 
-  Widget _buildThemeSettingsCard(
-    BuildContext context,
-    ThemeData theme,
-    bool isDark,
-  ) {
-    final authCtrl = Get.find<AuthController>();
-
-    return Obx(() {
-      final userProfile = authCtrl.user.value;
-      final currentPreference = userProfile?.themeMode ?? 'system';
-
-      return Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Column(
+        final section = widget.section ?? SettingsSection.values.first;
+        return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    LucideIcons.palette,
-                    color: Color(0xFF8B5CF6),
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Theme Preferences',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Customize your visual layout theme and switch dark/light mode.',
-                        style: TextStyle(fontSize: 13, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const Divider(height: 32),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Active Theme Mode',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                DropdownButton<String>(
-                  value: currentPreference,
-                  underline: const SizedBox(),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'system',
-                      child: Text('System Default'),
+            SizedBox(
+              // As wide as the app's own sidebar, grown with the text.
+              width: AppDimensions.scaled(context, AppDimensions.sidebarWidth),
+              child: SingleChildScrollView(
+                padding: padding.copyWith(right: 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                      child: title,
                     ),
-                    DropdownMenuItem(value: 'light', child: Text('Light Mode')),
-                    DropdownMenuItem(value: 'dark', child: Text('Dark Mode')),
+                    const SizedBox(height: AppSpacing.md),
+                    SettingsSectionNav(
+                      selected: section,
+                      links: _catalogueLinks(),
+                      onSelected: _open,
+                    ),
                   ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      authCtrl.updateThemePreference(val);
-                    }
-                  },
                 ),
-              ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                key: PageStorageKey('settings-${section.slug}'),
+                padding: padding,
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: AppDimensions.readingMaxWidth),
+                    child: _sectionBody(context, section),
+                  ),
+                ),
+              ),
             ),
           ],
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 
   Widget _buildWardConfigPanel(
@@ -996,7 +665,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     final patientCtrl = Get.find<PatientController>();
 
     return Obx(() {
-      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final canConfigure = authCtrl.can(AppPermissions.configureFacility);
       final wards = patientCtrl.wards;
       final _ = patientCtrl.serviceLines.length;
 
@@ -1033,7 +702,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     ],
                   ),
                 ),
-                if (isAdmin)
+                if (canConfigure)
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.plus, size: 16),
                     label: const Text('Add Ward', style: TextStyle(fontSize: 12)),
@@ -1049,7 +718,7 @@ class _SettingsTabState extends State<_SettingsTab> {
             ),
             const Divider(height: 32),
 
-            if (!isAdmin) ...[
+            if (!canConfigure) ...[
               const Row(
                 children: [
                   Icon(LucideIcons.lock, size: 16, color: Colors.grey),
@@ -1154,7 +823,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                 ],
                               ),
                             ),
-                            if (isAdmin)
+                            if (canConfigure)
                               Row(
                                 children: [
                                   IconButton(
@@ -1517,7 +1186,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     final surgeryCtrl = Get.find<SurgeryController>();
 
     return Obx(() {
-      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final canConfigure = authCtrl.can(AppPermissions.configureFacility);
       final ots = surgeryCtrl.operationTheaters;
 
       return Container(
@@ -1553,7 +1222,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     ],
                   ),
                 ),
-                if (isAdmin)
+                if (canConfigure)
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.plus, size: 16),
                     label: const Text('Add OT', style: TextStyle(fontSize: 12)),
@@ -1569,7 +1238,7 @@ class _SettingsTabState extends State<_SettingsTab> {
             ),
             const Divider(height: 32),
 
-            if (!isAdmin) ...[
+            if (!canConfigure) ...[
               const Row(
                 children: [
                   Icon(LucideIcons.lock, size: 16, color: Colors.grey),
@@ -1673,7 +1342,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                 ],
                               ),
                             ),
-                            if (isAdmin)
+                            if (canConfigure)
                               Row(
                                 children: [
                                   IconButton(
@@ -1922,7 +1591,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     final patientCtrl = Get.find<PatientController>();
 
     return Obx(() {
-      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final canConfigure = authCtrl.can(AppPermissions.configureFacility);
       final clinics = patientCtrl.outpatientClinics;
       final _ = patientCtrl.serviceLines.length;
 
@@ -1969,7 +1638,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     ],
                   ),
                 ),
-                if (isAdmin)
+                if (canConfigure)
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.plus, size: 16),
                     label: const Text(
@@ -1990,7 +1659,7 @@ class _SettingsTabState extends State<_SettingsTab> {
             ),
             const Divider(height: 32),
 
-            if (!isAdmin) ...[
+            if (!canConfigure) ...[
               const Row(
                 children: [
                   Icon(LucideIcons.lock, size: 16, color: Colors.grey),
@@ -2181,7 +1850,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   ),
                                   // The one-tap orders its consultation
                                   // screen offers.
-                                  if (isAdmin)
+                                  if (canConfigure)
                                     Padding(
                                       padding: const EdgeInsets.only(
                                         top: AppSpacing.xs,
@@ -2205,7 +1874,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                                       ),
                                     ),
                                   // The childhood doses its care gaps check.
-                                  if (isAdmin)
+                                  if (canConfigure)
                                     TextButton.icon(
                                       key: Key(
                                         'clinic-vaccine-schedule-${clinic.id}',

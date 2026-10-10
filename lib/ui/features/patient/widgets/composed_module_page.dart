@@ -331,8 +331,8 @@ class _ModuleOrderSetsState extends State<_ModuleOrderSets> {
         title: 'Nothing is attached to ${def.displayName} yet',
         message:
             'An administrator tags care prompts, note types and order '
-            'sets with this module (Settings, Service Lines, Modules & '
-            "Pathways), and they appear here on every chart that carries it.",
+            'sets with this module in Settings, and they appear here on '
+            'every chart that carries it.',
       );
     }
 
