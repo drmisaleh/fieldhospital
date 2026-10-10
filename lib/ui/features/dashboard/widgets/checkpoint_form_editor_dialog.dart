@@ -274,8 +274,12 @@ class _CheckpointFormEditorDialogState
       num? parse(TextEditingController c, String what) {
         final text = c.text.trim();
         if (text.isEmpty) return null;
-        return num.tryParse(text) ??
-            (throw FormatException('The $what of "$label" is not a number.'));
+        final n = num.tryParse(text);
+        // "NaN", "Infinity" and "1e400" parse, and no answer can meet them.
+        if (n == null || !n.isFinite) {
+          throw FormatException('The $what of "$label" is not a number.');
+        }
+        return n;
       }
 
       final num? min;
@@ -352,6 +356,8 @@ class _CheckpointFormEditorDialogState
       version: previous?.version ?? 1,
       clinicalModule: _module,
       createdAt: previous?.createdAt,
+      // The version this editor opened: a save over a newer one is refused.
+      updatedAt: previous?.updatedAt,
     );
     final error = form.schemaError();
     if (error != null) return (null, error);
@@ -845,6 +851,24 @@ class _CheckpointFormEditorDialogState
           'A death or a patient leaving against advice is never held.',
           style: context.text.caption,
         ),
+        // Started by hand, or due only through a keyword (a suggestion),
+        // the form is never owed, so it holds nothing.
+        if (!_rules.any(
+          (r) =>
+              r.event != CheckpointEvent.manual &&
+              (r.keywords.text.trim().isEmpty ||
+                  !r.event.filters.contains(CheckpointFilter.keywords)),
+        )) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'No rule below makes this form due without a keyword, so it '
+            'will not hold anyone. Add a rule, or keywords only suggest it.',
+            key: const Key('checkpoint-form-holds-nothing'),
+            style: context.text.caption.copyWith(
+              color: context.colors.warningStrong,
+            ),
+          ),
+        ],
       ],
     ),
   );

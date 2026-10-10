@@ -465,6 +465,63 @@ void main() {
       expect((await encounter()).dischargeDateTime, isNotNull);
     });
 
+    test('a closed visit finishes what it owed, and takes nothing new', () async {
+      final owedId = await db.addCheckpointForm(
+        _form('leaving', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ], holds: false),
+      );
+      await discharge();
+
+      // Added after discharge: not owed by the closed visit.
+      final laterId = await db.addCheckpointForm(
+        _form('later', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ]),
+      );
+      expect((await db.getCheckpointFormsDue('e1')).map((d) => d.formCode), [
+        'leaving',
+      ]);
+
+      await db.saveCheckpointFormResponse(
+        formId: owedId,
+        encounterId: 'e1',
+        values: {'note': 'Home with family'},
+        sign: true,
+      );
+      final finished =
+          (await db.getCheckpointFormResponsesStream('e1').first).single;
+      expect(finished.afterClose, isTrue);
+
+      await expectLater(
+        db.saveCheckpointFormResponse(
+          formId: laterId,
+          encounterId: 'e1',
+          values: {'note': 'Too late'},
+          sign: true,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('takes no new care prompts'),
+          ),
+        ),
+      );
+      await expectLater(
+        db.saveCheckpointFormResponse(
+          formId: owedId,
+          encounterId: 'e1',
+          values: {'note': 'Changed'},
+          sign: true,
+          basedOn: finished.updatedAt,
+          reason: 'Second thoughts',
+        ),
+        throwsA(isA<StateError>()),
+        reason: 'nothing finished is amended once closed',
+      );
+    });
+
     test('a form that does not hold discharge does not', () async {
       await db.addCheckpointForm(
         _form('optional', const [

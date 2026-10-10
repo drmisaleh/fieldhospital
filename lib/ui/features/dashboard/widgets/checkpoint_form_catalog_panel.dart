@@ -118,9 +118,9 @@ class CheckpointFormCatalogPanel extends StatelessWidget {
     CheckpointForm form,
   ) async {
     try {
-      await ctrl.patientRepo.updateCheckpointForm(
-        form.copyWith(active: !form.active),
-      );
+      // Only the switch: the whole cached form would undo an edit saved
+      // since this list last heard of it.
+      await ctrl.patientRepo.setCheckpointFormActive(form.id, !form.active);
       AppToast.success(
         form.active ? 'Care prompt deactivated' : 'Care prompt reactivated',
         form.active

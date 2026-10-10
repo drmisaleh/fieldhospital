@@ -2184,26 +2184,49 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> updateCheckpointForm(CheckpointForm form) async {
     // The code is what responses are filed under; the guard bumps the
-    // version and stamps updated_at.
+    // version and stamps updated_at. Only over the version the editor
+    // opened: a save made from an older one would undo someone's change.
     final row = _toRow(form.toMap(), drop: {'id', 'code'});
+    final List<dynamic> saved;
     try {
-      await _db.from('checkpoint_forms').update(row).eq('id', form.id);
+      var update = _db.from('checkpoint_forms').update(row).eq('id', form.id);
+      final seen = form.updatedAt;
+      if (seen != null) {
+        update = update.eq('updated_at', seen.toUtc().toIso8601String());
+      }
+      saved = await update.select('id');
     } on PostgrestException catch (e) {
       throw _checkpointFormError(e, form);
+    }
+    if (saved.isEmpty) {
+      throw StateError(
+        'Someone else saved this care prompt since you opened it. Close it '
+        'and open it again to see their changes.',
+      );
+    }
+  }
+
+  @override
+  Future<void> setCheckpointFormActive(String formId, bool active) async {
+    try {
+      await _db
+          .from('checkpoint_forms')
+          .update({'active': active})
+          .eq('id', formId);
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
   }
 
   @override
   Future<bool> checkpointFormHasResponses(String formId) async {
-    // Read under the caller's policy: an administrator without the chart
-    // permission sees no responses, and the guard still refuses the edit,
-    // with a message that says why.
-    final rows = await _db
-        .from('checkpoint_form_responses')
-        .select('id')
-        .eq('form_id', formId)
-        .limit(1);
-    return (rows as List).isNotEmpty;
+    // Asked of the server (20261230600000): read under the caller's own
+    // policy, an administrator without the chart saw no answers.
+    final has = await _db.rpc(
+      'checkpoint_form_has_responses',
+      params: {'p_form_id': formId},
+    );
+    return has == true;
   }
 
   @override
@@ -2221,6 +2244,52 @@ class SupabaseDatabaseService implements DatabaseService {
           ]..sort((a, b) => (a.enteredAt ?? DateTime(0))
               .compareTo(b.enteredAt ?? DateTime(0))),
         );
+  }
+
+  @override
+  Stream<void> watchCheckpointFormsDueChanges(
+    String encounterId,
+    String patientId,
+  ) {
+    // Only a signal: the reader asks checkpoint_forms_due again. Every
+    // channel here is one the chart or the sign-in already holds: the
+    // patient's (the visit itself, its orders), the visit's (the answers),
+    // the caseload's (the pathways) and the catalogue's (the prompts).
+    Future<List<Map<String, dynamic>>> nothing() async => const [];
+    final sources = <Stream<Object?>>[
+      _scoped.watch('encounters', 'patient_id', patientId, nothing),
+      _scoped.watch('actions', 'patient_id', patientId, nothing),
+      _scoped.watch(
+        'checkpoint_form_responses',
+        'encounter_id',
+        encounterId,
+        nothing,
+      ),
+      _scoped.watchGroup('caseload', const [
+        'pregnancies',
+        'stoma_pathways',
+        'stump_pathways',
+        'fractures',
+        'physio_episodes',
+        'mhpss_episodes',
+      ], nothing),
+      _scoped.watchGroup('catalogue', const ['checkpoint_forms'], nothing),
+    ];
+    final subs = <StreamSubscription<Object?>>[];
+    late final StreamController<void> out;
+    out = StreamController<void>(
+      onListen: () {
+        for (final s in sources) {
+          subs.add(s.listen((_) => out.add(null), onError: out.addError));
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
   }
 
   @override
@@ -2247,9 +2316,12 @@ class SupabaseDatabaseService implements DatabaseService {
     bool sign = false,
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
+    DateTime? basedOn,
+    String? reason,
   }) async {
-    // The only way in (20261114100000): the function checks each value
-    // against its field and stamps who and when.
+    // The only way in (20261230600000): the function checks each value
+    // against its field, the version it was based on, and what a closed
+    // visit still owes, and stamps who and when.
     try {
       final id = await _db.rpc('save_checkpoint_form_response', params: {
         'p_form_id': formId,
@@ -2258,8 +2330,51 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_sign': sign,
         'p_source_type': sourceType.name,
         'p_source_id': sourceId,
+        'p_based_on': basedOn?.toUtc().toIso8601String(),
+        'p_reason': reason,
       });
       return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<String> waiveCheckpointForm({
+    required String formId,
+    required String encounterId,
+    required String reason,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+    DateTime? basedOn,
+  }) async {
+    try {
+      final id = await _db.rpc('waive_checkpoint_form', params: {
+        'p_form_id': formId,
+        'p_encounter_id': encounterId,
+        'p_reason': reason,
+        'p_source_type': sourceType.name,
+        'p_source_id': sourceId,
+        'p_based_on': basedOn?.toUtc().toIso8601String(),
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> markCheckpointResponseInError({
+    required String responseId,
+    required String reason,
+    DateTime? basedOn,
+  }) async {
+    try {
+      await _db.rpc('mark_checkpoint_form_response_in_error', params: {
+        'p_response_id': responseId,
+        'p_reason': reason,
+        'p_based_on': basedOn?.toUtc().toIso8601String(),
+      });
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }

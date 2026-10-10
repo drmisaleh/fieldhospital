@@ -275,7 +275,8 @@ class CheckpointFormField {
         return value is String ? null : '$label must be text.';
       case CheckpointFieldType.number:
       case CheckpointFieldType.integer:
-        if (value is! num) return '$label must be a number.';
+        // "NaN", "Infinity" and "1e400" parse as numbers no answer can be.
+        if (value is! num || !value.isFinite) return '$label must be a number.';
         if (type == CheckpointFieldType.integer && value != value.truncate()) {
           return '$label must be a whole number.';
         }
@@ -942,11 +943,28 @@ class CheckpointForm {
 
 /// Whether a response is still being filled in or has been signed.
 enum CheckpointResponseStatus {
-  draft,
-  signed;
+  draft('draft'),
+  signed('signed'),
 
-  static CheckpointResponseStatus fromWire(Object? wire) =>
-      wire == 'signed' ? signed : draft;
+  /// Marked not applicable, with a reason: done, as signed is.
+  waived('waived'),
+
+  /// Its answers moved to history; the prompt is owed again where due.
+  enteredInError('entered_in_error');
+
+  const CheckpointResponseStatus(this.wire);
+
+  final String wire;
+
+  /// Signed or marked not applicable: what the discharge hold asks for.
+  bool get isDone => this == signed || this == waived;
+
+  static CheckpointResponseStatus fromWire(Object? wire) {
+    for (final s in values) {
+      if (s.wire == wire) return s;
+    }
+    return draft;
+  }
 }
 
 /// What a response was filled in for: the encounter itself, one order
@@ -964,38 +982,88 @@ enum CheckpointSourceType {
   }
 }
 
-/// An earlier signed version of a response, kept when it was amended.
+/// An earlier version of a response, kept when it was amended or marked
+/// entered in error (checkpoint_response_version). Versions from before
+/// 20261230600000 hold only the answers, the form version and the signer.
 class CheckpointResponseVersion {
   final Map<String, dynamic> values;
   final int formVersion;
+
+  /// The form as this version was asked; empty for an older version.
+  final String? snapshotName;
+  final List<CheckpointFormField> snapshotFields;
+  final CheckpointResponseStatus status;
+
+  /// Why it stood as it did (not applicable, or why it was last amended).
+  final String? reason;
+  final String? enteredByName;
+  final DateTime? enteredAt;
   final String? signedByName;
   final DateTime? signedAt;
+
+  /// Who replaced it, when, and why.
+  final String? replacedByName;
+  final DateTime? replacedAt;
+  final String? replacedReason;
 
   const CheckpointResponseVersion({
     required this.values,
     required this.formVersion,
+    this.snapshotName,
+    this.snapshotFields = const [],
+    this.status = CheckpointResponseStatus.signed,
+    this.reason,
+    this.enteredByName,
+    this.enteredAt,
     this.signedByName,
     this.signedAt,
+    this.replacedByName,
+    this.replacedAt,
+    this.replacedReason,
   });
 
   Map<String, dynamic> toMap() => {
     'values': values,
     'form_version': formVersion,
+    'form_snapshot': {
+      'name': snapshotName,
+      'fields': [for (final f in snapshotFields) f.toMap()],
+    },
+    'status': status.wire,
+    'reason': reason,
+    'entered_by_name': enteredByName,
+    'entered_at': enteredAt?.toUtc().toIso8601String(),
     'signed_by_name': signedByName,
     'signed_at': signedAt?.toUtc().toIso8601String(),
+    'replaced_by_name': replacedByName,
+    'replaced_at': replacedAt?.toUtc().toIso8601String(),
+    'replaced_reason': replacedReason,
   };
 
   static CheckpointResponseVersion? fromMap(Object? raw) {
     if (raw is! Map) return null;
+    DateTime? when(Object? v) => v == null ? null : DateTime.tryParse('$v');
+    final snapshot = raw['form_snapshot'] is Map
+        ? raw['form_snapshot'] as Map
+        : const {};
     return CheckpointResponseVersion(
       values: raw['values'] is Map
           ? Map<String, dynamic>.from(raw['values'] as Map)
           : const {},
       formVersion: (raw['form_version'] as num?)?.toInt() ?? 1,
+      snapshotName: snapshot['name']?.toString(),
+      snapshotFields: CheckpointFormField.listFrom(snapshot['fields']),
+      status: raw['status'] == null
+          ? CheckpointResponseStatus.signed
+          : CheckpointResponseStatus.fromWire(raw['status']),
+      reason: raw['reason']?.toString(),
+      enteredByName: raw['entered_by_name']?.toString(),
+      enteredAt: when(raw['entered_at']),
       signedByName: raw['signed_by_name']?.toString(),
-      signedAt: raw['signed_at'] == null
-          ? null
-          : DateTime.tryParse(raw['signed_at'].toString()),
+      signedAt: when(raw['signed_at']),
+      replacedByName: raw['replaced_by_name']?.toString(),
+      replacedAt: when(raw['replaced_at']),
+      replacedReason: raw['replaced_reason']?.toString(),
     );
   }
 }
@@ -1026,6 +1094,18 @@ class CheckpointFormResponse {
   final DateTime? amendedAt;
   final List<CheckpointResponseVersion> history;
 
+  /// Why it stands as it does: not applicable, entered in error, or why it
+  /// was last amended.
+  final String? reason;
+
+  /// Last saved after the visit was discharged: an owed prompt finished
+  /// late.
+  final bool afterClose;
+
+  /// The version a save is based on (save_checkpoint_form_response's
+  /// p_based_on): a save made from an older one is refused.
+  final DateTime? updatedAt;
+
   const CheckpointFormResponse({
     required this.id,
     required this.formId,
@@ -1044,9 +1124,18 @@ class CheckpointFormResponse {
     this.signedAt,
     this.amendedAt,
     this.history = const [],
+    this.reason,
+    this.afterClose = false,
+    this.updatedAt,
   });
 
   bool get isSigned => status == CheckpointResponseStatus.signed;
+  bool get isWaived => status == CheckpointResponseStatus.waived;
+  bool get isEnteredInError =>
+      status == CheckpointResponseStatus.enteredInError;
+
+  /// Signed or marked not applicable: changed only by an amendment.
+  bool get isDone => status.isDone;
   bool get isAmended => amendedAt != null;
 
   /// The row's shape, camelCase at the top as [fromMap] reads it.
@@ -1063,13 +1152,16 @@ class CheckpointFormResponse {
       'name': snapshotName,
       'fields': [for (final f in snapshotFields) f.toMap()],
     },
-    'status': status.name,
+    'status': status.wire,
     'enteredByName': enteredByName,
     'enteredAt': enteredAt?.toUtc().toIso8601String(),
     'signedByName': signedByName,
     'signedAt': signedAt?.toUtc().toIso8601String(),
     'amendedAt': amendedAt?.toUtc().toIso8601String(),
     'history': [for (final h in history) h.toMap()],
+    'reason': reason,
+    'afterClose': afterClose,
+    'updatedAt': updatedAt?.toUtc().toIso8601String(),
   };
 
   factory CheckpointFormResponse.fromMap(
@@ -1104,6 +1196,9 @@ class CheckpointFormResponse {
           for (final h in map['history'] as List)
             ?CheckpointResponseVersion.fromMap(h),
       ],
+      reason: map['reason']?.toString(),
+      afterClose: map['afterClose'] == true,
+      updatedAt: when(map['updatedAt']),
     );
   }
 }
@@ -1176,9 +1271,17 @@ class CheckpointFormDue {
 
   bool get isSigned => responseStatus == CheckpointResponseStatus.signed;
 
-  /// Whether this holds some way of leaving: required, obliged and not yet
-  /// signed.
-  bool get holdsDischarge => requiredForDischarge && !suggested && !isSigned;
+  /// Signed or marked not applicable.
+  bool get isDone => responseStatus?.isDone ?? false;
+
+  /// Nothing filed for it yet, or what was filed was entered in error.
+  bool get needsFilling =>
+      responseId == null ||
+      responseStatus == CheckpointResponseStatus.enteredInError;
+
+  /// Whether this holds some way of leaving: required, obliged and neither
+  /// signed nor marked not applicable.
+  bool get holdsDischarge => requiredForDischarge && !suggested && !isDone;
 
   /// Whether this stops a discharge with [disposition], as
   /// checkpoint_forms_hold_discharge decides it.

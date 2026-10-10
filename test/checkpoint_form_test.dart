@@ -381,17 +381,40 @@ void main() {
           .subtract(const Duration(days: 2))
           .toUtc()
           .toIso8601String();
+      // A save names the version it was opened on.
+      Future<DateTime?> seen() async =>
+          (await db.getCheckpointFormResponsesStream('e1').first)
+              .single
+              .updatedAt;
+      await expectLater(
+        db.saveCheckpointFormResponse(
+          formId: formId,
+          encounterId: 'e1',
+          values: {'stoma_type': 'loop', 'date_of_injury': injured},
+          sign: true,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Someone else saved'),
+          ),
+        ),
+        reason: 'a save that has not seen the draft',
+      );
       await db.saveCheckpointFormResponse(
         formId: formId,
         encounterId: 'e1',
         values: {'stoma_type': 'loop', 'date_of_injury': injured},
         sign: true,
+        basedOn: await seen(),
       );
       await expectLater(
         db.saveCheckpointFormResponse(
           formId: formId,
           encounterId: 'e1',
           values: {'stoma_type': 'end', 'date_of_injury': injured},
+          basedOn: await seen(),
         ),
         throwsA(
           isA<StateError>().having(
@@ -401,11 +424,29 @@ void main() {
           ),
         ),
       );
+      await expectLater(
+        db.saveCheckpointFormResponse(
+          formId: formId,
+          encounterId: 'e1',
+          values: {'stoma_type': 'end', 'date_of_injury': injured},
+          sign: true,
+          basedOn: await seen(),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Say why'),
+          ),
+        ),
+      );
       final again = await db.saveCheckpointFormResponse(
         formId: formId,
         encounterId: 'e1',
         values: {'stoma_type': 'end', 'date_of_injury': injured},
         sign: true,
+        basedOn: await seen(),
+        reason: 'Stoma was an end colostomy',
       );
       expect(again, first, reason: 'one response per form and encounter');
       final responses = await db.getCheckpointFormResponsesStream('e1').first;
@@ -413,10 +454,29 @@ void main() {
       final r = responses.single;
       expect(r.isSigned, isTrue);
       expect(r.isAmended, isTrue);
+      expect(r.reason, 'Stoma was an end colostomy');
       expect(r.values['stoma_type'], 'end');
       expect(r.history.single.values['stoma_type'], 'loop');
+      expect(r.history.single.replacedReason, 'Stoma was an end colostomy');
+      expect(r.history.single.snapshotName, 'War injury details');
       expect(r.patientId, 'p1');
       expect(r.snapshotName, 'War injury details');
+
+      // Signed again with nothing changed: nothing recorded.
+      await db.saveCheckpointFormResponse(
+        formId: formId,
+        encounterId: 'e1',
+        values: {'stoma_type': 'end', 'date_of_injury': injured},
+        sign: true,
+        basedOn: await seen(),
+        reason: 'Signed again',
+      );
+      expect(
+        (await db.getCheckpointFormResponsesStream('e1').first)
+            .single
+            .history,
+        hasLength(1),
+      );
     });
 
     test('an answered form retires instead of removing', () async {
@@ -439,13 +499,20 @@ void main() {
       );
       final updated = (await db.getCheckpointFormsStream().first).single;
       expect(updated.version, 2);
-      await expectLater(
-        db.saveCheckpointFormResponse(
-          formId: formId,
-          encounterId: 'e1',
-          values: {'stoma_type': 'end'},
-        ),
-        throwsA(isA<StateError>()),
+      // A retired field keeps the answer it had, whatever is sent.
+      final before = (await db.getCheckpointFormResponsesStream('e1').first)
+          .single;
+      await db.saveCheckpointFormResponse(
+        formId: formId,
+        encounterId: 'e1',
+        values: {'stoma_type': 'end'},
+        basedOn: before.updatedAt,
+      );
+      expect(
+        (await db.getCheckpointFormResponsesStream('e1').first)
+            .single
+            .values['stoma_type'],
+        'loop',
         reason: 'a retired field takes no new answer',
       );
     });

@@ -502,6 +502,9 @@ class PatientRepository {
   Future<void> updateCheckpointForm(CheckpointForm form) =>
       _db.updateCheckpointForm(form);
 
+  Future<void> setCheckpointFormActive(String formId, bool active) =>
+      _db.setCheckpointFormActive(formId, active);
+
   Future<bool> checkpointFormHasResponses(String formId) =>
       _db.checkpointFormHasResponses(formId);
 
@@ -519,6 +522,8 @@ class PatientRepository {
     bool sign = false,
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
+    DateTime? basedOn,
+    String? reason,
   }) => _db.saveCheckpointFormResponse(
     formId: formId,
     encounterId: encounterId,
@@ -526,6 +531,34 @@ class PatientRepository {
     sign: sign,
     sourceType: sourceType,
     sourceId: sourceId,
+    basedOn: basedOn,
+    reason: reason,
+  );
+
+  Future<String> waiveCheckpointForm({
+    required String formId,
+    required String encounterId,
+    required String reason,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+    DateTime? basedOn,
+  }) => _db.waiveCheckpointForm(
+    formId: formId,
+    encounterId: encounterId,
+    reason: reason,
+    sourceType: sourceType,
+    sourceId: sourceId,
+    basedOn: basedOn,
+  );
+
+  Future<void> markCheckpointResponseInError({
+    required String responseId,
+    required String reason,
+    DateTime? basedOn,
+  }) => _db.markCheckpointResponseInError(
+    responseId: responseId,
+    reason: reason,
+    basedOn: basedOn,
   );
 
   Stream<List<ConsentTemplate>> getConsentTemplatesStream() =>

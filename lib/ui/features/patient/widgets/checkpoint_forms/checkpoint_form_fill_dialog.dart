@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -11,9 +13,12 @@ import '../../controllers/patient_controller.dart';
 /// its type, checked as the server will check it, saved as a draft or
 /// signed (save_checkpoint_form_response).
 ///
-/// A signed form opens for amendment: saving signs it again, and the
-/// server keeps the earlier answers in its history. A retired field that
-/// already holds an answer keeps it, and asks nothing new.
+/// A signed form, or one marked not applicable, opens for amendment:
+/// saving signs it again with a reason, and the server keeps the earlier
+/// version in its history. One marked entered in error starts again from
+/// nothing. A retired field that already holds an answer keeps it, and
+/// asks nothing new. Every save names the version it was opened on, so one
+/// saved by someone else in the meantime is not overwritten.
 class CheckpointFormFillDialog extends StatefulWidget {
   final CheckpointForm form;
   final String encounterId;
@@ -73,11 +78,23 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
   late final Map<String, dynamic> _values;
   final Map<String, TextEditingController> _text = {};
   final Map<String, String> _errors = {};
+  final _reason = TextEditingController();
+  String? _reasonError;
   String? _error;
   bool _saving = false;
 
-  bool get _signed => widget.response?.isSigned ?? false;
-  Map<String, dynamic> get _prior => widget.response?.values ?? const {};
+  /// The answers as the dialog opened, to tell whether Cancel loses any.
+  late final String _opened;
+
+  /// Signed or not applicable: saving is an amendment, with a reason.
+  bool get _amending => widget.response?.isDone ?? false;
+
+  /// What this response holds that a new answer is checked against; nothing
+  /// once it was entered in error.
+  Map<String, dynamic> get _prior {
+    final r = widget.response;
+    return r == null || r.isEnteredInError ? const {} : r.values;
+  }
 
   /// The fields shown: every live one, and a retired one only where this
   /// response already holds its answer.
@@ -89,7 +106,7 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
   @override
   void initState() {
     super.initState();
-    _values = {...?widget.response?.values};
+    _values = {..._prior};
     for (final f in widget.form.fields) {
       if (f.type == CheckpointFieldType.text ||
           f.type == CheckpointFieldType.longText) {
@@ -103,6 +120,7 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
         );
       }
     }
+    _opened = jsonEncode(_collect());
   }
 
   @override
@@ -110,16 +128,54 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
     for (final c in _text.values) {
       c.dispose();
     }
+    _reason.dispose();
     super.dispose();
   }
 
-  /// The value a text box holds, as the field's type: a number where it
-  /// parses, the text as typed where it does not, so the check says why.
+  /// The value a text box holds, as the field's type: a finite number where
+  /// it parses as one, the text as typed where it does not, so the check
+  /// says why.
   Object? _fromText(CheckpointFormField f) {
     final text = _text[f.key]!.text.trim();
     if (text.isEmpty) return null;
     if (!f.type.isNumeric) return text;
-    return num.tryParse(text) ?? text;
+    final n = num.tryParse(text);
+    return n != null && n.isFinite ? n : text;
+  }
+
+  /// Closes without saving, after asking when answers would be lost.
+  Future<void> _cancel() async {
+    final typed =
+        jsonEncode(_collect()) != _opened || _reason.text.trim().isNotEmpty;
+    if (typed) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard your answers?'),
+          content: const Text(
+            'What you typed in this care prompt is thrown away; nothing has '
+            'been saved.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('checkpoint-fill-keep'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep'),
+            ),
+            FilledButton(
+              key: const Key('checkpoint-fill-discard'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.colors.danger,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    if (mounted) Navigator.of(context).pop(false);
   }
 
   Map<String, dynamic> _collect() => {
@@ -139,17 +195,22 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
       );
       if (error != null) errors[f.key] = error;
     }
+    final reason = _reason.text.trim();
+    final reasonError = _amending && reason.isEmpty
+        ? 'Say why the care prompt is amended.'
+        : null;
     setState(() {
       _errors
         ..clear()
         ..addAll(errors);
+      _reasonError = reasonError;
       _error = errors.isEmpty
-          ? null
+          ? reasonError
           : errors.length == 1
           ? errors.values.single
           : '${errors.length} answers need attention.';
     });
-    if (errors.isNotEmpty) return;
+    if (errors.isNotEmpty || reasonError != null) return;
 
     setState(() => _saving = true);
     try {
@@ -161,12 +222,14 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
             sign: sign,
             sourceType: widget.sourceType,
             sourceId: widget.sourceId,
+            basedOn: widget.response?.updatedAt,
+            reason: _amending ? reason : null,
           );
       if (!mounted) return;
       Navigator.of(context).pop(true);
       AppToast.success(
         sign
-            ? (_signed ? 'Amendment signed' : 'Care prompt signed')
+            ? (_amending ? 'Amendment signed' : 'Care prompt signed')
             : 'Draft saved',
         widget.form.name,
       );
@@ -195,10 +258,11 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
       maxWidth: AppDimensions.dialogLarge,
       actions: [
         TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          key: const Key('checkpoint-fill-cancel'),
+          onPressed: _saving ? null : _cancel,
           child: const Text('Cancel'),
         ),
-        if (!_signed)
+        if (!_amending)
           OutlinedButton(
             key: const Key('checkpoint-fill-draft'),
             onPressed: _saving ? null : () => _save(sign: false),
@@ -207,13 +271,13 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
         FilledButton(
           key: const Key('checkpoint-fill-sign'),
           onPressed: _saving ? null : () => _save(sign: true),
-          child: Text(_signed ? 'Sign amendment' : 'Sign'),
+          child: Text(_amending ? 'Sign amendment' : 'Sign'),
         ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_signed) ...[
+          if (_amending) ...[
             AppInset(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,10 +290,15 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      'Signed by '
-                      '${widget.response!.signedByName ?? 'a clinician'}. '
-                      'Signing again records an amendment; the earlier '
-                      'answers are kept.',
+                      widget.response!.isWaived
+                          ? 'Marked not applicable by '
+                                '${widget.response!.signedByName ?? 'a clinician'}. '
+                                'Signing it records an amendment; the earlier '
+                                'version is kept.'
+                          : 'Signed by '
+                                '${widget.response!.signedByName ?? 'a clinician'}. '
+                                'Signing again records an amendment; the '
+                                'earlier answers are kept.',
                       style: context.text.bodySmall,
                     ),
                   ),
@@ -240,6 +309,21 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
           ],
           for (final f in _shown) ...[
             _field(context, f),
+            const SizedBox(height: AppSpacing.field),
+          ],
+          if (_amending) ...[
+            TextField(
+              key: const Key('checkpoint-fill-reason'),
+              controller: _reason,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'Why is it amended? *',
+                helperText: 'Kept with the earlier version.',
+                errorText: _reasonError,
+                errorMaxLines: 3,
+              ),
+            ),
             const SizedBox(height: AppSpacing.field),
           ],
           if (_error != null) ...[
@@ -310,6 +394,11 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
 
     Future<void> pick() async {
       final now = DateTime.now();
+      // The answer already held may lie past the latest day allowed now (a
+      // day of grace, or "may be in the future" since turned off); the
+      // picker opens within its range.
+      DateTime within(DateTime d, DateTime first, DateTime last) =>
+          d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
       DateTime? picked;
       if (withTime) {
         final current = value is String
@@ -318,18 +407,22 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
         picked = await showBoardDateTimePicker(
           context: context,
           pickerType: DateTimePickerType.datetime,
-          initialDate: current ?? now,
+          initialDate: f.allowFuture
+              ? (current ?? now)
+              : within(current ?? now, DateTime(1900), now),
           maximumDate: f.allowFuture ? null : now,
         );
       } else {
         final current = value is String
             ? CheckpointFormField.parseDate(value)
             : null;
+        final first = DateTime(1900);
+        final last = f.allowFuture ? DateTime(now.year + 20) : now;
         picked = await showDatePicker(
           context: context,
-          initialDate: current ?? now,
-          firstDate: DateTime(1900),
-          lastDate: f.allowFuture ? DateTime(now.year + 20) : now,
+          initialDate: within(current ?? now, first, last),
+          firstDate: first,
+          lastDate: last,
         );
       }
       final when = picked;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:get/get.dart';
 import 'auth_service.dart';
 import '../models/patient.dart';
@@ -622,10 +623,17 @@ abstract class DatabaseService {
   /// changed, once the form has answers (checkpoint_forms_guard).
   Stream<List<CheckpointForm>> getCheckpointFormsStream();
   Future<String> addCheckpointForm(CheckpointForm form);
+
+  /// Saves [form] over the version its [CheckpointForm.updatedAt] names;
+  /// throws [StateError] when someone else saved it since.
   Future<void> updateCheckpointForm(CheckpointForm form);
 
-  /// Whether any response has been saved against form [formId]; once one
-  /// has, the editor retires fields instead of removing them.
+  /// Turns form [formId] on or off, and nothing else.
+  Future<void> setCheckpointFormActive(String formId, bool active);
+
+  /// Whether any response has been saved against form [formId], whoever
+  /// may read it (checkpoint_form_has_responses); once one has, the editor
+  /// retires fields instead of removing them.
   Future<bool> checkpointFormHasResponses(String formId);
 
   /// The checkpoint forms filled in on one encounter, drafts included.
@@ -638,11 +646,24 @@ abstract class DatabaseService {
   /// discharge and is unsigned stops [executeEncounterDischarge].
   Future<List<CheckpointFormDue>> getCheckpointFormsDue(String encounterId);
 
+  /// Fires when what [encounterId] owes may have changed: the visit itself
+  /// (triage, admission, service line, discharge), its orders, its answers,
+  /// the patient's pathways, or the prompts. Ask [getCheckpointFormsDue]
+  /// again. Rides channels already open.
+  Stream<void> watchCheckpointFormsDueChanges(
+    String encounterId,
+    String patientId,
+  );
+
   /// Saves or signs one response (save_checkpoint_form_response): every
   /// value is checked against its field, and a required field must be
-  /// filled to sign. Signing a signed response again is an amendment. A
-  /// response is one per form, encounter and source; [sourceId] names the
-  /// order or pathway for a per-source form. Returns the response's id.
+  /// filled to sign. Signing a signed or waived response again is an
+  /// amendment, and needs a [reason]. A response is one per form, encounter
+  /// and source; [sourceId] names the order or pathway for a per-source
+  /// form. [basedOn] is the [CheckpointFormResponse.updatedAt] the caller
+  /// read, or null for none: a save made from an older version throws
+  /// [StateError]. A closed visit takes only what it still owed. Returns
+  /// the response's id.
   Future<String> saveCheckpointFormResponse({
     required String formId,
     required String encounterId,
@@ -650,6 +671,28 @@ abstract class DatabaseService {
     bool sign = false,
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
+    DateTime? basedOn,
+    String? reason,
+  });
+
+  /// Marks a due prompt not applicable, with a [reason]
+  /// (waive_checkpoint_form): it then counts as done for the discharge hold.
+  Future<String> waiveCheckpointForm({
+    required String formId,
+    required String encounterId,
+    required String reason,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+    DateTime? basedOn,
+  });
+
+  /// Marks a response entered in error, with a [reason]
+  /// (mark_checkpoint_form_response_in_error): its answers move to history
+  /// and, where it is due, it is owed again.
+  Future<void> markCheckpointResponseInError({
+    required String responseId,
+    required String reason,
+    DateTime? basedOn,
   });
 
   /// The consent forms (`consent_templates`), every version, inactive ones
@@ -4886,6 +4929,12 @@ class MockDatabaseService implements DatabaseService {
     final idx = _checkpointForms.indexWhere((f) => f.id == form.id);
     if (idx == -1) throw StateError('Form ${form.id} is not in the catalogue.');
     final previous = _checkpointForms[idx];
+    // As the service's updated_at check: saved by someone else since.
+    if (form.updatedAt != null &&
+        previous.updatedAt != null &&
+        form.updatedAt != previous.updatedAt) {
+      throw StateError(_checkpointFormSavedSince);
+    }
     final error = form.schemaError();
     if (error != null) throw StateError(error);
     if (form.code != previous.code) {
@@ -4910,13 +4959,68 @@ class MockDatabaseService implements DatabaseService {
     );
   }
 
+  static const _checkpointFormSavedSince =
+      'Someone else saved this care prompt since you opened it. Close it '
+      'and open it again to see their changes.';
+
+  @override
+  Future<void> setCheckpointFormActive(String formId, bool active) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final idx = _checkpointForms.indexWhere((f) => f.id == formId);
+    if (idx == -1) throw StateError('Form $formId is not in the catalogue.');
+    _checkpointForms[idx] = _checkpointForms[idx].copyWith(
+      active: active,
+      updatedAt: DateTime.now(),
+    );
+  }
+
   @override
   Future<bool> checkpointFormHasResponses(String formId) async =>
       _checkpointResponses.any((r) => r.formId == formId);
 
+  /// What each discharged visit owed when it closed
+  /// (checkpoint_forms_owed_at_close).
+  final Map<String, List<CheckpointFormDue>> _checkpointOwedAtClose = {};
+
+  /// What [encounter] owes, as checkpoint_forms_due_for: by the rules while
+  /// it is open, as frozen once discharged, nothing once cancelled; each
+  /// with its response as it is now.
+  List<CheckpointFormDue> _checkpointDue(ClinicalService encounter) {
+    if (encounter.cancelledAt != null) return const [];
+    final frozen = encounter.dischargeDateTime == null
+        ? null
+        : _checkpointOwedAtClose[encounter.id];
+    if (frozen == null) return _checkpointDueNow(encounter);
+    return [
+      for (final d in frozen)
+        () {
+          final r = _checkpointResponses.firstWhereOrNull(
+            (r) =>
+                r.formId == d.formId &&
+                r.encounterId == encounter.id &&
+                r.sourceType == d.sourceType &&
+                r.sourceId == d.sourceId,
+          );
+          return CheckpointFormDue(
+            formId: d.formId,
+            formCode: d.formCode,
+            formName: d.formName,
+            requiredForDischarge: d.requiredForDischarge,
+            suggested: d.suggested,
+            sourceType: d.sourceType,
+            sourceId: d.sourceId,
+            sourceLabel: d.sourceLabel,
+            holdsDispositions: d.holdsDispositions,
+            responseId: r?.id,
+            responseStatus: r?.status,
+          );
+        }(),
+    ];
+  }
+
   /// The mock's facts for [CheckpointFormDue.evaluate]: the encounter's
   /// orders, and an operation's procedures. It holds no pathways.
-  List<CheckpointFormDue> _checkpointDue(ClinicalService encounter) =>
+  List<CheckpointFormDue> _checkpointDueNow(ClinicalService encounter) =>
       CheckpointFormDue.evaluate(
         encounter: encounter,
         forms: _checkpointForms,
@@ -4951,6 +5055,35 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<void> watchCheckpointFormsDueChanges(
+    String encounterId,
+    String patientId,
+  ) {
+    // The mock holds no pathways; the rest is what the server listens to.
+    final sources = <Stream<Object?>>[
+      _createMockStream(_encounters, (l) => l),
+      _createMockStream(_clinicalActions, (l) => l),
+      _createMockStream(_checkpointResponses, (l) => l),
+      _createMockStream(_checkpointForms, (l) => l),
+    ];
+    final subs = <StreamSubscription<Object?>>[];
+    late final StreamController<void> out;
+    out = StreamController<void>(
+      onListen: () {
+        for (final s in sources) {
+          subs.add(s.listen((_) => out.add(null)));
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
+  }
+
+  @override
   Stream<List<CheckpointFormResponse>> getCheckpointFormResponsesStream(
     String encounterId,
   ) => _createMockStream(
@@ -4968,49 +5101,65 @@ class MockDatabaseService implements DatabaseService {
     bool sign = false,
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
+    DateTime? basedOn,
+    String? reason,
   }) async {
     await Future.delayed(const Duration(milliseconds: 100));
     // As save_checkpoint_form_response refuses them.
     final form = _checkpointForms.firstWhereOrNull((f) => f.id == formId);
     if (form == null) throw StateError('The form was not found.');
-    final encounter = _encounters.firstWhereOrNull((e) => e.id == encounterId);
-    if (encounter == null) throw StateError('The encounter was not found.');
-    final source = sourceType == CheckpointSourceType.encounter
-        ? null
-        : (sourceId?.trim().isEmpty ?? true)
-            ? throw StateError('Say which ${sourceType.name} the form is for.')
-            : sourceId!.trim();
-    final idx = _checkpointResponses.indexWhere((r) =>
-        r.formId == formId &&
-        r.encounterId == encounterId &&
-        r.sourceType == sourceType &&
-        r.sourceId == source);
-    final existing = idx == -1 ? null : _checkpointResponses[idx];
-    if (existing == null && !form.active) {
+    final (encounter, source, idx, existing) = _checkpointWriteCheck(
+      formId: formId,
+      encounterId: encounterId,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      basedOn: basedOn,
+      finishing: true,
+    );
+    final why = reason?.trim() ?? '';
+    final finished = existing?.isDone ?? false;
+    if ((existing == null || existing.isEnteredInError) && !form.active) {
       throw StateError('The form "${form.name}" is no longer in use.');
     }
-    if (existing != null && existing.isSigned && !sign) {
+    if (finished && !sign) {
       throw StateError(
-        'A signed form is amended and signed again, not saved as a draft.',
+        'A finished care prompt is amended and signed again, not saved as a '
+        'draft.',
       );
+    }
+    if (finished && why.isEmpty) {
+      throw StateError('Say why the care prompt is amended.');
     }
     for (final key in values.keys) {
       if (form.fieldFor(key) == null) {
         throw StateError('The form "${form.name}" has no field "$key".');
       }
     }
+    final priorValues = existing == null || existing.isEnteredInError
+        ? const <String, dynamic>{}
+        : existing.values;
     final clean = <String, dynamic>{};
     for (final field in form.fields) {
+      final prior = priorValues[field.key];
+      // A retired field keeps the answer it had, whatever is sent.
+      if (field.retired) {
+        if (prior != null) clean[field.key] = prior;
+        continue;
+      }
       var value = values[field.key];
       if (CheckpointFormField.isBlank(value)) value = null;
-      final prior = existing?.values[field.key];
-      if (value != null && field.retired && value.toString() != prior.toString()) {
-        throw StateError('"${field.label}" is no longer asked.');
-      }
       final error = field.validate(value, signing: sign, prior: prior);
       if (error != null) throw StateError(error);
       if (value == null) continue;
       clean[field.key] = value is String ? value.trim() : value;
+    }
+    // Signed again with nothing changed: nothing to record.
+    if (existing != null &&
+        existing.isSigned &&
+        sign &&
+        existing.formVersion == form.version &&
+        jsonEncode(existing.values) == jsonEncode(clean)) {
+      return existing.id;
     }
     final now = DateTime.now();
     final response = CheckpointFormResponse(
@@ -5024,21 +5173,20 @@ class MockDatabaseService implements DatabaseService {
       values: clean,
       snapshotName: form.name,
       snapshotFields: form.fields,
-      status: sign ? CheckpointResponseStatus.signed : CheckpointResponseStatus.draft,
+      status: sign
+          ? CheckpointResponseStatus.signed
+          : CheckpointResponseStatus.draft,
       enteredByName: _mockUserName,
       enteredAt: now,
       signedByName: sign ? _mockUserName : null,
       signedAt: sign ? now : null,
-      amendedAt: existing != null && existing.isSigned ? now : existing?.amendedAt,
+      amendedAt: finished ? now : existing?.amendedAt,
+      reason: finished ? why : null,
+      afterClose: encounter.isClosed,
+      updatedAt: now,
       history: [
         ...?existing?.history,
-        if (existing != null && existing.isSigned)
-          CheckpointResponseVersion(
-            values: existing.values,
-            formVersion: existing.formVersion,
-            signedByName: existing.signedByName,
-            signedAt: existing.signedAt,
-          ),
+        if (finished) _checkpointVersion(existing!, why, now),
       ],
     );
     if (existing == null) {
@@ -5047,6 +5195,210 @@ class MockDatabaseService implements DatabaseService {
       _checkpointResponses[idx] = response;
     }
     return response.id;
+  }
+
+  /// The checks every write to a response makes, as
+  /// checkpoint_response_write_check: the visit, what a closed one still
+  /// owes, and the version the caller read. Returns the encounter, the
+  /// source id, and the existing response with its index (-1 when none).
+  (ClinicalService, String?, int, CheckpointFormResponse?)
+  _checkpointWriteCheck({
+    required String formId,
+    required String encounterId,
+    required CheckpointSourceType sourceType,
+    required String? sourceId,
+    required DateTime? basedOn,
+    required bool finishing,
+  }) {
+    final encounter = _encounters.firstWhereOrNull((e) => e.id == encounterId);
+    if (encounter == null) throw StateError('The encounter was not found.');
+    final source = sourceType == CheckpointSourceType.encounter
+        ? null
+        : (sourceId?.trim().isEmpty ?? true)
+        ? throw StateError('Say which ${sourceType.name} the form is for.')
+        : sourceId!.trim();
+    final idx = _checkpointResponses.indexWhere(
+      (r) =>
+          r.formId == formId &&
+          r.encounterId == encounterId &&
+          r.sourceType == sourceType &&
+          r.sourceId == source,
+    );
+    final existing = idx == -1 ? null : _checkpointResponses[idx];
+    if (encounter.cancelledAt != null) {
+      throw StateError('This visit was cancelled, so it takes no care prompts.');
+    }
+    if (finishing && encounter.dischargeDateTime != null) {
+      if (existing?.isDone ?? false) {
+        throw StateError(
+          'This visit is closed, so a finished care prompt is not changed. '
+          'Revert the discharge to reopen it, or mark it entered in error.',
+        );
+      }
+      final owed = _checkpointDue(encounter).any(
+        (d) =>
+            d.formId == formId &&
+            d.sourceType == sourceType &&
+            d.sourceId == source,
+      );
+      if (!owed) {
+        throw StateError(
+          'This visit is closed, so it takes no new care prompts. Revert the '
+          'discharge to reopen it.',
+        );
+      }
+    }
+    final seen = existing?.updatedAt;
+    if (existing != null &&
+        (basedOn == null ||
+            seen == null ||
+            (basedOn.difference(seen).inMicroseconds).abs() >= 1000)) {
+      throw StateError(_checkpointResponseSavedSince);
+    }
+    return (encounter, source, idx, existing);
+  }
+
+  static const _checkpointResponseSavedSince =
+      'Someone else saved this care prompt since you opened it. Close it and '
+      'open it again to see their answers.';
+
+  /// [row] as history keeps it once replaced (checkpoint_response_version).
+  CheckpointResponseVersion _checkpointVersion(
+    CheckpointFormResponse row,
+    String reason,
+    DateTime now,
+  ) => CheckpointResponseVersion(
+    values: row.values,
+    formVersion: row.formVersion,
+    snapshotName: row.snapshotName,
+    snapshotFields: row.snapshotFields,
+    status: row.status,
+    reason: row.reason,
+    enteredByName: row.enteredByName,
+    enteredAt: row.enteredAt,
+    signedByName: row.signedByName,
+    signedAt: row.signedAt,
+    replacedByName: _mockUserName,
+    replacedAt: now,
+    replacedReason: reason,
+  );
+
+  @override
+  Future<String> waiveCheckpointForm({
+    required String formId,
+    required String encounterId,
+    required String reason,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+    DateTime? basedOn,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final form = _checkpointForms.firstWhereOrNull((f) => f.id == formId);
+    if (form == null) throw StateError('The form was not found.');
+    final (encounter, source, idx, existing) = _checkpointWriteCheck(
+      formId: formId,
+      encounterId: encounterId,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      basedOn: basedOn,
+      finishing: true,
+    );
+    final why = reason.trim();
+    if (why.isEmpty) throw StateError('Say why the care prompt does not apply.');
+    if (existing?.isSigned ?? false) {
+      throw StateError(
+        'A signed care prompt is amended or marked entered in error, not '
+        'marked not applicable.',
+      );
+    }
+    if (existing?.isWaived ?? false) {
+      throw StateError('This care prompt is already marked not applicable.');
+    }
+    final due = _checkpointDue(encounter).any(
+      (d) =>
+          d.formId == formId &&
+          d.sourceType == sourceType &&
+          d.sourceId == source,
+    );
+    if (!due) {
+      throw StateError('Only a care prompt that is due is marked not applicable.');
+    }
+    final now = DateTime.now();
+    final response = CheckpointFormResponse(
+      id: existing?.id ?? 'cpr_${now.microsecondsSinceEpoch}',
+      formId: formId,
+      formVersion: form.version,
+      encounterId: encounterId,
+      patientId: encounter.patientId,
+      sourceType: sourceType,
+      sourceId: source,
+      snapshotName: form.name,
+      snapshotFields: form.fields,
+      status: CheckpointResponseStatus.waived,
+      reason: why,
+      enteredByName: _mockUserName,
+      enteredAt: now,
+      signedByName: _mockUserName,
+      signedAt: now,
+      amendedAt: existing?.amendedAt,
+      afterClose: encounter.isClosed,
+      updatedAt: now,
+      history: [...?existing?.history],
+    );
+    if (existing == null) {
+      _checkpointResponses.add(response);
+    } else {
+      _checkpointResponses[idx] = response;
+    }
+    return response.id;
+  }
+
+  @override
+  Future<void> markCheckpointResponseInError({
+    required String responseId,
+    required String reason,
+    DateTime? basedOn,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final found = _checkpointResponses.firstWhereOrNull(
+      (r) => r.id == responseId,
+    );
+    if (found == null) throw StateError('The care prompt was not found.');
+    final (_, _, idx, existing) = _checkpointWriteCheck(
+      formId: found.formId,
+      encounterId: found.encounterId,
+      sourceType: found.sourceType,
+      sourceId: found.sourceId,
+      basedOn: basedOn,
+      finishing: false,
+    );
+    final why = reason.trim();
+    if (why.isEmpty) {
+      throw StateError('Say why the care prompt was entered in error.');
+    }
+    if (existing!.isEnteredInError) {
+      throw StateError('This care prompt is already marked entered in error.');
+    }
+    final now = DateTime.now();
+    _checkpointResponses[idx] = CheckpointFormResponse(
+      id: existing.id,
+      formId: existing.formId,
+      formVersion: existing.formVersion,
+      encounterId: existing.encounterId,
+      patientId: existing.patientId,
+      sourceType: existing.sourceType,
+      sourceId: existing.sourceId,
+      snapshotName: existing.snapshotName,
+      snapshotFields: existing.snapshotFields,
+      status: CheckpointResponseStatus.enteredInError,
+      reason: why,
+      enteredByName: _mockUserName,
+      enteredAt: now,
+      amendedAt: existing.amendedAt,
+      afterClose: existing.afterClose,
+      updatedAt: now,
+      history: [...existing.history, _checkpointVersion(existing, why, now)],
+    );
   }
 
   /// Three of the forms 20261116100000 seeds, in English and Arabic.
@@ -10758,6 +11110,11 @@ class MockDatabaseService implements DatabaseService {
     final parentIdx = _encounters.indexWhere((e) => e.id == encounterId);
     if (parentIdx >= 0) {
       final parent = _encounters[parentIdx];
+      // As encounters_freeze_checkpoint_forms_owed: what it owes now is
+      // what it owes once closed.
+      if (parent.dischargeDateTime == null) {
+        _checkpointOwedAtClose[encounterId] = _checkpointDueNow(parent);
+      }
       _encounters[parentIdx] = parent.copyWith(
         dischargeDateTime: dischargeDateTime ?? parent.dischargeDateTime ?? now,
         disposition: disposition,
@@ -10821,6 +11178,7 @@ class MockDatabaseService implements DatabaseService {
       clearFollowUpEncounterId: true,
     );
     _encounters.refresh();
+    _checkpointOwedAtClose.remove(encounterId);
 
     final orders = _clinicalActions
         .whereType<DispositionActionOrder>()

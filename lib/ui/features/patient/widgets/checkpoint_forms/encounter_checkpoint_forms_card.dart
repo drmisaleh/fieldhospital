@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../data/models/checkpoint_form.dart';
 import '../../../../../data/models/clinical_module.dart';
-import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
@@ -15,10 +14,11 @@ import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../controllers/patient_controller.dart';
+import '../order_reason_dialog.dart';
 import 'checkpoint_form_fill_dialog.dart';
 
 /// Opens [form] to fill in: a new response, a draft to continue, or a
-/// signed one to amend. [due] says what it is for when it fell due.
+/// finished one to amend. [due] says what it is for when it fell due.
 typedef CheckpointFormOpener =
     void Function(
       CheckpointForm form,
@@ -26,12 +26,26 @@ typedef CheckpointFormOpener =
       CheckpointFormDue? due,
     );
 
+/// Marks a due prompt not applicable; [response] is the draft or the
+/// response entered in error it replaces, if any.
+typedef CheckpointFormWaiver =
+    void Function(CheckpointFormDue due, CheckpointFormResponse? response);
+
+/// Marks [response] entered in error.
+typedef CheckpointResponseVoider =
+    void Function(CheckpointFormResponse response);
+
 /// The checkpoint forms of one encounter: those due and not yet started,
 /// those filled in (each with its answers), and the forms that can still
 /// be started here by hand.
 ///
 /// Takes its lists as given: [EncounterCheckpointForms] reads them from the
 /// chart's session, the catalogue, and checkpoint_forms_due.
+///
+/// A closed visit (discharged) finishes only what it still owed: a due
+/// prompt is filled or marked not applicable, a draft is continued, and any
+/// response may be marked entered in error; nothing is started by hand and
+/// nothing finished is amended. A cancelled visit takes nothing.
 class CheckpointFormsCard extends StatelessWidget {
   final ClinicalService encounter;
 
@@ -43,6 +57,11 @@ class CheckpointFormsCard extends StatelessWidget {
   /// What the encounter owes (checkpoint_forms_due).
   final List<CheckpointFormDue> due;
 
+  /// Why the due list could not be read, when it could not; [onRetry]
+  /// asks again.
+  final String? dueError;
+  final VoidCallback? onRetry;
+
   /// Whether this user may fill in or amend (edit_encounter).
   final bool canFill;
 
@@ -51,6 +70,8 @@ class CheckpointFormsCard extends StatelessWidget {
   final bool showWhenEmpty;
   final EdgeInsetsGeometry margin;
   final CheckpointFormOpener? onOpen;
+  final CheckpointFormWaiver? onWaive;
+  final CheckpointResponseVoider? onMarkInError;
 
   const CheckpointFormsCard({
     super.key,
@@ -58,10 +79,14 @@ class CheckpointFormsCard extends StatelessWidget {
     required this.forms,
     required this.responses,
     this.due = const [],
+    this.dueError,
+    this.onRetry,
     this.canFill = false,
     this.showWhenEmpty = false,
     this.margin = EdgeInsets.zero,
     this.onOpen,
+    this.onWaive,
+    this.onMarkInError,
   });
 
   /// Forms this encounter can start by hand: active, meant for this kind of
@@ -100,28 +125,45 @@ class CheckpointFormsCard extends StatelessWidget {
             b.enteredAt ?? DateTime(0),
           ),
         );
+    final cancelled = encounter.cancelledAt != null;
+    final closed = encounter.isClosed;
+    final fill = canFill && !cancelled;
     final toFill = [
       for (final d in due)
-        if (d.responseId == null) d,
+        if (d.needsFilling) d,
     ];
     final dueByResponse = {
       for (final d in due)
         if (d.responseId != null) d.responseId!: d,
     };
-    final toStart = canFill
+    final byResponseId = {for (final r in mine) r.id: r};
+    final toStart = fill && !closed
         ? startable(forms, mine, encounter, due: due)
         : const <CheckpointForm>[];
-    if (mine.isEmpty && toFill.isEmpty && toStart.isEmpty && !showWhenEmpty) {
+    // One entered in error that is owed again is shown where it is filled.
+    final shown = [
+      for (final r in mine)
+        if (!r.isEnteredInError || !dueByResponse.containsKey(r.id)) r,
+    ];
+    if (shown.isEmpty &&
+        toFill.isEmpty &&
+        toStart.isEmpty &&
+        dueError == null &&
+        !showWhenEmpty) {
       return const SizedBox.shrink();
     }
     final byId = {for (final f in forms) f.id: f};
     final signed = mine.where((r) => r.isSigned).length;
-    final drafts = mine.length - signed;
-    final holding = due.where((d) => d.holdsDischarge).length;
+    final waived = mine.where((r) => r.isWaived).length;
+    final drafts = mine
+        .where((r) => r.status == CheckpointResponseStatus.draft)
+        .length;
+    final holding = closed ? 0 : due.where((d) => d.holdsDischarge).length;
     final summary = [
       if (toFill.isNotEmpty) '${toFill.length} to fill in',
       if (drafts > 0) '$drafts ${drafts == 1 ? 'draft' : 'drafts'}',
       if (signed > 0) '$signed signed',
+      if (waived > 0) '$waived not applicable',
     ];
 
     return Padding(
@@ -153,25 +195,65 @@ class CheckpointFormsCard extends StatelessWidget {
                 ],
               ),
             ],
+            if (dueError != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              AppInset(
+                key: const Key('checkpoint-due-error'),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'What this visit owes could not be read: $dueError',
+                      style: context.text.bodySmall.copyWith(
+                        color: context.colors.dangerStrong,
+                      ),
+                    ),
+                    if (onRetry != null)
+                      TextButton.icon(
+                        key: const Key('checkpoint-due-retry'),
+                        style: AppButtonStyles.dense(),
+                        icon: const Icon(
+                          LucideIcons.refreshCw,
+                          size: AppDimensions.iconSm,
+                        ),
+                        label: const Text('Retry'),
+                        onPressed: onRetry,
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (toFill.isNotEmpty) ...[
               Divider(height: AppSpacing.xl, color: context.colors.divider),
-              Text('To fill in', style: context.text.label),
+              Text(
+                closed ? 'Still owed from this visit' : 'To fill in',
+                style: context.text.label,
+              ),
               for (final d in toFill)
                 _DueTile(
                   due: d,
                   form: byId[d.formId],
-                  canFill: canFill,
+                  response: d.responseId == null
+                      ? null
+                      : byResponseId[d.responseId],
+                  canFill: fill,
                   onOpen: onOpen,
+                  onWaive: onWaive,
                 ),
             ],
-            for (final r in mine) ...[
+            for (final r in shown) ...[
               Divider(height: AppSpacing.xl, color: context.colors.divider),
               _ResponseTile(
                 response: r,
                 form: byId[r.formId],
                 due: dueByResponse[r.id],
-                canFill: canFill,
+                canFill: fill,
+                closed: closed,
                 onOpen: onOpen,
+                onWaive: onWaive,
+                onMarkInError: onMarkInError,
               ),
             ],
             if (toStart.isNotEmpty) ...[
@@ -196,7 +278,7 @@ class CheckpointFormsCard extends StatelessWidget {
                     ),
                 ],
               ),
-            ] else if (mine.isEmpty && toFill.isEmpty) ...[
+            ] else if (shown.isEmpty && toFill.isEmpty && dueError == null) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
                 'No care prompts for this encounter.',
@@ -210,18 +292,24 @@ class CheckpointFormsCard extends StatelessWidget {
   }
 }
 
-/// A form due and not yet started.
+/// A form due and not yet started, or owed again after an error.
 class _DueTile extends StatelessWidget {
   final CheckpointFormDue due;
   final CheckpointForm? form;
+
+  /// The response entered in error it replaces, if any.
+  final CheckpointFormResponse? response;
   final bool canFill;
   final CheckpointFormOpener? onOpen;
+  final CheckpointFormWaiver? onWaive;
 
   const _DueTile({
     required this.due,
     required this.form,
+    required this.response,
     required this.canFill,
     required this.onOpen,
+    required this.onWaive,
   });
 
   @override
@@ -229,8 +317,10 @@ class _DueTile extends StatelessWidget {
     final colors = context.colors;
     final form = this.form;
     final open = onOpen;
+    final waive = onWaive;
+    final key = '${due.formCode}-${due.sourceId ?? ''}';
     return Padding(
-      key: ValueKey('checkpoint-due-${due.formCode}-${due.sourceId ?? ''}'),
+      key: ValueKey('checkpoint-due-$key'),
       padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: Wrap(
         spacing: AppSpacing.sm,
@@ -246,15 +336,25 @@ class _DueTile extends StatelessWidget {
             )
           else if (due.suggested)
             AppBadge.neutral(context, 'Suggested'),
+          if (response?.isEnteredInError ?? false)
+            AppBadge(
+              label: 'Earlier one entered in error',
+              color: colors.dangerStrong,
+            ),
           if (canFill && form != null && open != null)
             FilledButton.tonalIcon(
-              key: Key(
-                'checkpoint-fill-due-${due.formCode}-${due.sourceId ?? ''}',
-              ),
+              key: Key('checkpoint-fill-due-$key'),
               style: AppButtonStyles.dense(),
               icon: const Icon(LucideIcons.pencil, size: AppDimensions.iconSm),
               label: const Text('Fill in'),
-              onPressed: () => open(form, null, due),
+              onPressed: () => open(form, response, due),
+            ),
+          if (canFill && waive != null)
+            TextButton(
+              key: Key('checkpoint-waive-due-$key'),
+              style: AppButtonStyles.dense(),
+              onPressed: () => waive(due, response),
+              child: const Text('Not applicable'),
             ),
         ],
       ),
@@ -262,7 +362,7 @@ class _DueTile extends StatelessWidget {
   }
 }
 
-class _ResponseTile extends StatelessWidget {
+class _ResponseTile extends StatefulWidget {
   final CheckpointFormResponse response;
 
   /// The form as it is now; null if the catalogue no longer has it.
@@ -271,24 +371,44 @@ class _ResponseTile extends StatelessWidget {
   /// What it was due for, when it fell due.
   final CheckpointFormDue? due;
   final bool canFill;
+
+  /// The visit is discharged: what is finished is not amended.
+  final bool closed;
   final CheckpointFormOpener? onOpen;
+  final CheckpointFormWaiver? onWaive;
+  final CheckpointResponseVoider? onMarkInError;
 
   const _ResponseTile({
     required this.response,
     required this.form,
     required this.due,
     required this.canFill,
+    required this.closed,
     required this.onOpen,
+    required this.onWaive,
+    required this.onMarkInError,
   });
+
+  @override
+  State<_ResponseTile> createState() => _ResponseTileState();
+}
+
+class _ResponseTileState extends State<_ResponseTile> {
+  bool _showHistory = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final r = response;
-    final when = r.isSigned ? r.signedAt : r.enteredAt;
-    final who = r.isSigned ? r.signedByName : r.enteredByName;
+    final r = widget.response;
+    final when = r.isDone ? r.signedAt : r.enteredAt;
+    final who = r.isDone ? r.signedByName : r.enteredByName;
     final byLine = [
-      r.isSigned ? (r.isAmended ? 'Amended' : 'Signed') : 'Draft',
+      switch (r.status) {
+        CheckpointResponseStatus.signed => r.isAmended ? 'Amended' : 'Signed',
+        CheckpointResponseStatus.waived => 'Marked not applicable',
+        CheckpointResponseStatus.enteredInError => 'Marked entered in error',
+        CheckpointResponseStatus.draft => 'Draft',
+      },
       if (who != null) 'by $who',
       if (when != null) CheckpointFormField.formatDateTime(when.toLocal()),
     ].join(' ');
@@ -298,9 +418,24 @@ class _ResponseTile extends StatelessWidget {
       for (final f in r.snapshotFields)
         if (f.display(r.values[f.key]) case final shown?) (f.label, shown),
     ];
-    final form = this.form;
-    final open = onOpen;
+    final form = widget.form;
+    final open = widget.onOpen;
+    final waive = widget.onWaive;
+    final markInError = widget.onMarkInError;
+    final due = widget.due;
     final label = due?.sourceLabel;
+    final reasonLabel = switch (r.status) {
+      CheckpointResponseStatus.waived => 'Why not applicable',
+      CheckpointResponseStatus.enteredInError => 'Why entered in error',
+      _ => 'Why amended',
+    };
+    // A draft is continued while the visit is open or still owes it; what
+    // is finished is amended only while the visit is open.
+    final mayOpen =
+        form != null &&
+        open != null &&
+        !r.isEnteredInError &&
+        (r.isDone ? !widget.closed : (!widget.closed || due != null));
 
     return Column(
       key: ValueKey('checkpoint-response-${r.id}'),
@@ -315,12 +450,29 @@ class _ResponseTile extends StatelessWidget {
               label == null ? r.snapshotName : '${r.snapshotName} ($label)',
               style: context.text.cardTitle,
             ),
-            r.isSigned
-                ? AppBadge(label: 'Signed', color: colors.successStrong)
-                : AppBadge(label: 'Draft', color: colors.warningStrong),
-            if (r.isAmended)
+            switch (r.status) {
+              CheckpointResponseStatus.signed => AppBadge(
+                label: 'Signed',
+                color: colors.successStrong,
+              ),
+              CheckpointResponseStatus.waived => AppBadge(
+                label: 'Not applicable',
+                color: colors.successStrong,
+              ),
+              CheckpointResponseStatus.enteredInError => AppBadge(
+                label: 'Entered in error',
+                color: colors.dangerStrong,
+              ),
+              CheckpointResponseStatus.draft => AppBadge(
+                label: 'Draft',
+                color: colors.warningStrong,
+              ),
+            },
+            if (r.isAmended && r.isDone)
               AppBadge(label: 'Amended', color: colors.infoStrong),
-            if (due?.holdsDischarge ?? false)
+            if (r.afterClose)
+              AppBadge.neutral(context, 'Completed after discharge'),
+            if (!widget.closed && (due?.holdsDischarge ?? false))
               AppBadge(
                 label: 'Holds discharge',
                 color: colors.warningStrong,
@@ -330,7 +482,11 @@ class _ResponseTile extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xxs),
         Text(byLine, style: context.text.caption),
-        if (answered.isNotEmpty) ...[
+        if (r.reason != null && r.reason!.trim().isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppDetailRow(label: reasonLabel, value: r.reason!),
+        ],
+        if (answered.isNotEmpty && !r.isEnteredInError) ...[
           const SizedBox(height: AppSpacing.sm),
           for (final (label, value) in answered)
             Padding(
@@ -338,20 +494,63 @@ class _ResponseTile extends StatelessWidget {
               child: AppDetailRow(label: label, value: value),
             ),
         ],
-        if (canFill && form != null && open != null) ...[
+        if (r.history.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
           Wrap(
             children: [
               TextButton.icon(
-                key: Key('checkpoint-open-${r.id}'),
+                key: Key('checkpoint-history-${r.id}'),
                 style: AppButtonStyles.dense(),
-                icon: const Icon(
-                  LucideIcons.pencil,
+                icon: Icon(
+                  _showHistory ? LucideIcons.chevronUp : LucideIcons.history,
                   size: AppDimensions.iconSm,
                 ),
-                label: Text(r.isSigned ? 'Amend' : 'Continue'),
-                onPressed: () => open(form, r, due),
+                label: Text(
+                  _showHistory
+                      ? 'Hide earlier versions'
+                      : 'Earlier versions (${r.history.length})',
+                ),
+                onPressed: () => setState(() => _showHistory = !_showHistory),
               ),
+            ],
+          ),
+          if (_showHistory)
+            for (final v in r.history.reversed)
+              _VersionTile(version: v, fallbackFields: r.snapshotFields),
+        ],
+        if (widget.canFill) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              if (mayOpen)
+                TextButton.icon(
+                  key: Key('checkpoint-open-${r.id}'),
+                  style: AppButtonStyles.dense(),
+                  icon: const Icon(
+                    LucideIcons.pencil,
+                    size: AppDimensions.iconSm,
+                  ),
+                  label: Text(r.isDone ? 'Amend' : 'Continue'),
+                  onPressed: () => open(form, r, due),
+                ),
+              if (waive != null &&
+                  due != null &&
+                  r.status == CheckpointResponseStatus.draft)
+                TextButton(
+                  key: Key('checkpoint-waive-${r.id}'),
+                  style: AppButtonStyles.dense(),
+                  onPressed: () => waive(due, r),
+                  child: const Text('Not applicable'),
+                ),
+              if (markInError != null && !r.isEnteredInError)
+                TextButton(
+                  key: Key('checkpoint-in-error-${r.id}'),
+                  style: AppButtonStyles.dense(),
+                  onPressed: () => markInError(r),
+                  child: const Text('Entered in error'),
+                ),
             ],
           ),
         ],
@@ -360,13 +559,172 @@ class _ResponseTile extends StatelessWidget {
   }
 }
 
+/// One earlier version of a response, read with the form as it was asked.
+class _VersionTile extends StatelessWidget {
+  final CheckpointResponseVersion version;
+
+  /// The response's own fields, for a version that kept none of its own
+  /// (saved before 20261230600000).
+  final List<CheckpointFormField> fallbackFields;
+
+  const _VersionTile({required this.version, required this.fallbackFields});
+
+  @override
+  Widget build(BuildContext context) {
+    final v = version;
+    final fields = v.snapshotFields.isEmpty ? fallbackFields : v.snapshotFields;
+    final answered = [
+      for (final f in fields)
+        if (f.display(v.values[f.key]) case final shown?) (f.label, shown),
+    ];
+    final what = switch (v.status) {
+      CheckpointResponseStatus.waived => 'Not applicable',
+      CheckpointResponseStatus.enteredInError => 'Entered in error',
+      CheckpointResponseStatus.draft => 'Draft',
+      CheckpointResponseStatus.signed => 'Signed',
+    };
+    final heading = [
+      what,
+      if (v.signedByName != null) 'by ${v.signedByName}',
+      if (v.signedAt != null)
+        CheckpointFormField.formatDateTime(v.signedAt!.toLocal()),
+    ].join(' ');
+    final replaced = [
+      'Replaced',
+      if (v.replacedByName != null) 'by ${v.replacedByName}',
+      if (v.replacedAt != null)
+        CheckpointFormField.formatDateTime(v.replacedAt!.toLocal()),
+    ].join(' ');
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: AppInset(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(heading, style: context.text.label),
+            if (v.reason != null && v.reason!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: AppDetailRow(label: 'Reason', value: v.reason!),
+              ),
+            for (final (label, value) in answered)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: AppDetailRow(label: label, value: value),
+              ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(replaced, style: context.text.caption),
+            if (v.replacedReason != null && v.replacedReason!.trim().isNotEmpty)
+              Text('Why: ${v.replacedReason}', style: context.text.caption),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The two steps a response takes with a reason, asked in a dialog:
+/// marking a due prompt not applicable, and marking a response entered in
+/// error. Each says how it went in a toast.
+abstract final class CheckpointResponseActions {
+  static Future<String?> _askReason(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String hint,
+    required String confirm,
+    required String key,
+  }) => showDialog<String>(
+    context: context,
+    builder: (_) => OrderReasonDialog(
+      title: title,
+      message: message,
+      hint: hint,
+      confirmLabel: confirm,
+      keepLabel: 'Back',
+      fieldKey: Key('$key-reason'),
+      confirmKey: Key('$key-confirm'),
+    ),
+  );
+
+  /// Marks [due] not applicable on [encounterId]; [response] is the draft
+  /// or the response entered in error it replaces.
+  static Future<void> waive(
+    BuildContext context, {
+    required String encounterId,
+    required CheckpointFormDue due,
+    CheckpointFormResponse? response,
+  }) async {
+    final reason = await _askReason(
+      context,
+      title: 'Mark "${due.title}" not applicable?',
+      message: response?.status == CheckpointResponseStatus.draft
+          ? 'The draft answers are set aside. The reason is kept, and the '
+                'prompt no longer holds discharge.'
+          : 'The reason is kept, and the prompt no longer holds discharge.',
+      hint: 'e.g. Transferred straight to theatre; no stoma formed',
+      confirm: 'Not applicable',
+      key: 'checkpoint-waive',
+    );
+    if (reason == null || reason.trim().isEmpty) return;
+    try {
+      await Get.find<PatientController>().patientRepo.waiveCheckpointForm(
+        formId: due.formId,
+        encounterId: encounterId,
+        reason: reason,
+        sourceType: due.sourceType,
+        sourceId: due.sourceId,
+        basedOn: response?.updatedAt,
+      );
+      AppToast.success('Marked not applicable', due.title);
+    } catch (e) {
+      AppToast.error(
+        'Care prompt not changed',
+        '$e'.replaceFirst('Bad state: ', ''),
+      );
+    }
+  }
+
+  /// Marks [response] entered in error.
+  static Future<void> markInError(
+    BuildContext context,
+    CheckpointFormResponse response,
+  ) async {
+    final reason = await _askReason(
+      context,
+      title: 'Mark "${response.snapshotName}" entered in error?',
+      message:
+          'Its answers are kept in its history, not shown as current. Where '
+          'the prompt is due, it is owed again.',
+      hint: 'e.g. Filed against the wrong operation',
+      confirm: 'Entered in error',
+      key: 'checkpoint-in-error',
+    );
+    if (reason == null || reason.trim().isEmpty) return;
+    try {
+      await Get.find<PatientController>().patientRepo
+          .markCheckpointResponseInError(
+            responseId: response.id,
+            reason: reason,
+            basedOn: response.updatedAt,
+          );
+      AppToast.success('Marked entered in error', response.snapshotName);
+    } catch (e) {
+      AppToast.error(
+        'Care prompt not changed',
+        '$e'.replaceFirst('Bad state: ', ''),
+      );
+    }
+  }
+}
+
 /// [CheckpointFormsCard] for the chart: this encounter's responses from the
 /// chart's session, the catalogue from [PatientController], what it owes
-/// from checkpoint_forms_due, and the fill dialog behind its buttons.
+/// from checkpoint_forms_due, and the dialogs behind its buttons.
 ///
-/// What is owed changes when an order does (an operation completed, a
-/// disposition ordered) or a response is saved, so it is asked again on
-/// either.
+/// What is owed is asked again whenever it may have changed
+/// ([DatabaseService.watchCheckpointFormsDueChanges]): the visit itself, its
+/// orders, its answers, the patient's pathways, or the prompts.
 class EncounterCheckpointForms extends StatefulWidget {
   final ClinicalService encounter;
   final bool showWhenEmpty;
@@ -391,15 +749,14 @@ class EncounterCheckpointForms extends StatefulWidget {
 
 class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
   List<CheckpointFormDue> _due = const [];
-  StreamSubscription<List<ClinicalAction>>? _actionsSub;
-  Worker? _responsesWorker;
-  Worker? _formsWorker;
+  String? _dueError;
+  StreamSubscription<void>? _changesSub;
   String? _boundId;
   int _asked = 0;
 
-  /// Collects a burst of changes into one question. Opening a chart fired
-  /// the orders stream, the responses and the form catalogue at once, and
-  /// each asked checkpoint_forms_due on its own: seven calls for one answer.
+  /// Collects a burst of changes into one question. Opening a chart fires
+  /// every channel at once, and each would ask checkpoint_forms_due on its
+  /// own.
   Timer? _refreshSoon;
 
   void _scheduleRefresh() {
@@ -416,26 +773,39 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
   @override
   void didUpdateWidget(EncounterCheckpointForms old) {
     super.didUpdateWidget(old);
-    if (old.encounter.id != widget.encounter.id) _bind();
+    if (old.encounter.id != widget.encounter.id) {
+      _bind();
+      return;
+    }
+    // What makes an encounter event due, read from the visit as given.
+    final a = old.encounter;
+    final b = widget.encounter;
+    if (a.triageLevel != b.triageLevel ||
+        a.serviceLineId != b.serviceLineId ||
+        a.type != b.type ||
+        a.admissionDateTime != b.admissionDateTime ||
+        a.isAdmissionScheduled != b.isAdmissionScheduled ||
+        a.dischargeDateTime != b.dischargeDateTime ||
+        a.cancelledAt != b.cancelledAt) {
+      _scheduleRefresh();
+    }
   }
 
   void _bind() {
     final id = widget.encounter.id;
     if (_boundId == id) return;
     _boundId = id;
-    _actionsSub?.cancel();
-    _responsesWorker?.dispose();
-    _formsWorker?.dispose();
-    _actionsSub = LiveSubscription('Orders', () => Get.find<DatabaseService>()
-        .getActionsForEncounterStream(id), (_) => _scheduleRefresh());
-    _responsesWorker = ever(
-      PatientScope.sessionOrFocused(
-        context,
-      ).selectedEncounterCheckpointResponses,
-      (_) => _scheduleRefresh(),
-    );
-    _formsWorker = ever(
-      Get.find<PatientController>().checkpointForms,
+    // The last chart's list would offer its prompts on this one.
+    _due = const [];
+    _dueError = null;
+    _changesSub?.cancel();
+    final patientId = widget.encounter.patientId;
+    _changesSub = LiveSubscription<void>(
+      'Care prompts',
+      () => Get.find<DatabaseService>().watchCheckpointFormsDueChanges(
+        id,
+        patientId,
+      ),
       (_) => _scheduleRefresh(),
     );
     _refresh();
@@ -449,20 +819,23 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
           .getCheckpointFormsDue(id);
       // Only the latest question's answer, and only for this encounter.
       if (mounted && ask == _asked && id == widget.encounter.id) {
-        setState(() => _due = due);
+        setState(() {
+          _due = due;
+          _dueError = null;
+        });
       }
-    } catch (_) {
-      // The card still lists what was filled in; the discharge hold is the
-      // server's, and says what is missing.
+    } catch (e) {
+      // Said on the card: an empty list would read as nothing being owed.
+      if (mounted && ask == _asked && id == widget.encounter.id) {
+        setState(() => _dueError = '$e'.replaceFirst('Bad state: ', ''));
+      }
     }
   }
 
   @override
   void dispose() {
     _refreshSoon?.cancel();
-    _actionsSub?.cancel();
-    _responsesWorker?.dispose();
-    _formsWorker?.dispose();
+    _changesSub?.cancel();
     super.dispose();
   }
 
@@ -470,8 +843,9 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
   Widget build(BuildContext context) {
     final session = PatientScope.sessionOrFocused(context);
     final patientCtrl = Get.find<PatientController>();
-    // A closed visit is read-only (ClinicalService.isClosed).
-    final canFill = !widget.encounter.isClosed &&
+    // A closed visit finishes only what it owed; the card decides which
+    // buttons that leaves (CheckpointFormsCard).
+    final canFill =
         Get.isRegistered<AuthController>() &&
         Get.find<AuthController>().can(AppPermissions.editEncounter);
     final module = widget.module;
@@ -499,6 +873,8 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
         forms: forms,
         responses: responses,
         due: due,
+        dueError: _dueError,
+        onRetry: _refresh,
         canFill: canFill,
         showWhenEmpty: widget.showWhenEmpty,
         margin: widget.margin,
@@ -511,6 +887,14 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
           sourceId: due?.sourceId,
           sourceLabel: due?.sourceLabel,
         ),
+        onWaive: (due, response) => CheckpointResponseActions.waive(
+          context,
+          encounterId: widget.encounter.id,
+          due: due,
+          response: response,
+        ),
+        onMarkInError: (response) =>
+            CheckpointResponseActions.markInError(context, response),
       );
     });
   }

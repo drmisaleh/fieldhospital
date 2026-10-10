@@ -901,6 +901,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.updateCheckpointForm(form);
 
   @override
+  Future<void> setCheckpointFormActive(String formId, bool active) =>
+      _sp.db.setCheckpointFormActive(formId, active);
+
+  @override
   Future<bool> checkpointFormHasResponses(String formId) =>
       _sp.db.checkpointFormHasResponses(formId);
 
@@ -914,6 +918,12 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getCheckpointFormsDue(encounterId);
 
   @override
+  Stream<void> watchCheckpointFormsDueChanges(
+    String encounterId,
+    String patientId,
+  ) => _sp.db.watchCheckpointFormsDueChanges(encounterId, patientId);
+
+  @override
   Future<String> saveCheckpointFormResponse({
     required String formId,
     required String encounterId,
@@ -921,6 +931,8 @@ class DelegatingDatabaseService implements DatabaseService {
     bool sign = false,
     CheckpointSourceType sourceType = CheckpointSourceType.encounter,
     String? sourceId,
+    DateTime? basedOn,
+    String? reason,
   }) => _sp.db.saveCheckpointFormResponse(
     formId: formId,
     encounterId: encounterId,
@@ -928,6 +940,36 @@ class DelegatingDatabaseService implements DatabaseService {
     sign: sign,
     sourceType: sourceType,
     sourceId: sourceId,
+    basedOn: basedOn,
+    reason: reason,
+  );
+
+  @override
+  Future<String> waiveCheckpointForm({
+    required String formId,
+    required String encounterId,
+    required String reason,
+    CheckpointSourceType sourceType = CheckpointSourceType.encounter,
+    String? sourceId,
+    DateTime? basedOn,
+  }) => _sp.db.waiveCheckpointForm(
+    formId: formId,
+    encounterId: encounterId,
+    reason: reason,
+    sourceType: sourceType,
+    sourceId: sourceId,
+    basedOn: basedOn,
+  );
+
+  @override
+  Future<void> markCheckpointResponseInError({
+    required String responseId,
+    required String reason,
+    DateTime? basedOn,
+  }) => _sp.db.markCheckpointResponseInError(
+    responseId: responseId,
+    reason: reason,
+    basedOn: basedOn,
   );
 
   @override

@@ -1,6 +1,9 @@
 // A checkpoint form on the chart: which forms an encounter offers, a form
 // filled in from its field types and checked before it is sent, a signed
-// form amended, and both at the largest text size on a phone.
+// form amended, one marked not applicable or entered in error, and both at
+// the largest text size on a phone.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +86,24 @@ class _Harness extends StatefulWidget {
 class _HarnessState extends State<_Harness> {
   late final Stream<List<CheckpointFormResponse>> _responses = widget.db
       .getCheckpointFormResponsesStream('e1');
+  List<CheckpointFormDue> _due = const [];
+  StreamSubscription<List<CheckpointFormResponse>>? _dueSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // What is owed, asked again whenever an answer changes.
+    _dueSub = widget.db.getCheckpointFormResponsesStream('e1').listen((_) async {
+      final due = await widget.db.getCheckpointFormsDue('e1');
+      if (mounted) setState(() => _due = due);
+    });
+  }
+
+  @override
+  void dispose() {
+    _dueSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) =>
@@ -93,16 +114,27 @@ class _HarnessState extends State<_Harness> {
             encounter: _encounter,
             forms: Get.find<PatientController>().checkpointForms.toList(),
             responses: snap.data ?? const [],
+            due: _due,
             canFill: Get.find<AuthController>().can(
               AppPermissions.editEncounter,
             ),
             showWhenEmpty: true,
-            onOpen: (form, response, _) => CheckpointFormFillDialog.show(
+            onOpen: (form, response, due) => CheckpointFormFillDialog.show(
               context,
               form: form,
               encounterId: 'e1',
               response: response,
+              sourceType: due?.sourceType ?? CheckpointSourceType.encounter,
+              sourceId: due?.sourceId,
             ),
+            onWaive: (due, response) => CheckpointResponseActions.waive(
+              context,
+              encounterId: 'e1',
+              due: due,
+              response: response,
+            ),
+            onMarkInError: (response) =>
+                CheckpointResponseActions.markInError(context, response),
           ),
         ),
       );
@@ -327,12 +359,90 @@ void main() {
         tester,
         find.byKey(const Key('checkpoint-fill-stoma_type-end')),
       );
+      // An amendment says why.
+      await tap(tester, find.byKey(const Key('checkpoint-fill-sign')));
+      expect(find.text('Say why the care prompt is amended.'), findsWidgets);
+      expect((await onlyResponse()).values['stoma_type'], 'loop');
+      await tester.enterText(
+        find.byKey(const Key('checkpoint-fill-reason')),
+        'Stoma was an end colostomy',
+      );
       await tap(tester, find.byKey(const Key('checkpoint-fill-sign')));
       final amended = await onlyResponse();
       expect(amended.values['stoma_type'], 'end');
       expect(amended.values['date_of_injury'], '2026-09-30T08:15:00.000Z');
       expect(amended.history.single.values['stoma_type'], 'loop');
+      expect(amended.reason, 'Stoma was an end colostomy');
       expect(find.text('Amended'), findsWidgets);
+
+      // The earlier version reads as it was signed.
+      await tap(tester, find.byKey(Key('checkpoint-history-${r.id}')));
+      expect(find.text('Loop'), findsOneWidget);
+      expect(find.text('Why: Stoma was an end colostomy'), findsOneWidget);
+    });
+
+    testWidgets('a due prompt is marked not applicable with a reason', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        forms: [
+          _form(
+            holds: true,
+            triggers: const [
+              CheckpointTrigger(event: CheckpointEvent.arrival),
+            ],
+          ),
+        ],
+      );
+      await tap(
+        tester,
+        find.byKey(const Key('checkpoint-waive-due-war_injury-')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('checkpoint-waive-reason')),
+        'Transferred straight to theatre',
+      );
+      await tap(tester, find.byKey(const Key('checkpoint-waive-confirm')));
+      final r = await onlyResponse();
+      expect(r.isWaived, isTrue);
+      expect(r.reason, 'Transferred straight to theatre');
+      expect(find.text('Not applicable'), findsWidgets);
+      expect(
+        find.byKey(const Key('checkpoint-holds-discharge')),
+        findsNothing,
+      );
+
+      // Entered in error: owed again.
+      await tap(tester, find.byKey(Key('checkpoint-in-error-${r.id}')));
+      await tester.enterText(
+        find.byKey(const Key('checkpoint-in-error-reason')),
+        'Wrong patient',
+      );
+      await tap(tester, find.byKey(const Key('checkpoint-in-error-confirm')));
+      expect((await onlyResponse()).isEnteredInError, isTrue);
+      expect(
+        find.byKey(const Key('checkpoint-fill-due-war_injury-')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Cancel asks before throwing typed answers away', (
+      tester,
+    ) async {
+      await pump(tester, forms: [_form()]);
+      await tap(tester, find.byKey(const Key('checkpoint-start-war_injury')));
+      await tap(
+        tester,
+        find.byKey(const Key('checkpoint-fill-stoma_type-loop')),
+      );
+      await tap(tester, find.byKey(const Key('checkpoint-fill-cancel')));
+      expect(find.text('Discard your answers?'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('checkpoint-fill-keep')));
+      expect(find.byKey(const Key('checkpoint-fill-dialog')), findsOneWidget);
+      await tap(tester, find.byKey(const Key('checkpoint-fill-cancel')));
+      await tap(tester, find.byKey(const Key('checkpoint-fill-discard')));
+      expect(find.byKey(const Key('checkpoint-fill-dialog')), findsNothing);
     });
 
     testWidgets('without edit_encounter nothing opens', (tester) async {
