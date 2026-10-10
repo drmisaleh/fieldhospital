@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/trauma/primary_survey_age.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/trauma/primary_survey_card.dart';
 
 final _t0 = DateTime(2026, 10, 10, 14);
@@ -511,7 +512,10 @@ void main() {
       final rows = (await tester.runAsync(
         () => db.getPrimarySurveysStream('e1').first,
       ))!;
-      expect(rows.firstWhere((s) => s.id == 'b').enteredInErrorReason, 'Wrong bay');
+      expect(
+        rows.firstWhere((s) => s.id == 'b').enteredInErrorReason,
+        'Wrong bay',
+      );
       await settle(tester);
 
       // The earlier survey is the latest again.
@@ -557,6 +561,66 @@ void main() {
       await tester.tap(find.byKey(const Key('primary-survey-copy')));
       await tester.pump();
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('On the ER board', () {
+    test('a visit shows its latest survey not entered in error', () {
+      final latest = latestSurveyByEncounter([
+        _survey(id: 'a', at: _t0, airway: SurveyAirway.patent),
+        _survey(
+          id: 'b',
+          at: _t0.add(const Duration(minutes: 20)),
+          airway: SurveyAirway.obstructed,
+          enteredInErrorAt: _t0,
+        ),
+        _survey(id: 'c', at: _t0.add(const Duration(minutes: 10))),
+      ]);
+      expect(latest['e1']?.id, 'c');
+    });
+
+    test('says how long ago', () {
+      expect(PrimarySurveyAgeChip.age(const Duration(seconds: 20)), 'just now');
+      expect(
+        PrimarySurveyAgeChip.age(const Duration(minutes: 25)),
+        '25 min ago',
+      );
+      expect(
+        PrimarySurveyAgeChip.age(const Duration(minutes: 130)),
+        '2 h 10 min ago',
+      );
+      expect(PrimarySurveyAgeChip.age(const Duration(hours: 3)), '3 h ago');
+    });
+
+    testWidgets('a critical survey is flagged', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: PrimarySurveyAgeChip(
+              survey: _survey(airway: SurveyAirway.obstructed),
+              now: _t0.add(const Duration(minutes: 25)),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Survey 25 min ago · critical'), findsOneWidget);
+    });
+
+    test('the mock feed follows the surveys of the visits asked for', () async {
+      Get.reset();
+      final db = MockDatabaseService();
+      await db.addEncounter(
+        ClinicalService(
+          id: 'e1',
+          patientId: 'p1',
+          type: ServiceType.er,
+          timestamp: _t0,
+        ),
+      );
+      await db.recordPrimarySurvey(_survey(airway: SurveyAirway.patent));
+      final latest = await db.watchLatestPrimarySurveys(['e1', 'e9']).first;
+      expect(latest.keys, ['e1']);
     });
   });
 }

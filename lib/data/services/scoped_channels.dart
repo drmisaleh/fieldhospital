@@ -76,6 +76,8 @@ class ScopedChannels {
       'medication_orders',
       'medication_administration',
       'medication_occurrences',
+      // The latest primary survey on the ER board (watchLatestPrimarySurveys).
+      'primary_surveys',
     ],
   };
 

@@ -22,6 +22,8 @@ import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/checkpoint_forms/care_prompts_due_chip.dart';
+import '../../patient/widgets/trauma/primary_survey_age.dart';
+import '../../../../data/models/primary_survey.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 import '../controllers/dashboard_controller.dart';
@@ -189,19 +191,23 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
                   ],
                 ),
               ),
-              // One feed for the care prompts every visit shown still owes.
-              CarePromptsDueBuilder(
+              // One feed for the care prompts every visit shown still owes,
+              // and one for each visit's latest primary survey.
+              LatestPrimarySurveysBuilder(
                 encounterIds: [for (final r in rows) r.encounter.id],
-                builder: (context, due) {
-                  final entries = _entries(rows, encounters, due);
-                  return SliverPadding(
-                    padding: AppInsets.pageFor(constraints.maxWidth).copyWith(top: 0),
-                    sliver: SliverList.builder(
-                      itemCount: entries.length,
-                      itemBuilder: (context, i) => entries[i].build(context, phone),
-                    ),
-                  );
-                },
+                builder: (context, surveys) => CarePromptsDueBuilder(
+                  encounterIds: [for (final r in rows) r.encounter.id],
+                  builder: (context, due) {
+                    final entries = _entries(rows, encounters, due, surveys);
+                    return SliverPadding(
+                      padding: AppInsets.pageFor(constraints.maxWidth).copyWith(top: 0),
+                      sliver: SliverList.builder(
+                        itemCount: entries.length,
+                        itemBuilder: (context, i) => entries[i].build(context, phone),
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           );
@@ -217,11 +223,14 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
     List<CasualtyRow> rows,
     List<ClinicalService> encounters,
     Map<String, CheckpointDueSummary> due,
+    Map<String, PrimarySurvey> surveys,
   ) {
     final rooms = patientCtrl.erRooms.toList()
       ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
     if (_query.room != null || !rooms.any((r) => r.isActive)) {
-      return [for (final r in rows) _RowEntry(r, _now, due[r.encounter.id])];
+      return [
+        for (final r in rows) _RowEntry(r, _now, due[r.encounter.id], surveys[r.encounter.id]),
+      ];
     }
     final occupancy = CareUnitRouter.erRoomOccupancy(encounters);
     final entries = <_Entry>[];
@@ -235,12 +244,12 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
         occupied: occupancy[room.id] ?? 0,
         capacity: room.capacity,
       ));
-      entries.addAll(inRoom.map((r) => _RowEntry(r, _now, due[r.encounter.id])));
+      entries.addAll(inRoom.map((r) => _RowEntry(r, _now, due[r.encounter.id], surveys[r.encounter.id])));
     }
     final unassigned = rows.where((r) => !rooms.any((room) => room.id == r.encounter.erRoomId)).toList();
     if (unassigned.isNotEmpty) {
       entries.add(_RoomHeader(name: 'Not assigned to a room', color: null, visits: unassigned.length));
-      entries.addAll(unassigned.map((r) => _RowEntry(r, _now, due[r.encounter.id])));
+      entries.addAll(unassigned.map((r) => _RowEntry(r, _now, due[r.encounter.id], surveys[r.encounter.id])));
     }
     return entries;
   }
@@ -702,7 +711,8 @@ class _RowEntry extends _Entry {
   final CasualtyRow row;
   final DateTime now;
   final CheckpointDueSummary? carePrompts;
-  const _RowEntry(this.row, this.now, this.carePrompts);
+  final PrimarySurvey? latestSurvey;
+  const _RowEntry(this.row, this.now, this.carePrompts, this.latestSurvey);
 
   @override
   Widget build(BuildContext context, bool phone) => Padding(
@@ -714,6 +724,7 @@ class _RowEntry extends _Entry {
           isMobile: phone,
           now: now,
           carePrompts: carePrompts,
+          latestSurvey: latestSurvey,
         ),
       );
 }

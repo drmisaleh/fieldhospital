@@ -4516,6 +4516,18 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<Map<String, PrimarySurvey>> watchLatestPrimarySurveys(
+    List<String> encounterIds,
+  ) => _streamByIds(
+        encounterIds,
+        (chunk) => _scopedAnyRows('primary_surveys', 'encounter_id', chunk).map(
+          (rows) => [
+            for (final r in rows) PrimarySurvey.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ],
+        ),
+      ).map(latestSurveyByEncounter);
+
+  @override
   Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason) async {
     await _db.rpc('primary_survey_entered_in_error', params: {
       'p_survey_id': surveyId,

@@ -556,6 +556,22 @@ List<PrimarySurvey> currentSurveys(Iterable<PrimarySurvey> surveys) =>
     surveys.where((s) => !s.isEnteredInError).toList()
       ..sort((a, b) => b.surveyedAt.compareTo(a.surveyedAt));
 
+/// Each visit's latest survey not entered in error, by encounter id: what
+/// a board shows of a trauma patient's survey.
+Map<String, PrimarySurvey> latestSurveyByEncounter(
+  Iterable<PrimarySurvey> surveys,
+) {
+  final latest = <String, PrimarySurvey>{};
+  for (final s in surveys) {
+    if (s.isEnteredInError) continue;
+    final held = latest[s.encounterId];
+    if (held == null || s.surveyedAt.isAfter(held.surveyedAt)) {
+      latest[s.encounterId] = s;
+    }
+  }
+  return latest;
+}
+
 /// When the tourniquet in force went on: from the latest survey that says
 /// what the haemorrhage was. A later survey without a tourniquet means it
 /// came off.

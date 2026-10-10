@@ -575,6 +575,12 @@ abstract class DatabaseService {
   Future<String> recordPrimarySurvey(PrimarySurvey survey);
   Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason);
 
+  /// Each of [encounterIds]' latest survey not entered in error, by
+  /// encounter id, kept current while a board is open (the ER board's
+  /// survey chip).
+  Stream<Map<String, PrimarySurvey>> watchLatestPrimarySurveys(
+      List<String> encounterIds);
+
   /// Every device still on with pins and a care interval, hospital-wide:
   /// the ward's pin-site care list (20261129200000).
   Stream<List<FractureFixation>> getPinnedFixationsStream();
@@ -7988,6 +7994,18 @@ class MockDatabaseService implements DatabaseService {
       'entered_in_error_reason': null,
     }));
     return id;
+  }
+
+  @override
+  Stream<Map<String, PrimarySurvey>> watchLatestPrimarySurveys(
+      List<String> encounterIds) async* {
+    final wanted = encounterIds.toSet();
+    Map<String, PrimarySurvey> read() => latestSurveyByEncounter(
+        _primarySurveys.where((s) => wanted.contains(s.encounterId)));
+    yield read();
+    await for (final _ in _primarySurveys.stream) {
+      yield read();
+    }
   }
 
   @override

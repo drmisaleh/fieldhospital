@@ -553,6 +553,11 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.markPrimarySurveyEnteredInError(surveyId, reason);
 
   @override
+  Stream<Map<String, PrimarySurvey>> watchLatestPrimarySurveys(
+          List<String> encounterIds) =>
+      _sp.db.watchLatestPrimarySurveys(encounterIds);
+
+  @override
   Stream<List<FractureFixation>> getPinnedFixationsStream() =>
       _sp.db.getPinnedFixationsStream();
 

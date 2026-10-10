@@ -28,6 +28,8 @@ import '../controllers/ward_order_signals_controller.dart';
 import 'care_unit_config_panels.dart';
 import 'er_move_room_dialog.dart';
 import 'order_signals_chips.dart';
+import '../../patient/widgets/trauma/primary_survey_age.dart';
+import '../../../../data/models/primary_survey.dart';
 
 /// One ER visit on the board: who, how sick, why they came, how long they
 /// have been here and who has seen them; what waits on their orders and
@@ -49,6 +51,10 @@ class ErVisitCard extends StatelessWidget {
   /// nothing shown when null.
   final CheckpointDueSummary? carePrompts;
 
+  /// The visit's latest primary survey, from the board's one feed: how long
+  /// ago, and whether it was critical. Nothing shown when null.
+  final PrimarySurvey? latestSurvey;
+
   const ErVisitCard({
     super.key,
     required this.visit,
@@ -56,6 +62,7 @@ class ErVisitCard extends StatelessWidget {
     required this.isMobile,
     this.now,
     this.carePrompts,
+    this.latestSurvey,
   });
 
   bool get _isUnidentified =>
@@ -174,6 +181,7 @@ class ErVisitCard extends StatelessWidget {
                   // "not asked yet" is the one to see before the first dose.
                   if (patient != null) AllergyBannerChip(patient: patient!),
                   if (carePrompts != null) CarePromptsDueChip(summary: carePrompts, now: now),
+                  if (latestSurvey != null) PrimarySurveyAgeChip(survey: latestSurvey, now: now),
                 ],
               ),
             ],

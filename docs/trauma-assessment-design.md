@@ -3,7 +3,7 @@
 Status: plan, 2026-10-10. Decisions confirmed; phase 1 built (migration
 `20261231500000`), phase 2 built (`20261231600000`), phase 3 built
 (`20261231700000`), all on local; phase 4 built (no migration); phase 5 built
-(`20261231800000`, on local).
+(`20261231800000`, on local); from phase 6, the ER board's survey flag.
 
 ## What this is
 
@@ -291,6 +291,22 @@ Flutter `test/trauma_tab_test.dart`; pgTAP `29_trauma_assessment`.
 - The module suggestion reads `injuries` rows.
 
 ### 6. Later (not this round)
+
+Built from this list: the ER board shows each trauma patient's latest
+survey and how long ago it was ("Survey 25 min ago"), in red with
+"critical" when it was (`PrimarySurveyAgeChip`, fed by
+`watchLatestPrimarySurveys` on the board's shared channel).
+
+Still open, and why:
+
+- The fracture link wants a decision on where it is made (the fracture
+  dialog picking an injury, or the injury map offering a fracture).
+- Moving readers off `encounters.anatomical_injuries` buys nothing yet:
+  the column is the rows, kept by the database, and nothing writes it.
+- Rule-of-Nines weights and the Red Cross wound classification are
+  clinical numbers and a clinical scheme; both wait on clinical review.
+- Reports by mechanism need the mechanism recorded as data; today it is
+  the handover's prose.
 
 - Link an injury to a fracture (`fracture_id`), offered when the finding is
   a fracture.
