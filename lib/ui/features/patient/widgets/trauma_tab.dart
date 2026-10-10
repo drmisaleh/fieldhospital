@@ -8,6 +8,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../mci/widgets/anatomical_injury_selector.dart';
+import 'trauma/injury_save.dart';
 import 'trauma/primary_survey_card.dart';
 
 /// The Trauma module's chart tab: the serial `<C>ABCDE` primary surveys
@@ -60,9 +61,17 @@ class _TraumaTabState extends State<TraumaTab> {
     if (!Get.isRegistered<DatabaseService>()) return;
     setState(() => _saving = true);
     try {
-      await Get.find<DatabaseService>()
-          .setEncounterAnatomicalInjuries(widget.encounter.id, _injuries);
-      if (mounted) setState(() => _dirty = false);
+      final saved = await saveEncounterInjuries(
+        context,
+        encounterId: widget.encounter.id,
+        injuries: _injuries,
+      );
+      if (saved != null && mounted) {
+        setState(() {
+          _injuries = saved;
+          _dirty = false;
+        });
+      }
     } catch (e) {
       if (mounted) AppToast.error('Could not save the injuries', '$e');
     } finally {

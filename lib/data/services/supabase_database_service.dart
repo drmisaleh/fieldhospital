@@ -866,6 +866,9 @@ class SupabaseDatabaseService implements DatabaseService {
     'noShowAt',
     'modules',
     'moduleSources',
+    // Kept from the injuries rows (20261231600000): a stale copy written
+    // back must not undo an injury (the database ignores it anyway).
+    'anatomicalInjuries',
     // When it was triaged and seen (20261222200005): the database's.
     'triagedAt',
     'seenAt',
@@ -879,7 +882,8 @@ class SupabaseDatabaseService implements DatabaseService {
   /// modules: an insert may name them (left out, the database resolves the
   /// line's), and after that only setEncounterModules changes them.
   static final Set<String> _encounterInsertReadOnly =
-      _encounterReadOnly.difference({'attendingId', 'modules', 'moduleSources'});
+      _encounterReadOnly.difference(
+          {'attendingId', 'modules', 'moduleSources', 'anatomicalInjuries'});
 
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
@@ -1093,14 +1097,19 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> setEncounterAnatomicalInjuries(
     String encounterId,
-    List<AnatomicalInjury> injuries,
-  ) async {
-    // Built by hand rather than from toMap, which strips nulls: an empty
-    // list is a real answer and has to reach the column.
-    await _db
-        .from('encounters')
-        .update({'anatomical_injuries': AnatomicalInjury.toWire(injuries)})
-        .eq('id', encounterId);
+    List<AnatomicalInjury> injuries, {
+    String? removalReason,
+  }) async {
+    try {
+      await _db.rpc('set_encounter_injuries', params: {
+        'p_encounter_id': encounterId,
+        'p_injuries': AnatomicalInjury.toWire(injuries),
+        'p_removal_reason': removalReason,
+      });
+    } on PostgrestException catch (e) {
+      if (e.code == 'TR001') throw InjuryRemovalNeedsReason(e.message);
+      rethrow;
+    }
   }
 
   @override

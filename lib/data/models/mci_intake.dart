@@ -1,8 +1,21 @@
 import 'dart:convert';
 
+import '../../app/utils/uuid_v4.dart';
 import 'body_region.dart';
 import 'clinical_service.dart';
 import 'patient.dart';
+
+/// set_encounter_injuries refused a list because it takes injuries off
+/// that somebody else recorded, or after the assessment was signed, and no
+/// reason was given (errcode TR001, 20261231600000). Save again with one.
+class InjuryRemovalNeedsReason implements Exception {
+  final String message;
+
+  const InjuryRemovalNeedsReason(this.message);
+
+  @override
+  String toString() => message;
+}
 
 enum MciAgeBand {
   infant(0, 'Infant (<1y)'),
@@ -111,6 +124,12 @@ bool _mapEquals(Map<String, double> a, Map<String, double> b) {
 }
 
 class AnatomicalInjury {
+  /// The injuries row's id (20261231600000), made by the app when the
+  /// injury is first marked, so the list a screen sends names the rows it
+  /// means. Null only on an injury read from a list written before rows
+  /// existed; [withId] gives it one before it is saved.
+  final String? id;
+
   /// Stable region code, e.g. 'anterior.shoulder.right'. See [BodyRegions].
   ///
   /// A coarse zone from rapid intake or a fine region from detailed
@@ -132,6 +151,7 @@ class AnatomicalInjury {
   final InjuryArea? area;
 
   const AnatomicalInjury({
+    this.id,
     required this.bodyRegion,
     this.regionCode,
     this.isPosterior = false,
@@ -149,6 +169,7 @@ class AnatomicalInjury {
     InjuryArea? area,
   }) =>
       AnatomicalInjury(
+        id: newUuidV4(),
         bodyRegion: region.displayName,
         regionCode: region.code,
         isPosterior: region.isPosterior,
@@ -156,6 +177,19 @@ class AnatomicalInjury {
         point: point,
         area: area,
       );
+
+  /// This injury with [newId], or itself when it already has one.
+  AnatomicalInjury withId(String newId) => id != null
+      ? this
+      : AnatomicalInjury(
+          id: newId,
+          bodyRegion: bodyRegion,
+          regionCode: regionCode,
+          isPosterior: isPosterior,
+          finding: finding,
+          point: point,
+          area: area,
+        );
 
   /// The catalogue entry for [regionCode], or null if there isn't one.
   BodyRegion? get region => BodyRegions.byCode(regionCode);
@@ -176,6 +210,7 @@ class AnatomicalInjury {
   String toString() => label;
 
   Map<String, dynamic> toMap() => {
+        if (id != null) 'id': id,
         'bodyRegion': bodyRegion,
         if (regionCode != null) 'regionCode': regionCode,
         'isPosterior': isPosterior,
@@ -193,6 +228,7 @@ class AnatomicalInjury {
     final point = map['point'];
     final area = map['area'];
     return AnatomicalInjury(
+      id: map['id']?.toString(),
       bodyRegion: bodyRegion,
       regionCode: code,
       isPosterior: map['isPosterior'] ?? map['is_posterior'] ?? false,

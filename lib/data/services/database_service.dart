@@ -147,13 +147,20 @@ abstract class DatabaseService {
       Map<String, ModuleSource> sources,
       Map<String, String> reasons);
 
-  /// Replaces the body-map findings on an encounter.
+  /// Saves the visit's injuries as [injuries] (set_encounter_injuries,
+  /// 20261231600000): each is a row named by its id; ids not seen before are
+  /// recorded, known ones updated, and those left out marked removed. An
+  /// empty list is a decision ("looked, found none").
   ///
-  /// Separate from `patchEncounter` for the same reason as
-  /// [setEncounterModules]: `toMap` drops nulls, and an empty list here is a
-  /// decision ("looked, found none") that must reach the column.
+  /// Every injury must have its id. Throws [InjuryRemovalNeedsReason] when
+  /// the list takes off an injury somebody else recorded, or any once the
+  /// assessment is signed, without [removalReason].
+  ///
+  /// encounters.anatomical_injuries is kept from the rows; nothing else
+  /// writes it (patchEncounter drops it).
   Future<void> setEncounterAnatomicalInjuries(
-      String encounterId, List<AnatomicalInjury> injuries);
+      String encounterId, List<AnatomicalInjury> injuries,
+      {String? removalReason});
 
   /// Hands encounter [encounterId] over to [attendingId]
   /// (set_encounter_attending), for whoever writes plans. The attending is
@@ -3714,13 +3721,79 @@ class MockDatabaseService implements DatabaseService {
     );
   }
 
+  /// Who recorded each injury row and whether it is removed, keyed by id
+  /// (injuries, 20261231600000). An injury on a list with no row here was
+  /// written before rows existed, by nobody known.
+  final Map<String, ({String encounterId, String? recordedBy, String? removedReason, bool removed})>
+      _injuryRows = {};
+
   @override
   Future<void> setEncounterAnatomicalInjuries(
-      String encounterId, List<AnatomicalInjury> injuries) async {
+      String encounterId, List<AnatomicalInjury> injuries,
+      {String? removalReason}) async {
+    // As set_encounter_injuries (20261231600000).
+    if (!_mockCan('record_vitals') && !_mockCan('enter_progress_note')) {
+      throw StateError('You do not have permission to record injuries.');
+    }
     final idx = _encounters.indexWhere((e) => e.id == encounterId);
-    if (idx == -1) return;
-    _encounters[idx] =
-        _encounters[idx].copyWith(anatomicalInjuries: injuries);
+    if (idx == -1) throw StateError('That visit does not exist.');
+    final enc = _encounters[idx];
+    if (enc.isClosed) {
+      throw StateError('This visit is closed, so its injuries are no longer changed.');
+    }
+    if (injuries.any((i) => i.id == null)) {
+      throw StateError('Every injury needs its id.');
+    }
+    if (injuries.any((i) => i.finding.trim().isEmpty || i.bodyRegion.trim().isEmpty)) {
+      throw StateError('Every injury needs where it is and what was found.');
+    }
+    final ids = {for (final i in injuries) i.id!};
+    if (ids.any((id) => _injuryRows[id] != null && _injuryRows[id]!.encounterId != encounterId)) {
+      throw StateError('An injury in the list belongs to another visit.');
+    }
+    final removed = [
+      for (final i in enc.anatomicalInjuries ?? const <AnatomicalInjury>[])
+        if (i.id == null || !ids.contains(i.id)) i,
+    ];
+    final reason = removalReason?.trim();
+    final signed = _clinicalEntries.any((c) =>
+        c.encounterId == encounterId &&
+        c.type == ClinicalEntryType.initialAssessment &&
+        c.status == ClinicalNoteStatus.signed);
+    final needsReason = removed.isNotEmpty &&
+        (signed ||
+            removed.any((i) {
+              final row = _injuryRows[i.id];
+              return row == null || row.recordedBy != _mockUserId;
+            }));
+    if (needsReason && (reason == null || reason.isEmpty)) {
+      throw const InjuryRemovalNeedsReason(
+          'Say why these injuries are taken off the list: one was recorded by someone else, or the assessment is signed.');
+    }
+    for (final i in removed) {
+      if (i.id == null) continue;
+      final row = _injuryRows[i.id];
+      _injuryRows[i.id!] = (
+        encounterId: encounterId,
+        recordedBy: row?.recordedBy,
+        removedReason: (reason == null || reason.isEmpty) ? null : reason,
+        removed: true,
+      );
+    }
+    final kept = <AnatomicalInjury>[];
+    for (final i in injuries) {
+      final row = _injuryRows[i.id];
+      // A removed injury stays removed.
+      if (row != null && row.removed) continue;
+      _injuryRows[i.id!] ??= (
+        encounterId: encounterId,
+        recordedBy: _mockUserId,
+        removedReason: null,
+        removed: false,
+      );
+      kept.add(i);
+    }
+    _encounters[idx] = _encounters[idx].copyWith(anatomicalInjuries: kept);
   }
 
   /// What [patchEncounter] never writes, as the Supabase service drops it.
@@ -3737,6 +3810,8 @@ class MockDatabaseService implements DatabaseService {
     'noShowAt',
     'modules',
     'moduleSources',
+    // Kept from the injuries rows (20261231600000): setEncounterAnatomicalInjuries.
+    'anatomicalInjuries',
     'triagedAt',
     'seenAt',
     'seenBy',

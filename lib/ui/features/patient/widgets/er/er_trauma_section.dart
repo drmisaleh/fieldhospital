@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../trauma/injury_save.dart';
 import '../trauma/primary_survey_card.dart';
 
 /// The ER Trauma section: the `<C>ABCDE` primary surveys (recorded, timed,
@@ -55,15 +56,19 @@ class _ErTraumaSectionState extends State<ErTraumaSection> {
     if (!Get.isRegistered<DatabaseService>()) return;
     setState(() => _isSavingInjuries = true);
     try {
-      await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
-        widget.encounter.id,
-        _injuries,
+      final saved = await saveEncounterInjuries(
+        context,
+        encounterId: widget.encounter.id,
+        injuries: _injuries,
       );
-      if (mounted) {
-        setState(() => _isDirty = false);
+      if (saved != null && mounted) {
+        setState(() {
+          _injuries = saved;
+          _isDirty = false;
+        });
         AppToast.success(
           'Injuries saved',
-          '${_injuries.length} injuries on the chart',
+          '${saved.length} injuries on the chart',
         );
       }
     } catch (e) {

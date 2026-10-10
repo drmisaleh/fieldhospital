@@ -21,6 +21,7 @@ import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import '../../patient/widgets/profile/merge_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
+import '../../patient/widgets/trauma/injury_save.dart';
 import '../../patient/widgets/trauma/primary_survey_card.dart';
 import '../../../../app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
@@ -205,12 +206,23 @@ class _MciEncounterResuscitationTabState
         );
       }
 
-      if (Get.isRegistered<DatabaseService>()) {
-        await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
-          widget.encounter.id,
-          updated,
-        );
-      }
+      await _saveInjuries(updated);
+    }
+  }
+
+  /// Saves the list the dialog returned and keeps it as saved, each injury
+  /// with its id.
+  Future<void> _saveInjuries(List<AnatomicalInjury> updated) async {
+    if (!Get.isRegistered<DatabaseService>()) return;
+    try {
+      final saved = await saveEncounterInjuries(
+        context,
+        encounterId: widget.encounter.id,
+        injuries: updated,
+      );
+      if (saved != null && mounted) setState(() => _injuries = saved);
+    } catch (e) {
+      if (mounted) AppToast.error('Could not save the injuries', '$e');
     }
   }
 
@@ -258,12 +270,7 @@ class _MciEncounterResuscitationTabState
 
     if (updated != null && mounted) {
       setState(() => _injuries = updated);
-      if (Get.isRegistered<DatabaseService>()) {
-        await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
-          widget.encounter.id,
-          updated,
-        );
-      }
+      await _saveInjuries(updated);
     }
   }
 

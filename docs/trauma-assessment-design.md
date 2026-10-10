@@ -1,7 +1,7 @@
 # Trauma assessment
 
 Status: plan, 2026-10-10. Decisions confirmed; phase 1 built (migration
-`20261231500000`, on local).
+`20261231500000`), phase 2 built (`20261231600000`), both on local.
 
 ## What this is
 
@@ -165,7 +165,20 @@ ER trauma card, the Trauma tab and the MCI resuscitation tab;
   eFAST) or orders (TXA, tetanus, blood; shown on the card in phase 4).
   `er_encounter_view_test.dart`'s "ER Trauma Section" group moves with it.
 
-### 2. Injuries are records
+### 2. Injuries are records (built)
+
+As built, and where it differs from below: `mci_rapid_intake` is not
+redefined. An `AFTER INSERT` trigger on `encounters`
+(`encounters_injuries_from_insert`) turns any encounter inserted with
+injuries into rows, which covers MCI intake and the visit form alike. A
+write to `encounters.anatomical_injuries` from anywhere but the cache is
+ignored (`encounters_keep_injury_cache`), and the app no longer sends it in
+a whole-row update. The reason rule is the server's: `set_encounter_injuries`
+raises `TR001`, and the shared `saveEncounterInjuries` helper
+(`widgets/trauma/injury_save.dart`) asks for the reason and saves again; all
+six screens save through it. A stale list naming an already-removed id does
+not bring it back. `injuries` is not in `ScopedChannels` yet: nothing reads
+it until phase 5. pgTAP `28_injuries`, Flutter `test/injury_records_test.dart`.
 
 - Migration `..._an_injury_is_a_record.sql`:
   - the table;

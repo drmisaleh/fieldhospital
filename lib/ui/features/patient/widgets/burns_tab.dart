@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/burn_tbsa.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/mci_intake.dart';
+import '../../common/widgets/app_toast.dart';
+import 'trauma/injury_save.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../mci/widgets/detailed_injury_map.dart';
@@ -60,9 +62,19 @@ class _BurnsTabState extends State<BurnsTab> {
     if (!Get.isRegistered<DatabaseService>()) return;
     setState(() => _saving = true);
     try {
-      await Get.find<DatabaseService>()
-          .setEncounterAnatomicalInjuries(widget.encounter.id, _injuries);
-      if (mounted) setState(() => _dirty = false);
+      final saved = await saveEncounterInjuries(
+        context,
+        encounterId: widget.encounter.id,
+        injuries: _injuries,
+      );
+      if (saved != null && mounted) {
+        setState(() {
+          _injuries = saved;
+          _dirty = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) AppToast.error('Could not save the burns', '$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

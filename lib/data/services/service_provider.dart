@@ -446,8 +446,10 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> setEncounterAnatomicalInjuries(
-          String encounterId, List<AnatomicalInjury> injuries) =>
-      _sp.db.setEncounterAnatomicalInjuries(encounterId, injuries);
+          String encounterId, List<AnatomicalInjury> injuries,
+          {String? removalReason}) =>
+      _sp.db.setEncounterAnatomicalInjuries(encounterId, injuries,
+          removalReason: removalReason);
 
   // --- Longitudinal pathways -------------------------------------------
 

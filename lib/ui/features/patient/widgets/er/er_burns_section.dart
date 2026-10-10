@@ -12,6 +12,7 @@ import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
 import 'package:icrc_fieldhospital/data/models/stat_fluid_orders.dart';
 import '../../controllers/patient_controller.dart';
 import '../stat_fluid_order.dart';
+import '../trauma/injury_save.dart';
 
 /// The ER Burns section: provides rapid %TBSA assessment and the Parkland
 /// resuscitation formula calculator for acute emergency burn management.
@@ -60,12 +61,16 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
     if (!Get.isRegistered<DatabaseService>()) return;
     setState(() => _saving = true);
     try {
-      await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
-        widget.encounter.id,
-        _injuries,
+      final saved = await saveEncounterInjuries(
+        context,
+        encounterId: widget.encounter.id,
+        injuries: _injuries,
       );
-      if (mounted) {
-        setState(() => _dirty = false);
+      if (saved != null && mounted) {
+        setState(() {
+          _injuries = saved;
+          _dirty = false;
+        });
         AppToast.snackbar(
           'Burns Saved',
           'Updated %TBSA mapping',
@@ -73,6 +78,8 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
           colorText: Colors.white,
         );
       }
+    } catch (e) {
+      if (mounted) AppToast.error('Could not save the burns', '$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
