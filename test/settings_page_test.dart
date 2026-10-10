@@ -74,9 +74,9 @@ void main() {
     await pumpSettings(tester, Routes.SETTINGS);
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('settings-nav-wards')), findsOneWidget);
-    expect(find.text('Outpatient Clinics & Schedules'), findsOneWidget);
+    expect(find.text('Add clinic'), findsOneWidget);
     // One section at a time: the wards panel is not on the page as well.
-    expect(find.text('Ward Configuration & Capacity'), findsNothing);
+    expect(find.text('Add ward'), findsNothing);
     expect(find.byKey(const Key('settings-back')), findsNothing);
   });
 
@@ -85,34 +85,42 @@ void main() {
     await tester.tap(find.byKey(const Key('settings-nav-wards')));
     await tester.pump(const Duration(milliseconds: 500));
     expect(section(), 'wards');
-    expect(find.text('Ward Configuration & Capacity'), findsOneWidget);
-    expect(find.text('Outpatient Clinics & Schedules'), findsNothing);
+    expect(find.text('Add ward'), findsOneWidget);
+    expect(find.text('Add clinic'), findsNothing);
   });
 
   testWidgets('a section named in the address opens', (tester) async {
     await pumpSettings(tester, '${Routes.SETTINGS}?section=theatres');
-    expect(find.text('Operation Theater (OT) Configuration'), findsOneWidget);
+    expect(find.text('Add theatre'), findsOneWidget);
   });
 
   testWidgets('a narrow screen lists the sections, opens one, and goes back', (tester) async {
     await pumpSettings(tester, Routes.SETTINGS, size: const Size(390, 844));
-    const roundTimes = Key('settings-nav-round-times');
+    const clinics = Key('settings-nav-clinics');
     // The list alone: no section is open beside it.
-    expect(find.text('Outpatient Clinics & Schedules'), findsNothing);
-    await tester.scrollUntilVisible(find.byKey(roundTimes), 200);
+    expect(find.text('Add clinic'), findsNothing);
 
-    await tester.tap(find.byKey(roundTimes));
+    await tester.tap(find.byKey(clinics));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(section(), 'round-times');
+    expect(section(), 'clinics');
     expect(tester.takeException(), isNull);
-    expect(find.byKey(roundTimes), findsNothing);
-    expect(find.text('Ward round times'), findsOneWidget);
+    expect(find.byKey(clinics), findsNothing);
+    expect(find.text('Add clinic'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('settings-back')));
     await tester.pump(const Duration(milliseconds: 500));
     expect(section(), '');
-    expect(find.byKey(const Key('settings-nav-clinics')), findsOneWidget);
+    expect(find.byKey(clinics), findsOneWidget);
   });
+
+  // Every section opens on a phone at the largest text size without
+  // overflowing: the places and services panels are rows with actions.
+  for (final slug in const ['clinics', 'er-rooms', 'wards', 'theatres', 'service-lines']) {
+    testWidgets('$slug lays out on a phone at 200% text', (tester) async {
+      await pumpSettings(tester, '${Routes.SETTINGS}?section=$slug', size: const Size(360, 800), scale: 2.0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('the list lays out on a phone at 200% text', (tester) async {
     await pumpSettings(tester, Routes.SETTINGS, size: const Size(360, 800), scale: 2.0);

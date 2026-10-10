@@ -99,9 +99,9 @@
     "fontSizes": 3
   },
   "lib/ui/features/dashboard/views/dashboard_view.dart": {
-    "colours": 70,
-    "fontSizes": 31,
-    "radii": 10
+    "colours": 26,
+    "fontSizes": 4,
+    "radii": 4
   },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
     "colours": 18,
@@ -126,11 +126,6 @@
     "colours": 12,
     "fontSizes": 10,
     "radii": 1
-  },
-  "lib/ui/features/dashboard/widgets/care_unit_config_panels.dart": {
-    "colours": 20,
-    "fontSizes": 19,
-    "radii": 4
   },
   "lib/ui/features/dashboard/widgets/care_unit_pickers.dart": {
     "colours": 9,
