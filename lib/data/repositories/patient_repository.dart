@@ -2,6 +2,7 @@ import '../models/patient.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/presenting_complaint.dart';
 import '../models/patient_allergy.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
@@ -605,6 +606,17 @@ class PatientRepository {
   Stream<Map<String, List<String>>> getDrugAllergensStream() => _db.getDrugAllergensStream();
 
   Future<void> setDrugAllergens(String drugId, List<String> codes) => _db.setDrugAllergens(drugId, codes);
+
+  Stream<List<PresentingComplaint>> getPresentingComplaintsStream() =>
+      _db.getPresentingComplaintsStream();
+  Stream<List<ComplaintModuleLink>> getComplaintModuleLinksStream() =>
+      _db.getComplaintModuleLinksStream();
+  Future<void> addPresentingComplaint(PresentingComplaint complaint) =>
+      _db.addPresentingComplaint(complaint);
+  Future<void> updatePresentingComplaint(PresentingComplaint complaint) =>
+      _db.updatePresentingComplaint(complaint);
+  Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) =>
+      _db.setComplaintModuleLinks(complaintCode, links);
 
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
       _db.getPatientAllergiesStream(patientId);

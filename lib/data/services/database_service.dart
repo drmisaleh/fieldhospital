@@ -53,6 +53,7 @@ import 'medication_scheduler_service.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/presenting_complaint.dart';
 import '../models/patient_allergy.dart';
 import 'legacy_allergy_parser.dart';
 import 'allergy_conflict_engine.dart';
@@ -774,6 +775,23 @@ abstract class DatabaseService {
   /// taken or the parent would make a loop.
   Future<void> addAllergen(Allergen allergen);
   Future<void> updateAllergen(Allergen allergen);
+
+  /// The complaint list (docs/presenting-complaints-design.md): every
+  /// complaint and visit purpose, retired ones included.
+  Stream<List<PresentingComplaint>> getPresentingComplaintsStream();
+
+  /// What each complaint brings to a visit: the modules it adds or suggests.
+  Stream<List<ComplaintModuleLink>> getComplaintModuleLinksStream();
+
+  /// Adds a complaint to the list. Throws [StateError] if the code is taken.
+  Future<void> addPresentingComplaint(PresentingComplaint complaint);
+
+  /// Edits a complaint; its code never changes.
+  Future<void> updatePresentingComplaint(PresentingComplaint complaint);
+
+  /// Replaces what [complaintCode] brings with [links]. Each change is in
+  /// the complaint's audit trail.
+  Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links);
 
   /// A patient's allergy record (docs/allergy-design.md, phase 2): every
   /// row, whatever its state. The patient's allergy status and the
@@ -2142,6 +2160,10 @@ class MockDatabaseService implements DatabaseService {
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<Drug> _drugs = <Drug>[].obs;
   final RxList<Allergen> _allergens = <Allergen>[...kAllergenSeed].obs;
+  final RxList<PresentingComplaint> _presentingComplaints =
+      <PresentingComplaint>[...kPresentingComplaintSeed].obs;
+  final RxList<ComplaintModuleLink> _complaintModuleLinks =
+      <ComplaintModuleLink>[...kComplaintModuleLinkSeed].obs;
   final RxList<AllergenCrossReactivity> _allergenCrossRules =
       <AllergenCrossReactivity>[...kCrossReactivitySeed].obs;
   // (drug product id, allergen code), one per tag.
@@ -5887,6 +5909,48 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) throw StateError('${allergen.code} is not in the catalog.');
     _checkAllergenParent(allergen);
     _allergens[idx] = allergen.copyWith(history: const []);
+  }
+
+  // --- The complaint list, as 20261231100000 keeps it ----------------------
+
+  @override
+  Stream<List<PresentingComplaint>> getPresentingComplaintsStream() =>
+      _createMockStream(_presentingComplaints, (list) => [...list]);
+
+  @override
+  Stream<List<ComplaintModuleLink>> getComplaintModuleLinksStream() =>
+      _createMockStream(_complaintModuleLinks, (list) => [...list]);
+
+  @override
+  Future<void> addPresentingComplaint(PresentingComplaint complaint) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final problem = PresentingComplaint.codeProblem(complaint.code);
+    if (problem != null) throw ArgumentError(problem);
+    if (_presentingComplaints.any((c) => c.code == complaint.code)) {
+      throw StateError('${complaint.code} is already on the list.');
+    }
+    _presentingComplaints.add(complaint);
+  }
+
+  @override
+  Future<void> updatePresentingComplaint(PresentingComplaint complaint) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _presentingComplaints.indexWhere((c) => c.code == complaint.code);
+    if (idx == -1) throw StateError('${complaint.code} is not on the list.');
+    _presentingComplaints[idx] = complaint;
+  }
+
+  @override
+  Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (links.any((l) => l.moduleKey == ClinicalModule.mhpss.wire && l.mode == ComplaintModuleMode.attach)) {
+      throw ArgumentError('A complaint never adds MHPSS; it may suggest it.');
+    }
+    _complaintModuleLinks.assignAll([
+      ..._complaintModuleLinks.where((l) => l.complaintCode != complaintCode),
+      for (final l in links)
+        ComplaintModuleLink(complaintCode: complaintCode, moduleKey: l.moduleKey, mode: l.mode),
+    ]);
   }
 
   // --- Patient allergies, as 20260928100000's triggers keep them ---------

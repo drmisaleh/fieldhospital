@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/presenting_complaint.dart';
 import '../models/patient_allergy.dart';
 import 'allergy_conflict_engine.dart';
 import '../models/surface_layout.dart';
@@ -2694,6 +2695,69 @@ class SupabaseDatabaseService implements DatabaseService {
           .update(_toRow(allergen.toMap(), drop: {'code'}))
           .eq('code', allergen.code);
     } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<PresentingComplaint>> getPresentingComplaintsStream() {
+    return _groupRows('catalogue', 'presenting_complaints', key: const ['code']).map(
+          (rows) => [for (final r in rows) PresentingComplaint.fromMap(_toModelMap(r))],
+        );
+  }
+
+  @override
+  Stream<List<ComplaintModuleLink>> getComplaintModuleLinksStream() {
+    return _groupRows('catalogue', 'presenting_complaint_modules',
+            key: const ['complaint_code', 'module_key'])
+        .map((rows) => [for (final r in rows) ComplaintModuleLink.fromMap(_toModelMap(r))]);
+  }
+
+  @override
+  Future<void> addPresentingComplaint(PresentingComplaint complaint) async {
+    try {
+      await _db.from('presenting_complaints').insert(_toRow(complaint.toMap()));
+    } on PostgrestException catch (e) {
+      throw StateError(
+        e.code == '23505' ? '${complaint.code} is already on the list.' : e.message,
+      );
+    }
+  }
+
+  @override
+  Future<void> updatePresentingComplaint(PresentingComplaint complaint) async {
+    try {
+      await _db
+          .from('presenting_complaints')
+          .update(_toRow(complaint.toMap(), drop: {'code'}))
+          .eq('code', complaint.code);
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) async {
+    // Upsert what stays, then delete what went: each row change is audited
+    // by the table's trigger, so an unchanged link writes nothing.
+    final keep = {for (final l in links) l.moduleKey};
+    try {
+      if (links.isNotEmpty) {
+        await _db.from('presenting_complaint_modules').upsert(
+          [
+            for (final l in links)
+              {'complaint_code': complaintCode, 'module_key': l.moduleKey, 'mode': l.mode.wire},
+          ],
+          onConflict: 'complaint_code,module_key',
+        );
+      }
+      var gone = _db.from('presenting_complaint_modules').delete().eq('complaint_code', complaintCode);
+      if (keep.isNotEmpty) {
+        gone = gone.not('module_key', 'in', '(${keep.map((k) => '"$k"').join(',')})');
+      }
+      await gone;
+    } on PostgrestException catch (e) {
+      if (e.code == '23514') throw ArgumentError('A complaint never adds MHPSS; it may suggest it.');
       throw StateError(e.message);
     }
   }

@@ -98,6 +98,8 @@ class ScopedChannels {
       'allergen_cross_reactivity',
       'drug_product_allergens',
       'drug_allergens',
+      'presenting_complaints',
+      'presenting_complaint_modules',
       'lab_tests',
       'lab_test_components',
       'imaging_studies',

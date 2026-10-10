@@ -47,6 +47,7 @@ import '../models/fluid_calculators.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/presenting_complaint.dart';
 import '../models/patient_allergy.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
@@ -1046,6 +1047,26 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateAllergen(Allergen allergen) => _sp.db.updateAllergen(allergen);
+
+  @override
+  Stream<List<PresentingComplaint>> getPresentingComplaintsStream() =>
+      _sp.db.getPresentingComplaintsStream();
+
+  @override
+  Stream<List<ComplaintModuleLink>> getComplaintModuleLinksStream() =>
+      _sp.db.getComplaintModuleLinksStream();
+
+  @override
+  Future<void> addPresentingComplaint(PresentingComplaint complaint) =>
+      _sp.db.addPresentingComplaint(complaint);
+
+  @override
+  Future<void> updatePresentingComplaint(PresentingComplaint complaint) =>
+      _sp.db.updatePresentingComplaint(complaint);
+
+  @override
+  Future<void> setComplaintModuleLinks(String complaintCode, List<ComplaintModuleLink> links) =>
+      _sp.db.setComplaintModuleLinks(complaintCode, links);
 
   @override
   Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>

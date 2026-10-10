@@ -6,6 +6,7 @@ import '../../../../data/models/drug.dart';
 import '../../../../data/services/live_feeds.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/allergen_catalog.dart';
+import '../../../../data/models/presenting_complaint.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/ward_board.dart';
 import '../../../../data/models/patient.dart';
@@ -466,6 +467,21 @@ class PatientController extends GetxController {
 
   AllergyCatalog? _allergyCatalog;
 
+  /// The complaint list and what each complaint brings
+  /// (docs/presenting-complaints-design.md), retired complaints included.
+  final RxList<PresentingComplaint> presentingComplaints = <PresentingComplaint>[].obs;
+  final RxList<ComplaintModuleLink> complaintModuleLinks = <ComplaintModuleLink>[].obs;
+
+  PresentingComplaintCatalog? _complaintCatalog;
+
+  /// The list and its module links read together, rebuilt when either
+  /// changes.
+  PresentingComplaintCatalog get complaintCatalog =>
+      _complaintCatalog ??= PresentingComplaintCatalog(
+        complaints: presentingComplaints,
+        links: complaintModuleLinks,
+      );
+
   /// The catalog as loaded, rebuilt when any part of it changes; the seeded
   /// one until the database has answered, so a check never runs against
   /// nothing.
@@ -597,6 +613,12 @@ class PatientController extends GetxController {
     everAll(
       [allergens, allergenCrossRules, drugProductAllergens, drugAllergens, drugProducts],
       (_) => _allergyCatalog = null,
+    );
+    presentingComplaints.bindStream(_patientRepo.getPresentingComplaintsStream());
+    complaintModuleLinks.bindStream(_patientRepo.getComplaintModuleLinksStream());
+    everAll(
+      [presentingComplaints, complaintModuleLinks],
+      (_) => _complaintCatalog = null,
     );
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
     imagingCatalog.bindStream(_patientRepo.getImagingCatalogStream(activeOnly: false));
@@ -1642,6 +1664,53 @@ class PatientController extends GetxController {
   }
 
   /// Shows a save at once rather than waiting for the realtime echo.
+  /// Adds [complaint] to the list, or saves an edit to it. The database
+  /// writes the audit trail.
+  Future<bool> savePresentingComplaint(
+    PresentingComplaint complaint, {
+    required bool isNew,
+  }) async {
+    try {
+      isLoading.value = true;
+      if (isNew) {
+        await _patientRepo.addPresentingComplaint(complaint);
+      } else {
+        await _patientRepo.updatePresentingComplaint(complaint);
+      }
+      _upsertLocal(presentingComplaints, complaint, (c) => c.code == complaint.code);
+      _complaintCatalog = null;
+      _showNotification('Success', '"${complaint.name}" saved');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to save the complaint: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Replaces what [complaintCode] brings to a visit with [links].
+  Future<bool> setComplaintModuleLinks(
+    String complaintCode,
+    List<ComplaintModuleLink> links,
+  ) async {
+    try {
+      isLoading.value = true;
+      await _patientRepo.setComplaintModuleLinks(complaintCode, links);
+      complaintModuleLinks.assignAll([
+        ...complaintModuleLinks.where((l) => l.complaintCode != complaintCode),
+        ...links,
+      ]);
+      _complaintCatalog = null;
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to save what the complaint brings: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   void _upsertLocal<T>(RxList<T> list, T item, bool Function(T) matches) {
     final idx = list.indexWhere(matches);
     if (idx >= 0) {

@@ -26,6 +26,7 @@ enum SettingsSection {
   theatres('theatres', 'Theatres', LucideIcons.scissors, SettingsGroup.places),
   serviceLines('service-lines', 'Service lines', LucideIcons.layers, SettingsGroup.services),
   modules('modules', 'Clinical modules', LucideIcons.blocks, SettingsGroup.services),
+  complaints('complaints', 'Presenting complaints', LucideIcons.messageSquareText, SettingsGroup.services),
   noteTypes('note-types', 'Note types', LucideIcons.fileText, SettingsGroup.documentation),
   carePrompts('care-prompts', 'Care prompts', LucideIcons.clipboardList, SettingsGroup.documentation),
   planTemplates('order-sets', 'Order sets', LucideIcons.listChecks, SettingsGroup.documentation),

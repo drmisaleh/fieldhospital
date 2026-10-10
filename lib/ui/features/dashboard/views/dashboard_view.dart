@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/checkpoint_form_catalog_panel.dart';
+import '../widgets/presenting_complaint_catalog_panel.dart';
 import '../widgets/note_type_catalog_panel.dart';
 import '../widgets/clinical_plan_templates_panel.dart';
 import '../widgets/shared_dictionary_panel.dart';
@@ -538,6 +539,7 @@ class _SettingsTabState extends State<_SettingsTab> {
       SettingsSection.theatres => const TheatreConfigPanel(),
       SettingsSection.serviceLines => const ServiceLineConfigPanel(),
       SettingsSection.modules => const ClinicalModulesConfigPanel(),
+      SettingsSection.complaints => const PresentingComplaintCatalogPanel(),
       SettingsSection.noteTypes => const NoteTypeCatalogPanel(),
       SettingsSection.carePrompts => const CheckpointFormCatalogPanel(),
       SettingsSection.planTemplates => const ClinicalPlanTemplatesPanel(),
