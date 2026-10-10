@@ -82,7 +82,7 @@ void main() {
     Get.reset();
   });
 
-  testWidgets('MciEncounterResuscitationTab renders MARCHE, Vitals, and Header', (tester) async {
+  testWidgets('MciEncounterResuscitationTab renders the primary survey, Vitals, and Header', (tester) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -106,12 +106,9 @@ void main() {
     expect(find.text('RED — IMMEDIATE'), findsOneWidget);
 
     // Verify MARCHE Protocol sections
-    expect(find.text('Primary Survey (MARCHE / ATLS)'), findsOneWidget);
-    expect(find.text('M: Massive Bleeding'), findsOneWidget);
-    expect(find.text('A: Airway'), findsOneWidget);
-    expect(find.text('R: Respiration'), findsOneWidget);
-    expect(find.text('C: Circulation'), findsOneWidget);
-    expect(find.text('H: Hypothermia/Neuro'), findsOneWidget);
+    // The shared, recorded primary survey (test/primary_survey_test.dart).
+    expect(find.byKey(const Key('primary-survey-card')), findsOneWidget);
+    expect(find.text('Primary survey'), findsOneWidget);
 
     // Verify Rapid Vitals Section
     expect(find.text('Rapid Vitals'), findsOneWidget);

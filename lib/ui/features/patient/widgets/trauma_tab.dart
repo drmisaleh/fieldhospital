@@ -6,12 +6,17 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/mci_intake.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 import '../../mci/widgets/anatomical_injury_selector.dart';
+import 'trauma/primary_survey_card.dart';
 
-/// The Inpatient Trauma module's chart tab:
-/// - Serial ATLS `<C>ABCDE` primary & secondary survey re-evaluations
-/// - Interactive Anatomical Injury Map with localized findings
-/// - Inpatient damage control surgical status & resuscitation checklist
+/// The Trauma module's chart tab: the serial `<C>ABCDE` primary surveys
+/// (shared with the ER and the casualty's resuscitation tab) and the injury
+/// map.
+///
+/// It held a "trauma checklist" of ticks once (FAST, binder, chest tube,
+/// tetanus, TXA, return to theatre) that were never saved. The binder and
+/// eFAST are survey findings now; the drugs and the operation are orders.
 class TraumaTab extends StatefulWidget {
   final Patient patient;
   final ClinicalService encounter;
@@ -30,22 +35,6 @@ class _TraumaTabState extends State<TraumaTab> {
   late List<AnatomicalInjury> _injuries;
   bool _saving = false;
   bool _dirty = false;
-
-  // ATLS Survey Status Tracking
-  String _hemorrhageStatus = 'Controlled';
-  String _airwayStatus = 'Patent';
-  String _breathingStatus = 'Spontaneous / Equal';
-  String _circulationStatus = 'Hemodynamically Stable';
-  String _disabilityStatus = 'Alert (GCS 15)';
-  String _exposureStatus = 'Normothermic';
-
-  // Trauma Inpatient Checklist
-  bool _fastUltrasoundNegative = false;
-  bool _pelvicBinderInSitu = false;
-  bool _chestTubeFunctioning = false;
-  bool _tetanusAdministered = false;
-  bool _txaGiven = false;
-  bool _damageControlOrPlanned = false;
 
   @override
   void initState() {
@@ -74,6 +63,8 @@ class _TraumaTabState extends State<TraumaTab> {
       await Get.find<DatabaseService>()
           .setEncounterAnatomicalInjuries(widget.encounter.id, _injuries);
       if (mounted) setState(() => _dirty = false);
+    } catch (e) {
+      if (mounted) AppToast.error('Could not save the injuries', '$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -81,383 +72,54 @@ class _TraumaTabState extends State<TraumaTab> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final colors = context.colors;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Banner
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: const Color(0xFFDC2626).withValues(alpha: 0.3),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
+          PrimarySurveyCard(encounter: widget.encounter),
+          const SizedBox(height: AppSpacing.lg),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDC2626).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(LucideIcons.siren, color: Color(0xFFDC2626), size: 22),
+                AppSectionHeader(
+                  title: 'Injuries (${_injuries.length})',
+                  icon: LucideIcons.crosshair,
+                  color: colors.dangerStrong,
+                  tintTitle: false,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Inpatient Trauma & Damage Control',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Serial ATLS Survey • Anatomical Injury Map • Damage Control Resuscitation',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_dirty)
-                  ElevatedButton.icon(
-                    key: const ValueKey('trauma-save-btn'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                if (_dirty) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      key: const ValueKey('trauma-save-btn'),
+                      icon: const Icon(LucideIcons.save,
+                          size: AppDimensions.iconSm),
+                      label: Text(_saving ? 'Saving…' : 'Save changes'),
+                      // A closed visit is read-only.
+                      onPressed: _saving || widget.encounter.isClosed
+                          ? null
+                          : _saveInjuries,
                     ),
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(LucideIcons.save, size: 16),
-                    label: const Text('Save Changes'),
-                    // A closed visit is read-only.
-                    onPressed: _saving || widget.encounter.isClosed
-                        ? null
-                        : _saveInjuries,
                   ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                AnatomicalInjurySelector(
+                  initialInjuries: _injuries,
+                  onChanged: (updated) {
+                    setState(() {
+                      _injuries = updated;
+                      _dirty = true;
+                    });
+                  },
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-
-          // ATLS Serial Survey Section
-          _buildAtlsSurveySection(isDark),
-          const SizedBox(height: 16),
-
-          // Two-Column Layout: Anatomical Injury Map & Inpatient Checklist
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 900;
-              if (isWide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: _buildInjuryMapCard(isDark),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      flex: 4,
-                      child: _buildTraumaChecklistCard(isDark),
-                    ),
-                  ],
-                );
-              } else {
-                return Column(
-                  children: [
-                    _buildInjuryMapCard(isDark),
-                    const SizedBox(height: 16),
-                    _buildTraumaChecklistCard(isDark),
-                  ],
-                );
-              }
-            },
-          ),
         ],
-      ),
-    );
-  }
-
-  // --- ATLS SERIAL SURVEY SECTION ---
-  Widget _buildAtlsSurveySection(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(LucideIcons.activity, size: 16, color: Color(0xFFDC2626)),
-              const SizedBox(width: 8),
-              const Text(
-                'ATLS Primary Survey Serial Status',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              const Spacer(),
-              Text(
-                'Ward Re-evaluation',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _buildSurveyDropdown(
-                label: '<C> Hemorrhage',
-                value: _hemorrhageStatus,
-                options: const ['Controlled', 'Tourniquet in situ', 'Pelvic binder', 'Bleeding concern'],
-                onChanged: (v) => setState(() => _hemorrhageStatus = v),
-              ),
-              _buildSurveyDropdown(
-                label: 'A Airway',
-                value: _airwayStatus,
-                options: const ['Patent', 'ETT in situ', 'Tracheostomy', 'Difficult airway alert'],
-                onChanged: (v) => setState(() => _airwayStatus = v),
-              ),
-              _buildSurveyDropdown(
-                label: 'B Breathing',
-                value: _breathingStatus,
-                options: const ['Spontaneous / Equal', 'Chest tube right', 'Chest tube left', 'Bilateral chest tubes', 'Mechanically ventilated'],
-                onChanged: (v) => setState(() => _breathingStatus = v),
-              ),
-              _buildSurveyDropdown(
-                label: 'C Circulation',
-                value: _circulationStatus,
-                options: const ['Hemodynamically Stable', 'Resuscitation ongoing', 'Vasopressors running', 'MTP Transfusion active'],
-                onChanged: (v) => setState(() => _circulationStatus = v),
-              ),
-              _buildSurveyDropdown(
-                label: 'D Disability',
-                value: _disabilityStatus,
-                options: const ['Alert (GCS 15)', 'Voice (GCS 12-14)', 'Pain (GCS 9-11)', 'Unresponsive (GCS <9)'],
-                onChanged: (v) => setState(() => _disabilityStatus = v),
-              ),
-              _buildSurveyDropdown(
-                label: 'E Exposure',
-                value: _exposureStatus,
-                options: const ['Normothermic', 'Active warming (Bair Hugger)', 'Hypothermic precaution'],
-                onChanged: (v) => setState(() => _exposureStatus = v),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSurveyDropdown({
-    required String label,
-    required String value,
-    required List<String> options,
-    required ValueChanged<String> onChanged,
-  }) {
-    return Container(
-      width: 175,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFDC2626).withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFDC2626))),
-          const SizedBox(height: 4),
-          DropdownButton<String>(
-            value: options.contains(value) ? value : options.first,
-            isDense: true,
-            isExpanded: true,
-            underline: const SizedBox.shrink(),
-            style: const TextStyle(fontSize: 11, color: Colors.black87, fontWeight: FontWeight.w500),
-            items: options.map((opt) => DropdownMenuItem(value: opt, child: Text(opt, style: const TextStyle(fontSize: 11)))).toList(),
-            onChanged: (v) {
-              if (v != null) onChanged(v);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- ANATOMICAL INJURY MAP CARD ---
-  Widget _buildInjuryMapCard(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(LucideIcons.crosshair, size: 16, color: Color(0xFFDC2626)),
-              const SizedBox(width: 8),
-              const Text(
-                'Documented Anatomical Injuries',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${_injuries.length} Injuries',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          AnatomicalInjurySelector(
-            initialInjuries: _injuries,
-            onChanged: (updated) {
-              setState(() {
-                _injuries = updated;
-                _dirty = true;
-              });
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- INPATIENT TRAUMA CHECKLIST CARD ---
-  Widget _buildTraumaChecklistCard(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(LucideIcons.checkSquare, size: 16, color: Color(0xFFDC2626)),
-              SizedBox(width: 8),
-              Text(
-                'Inpatient Trauma Checklist',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _buildCheckboxTile(
-            title: 'FAST Ultrasound Complete',
-            subtitle: 'Pericardial, RUQ, LUQ, and pelvis clear',
-            value: _fastUltrasoundNegative,
-            onChanged: (v) => setState(() => _fastUltrasoundNegative = v),
-          ),
-          _buildCheckboxTile(
-            title: 'Pelvic Binder In Situ',
-            subtitle: 'Positioned at greater trochanters',
-            value: _pelvicBinderInSitu,
-            onChanged: (v) => setState(() => _pelvicBinderInSitu = v),
-          ),
-          _buildCheckboxTile(
-            title: 'Chest Tube Functioning',
-            subtitle: 'Underwater seal bubbling / oscillating',
-            value: _chestTubeFunctioning,
-            onChanged: (v) => setState(() => _chestTubeFunctioning = v),
-          ),
-          _buildCheckboxTile(
-            title: 'Prophylactic Tetanus Given',
-            subtitle: 'Tetanus toxoid / immunoglobulin recorded',
-            value: _tetanusAdministered,
-            onChanged: (v) => setState(() => _tetanusAdministered = v),
-          ),
-          _buildCheckboxTile(
-            title: 'Tranexamic Acid (TXA) Given',
-            subtitle: '1g IV loading dose + 1g infusion completed',
-            value: _txaGiven,
-            onChanged: (v) => setState(() => _txaGiven = v),
-          ),
-          _buildCheckboxTile(
-            title: 'Planned Return to OT / Re-look',
-            subtitle: 'Damage control pack removal / definitive surgery',
-            value: _damageControlOrPlanned,
-            onChanged: (v) => setState(() => _damageControlOrPlanned = v),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCheckboxTile({
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Checkbox(
-              value: value,
-              activeColor: const Color(0xFFDC2626),
-              onChanged: (v) => onChanged(v ?? false),
-              visualDensity: VisualDensity.compact,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  Text(subtitle, style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -12,7 +12,6 @@ import '../../../../data/models/user_profile.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
-import 'orthopaedics/orthopaedics_dialogs.dart' show OrthoChoiceGroup;
 
 final _day = DateFormat('d MMM yyyy');
 
@@ -382,7 +381,7 @@ class _ModuleEpisodeDialogState extends State<ModuleEpisodeDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (def.registerPhases.isNotEmpty) ...[
-            OrthoChoiceGroup<String>(
+            AppChoiceGroup<String>(
               label: 'Phase',
               keyPrefix: 'module-episode-phase',
               options: def.registerPhases,
@@ -394,7 +393,7 @@ class _ModuleEpisodeDialogState extends State<ModuleEpisodeDialog> {
             const SizedBox(height: AppSpacing.md),
           ],
           if (_editing) ...[
-            OrthoChoiceGroup<ModuleEpisodeStatus>(
+            AppChoiceGroup<ModuleEpisodeStatus>(
               label: 'Status',
               keyPrefix: 'module-episode-status',
               options: const [
@@ -521,7 +520,7 @@ class _ModuleEpisodeEndDialogState extends State<ModuleEpisodeEndDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          OrthoChoiceGroup<ModuleEpisodeStatus>(
+          AppChoiceGroup<ModuleEpisodeStatus>(
             label: 'Why the entry ends',
             keyPrefix: 'module-episode-end-status',
             options: const [

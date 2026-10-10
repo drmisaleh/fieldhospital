@@ -242,9 +242,9 @@
     "radii": 9
   },
   "lib/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart": {
-    "colours": 46,
-    "fontSizes": 11,
-    "radii": 14
+    "colours": 40,
+    "fontSizes": 9,
+    "radii": 11
   },
   "lib/ui/features/mci/widgets/mci_intake_panel.dart": {
     "colours": 11,
@@ -454,11 +454,6 @@
     "fontSizes": 9,
     "radii": 5
   },
-  "lib/ui/features/patient/widgets/er/er_trauma_section.dart": {
-    "colours": 21,
-    "fontSizes": 8,
-    "radii": 4
-  },
   "lib/ui/features/patient/widgets/exam_normal_by_default_widget.dart": {
     "colours": 57,
     "fontSizes": 18,
@@ -604,11 +599,6 @@
   "lib/ui/features/patient/widgets/structured_note_body.dart": {
     "colours": 60,
     "fontSizes": 21,
-    "radii": 8
-  },
-  "lib/ui/features/patient/widgets/trauma_tab.dart": {
-    "colours": 26,
-    "fontSizes": 12,
     "radii": 8
   },
   "lib/ui/features/patient/widgets/triage_audit_timeline.dart": {

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../models/drug.dart';
 import '../models/drug_product.dart';
@@ -62,6 +61,8 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/primary_survey.dart';
+import '../../app/utils/uuid_v4.dart';
 import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
@@ -4487,6 +4488,32 @@ class SupabaseDatabaseService implements DatabaseService {
     return inserted['id'] as String;
   }
 
+  @override
+  Stream<List<PrimarySurvey>> getPrimarySurveysStream(String encounterId) =>
+      _scopedRows('primary_surveys', 'encounter_id', encounterId, orderBy: 'surveyed_at')
+          .map((rows) => [
+                for (final r in rows) PrimarySurvey.fromMap(_toModelMap(r), docId: r['id'] as String),
+              ]);
+
+  @override
+  Future<String> recordPrimarySurvey(PrimarySurvey survey) async {
+    final id = await _db.rpc('record_primary_survey', params: {
+      'p_survey': {
+        ...survey.toRpc(),
+        'id': survey.id.isEmpty ? _newRequestId() : survey.id,
+      },
+    });
+    return id as String;
+  }
+
+  @override
+  Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason) async {
+    await _db.rpc('primary_survey_entered_in_error', params: {
+      'p_survey_id': surveyId,
+      'p_reason': reason,
+    });
+  }
+
   // Devices come off and never go back on, so the open set stays small; the
   // query asks for it ("is null" is beyond a realtime filter, not a select).
   @override
@@ -7570,15 +7597,7 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   /// A fresh v4 uuid, for a request the database must take at most once.
-  static String _newRequestId() {
-    final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
-        '${h.substring(16, 20)}-${h.substring(20)}';
-  }
+  static String _newRequestId() => newUuidV4();
 
   @override
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(

@@ -153,6 +153,22 @@ void main() {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
+        AppChoiceGroup<String>(
+          label: 'Airway, as assessed at the bedside',
+          options: const ['Patent', 'At risk', 'Supraglottic airway', 'Surgical airway'],
+          value: 'At risk',
+          labelOf: (v) => v,
+          onChanged: (_) {},
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppMultiChoiceGroup<String>(
+          label: 'Breathing interventions done',
+          options: const ['Needle decompression', 'Finger thoracostomy', 'Chest drain', 'Bag-valve-mask'],
+          values: const ['Chest drain'],
+          labelOf: (v) => v,
+          onChanged: (_) {},
+        ),
+        const SizedBox(height: AppSpacing.lg),
         const AppSearchField(hintText: 'Search patients by name, MRN or bed'),
         const SizedBox(height: AppSpacing.lg),
         AppSignaturePad(

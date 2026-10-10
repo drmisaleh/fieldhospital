@@ -61,6 +61,7 @@ class ScopedChannels {
       'medication_orders',
       'medication_administration',
       'medication_occurrences',
+      'primary_surveys',
     ],
   };
 

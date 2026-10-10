@@ -21,6 +21,7 @@ import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import '../../patient/widgets/profile/merge_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
+import '../../patient/widgets/trauma/primary_survey_card.dart';
 import '../../../../app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
@@ -43,13 +44,6 @@ class MciEncounterResuscitationTab extends StatefulWidget {
 
 class _MciEncounterResuscitationTabState
     extends State<MciEncounterResuscitationTab> {
-
-  // Primary survey rapid state
-  String _hemorrhageStatus = 'Controlled';
-  String _airwayStatus = 'Patent';
-  String _breathingStatus = 'Normal';
-  String _circulationStatus = 'Pulse Palpable';
-  String _neuroStatus = 'Alert';
 
   late List<AnatomicalInjury> _injuries;
   late Stream<List<TriageEvent>> _triageEventsStream;
@@ -749,8 +743,11 @@ class _MciEncounterResuscitationTabState
               _buildVitalsCard(theme, isDark, latestVital),
               const SizedBox(height: 16),
 
-              // ── 3. PRIMARY SURVEY (MARCHE / ABCDE) ──
-              _buildPrimarySurveyCard(theme, isDark),
+              // ── 3. PRIMARY SURVEY (<C>ABCDE), recorded and repeatable ──
+              PrimarySurveyCard(
+                encounter: widget.encounter,
+                canEdit: widget.canEdit,
+              ),
               const SizedBox(height: 16),
 
               // ── 4. ANATOMICAL INJURIES SUMMARY ──
@@ -944,137 +941,6 @@ class _MciEncounterResuscitationTabState
               fontSize: 18,
               fontWeight: FontWeight.w900,
               color: isCritical ? const Color(0xFFDC2626) : null,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPrimarySurveyCard(ThemeData theme, bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD97706).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(
-                  LucideIcons.shieldCheck,
-                  color: Color(0xFFD97706),
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Primary Survey (MARCHE / ATLS)',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              _surveyPill(
-                'M: Massive Bleeding',
-                _hemorrhageStatus,
-                ['Controlled', 'Tourniquet Placed', 'Active Bleed', 'Packed'],
-                (val) => setState(() => _hemorrhageStatus = val),
-              ),
-              _surveyPill(
-                'A: Airway',
-                _airwayStatus,
-                ['Patent', 'Suctioned', 'Intubated', 'Compromised'],
-                (val) => setState(() => _airwayStatus = val),
-              ),
-              _surveyPill(
-                'R: Respiration',
-                _breathingStatus,
-                ['Normal', 'Decreased', 'Chest Tube Placed', 'O2 High Flow'],
-                (val) => setState(() => _breathingStatus = val),
-              ),
-              _surveyPill(
-                'C: Circulation',
-                _circulationStatus,
-                [
-                  'Pulse Palpable',
-                  'Weak/Thready',
-                  '2x Large Bore IV',
-                  'IO Access',
-                ],
-                (val) => setState(() => _circulationStatus = val),
-              ),
-              _surveyPill(
-                'H: Hypothermia/Neuro',
-                _neuroStatus,
-                ['Alert', 'Voice', 'Pain', 'Unresponsive'],
-                (val) => setState(() => _neuroStatus = val),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _surveyPill(
-    String label,
-    String selected,
-    List<String> options,
-    ValueChanged<String> onSelected,
-  ) {
-    return Container(
-      width: 210,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF64748B).withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isDense: true,
-              isExpanded: true,
-              value: selected,
-              items: options
-                  .map(
-                    (opt) => DropdownMenuItem(
-                      value: opt,
-                      child: Text(
-                        opt,
-                        style: const TextStyle(fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) onSelected(val);
-              },
             ),
           ),
         ],

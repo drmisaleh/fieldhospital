@@ -69,6 +69,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/primary_survey.dart';
 import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
@@ -556,6 +557,16 @@ abstract class DatabaseService {
   Stream<List<FractureObservation>> getFractureObservationsForPatientStream(
       String patientId);
   Future<String> addFractureObservation(FractureObservation observation);
+
+  // --- Primary surveys (20261231500000) ---------------------------------------
+  // A trauma patient's <C>ABCDE surveys on one visit, oldest first, those
+  // entered in error included (shown struck through). Written once by
+  // record_primary_survey; the survey's id is the app's, so a resend is one
+  // survey.
+
+  Stream<List<PrimarySurvey>> getPrimarySurveysStream(String encounterId);
+  Future<String> recordPrimarySurvey(PrimarySurvey survey);
+  Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason);
 
   /// Every device still on with pins and a care interval, hospital-wide:
   /// the ward's pin-site care list (20261129200000).
@@ -7853,6 +7864,80 @@ class MockDatabaseService implements DatabaseService {
       }
     }
     return id;
+  }
+
+  final RxList<PrimarySurvey> _primarySurveys = <PrimarySurvey>[].obs;
+
+  @override
+  Stream<List<PrimarySurvey>> getPrimarySurveysStream(String encounterId) async* {
+    List<PrimarySurvey> mine() => _primarySurveys
+        .where((s) => s.encounterId == encounterId)
+        .toList()
+      ..sort((a, b) => a.surveyedAt.compareTo(b.surveyedAt));
+    yield mine();
+    await for (final _ in _primarySurveys.stream) {
+      yield mine();
+    }
+  }
+
+  @override
+  Future<String> recordPrimarySurvey(PrimarySurvey survey) async {
+    // As record_primary_survey (20261231500000).
+    if (!_mockCan('record_vitals') && !_mockCan('enter_progress_note')) {
+      throw StateError('You do not have permission to record a primary survey.');
+    }
+    final existing = _primarySurveys.firstWhereOrNull((s) => s.id == survey.id);
+    if (existing != null) {
+      if (existing.encounterId != survey.encounterId) {
+        throw StateError('That survey id belongs to another survey.');
+      }
+      return existing.id;
+    }
+    final enc = _encounters.firstWhereOrNull((e) => e.id == survey.encounterId);
+    if (enc == null) throw StateError('Choose the visit the survey belongs to.');
+    if (enc.isClosed) {
+      throw StateError('This visit is closed, so it takes no new surveys.');
+    }
+    final error = survey.error;
+    if (error != null) throw StateError(error);
+    final id = survey.id.isEmpty ? _mockId('primary_survey') : survey.id;
+    _primarySurveys.add(PrimarySurvey.fromMap({
+      ...survey.toMap(),
+      'id': id,
+      'patient_id': enc.patientId,
+      'surveyed_by': _mockUserId,
+      'is_critical': survey.isCriticalNow,
+      'entered_in_error_at': null,
+      'entered_in_error_by': null,
+      'entered_in_error_reason': null,
+    }));
+    return id;
+  }
+
+  @override
+  Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason) async {
+    // As primary_survey_entered_in_error (20261231500000).
+    if (!_mockCan('record_vitals') && !_mockCan('enter_progress_note')) {
+      throw StateError('You do not have permission to correct a primary survey.');
+    }
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why the survey was entered in error.');
+    }
+    final idx = _primarySurveys.indexWhere((s) => s.id == surveyId);
+    if (idx == -1) throw StateError('That survey does not exist.');
+    final survey = _primarySurveys[idx];
+    if (survey.isEnteredInError) {
+      throw StateError('This survey is already marked entered in error.');
+    }
+    final enc = _encounters.firstWhereOrNull((e) => e.id == survey.encounterId);
+    if (enc?.isClosed ?? false) {
+      throw StateError('This visit is closed, so its surveys are no longer changed.');
+    }
+    _primarySurveys[idx] = survey.copyWith(
+      enteredInErrorAt: DateTime.now(),
+      enteredInErrorBy: _mockUserId,
+      enteredInErrorReason: reason.trim(),
+    );
   }
 
   @override

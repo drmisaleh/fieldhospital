@@ -186,7 +186,7 @@ void main() {
   });
 
   group('ER Trauma Section', () {
-    testWidgets('renders ATLS <C>ABCDE primary survey steps', (tester) async {
+    testWidgets('shows the recorded primary survey and the injuries', (tester) async {
       tester.view.physicalSize = const Size(1200, 1200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -207,14 +207,12 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('Trauma Assessment'), findsOneWidget);
-      expect(find.text('ATLS <C>ABCDE'), findsOneWidget);
-      expect(find.textContaining('<C> Hemorrhage'), findsOneWidget);
-      expect(find.textContaining('A Airway'), findsOneWidget);
-      expect(find.textContaining('B Breathing'), findsOneWidget);
-      expect(find.textContaining('C Circulation'), findsOneWidget);
-      expect(find.textContaining('D Disability'), findsOneWidget);
-      expect(find.textContaining('E Exposure'), findsOneWidget);
+      // The survey is a record (PrimarySurveyCard, test/primary_survey_test.dart),
+      // not dropdowns that were never saved.
+      expect(find.byKey(const Key('primary-survey-card')), findsOneWidget);
+      expect(find.text('Primary survey'), findsOneWidget);
+      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.text('Injuries (0)'), findsOneWidget);
     });
   });
 

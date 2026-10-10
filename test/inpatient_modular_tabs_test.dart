@@ -103,7 +103,7 @@ void main() {
   });
 
   group('Inpatient Trauma Tab', () {
-    testWidgets('renders ATLS serial survey, injury map, and damage control checklist', (tester) async {
+    testWidgets('renders the recorded primary survey and the injury map', (tester) async {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -121,30 +121,14 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // Header Banner
-      expect(find.text('Inpatient Trauma & Damage Control'), findsOneWidget);
-      expect(find.text('Serial ATLS Survey • Anatomical Injury Map • Damage Control Resuscitation'), findsOneWidget);
+      // The shared, recorded primary survey (test/primary_survey_test.dart)
+      // in place of dropdowns and checklist ticks that were never saved.
+      expect(find.byKey(const Key('primary-survey-card')), findsOneWidget);
+      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.byType(Checkbox), findsNothing);
 
-      // ATLS Primary Survey status dropdowns
-      expect(find.text('ATLS Primary Survey Serial Status'), findsOneWidget);
-      expect(find.text('<C> Hemorrhage'), findsOneWidget);
-      expect(find.text('A Airway'), findsOneWidget);
-      expect(find.text('B Breathing'), findsOneWidget);
-      expect(find.text('C Circulation'), findsOneWidget);
-      expect(find.text('D Disability'), findsOneWidget);
-      expect(find.text('E Exposure'), findsOneWidget);
-
-      // Documented Anatomical Injuries Card
-      expect(find.text('Documented Anatomical Injuries'), findsOneWidget);
-
-      // Inpatient Trauma Checklist
-      expect(find.text('Inpatient Trauma Checklist'), findsOneWidget);
-      expect(find.text('FAST Ultrasound Complete'), findsOneWidget);
-      expect(find.text('Pelvic Binder In Situ'), findsOneWidget);
-      expect(find.text('Chest Tube Functioning'), findsOneWidget);
-      expect(find.text('Prophylactic Tetanus Given'), findsOneWidget);
-      expect(find.text('Tranexamic Acid (TXA) Given'), findsOneWidget);
-      expect(find.text('Planned Return to OT / Re-look'), findsOneWidget);
+      // The injury map.
+      expect(find.text('Injuries (0)'), findsOneWidget);
     });
   });
 

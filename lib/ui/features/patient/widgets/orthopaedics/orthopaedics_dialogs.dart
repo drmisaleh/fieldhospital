@@ -5,58 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/fracture.dart';
 import '../../../../design_system/design_system.dart';
 
-/// One pick from a few options, as wrapping chips: every option visible at
-/// once, which a dropdown is not, and nothing to scroll at large text.
-class OrthoChoiceGroup<T> extends StatelessWidget {
-  final String label;
-  final List<T> options;
-  final T? value;
-  final String Function(T) labelOf;
-  final ValueChanged<T?> onChanged;
-
-  /// Whether tapping the picked option clears it.
-  final bool clearable;
-  final String? keyPrefix;
-
-  const OrthoChoiceGroup({
-    super.key,
-    required this.label,
-    required this.options,
-    required this.value,
-    required this.labelOf,
-    required this.onChanged,
-    this.clearable = false,
-    this.keyPrefix,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: context.text.label),
-        const SizedBox(height: AppSpacing.xs),
-        Wrap(
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
-          children: [
-            for (final o in options)
-              ChoiceChip(
-                key: keyPrefix == null
-                    ? null
-                    : ValueKey('$keyPrefix-${o is Enum ? o.name : o}'),
-                label: Text(labelOf(o)),
-                selected: o == value,
-                onSelected: (on) =>
-                    onChanged(on ? o : (clearable ? null : value)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 const _everyHours = <int>[1, 2, 4, 6, 12, 24, 48];
 
 String _hours(int h) => h == 1 ? 'Hourly' : 'Every $h h';
@@ -183,7 +131,7 @@ class _FractureDialogState extends State<FractureDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          OrthoChoiceGroup<FractureBone>(
+          AppChoiceGroup<FractureBone>(
             label: 'Bone',
             keyPrefix: 'fracture-bone',
             options: FractureBone.values,
@@ -193,7 +141,7 @@ class _FractureDialogState extends State<FractureDialog> {
           ),
           if (_bone?.isPaired ?? false) ...[
             const SizedBox(height: AppSpacing.md),
-            OrthoChoiceGroup<FractureSide>(
+            AppChoiceGroup<FractureSide>(
               label: 'Side',
               keyPrefix: 'fracture-side',
               options: const [FractureSide.left, FractureSide.right],
@@ -208,7 +156,7 @@ class _FractureDialogState extends State<FractureDialog> {
               ),
           ],
           const SizedBox(height: AppSpacing.md),
-          OrthoChoiceGroup<FractureSegment>(
+          AppChoiceGroup<FractureSegment>(
             label: 'Segment',
             options: FractureSegment.values,
             value: _segment,
@@ -226,7 +174,7 @@ class _FractureDialogState extends State<FractureDialog> {
             onChanged: (v) => setState(() => _isOpen = v),
           ),
           if (_isOpen) ...[
-            OrthoChoiceGroup<GustiloGrade>(
+            AppChoiceGroup<GustiloGrade>(
               label: 'Gustilo grade',
               keyPrefix: 'fracture-gustilo',
               options: GustiloGrade.values,
@@ -242,7 +190,7 @@ class _FractureDialogState extends State<FractureDialog> {
               ),
           ],
           const SizedBox(height: AppSpacing.md),
-          OrthoChoiceGroup<FractureMechanism>(
+          AppChoiceGroup<FractureMechanism>(
             label: 'Mechanism',
             options: FractureMechanism.values,
             value: _mechanism,
@@ -269,7 +217,7 @@ class _FractureDialogState extends State<FractureDialog> {
           ),
           if (_editing) ...[
             const SizedBox(height: AppSpacing.md),
-            OrthoChoiceGroup<FractureStatus>(
+            AppChoiceGroup<FractureStatus>(
               label: 'Status',
               keyPrefix: 'fracture-status',
               options: FractureStatus.values,
@@ -288,7 +236,7 @@ class _FractureDialogState extends State<FractureDialog> {
               ),
           ],
           const SizedBox(height: AppSpacing.md),
-          OrthoChoiceGroup<WeightBearing>(
+          AppChoiceGroup<WeightBearing>(
             label: 'Weight bearing',
             keyPrefix: 'fracture-wb',
             options: WeightBearing.values,
@@ -298,7 +246,7 @@ class _FractureDialogState extends State<FractureDialog> {
                 setState(() => _weightBearing = w ?? _weightBearing),
           ),
           const SizedBox(height: AppSpacing.md),
-          OrthoChoiceGroup<int>(
+          AppChoiceGroup<int>(
             label: 'Neurovascular checks',
             keyPrefix: 'fracture-nv',
             options: _everyHours,
@@ -419,7 +367,7 @@ class _FixationDialogState extends State<FixationDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          OrthoChoiceGroup<FixationMethod>(
+          AppChoiceGroup<FixationMethod>(
             label: 'What holds it',
             keyPrefix: 'fixation-method',
             options: FixationMethod.values,
@@ -449,7 +397,7 @@ class _FixationDialogState extends State<FixationDialog> {
               decoration: const InputDecoration(labelText: 'Number of pins'),
             ),
             const SizedBox(height: AppSpacing.md),
-            OrthoChoiceGroup<int>(
+            AppChoiceGroup<int>(
               label: 'Pin-site care',
               keyPrefix: 'fixation-pin-every',
               options: _everyHours.where((h) => h >= 12).toList(),
@@ -616,7 +564,7 @@ class _FractureObservationDialogState
         children: [
           if (widget.kind != FractureObservationKind.neurovascular &&
               widget.devices.length > 1) ...[
-            OrthoChoiceGroup<FractureFixation>(
+            AppChoiceGroup<FractureFixation>(
               label: 'Device',
               options: widget.devices,
               value: _device,
@@ -653,7 +601,7 @@ class _FractureObservationDialogState
   }
 
   List<Widget> _neurovascular() => [
-        OrthoChoiceGroup<LimbColour>(
+        AppChoiceGroup<LimbColour>(
           label: 'Colour',
           keyPrefix: 'nv-colour',
           options: LimbColour.values,
@@ -662,7 +610,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _colour = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<LimbWarmth>(
+        AppChoiceGroup<LimbWarmth>(
           label: 'Warmth',
           keyPrefix: 'nv-warmth',
           options: LimbWarmth.values,
@@ -683,7 +631,7 @@ class _FractureObservationDialogState
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<DistalPulse>(
+        AppChoiceGroup<DistalPulse>(
           label: 'Distal pulse',
           keyPrefix: 'nv-pulse',
           options: DistalPulse.values,
@@ -692,7 +640,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _pulse = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<NerveFunction>(
+        AppChoiceGroup<NerveFunction>(
           label: 'Sensation',
           keyPrefix: 'nv-sensation',
           options: NerveFunction.values,
@@ -701,7 +649,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _sensation = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<NerveFunction>(
+        AppChoiceGroup<NerveFunction>(
           label: 'Movement',
           keyPrefix: 'nv-movement',
           options: NerveFunction.values,
@@ -710,7 +658,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _movement = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<LimbSwelling>(
+        AppChoiceGroup<LimbSwelling>(
           label: 'Swelling',
           options: LimbSwelling.values,
           value: _swelling,
@@ -719,7 +667,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _swelling = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<int>(
+        AppChoiceGroup<int>(
           label: 'Pain (0-10)',
           options: List.generate(11, (i) => i),
           value: _pain,
@@ -728,7 +676,7 @@ class _FractureObservationDialogState
           onChanged: (v) => setState(() => _pain = v),
         ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<bool>(
+        AppChoiceGroup<bool>(
           label: 'Pain on passive stretch',
           keyPrefix: 'nv-stretch',
           options: const [false, true],
@@ -740,7 +688,7 @@ class _FractureObservationDialogState
       ];
 
   List<Widget> _pinSite() => [
-        OrthoChoiceGroup<int>(
+        AppChoiceGroup<int>(
           label: 'Grade (Checketts-Otterburn)',
           keyPrefix: 'pin-grade',
           options: List.generate(7, (i) => i),
@@ -755,7 +703,7 @@ class _FractureObservationDialogState
                 Text(pinSiteGradeLabels[_grade]!, style: context.text.helper),
           ),
         const SizedBox(height: AppSpacing.md),
-        OrthoChoiceGroup<PinDischarge>(
+        AppChoiceGroup<PinDischarge>(
           label: 'Discharge',
           options: PinDischarge.values,
           value: _discharge,
@@ -766,7 +714,7 @@ class _FractureObservationDialogState
       ];
 
   List<Widget> _castCheck() => [
-        OrthoChoiceGroup<CastCondition>(
+        AppChoiceGroup<CastCondition>(
           label: 'Cast',
           keyPrefix: 'cast',
           options: CastCondition.values,

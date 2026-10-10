@@ -62,6 +62,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/fracture.dart';
+import '../models/primary_survey.dart';
 import '../models/module_episode.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
@@ -536,6 +537,18 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<String> addFractureObservation(FractureObservation observation) =>
       _sp.db.addFractureObservation(observation);
+
+  @override
+  Stream<List<PrimarySurvey>> getPrimarySurveysStream(String encounterId) =>
+      _sp.db.getPrimarySurveysStream(encounterId);
+
+  @override
+  Future<String> recordPrimarySurvey(PrimarySurvey survey) =>
+      _sp.db.recordPrimarySurvey(survey);
+
+  @override
+  Future<void> markPrimarySurveyEnteredInError(String surveyId, String reason) =>
+      _sp.db.markPrimarySurveyEnteredInError(surveyId, reason);
 
   @override
   Stream<List<FractureFixation>> getPinnedFixationsStream() =>

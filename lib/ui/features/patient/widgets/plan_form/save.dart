@@ -3,16 +3,7 @@ part of '../clinical_plan_form.dart';
 /// A new id for one save of a plan: a version 4 uuid, which
 /// create_clinical_plan takes as the plan's id and answers again with the
 /// plan already made when the same save is sent twice.
-String newPlanSaveRequestId([Random? random]) {
-  final r = random ?? Random.secure();
-  // Bytes one at a time: on the web `1 << 32` is 0.
-  final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
-      '${hex.substring(16, 20)}-${hex.substring(20)}';
-}
+String newPlanSaveRequestId([Random? random]) => newUuidV4(random);
 
 /// Saving: what is staged or still filled in, the checks before a save, and the save itself.
 extension _PlanFormSave on _ClinicalPlanFormState {
