@@ -672,6 +672,10 @@ class CheckpointForm {
 
   /// A due form that is not signed holds discharge.
   final bool requiredForDischarge;
+
+  /// The ways of leaving a due, unsigned form holds when
+  /// [requiredForDischarge]; a death or leaving against advice never is.
+  final Set<EncounterDisposition> holdsDispositions;
   final bool active;
   final int sortOrder;
 
@@ -692,6 +696,7 @@ class CheckpointForm {
     this.fields = const [],
     this.triggers = const [],
     this.requiredForDischarge = false,
+    this.holdsDispositions = defaultHoldsDispositions,
     this.active = true,
     this.sortOrder = 0,
     this.version = 1,
@@ -699,6 +704,34 @@ class CheckpointForm {
     this.createdAt,
     this.updatedAt,
   });
+
+  /// The dispositions a form may hold, in the order the editor offers them
+  /// (checkpoint_forms_holds_dispositions_holdable).
+  static const holdableDispositions = [
+    EncounterDisposition.dischargeHome,
+    EncounterDisposition.scheduleOpd,
+    EncounterDisposition.referToHospital,
+    EncounterDisposition.inpatientAdmission,
+  ];
+
+  /// What a form holds unless an administrator says otherwise: every
+  /// planned way of leaving but an admission.
+  static const defaultHoldsDispositions = {
+    EncounterDisposition.dischargeHome,
+    EncounterDisposition.scheduleOpd,
+    EncounterDisposition.referToHospital,
+  };
+
+  /// [raw] as a list of disposition names; [defaultHoldsDispositions] when
+  /// it is not a list (a row from before 20261230500000).
+  static Set<EncounterDisposition> holdsDispositionsFrom(Object? raw) {
+    if (raw is! List) return defaultHoldsDispositions;
+    final names = {for (final v in raw) '$v'};
+    return {
+      for (final d in holdableDispositions)
+        if (names.contains(d.name)) d,
+    };
+  }
 
   /// The fields a new answer is asked.
   List<CheckpointFormField> get liveFields => [
@@ -745,6 +778,7 @@ class CheckpointForm {
     List<CheckpointFormField>? fields,
     List<CheckpointTrigger>? triggers,
     bool? requiredForDischarge,
+    Set<EncounterDisposition>? holdsDispositions,
     bool? active,
     int? sortOrder,
     int? version,
@@ -760,6 +794,7 @@ class CheckpointForm {
     fields: fields ?? this.fields,
     triggers: triggers ?? this.triggers,
     requiredForDischarge: requiredForDischarge ?? this.requiredForDischarge,
+    holdsDispositions: holdsDispositions ?? this.holdsDispositions,
     active: active ?? this.active,
     sortOrder: sortOrder ?? this.sortOrder,
     version: version ?? this.version,
@@ -782,6 +817,10 @@ class CheckpointForm {
     'fields': [for (final f in fields) f.toMap()],
     'triggers': [for (final t in triggers) t.toMap()],
     'requiredForDischarge': requiredForDischarge,
+    'holdsDispositions': [
+      for (final d in holdableDispositions)
+        if (holdsDispositions.contains(d)) d.name,
+    ],
     'active': active,
     'sortOrder': sortOrder,
     // Always sent, so taking the tag off reaches the column.
@@ -801,6 +840,7 @@ class CheckpointForm {
       fields: CheckpointFormField.listFrom(map['fields']),
       triggers: CheckpointTrigger.listFrom(map['triggers']),
       requiredForDischarge: map['requiredForDischarge'] == true,
+      holdsDispositions: holdsDispositionsFrom(map['holdsDispositions']),
       active: map['active'] != false,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
       version: (map['version'] as num?)?.toInt() ?? 1,
@@ -866,6 +906,9 @@ class CheckpointForm {
       }
     }
     if (liveFields.isEmpty) return 'Add at least one field.';
+    if (requiredForDischarge && holdsDispositions.isEmpty) {
+      return 'Choose at least one way of leaving that the form holds.';
+    }
     return null;
   }
 
@@ -1114,6 +1157,9 @@ class CheckpointFormDue {
   final String? responseId;
   final CheckpointResponseStatus? responseStatus;
 
+  /// The form's [CheckpointForm.holdsDispositions].
+  final Set<EncounterDisposition> holdsDispositions;
+
   const CheckpointFormDue({
     required this.formId,
     required this.formCode,
@@ -1125,13 +1171,19 @@ class CheckpointFormDue {
     this.sourceLabel,
     this.responseId,
     this.responseStatus,
+    this.holdsDispositions = CheckpointForm.defaultHoldsDispositions,
   });
 
   bool get isSigned => responseStatus == CheckpointResponseStatus.signed;
 
-  /// Whether this stops the encounter being discharged, as
-  /// checkpoint_forms_hold_discharge decides it.
+  /// Whether this holds some way of leaving: required, obliged and not yet
+  /// signed.
   bool get holdsDischarge => requiredForDischarge && !suggested && !isSigned;
+
+  /// Whether this stops a discharge with [disposition], as
+  /// checkpoint_forms_hold_discharge decides it.
+  bool holds(EncounterDisposition disposition) =>
+      holdsDischarge && holdsDispositions.contains(disposition);
 
   /// Its name, with what it is for: "After surgery (Laparotomy)".
   String get title =>
@@ -1151,6 +1203,9 @@ class CheckpointFormDue {
         responseStatus: map['response_status'] == null
             ? null
             : CheckpointResponseStatus.fromWire(map['response_status']),
+        holdsDispositions: CheckpointForm.holdsDispositionsFrom(
+          map['holds_dispositions'],
+        ),
       );
 
   /// What [encounter] owes, worked out as checkpoint_forms_due_for works it
@@ -1194,7 +1249,10 @@ class CheckpointFormDue {
             !t.serviceLineIds.contains(encounter.serviceLineId)) {
           continue;
         }
-        final suggested = t.keywords.isNotEmpty;
+        // A keyword suggests only where it is read: an operation or order.
+        final suggested =
+            t.keywords.isNotEmpty &&
+            t.event.filters.contains(CheckpointFilter.keywords);
         const enc = CheckpointSourceType.encounter;
         switch (t.event) {
           case CheckpointEvent.arrival:
@@ -1297,6 +1355,7 @@ class CheckpointFormDue {
             formCode: f.code,
             formName: f.name,
             requiredForDischarge: f.requiredForDischarge,
+            holdsDispositions: f.holdsDispositions,
             suggested: suggested,
             sourceType: type,
             sourceId: id,

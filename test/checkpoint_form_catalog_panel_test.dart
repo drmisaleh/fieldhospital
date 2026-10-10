@@ -206,6 +206,19 @@ void main() {
     await tap(tester, find.byKey(const Key('checkpoint-field-add-option-1')));
 
     await tap(tester, find.byKey(const Key('checkpoint-form-holds-discharge')));
+    // Home, OPD follow-up and referral by default; admission added here.
+    await tap(
+      tester,
+      find.byKey(const Key('checkpoint-form-holds-inpatientAdmission')),
+    );
+    await tap(
+      tester,
+      find.byKey(const Key('checkpoint-form-holds-referToHospital')),
+    );
+    expect(
+      find.byKey(const Key('checkpoint-form-holds-deceased')),
+      findsNothing,
+    );
     await tap(tester, find.byKey(const Key('checkpoint-form-add-rule')));
     await tap(tester, find.text('Hospital Admission').last);
 
@@ -215,6 +228,11 @@ void main() {
     final saved = (await db.getCheckpointFormsStream().first).single;
     expect(saved.code, 'war_injury');
     expect(saved.requiredForDischarge, isTrue);
+    expect(saved.holdsDispositions, {
+      EncounterDisposition.dischargeHome,
+      EncounterDisposition.scheduleOpd,
+      EncounterDisposition.inpatientAdmission,
+    });
     expect(saved.fields.map((f) => f.key), ['date_of_injury', 'stoma_type']);
     expect(saved.fields.first.type, CheckpointFieldType.datetime);
     expect(saved.fields.first.required, isTrue);

@@ -10512,7 +10512,7 @@ class MockDatabaseService implements DatabaseService {
         final enc = _encounters.firstWhereOrNull((e) => e.id == encounterId);
         final holding = enc == null
             ? const <CheckpointFormDue>[]
-            : _checkpointDue(enc).where((d) => d.holdsDischarge).toList();
+            : _checkpointDue(enc).where((d) => d.holds(disposition)).toList();
         if (holding.isNotEmpty) {
           throw StateError(
             'Sign the required care prompts first: '

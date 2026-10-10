@@ -194,9 +194,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   /// The checkpoint forms this encounter owes; those that hold discharge
   /// are named above the order, and the discharge waits for them.
   List<CheckpointFormDue> _formsDue = const [];
-  bool get _formsHold =>
-      _selectedDisposition != EncounterDisposition.internalTransfer &&
-      _formsDue.any((d) => d.holdsDischarge);
+  bool get _formsHold => _formsDue.any((d) => d.holds(_selectedDisposition));
   StreamSubscription<List<FollowUpActionOrder>>? _followUpsSub;
 
   /// An internal transfer leaves the encounter open, and its follow-ups too.
@@ -315,7 +313,10 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
             _buildDoctorOrderBanner(authCtrl),
 
             if (_formsHold) ...[
-              CheckpointFormsHoldBanner(due: _formsDue),
+              CheckpointFormsHoldBanner(
+                due: _formsDue,
+                disposition: _selectedDisposition,
+              ),
               const SizedBox(height: AppSpacing.lg),
             ],
 

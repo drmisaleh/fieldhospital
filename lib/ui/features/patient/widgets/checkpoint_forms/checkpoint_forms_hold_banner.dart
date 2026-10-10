@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/checkpoint_form.dart';
+import '../../../../../data/models/clinical_service.dart';
 import '../../../../design_system/design_system.dart';
 
 /// Says, before anyone presses Discharge, which checkpoint forms still hold
@@ -11,13 +12,20 @@ class CheckpointFormsHoldBanner extends StatelessWidget {
   /// The encounter's due forms; those that hold discharge are listed.
   final List<CheckpointFormDue> due;
 
-  const CheckpointFormsHoldBanner({super.key, required this.due});
+  /// The way the patient is leaving; only forms that hold it are listed.
+  final EncounterDisposition disposition;
+
+  const CheckpointFormsHoldBanner({
+    super.key,
+    required this.due,
+    required this.disposition,
+  });
 
   @override
   Widget build(BuildContext context) {
     final holding = [
       for (final d in due)
-        if (d.holdsDischarge) d,
+        if (d.holds(disposition)) d,
     ];
     if (holding.isEmpty) return const SizedBox.shrink();
     final colors = context.colors;

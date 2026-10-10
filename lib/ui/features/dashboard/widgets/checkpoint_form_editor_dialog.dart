@@ -189,6 +189,7 @@ class _CheckpointFormEditorDialogState
   late final TextEditingController _name;
   late final TextEditingController _description;
   late bool _holdsDischarge;
+  late final Set<EncounterDisposition> _holdsDispositions;
   late bool _active;
   late final List<_FieldDraft> _fields;
   late final List<_RuleDraft> _rules;
@@ -212,6 +213,9 @@ class _CheckpointFormEditorDialogState
     _name = TextEditingController(text: form?.name ?? '');
     _description = TextEditingController(text: form?.description ?? '');
     _holdsDischarge = form?.requiredForDischarge ?? false;
+    _holdsDispositions = {
+      ...(form?.holdsDispositions ?? CheckpointForm.defaultHoldsDispositions),
+    };
     _active = form?.active ?? true;
     _module = form?.clinicalModule;
     _fields = form == null
@@ -342,6 +346,7 @@ class _CheckpointFormEditorDialogState
       fields: fields,
       triggers: [for (final r in _rules) r.toTrigger()],
       requiredForDischarge: _holdsDischarge,
+      holdsDispositions: {..._holdsDispositions},
       active: _active,
       sortOrder: previous?.sortOrder ?? widget.nextSortOrder,
       version: previous?.version ?? 1,
@@ -456,10 +461,11 @@ class _CheckpointFormEditorDialogState
             onChanged: (v) => setState(() => _holdsDischarge = v),
             title: const Text('Holds discharge'),
             subtitle: const Text(
-              'When this form is due, the patient cannot be discharged '
-              'until it is signed.',
+              'When this form is due, the patient cannot leave the ways '
+              'chosen below until it is signed.',
             ),
           ),
+          if (_holdsDischarge) _holdsDispositionsPicker(context),
           if (_editing)
             SwitchListTile(
               key: const Key('checkpoint-form-active'),
@@ -803,6 +809,45 @@ class _CheckpointFormEditorDialogState
       ),
     );
   }
+
+  /// Which ways of leaving the form holds. A death or leaving against
+  /// advice is never offered: nothing may stop it being recorded.
+  Widget _holdsDispositionsPicker(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Holds', style: context.text.label),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            for (final d in CheckpointForm.holdableDispositions)
+              FilterChip(
+                key: Key('checkpoint-form-holds-${d.name}'),
+                label: Text(switch (d) {
+                  EncounterDisposition.dischargeHome => 'Discharge home',
+                  EncounterDisposition.scheduleOpd => 'OPD follow-up',
+                  EncounterDisposition.referToHospital => 'Referral out',
+                  EncounterDisposition.inpatientAdmission => 'Admission',
+                  _ => d.displayName,
+                }),
+                selected: _holdsDispositions.contains(d),
+                onSelected: (on) => setState(() {
+                  on ? _holdsDispositions.add(d) : _holdsDispositions.remove(d);
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'A death or a patient leaving against advice is never held.',
+          style: context.text.caption,
+        ),
+      ],
+    ),
+  );
 
   Widget _ruleEditor(BuildContext context, int index, _RuleDraft r) {
     final colors = context.colors;

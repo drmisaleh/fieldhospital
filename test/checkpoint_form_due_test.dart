@@ -316,6 +316,61 @@ void main() {
       expect(d.sourceType, CheckpointSourceType.action);
       expect(d.title, 'Post-op (Laparotomy)');
       expect(d.holdsDischarge, isTrue);
+      // A row from before 20261230500000 holds the default ways of leaving.
+      expect(d.holdsDispositions, CheckpointForm.defaultHoldsDispositions);
+      final referral = CheckpointFormDue.fromMap({
+        'form_id': 'f1',
+        'required_for_discharge': true,
+        'holds_dispositions': ['referToHospital'],
+      });
+      expect(referral.holds(EncounterDisposition.referToHospital), isTrue);
+      expect(referral.holds(EncounterDisposition.dischargeHome), isFalse);
+    });
+
+    test('holds only the ways of leaving the form names', () {
+      final d = due([
+        _form('admitted', const [
+          CheckpointTrigger(event: CheckpointEvent.admission),
+        ]),
+      ]).single;
+      expect(d.holds(EncounterDisposition.dischargeHome), isTrue);
+      expect(d.holds(EncounterDisposition.scheduleOpd), isTrue);
+      expect(d.holds(EncounterDisposition.referToHospital), isTrue);
+      expect(d.holds(EncounterDisposition.inpatientAdmission), isFalse);
+      expect(d.holds(EncounterDisposition.deceased), isFalse);
+      expect(d.holds(EncounterDisposition.leftAgainstMedicalAdvice), isFalse);
+      expect(d.holds(EncounterDisposition.internalTransfer), isFalse);
+    });
+
+    test('a keyword on an encounter event suggests nothing', () {
+      // The server reads no keyword there (20261230500000), and the app
+      // never writes one; a stored one must not turn a hold into a
+      // suggestion.
+      final d = due([
+        _form('admitted', const [
+          CheckpointTrigger(
+            event: CheckpointEvent.admission,
+            keywords: ['fracture'],
+          ),
+        ]),
+      ]).single;
+      expect(d.suggested, isFalse);
+      expect(d.holdsDischarge, isTrue);
+    });
+
+    test('a form holding discharge must name a way of leaving', () {
+      final form = _form('leaving', const []);
+      expect(form.schemaError(), isNull);
+      expect(
+        form.copyWith(holdsDispositions: const {}).schemaError(),
+        'Choose at least one way of leaving that the form holds.',
+      );
+      expect(
+        form
+            .copyWith(requiredForDischarge: false, holdsDispositions: const {})
+            .schemaError(),
+        isNull,
+      );
     });
   });
 
@@ -389,6 +444,22 @@ void main() {
         encounterId: 'e1',
         values: {'note': 'Home with family'},
         sign: true,
+      );
+      await discharge();
+      expect((await encounter()).dischargeDateTime, isNotNull);
+    });
+
+    test('a form that names other ways of leaving does not', () async {
+      await db.addCheckpointForm(
+        _form('admission_only', const [
+          CheckpointTrigger(event: CheckpointEvent.dischargePlanned),
+        ]).copyWith(
+          holdsDispositions: {EncounterDisposition.inpatientAdmission},
+        ),
+      );
+      expect(
+        (await db.getCheckpointFormsDue('e1')).single.holdsDischarge,
+        isTrue,
       );
       await discharge();
       expect((await encounter()).dischargeDateTime, isNotNull);
@@ -492,6 +563,7 @@ void main() {
                 responseStatus: CheckpointResponseStatus.draft,
               ),
             ],
+            disposition: EncounterDisposition.dischargeHome,
           ),
           scale: 2.0,
         ),
@@ -510,7 +582,27 @@ void main() {
 
     testWidgets('no banner when nothing holds discharge', (tester) async {
       await tester.pumpWidget(
-        app(const CheckpointFormsHoldBanner(due: [suggested])),
+        app(
+          const CheckpointFormsHoldBanner(
+            due: [suggested],
+            disposition: EncounterDisposition.dischargeHome,
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const Key('checkpoint-forms-hold-banner')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('no banner for a death', (tester) async {
+      await tester.pumpWidget(
+        app(
+          const CheckpointFormsHoldBanner(
+            due: [holding],
+            disposition: EncounterDisposition.deceased,
+          ),
+        ),
       );
       expect(
         find.byKey(const Key('checkpoint-forms-hold-banner')),
