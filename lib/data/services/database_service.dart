@@ -10515,7 +10515,7 @@ class MockDatabaseService implements DatabaseService {
             : _checkpointDue(enc).where((d) => d.holdsDischarge).toList();
         if (holding.isNotEmpty) {
           throw StateError(
-            'Sign the required checkpoint forms first: '
+            'Sign the required care prompts first: '
             '${holding.map((d) => d.title).join(', ')}. '
             'The discharge was not carried out.',
           );

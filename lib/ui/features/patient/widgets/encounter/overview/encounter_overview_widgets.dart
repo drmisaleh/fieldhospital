@@ -234,7 +234,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     // the first anyone hears of it is a refused discharge.
     SurfaceWidget<EncounterOverviewArgs>(
       id: 'checkpoint_forms',
-      title: 'Checkpoint forms',
+      title: 'Care prompts',
       subtitle: 'Forms filled in on this encounter, and those still to fill',
       icon: LucideIcons.clipboardList,
       removable: false,

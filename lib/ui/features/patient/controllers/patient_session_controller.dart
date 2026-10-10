@@ -357,7 +357,7 @@ class PatientSessionController extends GetxController {
     'vitals': 'Vitals',
     'anthropometrics': 'Measurements',
     'fluidRecords': 'Fluid balance',
-    'checkpointResponses': 'Checkpoint forms',
+    'checkpointResponses': 'Care prompts',
     'consents': 'Consents',
   };
 

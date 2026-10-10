@@ -44,8 +44,8 @@ class CheckpointFormsHoldBanner extends StatelessWidget {
               children: [
                 Text(
                   holding.length == 1
-                      ? 'Sign this checkpoint form before discharge'
-                      : 'Sign these checkpoint forms before discharge',
+                      ? 'Sign this care prompt before discharge'
+                      : 'Sign these care prompts before discharge',
                   style: context.text.cardTitle,
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -58,7 +58,7 @@ class CheckpointFormsHoldBanner extends StatelessWidget {
                   ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'They are on the chart, under Checkpoint forms.',
+                  'They are on the chart, under Care prompts.',
                   style: context.text.caption,
                 ),
               ],

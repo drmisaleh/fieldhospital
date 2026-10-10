@@ -141,7 +141,7 @@ void main() {
       isTrue,
     );
     expect(find.byKey(const Key('checkpoint-form-add')), findsOneWidget);
-    expect(find.text('No checkpoint forms yet'), findsOneWidget);
+    expect(find.text('No care prompts yet'), findsOneWidget);
   });
 
   testWidgets('a nurse sees the catalogue but cannot change it', (
@@ -154,7 +154,7 @@ void main() {
       Get.find<AuthController>().can(AppPermissions.manageCheckpointForms),
       isFalse,
     );
-    expect(find.text('Checkpoint Forms'), findsOneWidget);
+    expect(find.text('Care Prompts'), findsOneWidget);
     expect(find.textContaining('Post-operative stoma record'), findsOneWidget);
     expect(find.text('Holds discharge'), findsOneWidget);
     expect(find.byKey(const Key('checkpoint-form-add')), findsNothing);
@@ -169,7 +169,7 @@ void main() {
   ) async {
     await pump(tester, AppRoles.admin);
     await tap(tester, find.byKey(const Key('checkpoint-form-add')));
-    expect(find.text('New Checkpoint Form'), findsOneWidget);
+    expect(find.text('New Care Prompt'), findsOneWidget);
 
     await type(
       tester,
@@ -226,7 +226,7 @@ void main() {
     expect(saved.fields.last.options.last.label, 'Double barrel');
     expect(saved.triggers.single.event, CheckpointEvent.admission);
     expect(saved.triggers.single.serviceTypes, [ServiceType.admission]);
-    expect(find.text('New Checkpoint Form'), findsNothing);
+    expect(find.text('New Care Prompt'), findsNothing);
     expect(find.text('War injury'), findsOneWidget);
   });
 
@@ -271,7 +271,7 @@ void main() {
       tester,
       find.byKey(const Key('checkpoint-form-edit-post_op_stoma')),
     );
-    expect(find.text('Edit Checkpoint Form'), findsOneWidget);
+    expect(find.text('Edit Care Prompt'), findsOneWidget);
     expect(find.textContaining('This form has answers'), findsOneWidget);
     expect(find.byKey(const Key('checkpoint-field-retire-1')), findsOneWidget);
     expect(find.byKey(const Key('checkpoint-field-remove-1')), findsNothing);

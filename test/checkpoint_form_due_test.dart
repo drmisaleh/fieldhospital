@@ -378,7 +378,7 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('Sign the required checkpoint forms first: leaving'),
+            contains('Sign the required care prompts first: leaving'),
           ),
         ),
       );
@@ -462,7 +462,7 @@ void main() {
         ),
       );
       expect(find.text('2 to fill in'), findsOneWidget);
-      expect(find.text('1 form holds discharge'), findsOneWidget);
+      expect(find.text('1 care prompt holds discharge'), findsOneWidget);
       expect(find.text('Post-operative record (Laparotomy)'), findsOneWidget);
       expect(find.text('Suggested'), findsOneWidget);
       await tester.tap(
@@ -497,7 +497,7 @@ void main() {
         ),
       );
       expect(
-        find.text('Sign these checkpoint forms before discharge'),
+        find.text('Sign these care prompts before discharge'),
         findsOneWidget,
       );
       expect(find.text('Post-operative record (Laparotomy)'), findsOneWidget);

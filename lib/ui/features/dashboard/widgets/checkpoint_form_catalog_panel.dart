@@ -32,13 +32,13 @@ class CheckpointFormCatalogPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const AppSectionHeader(
-            title: 'Checkpoint Forms',
+            title: 'Care Prompts',
             icon: LucideIcons.clipboardList,
             subtitle:
-                'Questions an encounter answers at fixed points: on arrival, '
-                'on admission, after an operation, before discharge. A form '
-                'that holds discharge must be signed before the patient '
-                'leaves.',
+                'Forms the chart asks for at fixed points: on arrival, on '
+                'admission, after an operation, before discharge. A care '
+                'prompt that holds discharge must be signed before the '
+                'patient leaves.',
           ),
           if (canEdit) ...[
             const SizedBox(height: AppSpacing.md),
@@ -51,7 +51,7 @@ class CheckpointFormCatalogPanel extends StatelessWidget {
                     LucideIcons.plus,
                     size: AppDimensions.iconSm,
                   ),
-                  label: const Text('Add Form'),
+                  label: const Text('Add Care Prompt'),
                   onPressed: () => _edit(context, patientCtrl, null),
                 ),
               ],
@@ -64,9 +64,9 @@ class CheckpointFormCatalogPanel extends StatelessWidget {
             if (forms.isEmpty) {
               return const AppEmptyState(
                 icon: LucideIcons.clipboardList,
-                title: 'No checkpoint forms yet',
+                title: 'No care prompts yet',
                 message:
-                    'Add a form to capture structured data, such as the '
+                    'Add a care prompt to capture structured data, such as the '
                     'date of injury, at a point in the encounter.',
               );
             }
@@ -122,13 +122,16 @@ class CheckpointFormCatalogPanel extends StatelessWidget {
         form.copyWith(active: !form.active),
       );
       AppToast.success(
-        form.active ? 'Form deactivated' : 'Form reactivated',
+        form.active ? 'Care prompt deactivated' : 'Care prompt reactivated',
         form.active
             ? '${form.name} is no longer asked. Its answers are kept.'
             : '${form.name} is asked again.',
       );
     } catch (e) {
-      AppToast.error('Form not changed', '$e'.replaceFirst('Bad state: ', ''));
+      AppToast.error(
+        'Care prompt not changed',
+        '$e'.replaceFirst('Bad state: ', ''),
+      );
     }
   }
 }

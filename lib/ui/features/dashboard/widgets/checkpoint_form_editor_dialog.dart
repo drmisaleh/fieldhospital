@@ -377,7 +377,7 @@ class _CheckpointFormEditorDialogState
       if (!mounted) return;
       Navigator.of(context).pop();
       AppToast.success(
-        _editing ? 'Form saved' : 'Form added',
+        _editing ? 'Care prompt saved' : 'Care prompt added',
         '${form.name} has ${form.liveFields.length} '
         '${form.liveFields.length == 1 ? 'field' : 'fields'}.',
       );
@@ -406,7 +406,7 @@ class _CheckpointFormEditorDialogState
     final code = widget.form?.code;
     return AppDialog(
       key: const Key('checkpoint-form-editor'),
-      title: _editing ? 'Edit Checkpoint Form' : 'New Checkpoint Form',
+      title: _editing ? 'Edit Care Prompt' : 'New Care Prompt',
       subtitle: code == null ? null : 'Code $code',
       icon: LucideIcons.clipboardList,
       maxWidth: AppDimensions.dialogXLarge,
@@ -418,7 +418,7 @@ class _CheckpointFormEditorDialogState
         FilledButton(
           key: const Key('checkpoint-form-save'),
           onPressed: _saving ? null : _save,
-          child: Text(_saving ? 'Saving…' : 'Save Form'),
+          child: Text(_saving ? 'Saving…' : 'Save Care Prompt'),
         ),
       ],
       child: Column(

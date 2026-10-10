@@ -132,7 +132,7 @@ class CheckpointFormsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppSectionHeader(
-              title: 'Checkpoint forms',
+              title: 'Care prompts',
               icon: LucideIcons.clipboardList,
               subtitle: summary.isEmpty
                   ? 'None filled in yet'
@@ -145,8 +145,8 @@ class CheckpointFormsCard extends StatelessWidget {
                   AppBadge(
                     key: const Key('checkpoint-holds-discharge'),
                     label: holding == 1
-                        ? '1 form holds discharge'
-                        : '$holding forms hold discharge',
+                        ? '1 care prompt holds discharge'
+                        : '$holding care prompts hold discharge',
                     color: context.colors.warningStrong,
                     icon: LucideIcons.lock,
                   ),
@@ -176,7 +176,7 @@ class CheckpointFormsCard extends StatelessWidget {
             ],
             if (toStart.isNotEmpty) ...[
               Divider(height: AppSpacing.xl, color: context.colors.divider),
-              Text('Start a form', style: context.text.label),
+              Text('Start a care prompt', style: context.text.label),
               const SizedBox(height: AppSpacing.xs),
               Wrap(
                 spacing: AppSpacing.sm,
@@ -199,7 +199,7 @@ class CheckpointFormsCard extends StatelessWidget {
             ] else if (mine.isEmpty && toFill.isEmpty) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
-                'No forms are asked for this encounter.',
+                'No care prompts for this encounter.',
                 style: context.text.caption,
               ),
             ],

@@ -342,7 +342,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text('No forms are asked for this encounter.'),
+        find.text('No care prompts for this encounter.'),
         findsOneWidget,
       );
     });

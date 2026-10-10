@@ -670,11 +670,11 @@ class AppPermissions {
     ),
     AppPermissionItem(
       code: manageCheckpointForms,
-      label: 'Build Checkpoint Forms',
+      label: 'Build Care Prompts',
       category: 'Administration & Safety',
       description:
-          'Add and edit the forms filled in at encounter checkpoints: their '
-          'fields, when they fall due, and whether they hold discharge',
+          'Add and edit the care prompts an encounter is asked to fill in: '
+          'their fields, when they fall due, and whether they hold discharge',
     ),
     AppPermissionItem(
       code: manageConsentTemplates,

@@ -165,7 +165,9 @@ class _CheckpointFormFillDialogState extends State<CheckpointFormFillDialog> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
       AppToast.success(
-        sign ? (_signed ? 'Amendment signed' : 'Form signed') : 'Draft saved',
+        sign
+            ? (_signed ? 'Amendment signed' : 'Care prompt signed')
+            : 'Draft saved',
         widget.form.name,
       );
     } catch (e) {

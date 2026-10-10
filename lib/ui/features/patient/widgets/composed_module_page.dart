@@ -330,7 +330,7 @@ class _ModuleOrderSetsState extends State<_ModuleOrderSets> {
         icon: def.icon,
         title: 'Nothing is attached to ${def.displayName} yet',
         message:
-            'An administrator tags checkpoint forms, note types and order '
+            'An administrator tags care prompts, note types and order '
             'sets with this module (Settings, Service Lines, Modules & '
             "Pathways), and they appear here on every chart that carries it.",
       );
