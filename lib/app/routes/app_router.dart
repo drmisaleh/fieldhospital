@@ -232,6 +232,7 @@ class AppRouter {
       ShellRoute(
         builder: (context, state, child) => WorkspaceShell(
           location: state.uri.toString(),
+          extra: state.extra,
           child: child,
         ),
         routes: [

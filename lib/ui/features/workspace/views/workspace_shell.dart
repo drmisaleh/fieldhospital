@@ -42,9 +42,13 @@ class WorkspaceShell extends StatelessWidget {
   /// the `routeIndex` that each `DashboardView` factory used to pass down.
   final String location;
 
+  /// What the router carried with [location] (`GoRouterState.extra`). The
+  /// tab keeps it, so coming back rebuilds a form that depends on it.
+  final Object? extra;
+
   final Widget child;
 
-  const WorkspaceShell({super.key, required this.location, required this.child});
+  const WorkspaceShell({super.key, required this.location, this.extra, required this.child});
 
   /// Locations that render a dashboard section, and so carry sidebar + header.
   static const Map<String, int> _sectionIndexByLocation = {
@@ -97,7 +101,7 @@ class WorkspaceShell extends StatelessWidget {
     // post-frame callback because reconciling them mutates observable state,
     // which must not happen during build.
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => tabsCtrl.syncLocation(location),
+      (_) => tabsCtrl.syncLocation(location, extra: extra),
     );
 
     // Deliberately MediaQuery rather than a LayoutBuilder. The strip mutates

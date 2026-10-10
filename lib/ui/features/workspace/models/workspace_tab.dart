@@ -58,6 +58,13 @@ class WorkspaceTab {
   /// Location currently shown. Updated as the user navigates within the tab.
   final String location;
 
+  /// What the router carried alongside [location] (`GoRouterState.extra`).
+  /// Some screens are not rebuilt from their location alone: the encounter
+  /// form at `/patients/:id/encounters/new` learns from it whether it is an ER
+  /// visit, an admission or an edit of an existing visit, and without it opens
+  /// as a blank OPD booking. Coming back to the tab passes it again.
+  final Object? extra;
+
   /// Locations previously visited in this tab, oldest first. Drives per-tab
   /// back navigation; [location] is not included.
   final List<String> history;
@@ -93,6 +100,7 @@ class WorkspaceTab {
     this.encounterId,
     this.kind = TabKind.patient,
     this.recordId,
+    this.extra,
     this.history = const [],
     this.openerId,
     this.openedFrom,
@@ -155,6 +163,8 @@ class WorkspaceTab {
     TabKind? kind,
     String? recordId,
     String? location,
+    // Replaces [extra] when given, null included; kept otherwise.
+    Object? extra = _keep,
     List<String>? history,
     String? title,
     String? subtitle,
@@ -174,6 +184,7 @@ class WorkspaceTab {
       kind: kind ?? this.kind,
       recordId: recordId ?? this.recordId,
       location: location ?? this.location,
+      extra: identical(extra, _keep) ? this.extra : extra,
       history: history ?? this.history,
       openerId: newOpener ? openerId : this.openerId,
       openedFrom: newOpener ? openedFrom : this.openedFrom,
@@ -184,6 +195,8 @@ class WorkspaceTab {
       lastActiveAt: lastActiveAt ?? this.lastActiveAt,
     );
   }
+
+  static const Object _keep = Object();
 
   @override
   bool operator ==(Object other) =>

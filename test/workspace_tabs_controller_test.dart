@@ -369,6 +369,81 @@ void main() {
     });
   });
 
+  group('a form pushed over the chart keeps what the router carried', () {
+    // `/patients/:id/encounters/new` is the encounter form for every kind of
+    // visit and for editing one; which it is rides in the router extra. A tab
+    // that kept only the location brought it back as a blank OPD booking.
+    const chart = '/patients/p1?parentEncounterId=e1';
+    const form = '/patients/p1/encounters/new';
+    const extra = {'patientId': 'p1', 'type': 'er'};
+
+    late List<(String, Object?)> shown;
+
+    setUp(() {
+      shown = [];
+      tabs = TabsController(
+        navigate: navigated.add,
+        navigateTo: (location, extra) => shown.add((location, extra)),
+        notify: (title, _) => notices.add(title),
+        focusSession: focused.add,
+        releaseSession: released.add,
+        hasUnsavedWork: unsaved.contains,
+      );
+    });
+
+    test('coming back to the tab reopens the form it was showing', () {
+      tabs.syncLocation(chart);
+      tabs.syncLocation(form, extra: extra);
+      tabs.syncLocation('/patients/p2');
+
+      tabs.activate(idOf('p1'));
+
+      expect(shown, [(form, extra)]);
+    });
+
+    test('closing the form is not a step to walk back into', () {
+      tabs.syncLocation(chart);
+      tabs.syncLocation(form, extra: extra);
+      // Saved or cancelled: the form pops back onto the chart.
+      tabs.syncLocation(chart);
+
+      final tab = tabs.tabs.single;
+      expect(tab.location, chart);
+      expect(tab.extra, isNull);
+      expect(tab.history, isEmpty);
+      expect(tabs.goBackWithin(tab.id), isFalse);
+    });
+
+    test('back from a reopened form returns to the chart under it', () {
+      tabs.syncLocation(chart);
+      tabs.syncLocation(form, extra: extra);
+      tabs.syncLocation('/patients/p2');
+      tabs.activate(idOf('p1'));
+      navigated.clear();
+
+      expect(tabs.goBackWithin(idOf('p1')), isTrue);
+      expect(navigated, [chart]);
+      tabs.syncLocation(chart);
+
+      final tab = tabs.tabs.firstWhere((t) => t.patientId == 'p1');
+      expect(tab.extra, isNull);
+      expect(tab.history, isEmpty);
+    });
+
+    test('a restart puts the chart back, not a blank form', () {
+      final live = TabsController(
+        navigate: navigated.add,
+        focusSession: focused.add,
+        releaseSession: released.add,
+      )..onInit();
+      live.syncLocation(chart);
+      live.syncLocation(form, extra: extra);
+
+      expect(WorkspaceTabMemory.load().locations, [chart]);
+      expect(WorkspaceTabMemory.load().active, chart);
+    });
+  });
+
   group('back returns to where a tab was opened from', () {
     String portalId(String key) =>
         tabs.tabs.firstWhere((t) => t.recordId == key).id;

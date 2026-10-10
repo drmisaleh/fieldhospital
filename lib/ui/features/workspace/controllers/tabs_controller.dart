@@ -31,6 +31,10 @@ class TabsController extends GetxController {
   /// without standing up a router.
   final void Function(String location) _navigate;
 
+  /// Shows a tab again: its location, with the router extra it carried
+  /// ([WorkspaceTab.extra]).
+  final void Function(String location, Object? extra) _navigateTo;
+
   /// Called when a new chart cannot be opened because every tab is pinned or
   /// holds unsaved work. Injectable, and kept out of the controller body so tab
   /// bookkeeping stays testable without a widget tree.
@@ -53,6 +57,7 @@ class TabsController extends GetxController {
 
   TabsController({
     void Function(String location)? navigate,
+    void Function(String location, Object? extra)? navigateTo,
     void Function(String title, String message)? notify,
     void Function(String? patientId)? focusSession,
     void Function(String patientId)? releaseSession,
@@ -62,6 +67,12 @@ class TabsController extends GetxController {
   }) // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
     // the router while InitialBinding is still registering dependencies.
     : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
+       _navigateTo =
+           navigateTo ??
+           (navigate != null
+               ? (location, _) => navigate(location)
+               : (location, extra) =>
+                     AppRouter.router.go(location, extra: extra)),
        _notify = notify ?? AppToast.snackbar,
        _focusSession =
            focusSession ??
@@ -189,7 +200,10 @@ class TabsController extends GetxController {
   ///
   /// Must be called outside the build phase — the workspace shell defers it to
   /// a post-frame callback.
-  void syncLocation(String location) {
+  ///
+  /// [extra] is what the router carried there (`GoRouterState.extra`), kept
+  /// on the tab so coming back to it rebuilds the same screen.
+  void syncLocation(String location, {Object? extra}) {
     // Where the workspace was until now: the opener of a tab this creates.
     final cameFrom = _lastLocation;
     if (!_restored) {
@@ -239,19 +253,8 @@ class TabsController extends GetxController {
       if (moved || focusing || learnedPatient || learnedEncounter) {
         tabs[index] = existing.copyWith(
           location: location,
-          // Another view of the same screen - a chart tab, a plan form
-          // section - changes where this workspace tab returns to, but is not
-          // a step to walk back through.
-          // A portal's moves are its filters changing, written into the URL
-          // as they change; none is a step back.
-          history: arrived
-              ? const []
-              : moved &&
-                    existing.kind != TabKind.portal &&
-                    AppLinks.screenOf(existing.location) !=
-                        AppLinks.screenOf(location)
-              ? [...existing.history, existing.location]
-              : existing.history,
+          extra: extra,
+          history: arrived ? const [] : _historyAfter(existing, location),
           newOpener: arrived,
           openerId: activeId.value,
           openedFrom: cameFrom,
@@ -293,6 +296,7 @@ class TabsController extends GetxController {
     final tab = _buildTab(
       subject: subject,
       location: location,
+      extra: extra,
       // A tab put back after a restart was opened from nothing in this run.
       openerId: _restoring ? null : activeId.value,
       openedFrom: _restoring ? null : cameFrom,
@@ -314,7 +318,7 @@ class TabsController extends GetxController {
     _update(tabId, (t) => t.copyWith(lastActiveAt: DateTime.now()));
     activeId.value = tabId;
     _focusSession(tab.patientId);
-    _navigate(tab.location);
+    _navigateTo(tab.location, tab.extra);
     _autoCollapseSidebar(tab);
   }
 
@@ -340,7 +344,7 @@ class TabsController extends GetxController {
     final next = tabs[index.clamp(0, tabs.length - 1)];
     activeId.value = next.id;
     _focusSession(next.patientId);
-    _navigate(next.location);
+    _navigateTo(next.location, next.extra);
   }
 
   /// Close every unpinned chart and record. Portal tabs are where the
@@ -465,7 +469,11 @@ class TabsController extends GetxController {
 
     final history = [...tab.history];
     final previous = history.removeLast();
-    tabs[index] = tab.copyWith(location: previous, history: history);
+    tabs[index] = tab.copyWith(
+      location: previous,
+      extra: null,
+      history: history,
+    );
     _navigate(previous);
     return true;
   }
@@ -477,14 +485,24 @@ class TabsController extends GetxController {
     final active = tabs.firstWhereOrNull((t) => t.id == activeId.value);
     WorkspaceTabMemory.save(
       WorkspaceTabMemory(
-        locations: [for (final t in tabs) t.location],
+        locations: [for (final t in tabs) _restorable(t)],
         pinned: {
           for (final t in tabs)
-            if (t.pinned) t.location,
+            if (t.pinned) _restorable(t),
         },
-        active: active?.location,
+        active: active == null ? null : _restorable(active),
       ),
     );
+  }
+
+  /// Where [tab] goes back to after a restart. The memory keeps locations
+  /// only, so a screen that needs its router extra - a form open over the
+  /// chart - is put back as the screen it was opened from.
+  static String _restorable(WorkspaceTab tab) {
+    if (tab.extra == null) return tab.location;
+    final patientId = tab.patientId;
+    return tab.history.lastOrNull ??
+        (patientId != null ? AppLinks.patient(patientId) : tab.location);
   }
 
   /// Put back the charts that were open, in order, pinned as they were, and
@@ -530,6 +548,30 @@ class TabsController extends GetxController {
     _releaseSession(patientId);
   }
 
+  /// [tab]'s history once it moves to [location].
+  List<String> _historyAfter(WorkspaceTab tab, String location) {
+    // A portal's moves are its filters changing, written into the URL as
+    // they change; none is a step back.
+    if (location == tab.location || tab.kind == TabKind.portal) {
+      return tab.history;
+    }
+    // Leaving a screen its location cannot rebuild (WorkspaceTab.extra): a
+    // form pushed over the chart. It is no step to walk back into - Back
+    // would reopen it blank - and closing it onto the screen it was opened
+    // from is a step back, not forward.
+    if (tab.extra != null) {
+      return tab.history.lastOrNull == location
+          ? tab.history.sublist(0, tab.history.length - 1)
+          : tab.history;
+    }
+    // Another view of the same screen - a chart tab, a plan form section -
+    // changes where this workspace tab returns to, but is not a step to walk
+    // back through.
+    return AppLinks.screenOf(tab.location) != AppLinks.screenOf(location)
+        ? [...tab.history, tab.location]
+        : tab.history;
+  }
+
   void _update(String tabId, WorkspaceTab Function(WorkspaceTab) change) {
     final index = tabs.indexWhere((t) => t.id == tabId);
     if (index < 0) return;
@@ -541,6 +583,7 @@ class TabsController extends GetxController {
   WorkspaceTab _buildTab({
     required LocationSubject subject,
     required String location,
+    Object? extra,
     String? openerId,
     String? openedFrom,
   }) {
@@ -571,6 +614,7 @@ class TabsController extends GetxController {
       kind: subject.kind,
       recordId: subject.recordId,
       location: location,
+      extra: extra,
       openerId: openerId,
       openedFrom: openedFrom,
       title: label.$1,
