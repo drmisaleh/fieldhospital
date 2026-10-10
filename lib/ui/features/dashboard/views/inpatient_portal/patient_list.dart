@@ -20,11 +20,21 @@ extension _WardPatientList on _InpatientPortalTabState {
     }
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return SliverList.separated(
-      itemCount: shown.length,
-      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
-      itemBuilder: (context, i) =>
-          _buildAdmittedPatientCard(context, theme, isDark, shown[i].patient, shown[i].admission),
+    // One feed for the care prompts every patient listed still owes.
+    return CarePromptsDueBuilder(
+      encounterIds: [for (final s in shown) s.admission.id],
+      builder: (context, due) => SliverList.separated(
+        itemCount: shown.length,
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
+        itemBuilder: (context, i) => _buildAdmittedPatientCard(
+          context,
+          theme,
+          isDark,
+          shown[i].patient,
+          shown[i].admission,
+          carePrompts: due[shown[i].admission.id],
+        ),
+      ),
     );
   }
 
@@ -33,8 +43,9 @@ extension _WardPatientList on _InpatientPortalTabState {
     ThemeData theme,
     bool isDark,
     Patient patient,
-    ClinicalService admission,
-  ) {
+    ClinicalService admission, {
+    CheckpointDueSummary? carePrompts,
+  }) {
     final colors = context.colors;
     final admissionTime = admission.admissionDateTime ?? admission.timestamp;
     final diff = _now.difference(admissionTime);
@@ -241,6 +252,7 @@ extension _WardPatientList on _InpatientPortalTabState {
 
                       OrderSignalsChips(encounterId: admission.id),
                       WardCareChips(encounterId: admission.id),
+                      if (carePrompts != null) CarePromptsDueChip(summary: carePrompts, now: _now),
 
                       if (pendingLabs > 0)
                         AppBadge(

@@ -20,6 +20,9 @@ import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
+import '../controllers/patient_controller.dart';
+import '../controllers/patient_session_registry.dart';
+import 'checkpoint_forms/encounter_checkpoint_forms_card.dart';
 import 'order_row.dart';
 import 'verbal_order_dialog.dart';
 import '../../../design_system/design_system.dart';
@@ -608,6 +611,21 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         if ((actions.where(awaitsAcknowledgement).toList()..sort(facts.worklist))
             case final unseen when unseen.isNotEmpty)
           SliverToBoxAdapter(child: _newOrdersBanner(unseen)),
+
+      // Care prompts still to fill in, and drafts: filled here, without
+      // going back to the Overview. Nothing when none are owed, or outside
+      // a chart (no session to read the answers from).
+      if (widget.encounter case final encounter?
+          when Get.isRegistered<PatientSessionRegistry>() &&
+              Get.isRegistered<PatientController>())
+        SliverToBoxAdapter(
+          child: EncounterCheckpointForms(
+            key: const Key('orders-care-prompts'),
+            encounter: encounter,
+            attentionOnly: true,
+            margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+          ),
+        ),
 
       // Plan cards list their orders from the encounter's, so the plan view
       // waits for both lists - unless one could not be loaded, which is

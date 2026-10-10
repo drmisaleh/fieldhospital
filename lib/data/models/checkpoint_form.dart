@@ -1234,6 +1234,62 @@ class CheckpointActionFact {
   });
 }
 
+/// What one visit still owes, for a board: a row of
+/// checkpoint_forms_due_summary. Only visits owing something have one.
+class CheckpointDueSummary {
+  final String encounterId;
+
+  /// Obliged prompts neither signed nor marked not applicable.
+  final int toFill;
+
+  /// How many of those hold discharge.
+  final int holding;
+
+  /// Since when the oldest of them is due, when known.
+  final DateTime? dueSince;
+
+  const CheckpointDueSummary({
+    required this.encounterId,
+    required this.toFill,
+    this.holding = 0,
+    this.dueSince,
+  });
+
+  factory CheckpointDueSummary.fromMap(Map<String, dynamic> map) =>
+      CheckpointDueSummary(
+        encounterId: map['encounter_id']?.toString() ?? '',
+        toFill: (map['to_fill'] as num?)?.toInt() ?? 0,
+        holding: (map['holding'] as num?)?.toInt() ?? 0,
+        dueSince: map['due_since'] == null
+            ? null
+            : DateTime.tryParse('${map['due_since']}'),
+      );
+
+  /// The summary of [due], as the server counts it; null when nothing is
+  /// left to fill in.
+  static CheckpointDueSummary? of(
+    String encounterId,
+    List<CheckpointFormDue> due,
+  ) {
+    final open = [
+      for (final d in due)
+        if (!d.suggested && !d.isDone) d,
+    ];
+    if (open.isEmpty) return null;
+    DateTime? since;
+    for (final d in open) {
+      final at = d.dueSince;
+      if (at != null && (since == null || at.isBefore(since))) since = at;
+    }
+    return CheckpointDueSummary(
+      encounterId: encounterId,
+      toFill: open.length,
+      holding: open.where((d) => d.requiredForDischarge).length,
+      dueSince: since,
+    );
+  }
+}
+
 /// One checkpoint form an encounter owes, for one source, and how far it
 /// has got: a row of checkpoint_forms_due.
 class CheckpointFormDue {
@@ -1255,6 +1311,10 @@ class CheckpointFormDue {
   /// The form's [CheckpointForm.holdsDispositions].
   final Set<EncounterDisposition> holdsDispositions;
 
+  /// When what made it due happened; null when not known (a visit frozen
+  /// before 20261230700000).
+  final DateTime? dueSince;
+
   const CheckpointFormDue({
     required this.formId,
     required this.formCode,
@@ -1267,7 +1327,17 @@ class CheckpointFormDue {
     this.responseId,
     this.responseStatus,
     this.holdsDispositions = CheckpointForm.defaultHoldsDispositions,
+    this.dueSince,
   });
+
+  /// How long something has waited, said briefly: "45 min", "3 h",
+  /// "2 days".
+  static String waitLabel(Duration wait) {
+    if (wait.inMinutes < 1) return 'just now';
+    if (wait.inMinutes < 60) return '${wait.inMinutes} min';
+    if (wait.inHours < 48) return '${wait.inHours} h';
+    return '${wait.inDays} days';
+  }
 
   bool get isSigned => responseStatus == CheckpointResponseStatus.signed;
 
@@ -1309,6 +1379,9 @@ class CheckpointFormDue {
         holdsDispositions: CheckpointForm.holdsDispositionsFrom(
           map['holds_dispositions'],
         ),
+        dueSince: map['due_since'] == null
+            ? null
+            : DateTime.tryParse('${map['due_since']}'),
       );
 
   /// What [encounter] owes, worked out as checkpoint_forms_due_for works it
@@ -1329,6 +1402,8 @@ class CheckpointFormDue {
 
     // (form, source type, source id) -> (label, suggested by every rule)
     final owed = <(String, CheckpointSourceType, String?), (String?, bool)>{};
+    final since = <(String, CheckpointSourceType, String?), DateTime>{};
+    DateTime? encounterAt;
     void hit(
       CheckpointForm f,
       CheckpointSourceType type,
@@ -1339,6 +1414,12 @@ class CheckpointFormDue {
       final key = (f.id, type, id);
       final before = owed[key];
       owed[key] = (before?.$1 ?? label, (before?.$2 ?? true) && suggested);
+      // Due since the first reason; the mock knows the visit's times only.
+      final at = type == CheckpointSourceType.encounter
+          ? encounterAt
+          : null;
+      final had = since[key];
+      if (at != null && (had == null || at.isBefore(had))) since[key] = at;
     }
 
     for (final f in forms.where((f) => f.active)) {
@@ -1357,6 +1438,9 @@ class CheckpointFormDue {
             t.keywords.isNotEmpty &&
             t.event.filters.contains(CheckpointFilter.keywords);
         const enc = CheckpointSourceType.encounter;
+        encounterAt = t.event == CheckpointEvent.admission
+            ? (encounter.admissionDateTime ?? encounter.timestamp)
+            : encounter.timestamp;
         switch (t.event) {
           case CheckpointEvent.arrival:
             // A visit still booked has not arrived.
@@ -1465,6 +1549,7 @@ class CheckpointFormDue {
             sourceLabel: label,
             responseId: r?.id,
             responseStatus: r?.status,
+            dueSince: since[(formId, type, id)],
           );
         }(),
     ];

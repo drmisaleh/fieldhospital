@@ -73,6 +73,10 @@ class CheckpointFormsCard extends StatelessWidget {
   final CheckpointFormWaiver? onWaive;
   final CheckpointResponseVoider? onMarkInError;
 
+  /// Only what asks for action - prompts to fill in and drafts - and
+  /// nothing at all when there is none: the Action Centre's item.
+  final bool attentionOnly;
+
   const CheckpointFormsCard({
     super.key,
     required this.encounter,
@@ -87,6 +91,7 @@ class CheckpointFormsCard extends StatelessWidget {
     this.onOpen,
     this.onWaive,
     this.onMarkInError,
+    this.attentionOnly = false,
   });
 
   /// Forms this encounter can start by hand: active, meant for this kind of
@@ -137,19 +142,21 @@ class CheckpointFormsCard extends StatelessWidget {
         if (d.responseId != null) d.responseId!: d,
     };
     final byResponseId = {for (final r in mine) r.id: r};
-    final toStart = fill && !closed
+    final toStart = fill && !closed && !attentionOnly
         ? startable(forms, mine, encounter, due: due)
         : const <CheckpointForm>[];
     // One entered in error that is owed again is shown where it is filled.
     final shown = [
       for (final r in mine)
-        if (!r.isEnteredInError || !dueByResponse.containsKey(r.id)) r,
+        if ((!r.isEnteredInError || !dueByResponse.containsKey(r.id)) &&
+            (!attentionOnly || r.status == CheckpointResponseStatus.draft))
+          r,
     ];
     if (shown.isEmpty &&
         toFill.isEmpty &&
         toStart.isEmpty &&
         dueError == null &&
-        !showWhenEmpty) {
+        (attentionOnly || !showWhenEmpty)) {
       return const SizedBox.shrink();
     }
     final byId = {for (final f in forms) f.id: f};
@@ -340,6 +347,12 @@ class _DueTile extends StatelessWidget {
             AppBadge(
               label: 'Earlier one entered in error',
               color: colors.dangerStrong,
+            ),
+          if (due.dueSince case final since?)
+            Text(
+              'Due for ${CheckpointFormDue.waitLabel(DateTime.now().difference(since))}',
+              key: Key('checkpoint-due-since-$key'),
+              style: context.text.caption,
             ),
           if (canFill && form != null && open != null)
             FilledButton.tonalIcon(
@@ -734,12 +747,16 @@ class EncounterCheckpointForms extends StatefulWidget {
   /// or every form when null.
   final ClinicalModule? module;
 
+  /// See [CheckpointFormsCard.attentionOnly].
+  final bool attentionOnly;
+
   const EncounterCheckpointForms({
     super.key,
     required this.encounter,
     this.showWhenEmpty = false,
     this.margin = EdgeInsets.zero,
     this.module,
+    this.attentionOnly = false,
   });
 
   @override
@@ -878,6 +895,7 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
         canFill: canFill,
         showWhenEmpty: widget.showWhenEmpty,
         margin: widget.margin,
+        attentionOnly: widget.attentionOnly,
         onOpen: (form, response, due) => CheckpointFormFillDialog.show(
           context,
           form: form,

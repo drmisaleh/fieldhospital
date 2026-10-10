@@ -12,6 +12,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/checkpoint_forms/care_prompts_due_chip.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/checkpoint_forms/checkpoint_forms_hold_banner.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/checkpoint_forms/encounter_checkpoint_forms_card.dart';
 
@@ -358,6 +359,66 @@ void main() {
       expect(d.holdsDischarge, isTrue);
     });
 
+    test('a board counts what is left, and since when', () {
+      final due = [
+        CheckpointFormDue(
+          formId: 'f1',
+          formCode: 'a',
+          formName: 'A',
+          requiredForDischarge: true,
+          dueSince: DateTime.utc(2026, 10, 1, 10),
+        ),
+        CheckpointFormDue(
+          formId: 'f2',
+          formCode: 'b',
+          formName: 'B',
+          dueSince: DateTime.utc(2026, 10, 1, 8),
+        ),
+        // Suggested, signed and waived are not counted.
+        const CheckpointFormDue(
+          formId: 'f3',
+          formCode: 'c',
+          formName: 'C',
+          suggested: true,
+        ),
+        const CheckpointFormDue(
+          formId: 'f4',
+          formCode: 'd',
+          formName: 'D',
+          responseId: 'r4',
+          responseStatus: CheckpointResponseStatus.signed,
+        ),
+        const CheckpointFormDue(
+          formId: 'f5',
+          formCode: 'e',
+          formName: 'E',
+          requiredForDischarge: true,
+          responseId: 'r5',
+          responseStatus: CheckpointResponseStatus.waived,
+        ),
+      ];
+      final s = CheckpointDueSummary.of('e1', due)!;
+      expect(s.toFill, 2);
+      expect(s.holding, 1);
+      expect(s.dueSince, DateTime.utc(2026, 10, 1, 8));
+      expect(CheckpointDueSummary.of('e1', due.skip(2).toList()), isNull);
+      expect(
+        CheckpointFormDue.waitLabel(const Duration(minutes: 45)),
+        '45 min',
+      );
+      expect(CheckpointFormDue.waitLabel(const Duration(hours: 30)), '30 h');
+      expect(CheckpointFormDue.waitLabel(const Duration(days: 3)), '3 days');
+    });
+
+    test('an arrival prompt is due since the visit began', () {
+      final d = due([
+        _form('arrived', const [
+          CheckpointTrigger(event: CheckpointEvent.arrival),
+        ]),
+      ]).single;
+      expect(d.dueSince, _admission.timestamp);
+    });
+
     test('a form holding discharge must name a way of leaving', () {
       final form = _form('leaving', const []);
       expect(form.schemaError(), isNull);
@@ -650,6 +711,34 @@ void main() {
         find.byKey(const Key('checkpoint-forms-hold-banner')),
         findsNothing,
       );
+    });
+
+    testWidgets('a board row says what is due, at 200%', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        app(
+          Wrap(
+            children: [
+              CarePromptsDueChip(
+                summary: CheckpointDueSummary(
+                  encounterId: 'e1',
+                  toFill: 2,
+                  holding: 1,
+                  dueSince: DateTime.utc(2026, 10, 1, 8),
+                ),
+                now: DateTime.utc(2026, 10, 1, 11),
+              ),
+              const CarePromptsDueChip(summary: null),
+            ],
+          ),
+          scale: 2.0,
+        ),
+      );
+      expect(find.text('2 care prompts due · 3 h'), findsOneWidget);
+      expect(find.byKey(const Key('care-prompts-due-e1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('no banner for a death', (tester) async {

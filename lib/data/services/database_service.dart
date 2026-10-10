@@ -646,6 +646,13 @@ abstract class DatabaseService {
   /// discharge and is unsigned stops [executeEncounterDischarge].
   Future<List<CheckpointFormDue>> getCheckpointFormsDue(String encounterId);
 
+  /// What each of [encounterIds] still owes, by encounter id
+  /// (checkpoint_forms_due_summary); a visit owing nothing is absent. Kept
+  /// current over the board's shared channels.
+  Stream<Map<String, CheckpointDueSummary>> watchCheckpointDueSummaries(
+    List<String> encounterIds,
+  );
+
   /// Fires when what [encounterId] owes may have changed: the visit itself
   /// (triage, admission, service line, discharge), its orders, its answers,
   /// the patient's pathways, or the prompts. Ask [getCheckpointFormsDue]
@@ -5011,6 +5018,7 @@ class MockDatabaseService implements DatabaseService {
             sourceId: d.sourceId,
             sourceLabel: d.sourceLabel,
             holdsDispositions: d.holdsDispositions,
+            dueSince: d.dueSince,
             responseId: r?.id,
             responseStatus: r?.status,
           );
@@ -5052,6 +5060,39 @@ class MockDatabaseService implements DatabaseService {
   ) async {
     final encounter = _encounters.firstWhereOrNull((e) => e.id == encounterId);
     return encounter == null ? const [] : _checkpointDue(encounter);
+  }
+
+  @override
+  Stream<Map<String, CheckpointDueSummary>> watchCheckpointDueSummaries(
+    List<String> encounterIds,
+  ) {
+    Map<String, CheckpointDueSummary> read() => {
+      for (final id in encounterIds.toSet())
+        if (_encounters.firstWhereOrNull((e) => e.id == id) case final enc?)
+          if (CheckpointDueSummary.of(id, _checkpointDue(enc)) case final s?)
+            id: s,
+    };
+    final sources = <Stream<Object?>>[
+      _createMockStream(_encounters, (l) => l),
+      _createMockStream(_clinicalActions, (l) => l),
+      _createMockStream(_checkpointResponses, (l) => l),
+      _createMockStream(_checkpointForms, (l) => l),
+    ];
+    final subs = <StreamSubscription<Object?>>[];
+    late final StreamController<Map<String, CheckpointDueSummary>> out;
+    out = StreamController<Map<String, CheckpointDueSummary>>(
+      onListen: () {
+        for (final s in sources) {
+          subs.add(s.listen((_) => out.add(read())));
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
   }
 
   @override

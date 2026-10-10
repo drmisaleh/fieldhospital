@@ -11,6 +11,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/care_unit_routing.dart';
 import '../../../../data/models/casualty_board.dart';
+import '../../../../data/models/checkpoint_form.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/er_board.dart';
 import '../../../../data/models/er_room.dart';
@@ -20,6 +21,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/checkpoint_forms/care_prompts_due_chip.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 import '../controllers/dashboard_controller.dart';
@@ -153,8 +155,6 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
             offset: _offset,
             me: Get.find<AuthController>().user.value?.uid,
           );
-          final entries = _entries(rows, encounters);
-
           return CustomScrollView(
             controller: rememberedScroll('page'),
             slivers: [
@@ -189,12 +189,19 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
                   ],
                 ),
               ),
-              SliverPadding(
-                padding: AppInsets.pageFor(constraints.maxWidth).copyWith(top: 0),
-                sliver: SliverList.builder(
-                  itemCount: entries.length,
-                  itemBuilder: (context, i) => entries[i].build(context, phone),
-                ),
+              // One feed for the care prompts every visit shown still owes.
+              CarePromptsDueBuilder(
+                encounterIds: [for (final r in rows) r.encounter.id],
+                builder: (context, due) {
+                  final entries = _entries(rows, encounters, due);
+                  return SliverPadding(
+                    padding: AppInsets.pageFor(constraints.maxWidth).copyWith(top: 0),
+                    sliver: SliverList.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (context, i) => entries[i].build(context, phone),
+                    ),
+                  );
+                },
               ),
             ],
           );
@@ -206,11 +213,15 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
   /// The rows as the list draws them: under a header per room once rooms
   /// are set up (and the board is not narrowed to one), in the board's
   /// order within each.
-  List<_Entry> _entries(List<CasualtyRow> rows, List<ClinicalService> encounters) {
+  List<_Entry> _entries(
+    List<CasualtyRow> rows,
+    List<ClinicalService> encounters,
+    Map<String, CheckpointDueSummary> due,
+  ) {
     final rooms = patientCtrl.erRooms.toList()
       ..sort((a, b) => a.sortOrder != b.sortOrder ? a.sortOrder.compareTo(b.sortOrder) : a.name.compareTo(b.name));
     if (_query.room != null || !rooms.any((r) => r.isActive)) {
-      return [for (final r in rows) _RowEntry(r, _now)];
+      return [for (final r in rows) _RowEntry(r, _now, due[r.encounter.id])];
     }
     final occupancy = CareUnitRouter.erRoomOccupancy(encounters);
     final entries = <_Entry>[];
@@ -224,12 +235,12 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
         occupied: occupancy[room.id] ?? 0,
         capacity: room.capacity,
       ));
-      entries.addAll(inRoom.map((r) => _RowEntry(r, _now)));
+      entries.addAll(inRoom.map((r) => _RowEntry(r, _now, due[r.encounter.id])));
     }
     final unassigned = rows.where((r) => !rooms.any((room) => room.id == r.encounter.erRoomId)).toList();
     if (unassigned.isNotEmpty) {
       entries.add(_RoomHeader(name: 'Not assigned to a room', color: null, visits: unassigned.length));
-      entries.addAll(unassigned.map((r) => _RowEntry(r, _now)));
+      entries.addAll(unassigned.map((r) => _RowEntry(r, _now, due[r.encounter.id])));
     }
     return entries;
   }
@@ -690,13 +701,20 @@ sealed class _Entry {
 class _RowEntry extends _Entry {
   final CasualtyRow row;
   final DateTime now;
-  const _RowEntry(this.row, this.now);
+  final CheckpointDueSummary? carePrompts;
+  const _RowEntry(this.row, this.now, this.carePrompts);
 
   @override
   Widget build(BuildContext context, bool phone) => Padding(
         key: ValueKey('er-row-${row.encounter.id}'),
         padding: const EdgeInsets.only(bottom: AppSpacing.md),
-        child: ErVisitCard(visit: row.encounter, patient: row.patient, isMobile: phone, now: now),
+        child: ErVisitCard(
+          visit: row.encounter,
+          patient: row.patient,
+          isMobile: phone,
+          now: now,
+          carePrompts: carePrompts,
+        ),
       );
 }
 

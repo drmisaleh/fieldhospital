@@ -67,6 +67,8 @@ class ScopedChannels {
   static const anyTables = {
     'encounter_id': [
       'actions',
+      // The care prompts due on a board (watchCheckpointDueSummaries).
+      'checkpoint_form_responses',
       'standing_order_checks',
       'diagnoses',
       'medication_orders',

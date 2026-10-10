@@ -2247,6 +2247,72 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<Map<String, CheckpointDueSummary>> watchCheckpointDueSummaries(
+    List<String> encounterIds,
+  ) => _streamByIds(encounterIds, _checkpointDueSummaryChunk).map(
+    (rows) => {for (final s in rows) s.encounterId: s},
+  );
+
+  /// One board chunk's summaries, asked again a moment after its answers,
+  /// its orders or the prompts change: channels the board already holds,
+  /// with the answers' table on the board's channel.
+  Stream<List<CheckpointDueSummary>> _checkpointDueSummaryChunk(
+    List<String> chunk,
+  ) {
+    Future<List<Map<String, dynamic>>> nothing() async => const [];
+    final signals = <Stream<Object?>>[
+      _scoped.watchAny(
+        'checkpoint_form_responses',
+        'encounter_id',
+        chunk,
+        nothing,
+      ),
+      _scoped.watchAny('actions', 'encounter_id', chunk, nothing),
+      _scoped.watchGroup('catalogue', const ['checkpoint_forms'], nothing),
+    ];
+    final subs = <StreamSubscription<Object?>>[];
+    Timer? soon;
+    var asked = 0;
+    late final StreamController<List<CheckpointDueSummary>> out;
+    Future<void> read() async {
+      final ask = ++asked;
+      try {
+        final rows = await _db.rpc(
+          'checkpoint_forms_due_summary',
+          params: {'p_encounter_ids': chunk},
+        );
+        if (ask != asked || out.isClosed) return;
+        out.add([
+          for (final r in rows as List)
+            CheckpointDueSummary.fromMap(Map<String, dynamic>.from(r as Map)),
+        ]);
+      } catch (e) {
+        if (!out.isClosed) out.addError(e);
+      }
+    }
+
+    out = StreamController<List<CheckpointDueSummary>>(
+      onListen: () {
+        for (final s in signals) {
+          subs.add(
+            s.listen((_) {
+              soon?.cancel();
+              soon = Timer(const Duration(milliseconds: 300), read);
+            }, onError: out.addError),
+          );
+        }
+      },
+      onCancel: () async {
+        soon?.cancel();
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
+  }
+
+  @override
   Stream<void> watchCheckpointFormsDueChanges(
     String encounterId,
     String patientId,

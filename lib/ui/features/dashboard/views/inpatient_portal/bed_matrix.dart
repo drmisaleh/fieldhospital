@@ -96,7 +96,7 @@ extension _BedMatrix on _InpatientPortalTabState {
         // A tile is 300 wide at 100% text and widens with it.
         final perRow = (constraints.maxWidth / (AppDimensions.scaled(context, 300) + gap)).floor().clamp(1, 6);
         final width = (constraints.maxWidth - gap * (perRow - 1)) / perRow;
-        Widget tile(int index) {
+        Widget tile(int index, Map<String, CheckpointDueSummary> due) {
           final bedNumber = index + 1;
           final isOverflow = bedNumber > capacity;
           final admission = bedNumber <= capacity ? slotToAdmission[bedNumber] : unassigned[bedNumber - capacity - 1];
@@ -112,6 +112,7 @@ extension _BedMatrix on _InpatientPortalTabState {
                 admission,
                 isOverflow,
                 WardBoard.alertsFor(admission, latestVitals: latest[admission.id], labs: labs),
+                carePrompts: due[admission.id],
               ),
             );
           } else {
@@ -119,10 +120,14 @@ extension _BedMatrix on _InpatientPortalTabState {
           }
         }
 
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [for (var i = 0; i < totalSlots; i++) SizedBox(width: width, child: tile(i))],
+        // One feed for the care prompts every bed's patient still owes.
+        return CarePromptsDueBuilder(
+          encounterIds: [for (final a in admissions) a.id],
+          builder: (context, due) => Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [for (var i = 0; i < totalSlots; i++) SizedBox(width: width, child: tile(i, due))],
+          ),
         );
       },
     );
@@ -153,8 +158,9 @@ extension _BedMatrix on _InpatientPortalTabState {
     int bedNumber,
     ClinicalService admission,
     bool isOverflow,
-    List<WardAlert> alerts,
-  ) {
+    List<WardAlert> alerts, {
+    CheckpointDueSummary? carePrompts,
+  }) {
     final colors = context.colors;
     // By the admission's patient id only: matching the ICRC ID against
     // national IDs could put another patient's name on this bed.
@@ -279,6 +285,7 @@ extension _BedMatrix on _InpatientPortalTabState {
                         label: const Text('Chart'),
                       ),
                       OrderSignalsChips(encounterId: admission.id, compact: true),
+                      if (carePrompts != null) CarePromptsDueChip(summary: carePrompts, now: _now),
                       // A bed or ward changes only by a move, which is
                       // kept (move_bed); an unplaced patient is given a
                       // bed from here.

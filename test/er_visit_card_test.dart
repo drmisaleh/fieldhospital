@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/data/models/checkpoint_form.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -33,6 +34,7 @@ void main() {
     String as = 'admin@icrc-hospital.org',
     Future<void> Function()? seed,
     bool signals = false,
+    CheckpointDueSummary? carePrompts,
   }) async {
     final auth = MockAuthService();
     Get.put<AuthService>(auth);
@@ -54,7 +56,12 @@ void main() {
       theme: AppTheme.lightTheme,
       home: Scaffold(
         body: SingleChildScrollView(
-          child: ErVisitCard(visit: visit, patient: null, isMobile: false),
+          child: ErVisitCard(
+            visit: visit,
+            patient: null,
+            isMobile: false,
+            carePrompts: carePrompts,
+          ),
         ),
       ),
     ));
@@ -97,6 +104,21 @@ void main() {
     expect(find.text('Edit'), findsNothing);
     expect(find.text('Edit Clinical'), findsNothing);
     expect(find.byKey(const Key('er-retriage-v1')), findsNothing);
+  });
+
+  testWidgets('the card says which care prompts are due', (tester) async {
+    await pumpCard(
+      tester,
+      visit(triage: ErTriageLevel.urgent),
+      carePrompts: CheckpointDueSummary(
+        encounterId: 'v1',
+        toFill: 1,
+        holding: 1,
+        dueSince: DateTime.now().subtract(const Duration(hours: 2)),
+      ),
+    );
+    expect(find.byKey(const Key('care-prompts-due-v1')), findsOneWidget);
+    expect(find.textContaining('1 care prompt due'), findsOneWidget);
   });
 
   testWidgets('the card shows how long the patient has been in the ER', (tester) async {

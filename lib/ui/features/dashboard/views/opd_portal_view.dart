@@ -10,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/checkpoint_form.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/lab_draw_schedule.dart'
     show facilityOffsetForZone, onHospitalClock;
@@ -20,6 +21,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/widgets/checkpoint_forms/care_prompts_due_chip.dart';
 import '../../patient/widgets/opd/opd_visit_actions.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/dashboard_controller.dart';
@@ -607,17 +609,23 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                       children: _buildWaits(context, visits, configuredClinics, from, to),
                     )
                   else if (elsewhere.isEmpty && !showEmpty)
-                    if (_groupingMode == OpdGroupingMode.groupByClinic)
-                      ..._buildClinicSections(
-                        context,
-                        shown,
-                        configuredClinics,
-                        patientsById,
-                        canEdit,
-                        listEmpty: listEmptyClinics,
-                      )
-                    else
-                      ..._buildDateSections(context, shown, patientsById, canEdit),
+                    // One feed for the care prompts every visit shown still owes.
+                    CarePromptsDueBuilder(
+                      encounterIds: [for (final v in shown) v.id],
+                      builder: (context, due) => SliverMainAxisGroup(
+                        slivers: _groupingMode == OpdGroupingMode.groupByClinic
+                            ? _buildClinicSections(
+                                context,
+                                shown,
+                                configuredClinics,
+                                patientsById,
+                                canEdit,
+                                listEmpty: listEmptyClinics,
+                                careDue: due,
+                              )
+                            : _buildDateSections(context, shown, patientsById, canEdit, careDue: due),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1205,6 +1213,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     Map<String, Patient> patientsById,
     bool canEdit, {
     bool listEmpty = false,
+    Map<String, CheckpointDueSummary> careDue = const {},
   }) {
     final running = {for (final c in _clinicsRunning(configuredClinics)) c.id};
     final grouped = <String?, List<ClinicalService>>{};
@@ -1249,6 +1258,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           canEdit: canEdit,
           showClinic: false,
           clinic: clinic,
+          careDue: careDue,
         ),
       );
     }
@@ -1265,6 +1275,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           showClinic: true,
           // Not one clinic's queue: nobody's next patient.
           allowCallNext: false,
+          careDue: careDue,
         ),
       );
     }
@@ -1276,8 +1287,9 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     BuildContext context,
     List<ClinicalService> visits,
     Map<String, Patient> patientsById,
-    bool canEdit,
-  ) {
+    bool canEdit, {
+    Map<String, CheckpointDueSummary> careDue = const {},
+  }) {
     final byDay = <DateTime, List<ClinicalService>>{};
     for (final v in visits) {
       byDay.putIfAbsent(_hospitalDay(v.timestamp), () => []).add(v);
@@ -1296,6 +1308,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           // Calling the next patient is for today's queue at one clinic: a
           // day of every clinic used to hand out another clinic's patient.
           allowCallNext: day == _today && _clinicIds.length == 1,
+          careDue: careDue,
         ),
     ];
   }
@@ -1312,6 +1325,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     required bool showClinic,
     bool allowCallNext = true,
     OutpatientClinic? clinic,
+    Map<String, CheckpointDueSummary> careDue = const {},
   }) {
     final colors = context.colors;
     final rooms = clinic?.rooms ?? const <String>[];
@@ -1458,6 +1472,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                     // The visit's own clinic's rooms, in a section of many.
                     rooms: clinic?.rooms ?? own?.rooms ?? const [],
                     busyRooms: busyNames,
+                    carePrompts: careDue[visit.id],
                   );
                 },
               ),
@@ -1502,6 +1517,9 @@ class _VisitCard extends StatelessWidget {
   final List<String> rooms;
   final Map<String, String> busyRooms;
 
+  /// What the visit still owes in care prompts, from the board's one feed.
+  final CheckpointDueSummary? carePrompts;
+
   const _VisitCard({
     super.key,
     required this.visit,
@@ -1511,6 +1529,7 @@ class _VisitCard extends StatelessWidget {
     this.sinceDay,
     this.rooms = const [],
     this.busyRooms = const {},
+    this.carePrompts,
     this.waitLimits = OpdWaitLimits.standard,
     required this.showClinic,
     required this.canEdit,
@@ -1735,6 +1754,7 @@ class _VisitCard extends StatelessWidget {
                     color: colors.warningStrong,
                     icon: LucideIcons.calendarClock,
                   ),
+                if (carePrompts != null) CarePromptsDueChip(summary: carePrompts),
               ],
             ),
             if (reason != null && reason!.trim().isNotEmpty) ...[

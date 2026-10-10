@@ -918,6 +918,11 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getCheckpointFormsDue(encounterId);
 
   @override
+  Stream<Map<String, CheckpointDueSummary>> watchCheckpointDueSummaries(
+    List<String> encounterIds,
+  ) => _sp.db.watchCheckpointDueSummaries(encounterIds);
+
+  @override
   Stream<void> watchCheckpointFormsDueChanges(
     String encounterId,
     String patientId,

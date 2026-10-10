@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/checkpoint_form.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_value_interpretation.dart';
@@ -15,6 +16,7 @@ import '../../../design_system/design_system.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../patient/widgets/checkpoint_forms/care_prompts_due_chip.dart';
 import '../../patient/widgets/profile/identify_patient_dialogs.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
@@ -43,12 +45,17 @@ class ErVisitCard extends StatelessWidget {
   /// The board's clock, which moves each minute; the card's own when null.
   final DateTime? now;
 
+  /// What the visit still owes in care prompts, from the board's one feed;
+  /// nothing shown when null.
+  final CheckpointDueSummary? carePrompts;
+
   const ErVisitCard({
     super.key,
     required this.visit,
     required this.patient,
     required this.isMobile,
     this.now,
+    this.carePrompts,
   });
 
   bool get _isUnidentified =>
@@ -166,6 +173,7 @@ class ErVisitCard extends StatelessWidget {
                   // Every patient, not only those with an allergy: in the ER
                   // "not asked yet" is the one to see before the first dose.
                   if (patient != null) AllergyBannerChip(patient: patient!),
+                  if (carePrompts != null) CarePromptsDueChip(summary: carePrompts, now: now),
                 ],
               ),
             ],
