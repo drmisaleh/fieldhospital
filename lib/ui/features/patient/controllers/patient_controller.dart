@@ -1180,6 +1180,8 @@ class PatientController extends GetxController {
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   }) async {
     try {
       isLoading.value = true;
@@ -1188,8 +1190,14 @@ class PatientController extends GetxController {
         vitals: vitals,
         measurement: measurement,
         secondVisit: secondVisit,
+        complaints: complaints,
+        complaintModules: complaintModules,
       );
-      _keepSavedEncounter(visit.copyWith(id: id, type: ServiceType.er));
+      // The line as the server composes it, until the visit's row arrives.
+      final line = complaints.isEmpty
+          ? visit.chiefComplaint
+          : EncounterComplaint.summaryLine(complaints, complaintCatalog);
+      _keepSavedEncounter(visit.copyWith(id: id, type: ServiceType.er, chiefComplaint: line));
       _showNotification('ER visit started', 'The patient is on the ER board.');
       return id;
     } on OpenErVisitExists {

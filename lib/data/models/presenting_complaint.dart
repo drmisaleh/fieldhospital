@@ -199,6 +199,70 @@ class ComplaintModuleLink {
   int get hashCode => Object.hash(complaintCode, moduleKey, mode);
 }
 
+/// One of a visit's complaints (`encounter_complaints`): a complaint from
+/// the list with optional detail, or free text alone for one the list does
+/// not have. The first of a visit's is its main complaint.
+class EncounterComplaint {
+  /// The complaint's code, or null for free text.
+  final String? code;
+
+  /// "L thigh, 2 h ago"; the whole complaint when there is no code.
+  final String? detail;
+
+  const EncounterComplaint({this.code, this.detail})
+    : assert(code != null || detail != null);
+
+  bool get isFreeText => code == null;
+
+  EncounterComplaint withDetail(String? detail) {
+    final d = detail?.trim();
+    return EncounterComplaint(
+      code: code,
+      detail: d == null || d.isEmpty ? null : d,
+    );
+  }
+
+  /// As start_er_visit reads it.
+  Map<String, dynamic> toMap() => {
+    if (code != null) 'code': code,
+    if (detail != null) 'detail': detail,
+  };
+
+  factory EncounterComplaint.fromMap(Map<String, dynamic> map) {
+    final code = map['complaintCode']?.toString() ?? map['code']?.toString();
+    final detail = map['detail']?.toString().trim();
+    return EncounterComplaint(
+      code: code == null || code.isEmpty ? null : code,
+      detail: detail == null || detail.isEmpty ? null : detail,
+    );
+  }
+
+  /// The visit's one-line summary, as `_write_encounter_complaints`
+  /// (20261231200000) composes it for `encounters.chief_complaint`: each
+  /// complaint's name with its detail, "; " between. A confidential
+  /// complaint is "Confidential complaint", without its detail, because the
+  /// line is read by every bench that names the patient.
+  static String? summaryLine(
+    Iterable<EncounterComplaint> complaints,
+    PresentingComplaintCatalog catalog,
+  ) {
+    final parts = <String>[];
+    for (final c in complaints) {
+      final listed = c.code == null ? null : catalog.byCode(c.code!);
+      final String? part;
+      if (listed == null) {
+        part = c.detail;
+      } else if (listed.confidential) {
+        part = 'Confidential complaint';
+      } else {
+        part = c.detail == null ? listed.name : '${listed.name} (${c.detail})';
+      }
+      if (part != null && !parts.contains(part)) parts.add(part);
+    }
+    return parts.isEmpty ? null : parts.join('; ');
+  }
+}
+
 /// What a visit's complaints bring: the modules put on the chart, and the
 /// ones only suggested.
 class ComplaintModules {

@@ -211,6 +211,7 @@ class EncounterModuleBar extends StatelessWidget {
         ModuleSource.record => 'From the patient record',
         ModuleSource.suggested => 'Added from a suggestion',
         ModuleSource.manual => 'Added on this chart',
+        ModuleSource.complaint => 'Added for the presenting complaint',
         ModuleSource.removed || null => null,
       };
 

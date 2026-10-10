@@ -1014,12 +1014,20 @@ class SupabaseDatabaseService implements DatabaseService {
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   }) async {
     final params = {
-      'p_visit': _toRow({
-        ...visit.toMap(),
-        'timestamp': visit.timestamp.toUtc().toIso8601String(),
-      }, drop: _encounterInsertReadOnly),
+      'p_visit': {
+        ..._toRow({
+          ...visit.toMap(),
+          'timestamp': visit.timestamp.toUtc().toIso8601String(),
+        }, drop: _encounterInsertReadOnly),
+        if (complaints.isNotEmpty) ...{
+          'complaints': [for (final c in complaints) c.toMap()],
+          'modules': [for (final m in complaintModules) m.wire],
+        },
+      },
       'p_vitals': vitals == null
           ? null
           : {

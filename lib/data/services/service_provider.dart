@@ -384,12 +384,16 @@ class DelegatingDatabaseService implements DatabaseService {
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   }) =>
       _sp.db.startErVisit(
         visit: visit,
         vitals: vitals,
         measurement: measurement,
         secondVisit: secondVisit,
+        complaints: complaints,
+        complaintModules: complaintModules,
       );
 
   @override

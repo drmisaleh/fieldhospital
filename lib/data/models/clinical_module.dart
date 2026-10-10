@@ -204,6 +204,10 @@ enum ModuleSource {
   /// Added by hand.
   manual,
 
+  /// Added by the visit's presenting complaint when it was registered
+  /// (20261231200000).
+  complaint,
+
   /// Taken off by a clinician. Not offered again on this chart, and not put
   /// back by the line or the record.
   removed;

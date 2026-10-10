@@ -7,7 +7,9 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/presenting_complaint.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/care_unit_routing.dart';
@@ -16,6 +18,7 @@ import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../common/widgets/presenting_complaint_picker.dart';
 import '../../patient/widgets/opd/opd_visit_actions.dart'
     show opdArrivedStates, opdVisitBesideWalkIn;
 import '../../patient/controllers/patient_controller.dart';
@@ -138,8 +141,22 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   late DateTime _visitDateTime;
   final TextEditingController _icrcIdCtrl = TextEditingController();
 
-  /// Why the patient came: on the board's card, and searched there.
+  /// Why the patient came: on the board's card, and searched there. Typed
+  /// only when the facility has no complaint list; otherwise picked.
   final TextEditingController _complaintCtrl = TextEditingController();
+
+  /// The complaints picked from the list, the first the main one.
+  List<EncounterComplaint> _complaints = const [];
+
+  /// Modules the complaints add that the desk has unticked.
+  Set<ClinicalModule> _untickedModules = const {};
+
+  /// What the picked complaints bring for this patient in the ER.
+  ComplaintModules get _complaintModules => patientCtrl.complaintCatalog.modulesFor(
+        _complaints.map((c) => c.code).whereType<String>(),
+        service: ServiceType.er,
+        patient: _selectedPatient,
+      );
 
   // Vitals Controllers
   final TextEditingController _tempCtrl = TextEditingController();
@@ -659,11 +676,15 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       // The visit, its vitals and its measurements are saved together, or
       // not at all: pressing Start again after a failure registers the
       // patient once.
+      final complaintModules =
+          _complaintModules.attach.where((m) => !_untickedModules.contains(m)).toList();
       Future<void> start({required bool secondVisit}) => patientCtrl.startErVisit(
             visit: encounter,
             vitals: vital,
             measurement: measurement,
             secondVisit: secondVisit,
+            complaints: _complaints,
+            complaintModules: complaintModules,
           );
       try {
         await start(secondVisit: false);
@@ -1552,17 +1573,44 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             ),
             const SizedBox(height: 16),
 
-            TextFormField(
-              key: const Key('er-chief-complaint'),
-              controller: _complaintCtrl,
-              textCapitalization: TextCapitalization.sentences,
-              maxLines: null,
-              decoration: const InputDecoration(
-                labelText: 'Chief complaint',
-                hintText: 'Why the patient came, e.g. chest pain since this morning',
-                prefixIcon: Icon(LucideIcons.messageSquareText, size: 18),
-              ),
-            ),
+            Obx(() {
+              // Both read, so an edited list or link redraws.
+              patientCtrl.presentingComplaints.length;
+              patientCtrl.complaintModuleLinks.length;
+              final catalog = patientCtrl.complaintCatalog;
+              // No list yet, or none kept: the complaint is typed, as before.
+              if (catalog.offeredFor(ServiceType.er).isEmpty) {
+                return TextFormField(
+                  key: const Key('er-chief-complaint'),
+                  controller: _complaintCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  maxLines: null,
+                  decoration: const InputDecoration(
+                    labelText: 'Chief complaint',
+                    hintText: 'Why the patient came, e.g. chest pain since this morning',
+                    prefixIcon: Icon(LucideIcons.messageSquareText, size: 18),
+                  ),
+                );
+              }
+              return Column(
+                key: const Key('er-complaint-picker'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PresentingComplaintPicker(
+                    catalog: catalog,
+                    service: ServiceType.er,
+                    value: _complaints,
+                    onChanged: (next) => setState(() => _complaints = next),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  PresentingComplaintModules(
+                    modules: _complaintModules,
+                    unticked: _untickedModules,
+                    onChanged: (next) => setState(() => _untickedModules = next),
+                  ),
+                ],
+              );
+            }),
             const SizedBox(height: 16),
 
             // BASIC VITALS SECTION

@@ -113,11 +113,18 @@ abstract class DatabaseService {
   /// none, once however often it is retried. A visit without an ICRC ID is
   /// given the day's next one. Throws [OpenErVisitExists] when the patient
   /// already has an open ER visit, unless [secondVisit] asks for another.
+  ///
+  /// [complaints], in the order picked, become the visit's complaints and
+  /// its one-line summary (20261231200000); [complaintModules] are the
+  /// modules the desk kept ticked, of those the complaints add. The server
+  /// keeps only the ones a complaint adds and the patient can have.
   Future<String> startErVisit({
     required ClinicalService visit,
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   });
   /// Writes [changes] - [ClinicalService.changesFrom] keys and values, a
   /// cleared field as null - to the encounter, and nothing else: never a
@@ -3272,8 +3279,10 @@ class MockDatabaseService implements DatabaseService {
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   }) async {
-    // As start_er_visit (20261222200002).
+    // As start_er_visit (20261222200002, 20261231200000).
     _requireCan('create_encounter', 'register an ER visit');
     if (visit.timestamp.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
       throw StateError('The arrival time is in the future.');
@@ -3293,7 +3302,56 @@ class MockDatabaseService implements DatabaseService {
       await addAnthropometricMeasurement(measurement.copyWith(
           encounterId: id, patientId: visit.patientId, timestamp: visit.timestamp));
     }
+    if (complaints.isNotEmpty) _writeEncounterComplaints(id, complaints, complaintModules);
     return id;
+  }
+
+  /// A visit's complaints, by encounter id, as encounter_complaints keeps them.
+  final Map<String, List<EncounterComplaint>> _encounterComplaints = {};
+
+  /// As _write_encounter_complaints and _add_complaint_modules
+  /// (20261231200000): unknown codes kept as their detail, repeats once, the
+  /// line composed, and only the asked modules a complaint adds and the
+  /// patient can have put on the chart.
+  void _writeEncounterComplaints(
+    String encounterId,
+    List<EncounterComplaint> complaints,
+    List<ClinicalModule> asked,
+  ) {
+    final catalog = PresentingComplaintCatalog(
+      complaints: _presentingComplaints,
+      links: _complaintModuleLinks,
+    );
+    final kept = <EncounterComplaint>[];
+    for (final c in complaints) {
+      final known = c.code != null && catalog.byCode(c.code!) != null;
+      if (known) {
+        if (kept.any((k) => k.code == c.code)) continue;
+        kept.add(c);
+      } else if (c.detail != null) {
+        kept.add(EncounterComplaint(detail: c.detail));
+      }
+    }
+    _encounterComplaints[encounterId] = kept;
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) return;
+    final enc = _encounters[idx];
+    final patient = _patients.firstWhereOrNull((p) => p.id == enc.patientId);
+    final adds = catalog
+        .modulesFor(kept.map((c) => c.code).whereType<String>(), service: enc.type, patient: patient)
+        .attach
+        .where(asked.contains)
+        .where((m) => !(enc.modules ?? const []).contains(m))
+        .toList();
+    _encounters[idx] = enc.copyWith(
+      chiefComplaint: EncounterComplaint.summaryLine(kept, catalog),
+      modules: [...?enc.modules, ...adds],
+      moduleSources: {
+        ...enc.moduleSources,
+        for (final m in adds) m.wire: ModuleSource.complaint,
+      },
+    );
+    _encounters.refresh();
   }
 
   @override

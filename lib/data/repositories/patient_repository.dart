@@ -170,12 +170,16 @@ class PatientRepository {
     VitalEntry? vitals,
     AnthropometricMeasurement? measurement,
     bool secondVisit = false,
+    List<EncounterComplaint> complaints = const [],
+    List<ClinicalModule> complaintModules = const [],
   }) =>
       _db.startErVisit(
         visit: visit,
         vitals: vitals,
         measurement: measurement,
         secondVisit: secondVisit,
+        complaints: complaints,
+        complaintModules: complaintModules,
       );
 
   Future<void> patchEncounter(String encounterId, Map<String, dynamic> changes) {
