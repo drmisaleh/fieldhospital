@@ -2,7 +2,8 @@
 
 Status: plan, 2026-10-10. Decisions confirmed; phase 1 built (migration
 `20261231500000`), phase 2 built (`20261231600000`), phase 3 built
-(`20261231700000`), all on local; phase 4 built (no migration).
+(`20261231700000`), all on local; phase 4 built (no migration); phase 5 built
+(`20261231800000`, on local).
 
 ## What this is
 
@@ -265,7 +266,19 @@ saves through the shared helper since phase 2. Flutter
   at registration, so the trauma note opens from the first minute. Change
   that plan's "Later" item to point here.
 
-### 5. The rest of the stay reads the same records
+### 5. The rest of the stay reads the same records (built)
+
+As built: the Trauma tab shows this visit's survey card and injury list
+(the shared `InjuryListCard`, also on the ER card), then, read-only, the
+surveys and injuries of the visit it was opened from (its
+`parentEncounterId`), then the trauma care prompts. The MCI resuscitation
+tab has a Casualty assessment card above its log: the trauma assessment,
+unless an initial assessment was written first. The tertiary survey is a
+care prompt on the trauma module, started by hand: the care prompt rules
+have no module filter nor a delay, and "due 24 h after admission" is in
+later.md. The module suggestion still reads `encounters.anatomical_injuries`,
+which since phase 2 is the injury rows themselves, so nothing changed there.
+Flutter `test/trauma_tab_test.dart`; pgTAP `29_trauma_assessment`.
 
 - Trauma tab (admission): survey history and the injury list from this
   visit and its parent ER visit, with the same editors and no state of its

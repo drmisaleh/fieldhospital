@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -16,14 +15,15 @@ import '../../../widgets/edit_triage_dialog.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/triage_audit_timeline.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../design_system/design_system.dart';
 import 'anatomical_injury_selector.dart';
 import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import '../../patient/widgets/profile/merge_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
+import '../../patient/widgets/er/er_assessment_choice.dart';
 import '../../patient/widgets/trauma/injury_save.dart';
 import '../../patient/widgets/trauma/primary_survey_card.dart';
-import '../../../../app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
 
 class MciEncounterResuscitationTab extends StatefulWidget {
@@ -762,6 +762,8 @@ class _MciEncounterResuscitationTabState
               const SizedBox(height: 16),
 
               // ── 5. RAPID RESUSCITATION & CLINICAL LOG ──
+              _buildAssessmentCard(),
+              const SizedBox(height: 16),
               _buildClinicalLogCard(theme, isDark),
             ],
           ),
@@ -1042,6 +1044,50 @@ class _MciEncounterResuscitationTabState
                 );
               }).toList(),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// The casualty's assessment: the trauma assessment, with the survey and
+  /// the injuries as its structured body, unless an initial assessment was
+  /// already written for the visit (one per visit). The log below takes
+  /// the updates after it.
+  Widget _buildAssessmentCard() {
+    final colors = context.colors;
+    return AppCard(
+      key: const Key('mci-resus-assessment'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSectionHeader(
+            title: 'Casualty assessment',
+            subtitle: 'Primary survey, AMPLE, secondary survey and plan',
+            icon: LucideIcons.clipboardList,
+            color: colors.dangerStrong,
+            tintTitle: false,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Obx(() {
+            final kind = erAssessmentFor(
+              entries: PatientScope.sessionOrFocused(
+                context,
+              ).selectedEncounterClinicalEntries,
+              encounterId: widget.encounter.id,
+              traumaOnChart: true,
+            );
+            return EmbeddedClinicalNoteComposer(
+              key: ValueKey(
+                'mci-resus-assessment-${widget.encounter.id}-${kind.name}',
+              ),
+              patientId: widget.patient.id,
+              encounterId: widget.encounter.id,
+              type: kind.type,
+              typeCode: kind.typeCode,
+              canEdit: widget.canEdit,
+              visitClosed: widget.encounter.isClosed,
+            );
+          }),
         ],
       ),
     );

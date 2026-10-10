@@ -28,10 +28,15 @@ class PrimarySurveyCard extends StatefulWidget {
   /// read-only whatever this says.
   final bool canEdit;
 
+  /// The card's heading; "Primary surveys in the ER" where an admission
+  /// shows the visit it came from.
+  final String title;
+
   const PrimarySurveyCard({
     super.key,
     required this.encounter,
     this.canEdit = true,
+    this.title = 'Primary survey',
   });
 
   @override
@@ -131,7 +136,7 @@ class _PrimarySurveyCardState extends State<PrimarySurveyCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AppSectionHeader(
-                title: 'Primary survey',
+                title: widget.title,
                 subtitle: latest == null
                     ? (snap.hasError
                           ? 'The surveys could not be loaded.'

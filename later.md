@@ -30,6 +30,10 @@ Things to change in the app later. Tick an item when it's done.
   - [ ] Results: a positive pregnancy test suggests the Maternity booking.
   - [ ] A suggestion can be dismissed per encounter and isn't shown again.
 
+- [ ] **The tertiary survey falls due by itself**: on an admission with the Trauma module, 24 hours after admission (docs/trauma-assessment-design.md, phase 5). Today it is a care prompt started by hand from the Trauma tab.
+  - [ ] Care prompt rules gain a filter for a module on the chart.
+  - [ ] Care prompt rules gain a delay after the event ("24 h after admission").
+
 ## Inpatient wards
 
 - [ ] **NEWS2 early-warning score on the ward**: the ward board flags critical vitals one by one today. NEWS2 would score each set (respiratory rate, SpO2 on scale 1 or 2, supplemental oxygen, systolic BP, pulse, consciousness, temperature) and drive the escalation.

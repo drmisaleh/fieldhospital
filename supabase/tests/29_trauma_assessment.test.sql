@@ -1,7 +1,13 @@
 -- The trauma assessment is a catalogue note type, and once signed it is the
--- visit's assessment (20261231700000).
+-- visit's assessment (20261231700000); the tertiary survey is a care prompt
+-- on the trauma module (20261231800000).
 begin;
-select plan(3);
+select plan(4);
+
+select ok(
+  (select active and clinical_module = 'trauma' and triggers = '[{"event": "manual"}]'::jsonb
+     from public.checkpoint_forms where code = 'tertiary_survey'),
+  'the tertiary survey is a care prompt on the trauma module, started by hand');
 
 select ok(
   (select active and clinical_module = 'trauma' and jsonb_array_length(sections) = 7
