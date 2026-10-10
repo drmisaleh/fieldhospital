@@ -16,6 +16,7 @@ import 'package:icrc_fieldhospital/ui/widgets/authorized.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/views/encounter_form_view.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// One screen had many URLs. An encounter chart alone was reachable as
@@ -59,6 +60,22 @@ void main() {
       expect(
         AppLinks.newEncounter('p1'),
         equals('/patients/p1/encounters/new'),
+      );
+    });
+
+    test('an existing visit is edited at its own address', () {
+      // Not the new-visit form with the visit passed alongside: that address
+      // could not say which visit, so a tab switch reopened it blank.
+      expect(AppLinks.editEncounter('e1'), equals('/encounters/e1/edit'));
+      expect(AppLinks.editEncounter(null), equals(AppLinks.dashboard));
+      expect(
+        LocationSubject.parse(AppLinks.editEncounter('e1')).encounterId,
+        'e1',
+      );
+      // Its own screen, not another view of the chart: a step back.
+      expect(
+        AppLinks.screenOf('/encounters/e1/edit'),
+        isNot(AppLinks.screenOf('/encounters/e1')),
       );
     });
 
@@ -475,6 +492,8 @@ void main() {
     });
   });
 
+  _editFormRoute();
+
   group('the clinical plan form', () {
     final config = AppRouter.router.configuration;
     final routes = _allRoutes();
@@ -624,6 +643,37 @@ void main() {
         AppLinks.withoutEncounterTab('/encounters/e1/plan'),
         '/encounters/e1/plan',
       );
+    });
+  });
+}
+
+void _editFormRoute() {
+  group('editing an existing visit', () {
+    final config = AppRouter.router.configuration;
+    final routes = _allRoutes();
+
+    test('is its own route, not read as a chart tab', () {
+      expect(ChartTab.fromSlug('edit'), isNull);
+      expect(
+        config.findMatch(Uri.parse('/encounters/e1/edit')).fullPath,
+        '/encounters/:encounterId/edit',
+      );
+    });
+
+    testWidgets('is gated on editEncounter and loads the visit by id', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      final context = tester.element(find.byType(SizedBox));
+      final state = _stateFor(config, '/encounters/e1/edit');
+      final page = routes[state.fullPath]!.pageBuilder!(context, state);
+
+      final gate = (page as NoTransitionPage).child;
+      expect(gate, isA<Authorized>());
+      expect((gate as Authorized).permission, AppPermissions.editEncounter);
+      expect(gate.asPage, isTrue);
+      expect(gate.child, isA<EncounterEditView>());
+      expect((gate.child as EncounterEditView).encounterId, 'e1');
     });
   });
 }

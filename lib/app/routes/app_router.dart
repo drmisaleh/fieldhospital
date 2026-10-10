@@ -767,6 +767,21 @@ class AppRouter {
           },
         ),
         GoRoute(
+          // An existing visit's form. Ahead of `:tab` for the same reason as
+          // `/plan`.
+          path: '/encounters/:encounterId/edit',
+          pageBuilder: (context, state) {
+            final encounterId = state.pathParameters['encounterId']!;
+            return NoTransitionPage<void>(
+              key: ValueKey('encounter_edit_$encounterId'),
+              child: _guard(
+                AppPermissions.editEncounter,
+                EncounterEditView(encounterId: encounterId),
+              ),
+            );
+          },
+        ),
+        GoRoute(
           // The selected chart tab. Declared after `/vital` and
           // `/anthropometric` on purpose: go_router takes the first route that
           // matches, and `:tab` would otherwise claim those as tab names.

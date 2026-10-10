@@ -190,6 +190,11 @@ abstract class AppLinks {
         query: {'section': section?.name},
       );
 
+  /// The form for an existing visit: its details corrected, or a booking
+  /// checked in. The form tells the two apart from the visit itself.
+  static String editEncounter(String? encounterId) =>
+      _encounter(encounterId, suffix: '/edit');
+
   /// Vitals entry for an encounter.
   static String encounterVitals(String? encounterId) =>
       _encounter(encounterId, suffix: '/vital');

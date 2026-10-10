@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../controllers/patient_controller.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/patient.dart';
@@ -22,10 +23,80 @@ import '../../workspace/widgets/workspace_back.dart';
 class EncounterFormView extends StatefulWidget {
   final String? patientIdParam;
 
-  const EncounterFormView({super.key, this.patientIdParam});
+  /// The visit being edited, or checked in when it is a booking. Null for a
+  /// new visit, whose kind comes with the route's extra.
+  final ClinicalService? encounter;
+
+  const EncounterFormView({super.key, this.patientIdParam, this.encounter});
 
   @override
   State<EncounterFormView> createState() => _EncounterFormViewState();
+}
+
+/// The form for an existing visit, by id: `/encounters/:id/edit`.
+///
+/// The visit is looked up rather than handed over, so the location alone
+/// rebuilds the form - after a tab switch, a refresh or a shared link.
+class EncounterEditView extends StatefulWidget {
+  final String encounterId;
+
+  const EncounterEditView({super.key, required this.encounterId});
+
+  @override
+  State<EncounterEditView> createState() => _EncounterEditViewState();
+}
+
+class _EncounterEditViewState extends State<EncounterEditView> {
+  /// The lookup has finished; a visit still missing then does not exist, or
+  /// is not this user's to see.
+  bool _looked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Older than the working set: fetched as it is opened.
+    final lookup = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>().requireEncounter(widget.encounterId)
+        : Future<void>.value();
+    lookup.whenComplete(() {
+      if (mounted) setState(() => _looked = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final encounter = Get.find<PatientController>()
+          .allEncounters
+          .firstWhereOrNull((e) => e.id == widget.encounterId);
+      if (encounter != null) {
+        // Built once: the form reads the visit as it starts, and a later
+        // update to the record must not reset what is being typed.
+        return EncounterFormView(
+          key: ValueKey('encounter-edit-${widget.encounterId}'),
+          encounter: encounter,
+        );
+      }
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Edit Details'),
+          leading: IconButton(
+            icon: const Icon(LucideIcons.arrowLeft),
+            onPressed: () => context.goBack(fallback: AppLinks.patients),
+          ),
+        ),
+        body: _looked
+            ? const AppEmptyState(
+                key: ValueKey('encounter-edit-missing'),
+                icon: LucideIcons.fileQuestionMark,
+                title: 'Visit not found',
+                message: 'It may have been removed, or it is not on a chart '
+                    'you can open.',
+              )
+            : const AppLoadingState(),
+      );
+    });
+  }
 }
 
 class _EncounterFormViewState extends State<EncounterFormView> {
@@ -138,7 +209,8 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         args = Get.arguments as Map<String, dynamic>;
       }
 
-      existingEncounter = args?['existingEncounter'] as ClinicalService?;
+      existingEncounter =
+          widget.encounter ?? args?['existingEncounter'] as ClinicalService?;
 
       final selectedPatientId = Get.isRegistered<PatientController>()
           ? PatientScope.maybeOf(context)?.selectedPatient.value?.id

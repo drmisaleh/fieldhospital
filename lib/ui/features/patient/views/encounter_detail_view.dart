@@ -866,19 +866,14 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               margin: const EdgeInsets.only(right: 12),
                               child: IconButton(
                                 icon: const Icon(LucideIcons.pencil, size: 17),
-                                tooltip: 'Edit Encounter Details',
+                                tooltip: 'Edit Details',
                                 style: IconButton.styleFrom(
                                   backgroundColor: isDark
                                       ? const Color(0xFF1E293B)
                                       : const Color(0xFFE2E8F0),
                                 ),
                                 onPressed: () => context.push(
-                                  AppLinks.newEncounter(activePatient.id),
-                                  extra: {
-                                    'patientId': activePatient.id,
-                                    'type': encounter.type,
-                                    'existingEncounter': encounter,
-                                  },
+                                  AppLinks.editEncounter(encounter.id),
                                 ),
                               ),
                             ),

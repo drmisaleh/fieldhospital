@@ -80,6 +80,7 @@ final class ClinicalModule {
     'order',
     'module',
     'new',
+    'edit',
   };
 
   /// Why [key] cannot name a new module, or null when it can.

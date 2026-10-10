@@ -426,10 +426,7 @@ class _RowMenu extends StatelessWidget {
         switch (v) {
           case 'check_in':
           case 'edit':
-            context.push(
-              AppLinks.newEncounter(patient.id),
-              extra: {'patientId': patient.id, 'type': e.type, 'existingEncounter': e},
-            );
+            context.push(AppLinks.editEncounter(e.id));
           case 'error':
             markEncounterOpenedInError(context, e);
           case 'restore':

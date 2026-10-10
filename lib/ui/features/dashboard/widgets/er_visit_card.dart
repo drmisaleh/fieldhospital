@@ -283,14 +283,8 @@ class ErVisitCard extends StatelessWidget {
         if (canEdit)
           TextButton.icon(
             icon: const Icon(LucideIcons.pencil, size: AppDimensions.iconXs),
-            label: const Text('Edit Clinical'),
-            onPressed: () {
-              if (patient == null) return;
-              context.push(
-                AppLinks.newEncounter(patient!.id),
-                extra: {'patientId': patient!.id, 'type': visit.type, 'existingEncounter': visit},
-              );
-            },
+            label: const Text('Edit Details'),
+            onPressed: () => context.push(AppLinks.editEncounter(visit.id)),
           ),
         if (canEdit)
           TextButton.icon(

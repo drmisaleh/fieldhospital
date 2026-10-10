@@ -48,6 +48,7 @@ void main() {
       '/encounters/e1',
       '/encounters/e1/medications',
       '/encounters/e1/vital',
+      '/encounters/e1/edit',
       '/encounters/e1/plan?section=laboratory',
       '/encounters/e1/anthropometric?patientId=p1',
       '/mci-portal/e1',
