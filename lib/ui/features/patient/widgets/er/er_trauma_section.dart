@@ -1,28 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/models/trauma_orders.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../trauma/injury_save.dart';
 import '../trauma/primary_survey_card.dart';
 
-/// The ER Trauma section: the `<C>ABCDE` primary surveys (recorded, timed,
-/// repeatable) and where the patient is injured.
+/// The ER Trauma section: a summary of the resuscitation beside the
+/// trauma assessment. The primary surveys (recorded, timed, repeatable,
+/// with the tourniquet clock), the injuries (edited in the injury map,
+/// saved as records), and where the trauma orders stand - TXA, tetanus,
+/// blood - which are placed from the STAT orders. Nothing here is saved by
+/// a button of its own: each record saves as it is made.
 class ErTraumaSection extends StatefulWidget {
   final ClinicalService encounter;
   final Patient patient;
   final bool canEdit;
+
+  /// The visit's orders, which the trauma orders are read from.
+  final List<ClinicalAction> actions;
 
   const ErTraumaSection({
     super.key,
     required this.encounter,
     required this.patient,
     this.canEdit = true,
+    this.actions = const [],
   });
 
   @override
@@ -31,9 +39,6 @@ class ErTraumaSection extends StatefulWidget {
 
 class _ErTraumaSectionState extends State<ErTraumaSection> {
   late List<AnatomicalInjury> _injuries;
-  bool _isSavingInjuries = false;
-  bool _showInjurySelector = true;
-  bool _isDirty = false;
 
   @override
   void initState() {
@@ -44,50 +49,36 @@ class _ErTraumaSectionState extends State<ErTraumaSection> {
   @override
   void didUpdateWidget(covariant ErTraumaSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.encounter.id != widget.encounter.id) {
-      setState(() {
-        _injuries = List.of(widget.encounter.anatomicalInjuries ?? const []);
-        _isDirty = false;
-      });
+    // The encounter row carries the list kept from the injury rows; a
+    // change made elsewhere arrives with it.
+    if (oldWidget.encounter.id != widget.encounter.id ||
+        oldWidget.encounter.anatomicalInjuries !=
+            widget.encounter.anatomicalInjuries) {
+      _injuries = List.of(widget.encounter.anatomicalInjuries ?? const []);
     }
   }
 
-  Future<void> _saveInjuries() async {
-    if (!Get.isRegistered<DatabaseService>()) return;
-    setState(() => _isSavingInjuries = true);
-    try {
-      final saved = await saveEncounterInjuries(
-        context,
-        encounterId: widget.encounter.id,
-        injuries: _injuries,
-      );
-      if (saved != null && mounted) {
-        setState(() {
-          _injuries = saved;
-          _isDirty = false;
-        });
-        AppToast.success(
-          'Injuries saved',
-          '${saved.length} injuries on the chart',
-        );
-      }
-    } catch (e) {
-      if (mounted) AppToast.error('Could not save the injuries', '$e');
-    } finally {
-      if (mounted) setState(() => _isSavingInjuries = false);
+  Future<void> _edit() async {
+    final saved = await editEncounterInjuries(
+      context,
+      encounterId: widget.encounter.id,
+      injuries: _injuries,
+    );
+    if (saved != null && mounted) {
+      setState(() => _injuries = saved);
+      AppToast.success('Injuries saved', '${saved.length} on the chart');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final standings = traumaOrderStandings(widget.actions);
+    final mayEdit = widget.canEdit && !widget.encounter.isClosed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PrimarySurveyCard(
-          encounter: widget.encounter,
-          canEdit: widget.canEdit,
-        ),
+        PrimarySurveyCard(encounter: widget.encounter, canEdit: widget.canEdit),
         const SizedBox(height: AppSpacing.lg),
         AppCard(
           key: const Key('er-trauma-injuries'),
@@ -96,51 +87,14 @@ class _ErTraumaSectionState extends State<ErTraumaSection> {
             children: [
               AppSectionHeader(
                 title: 'Injuries (${_injuries.length})',
-                subtitle: 'Where the patient is injured, and what was found',
+                subtitle: _injuries.isEmpty
+                    ? 'None recorded on this visit yet.'
+                    : 'Where the patient is injured, and what was found',
                 icon: LucideIcons.crosshair,
                 color: colors.dangerStrong,
                 tintTitle: false,
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (_isDirty && widget.canEdit)
-                    FilledButton.icon(
-                      key: const Key('er-trauma-save-injuries'),
-                      onPressed: _isSavingInjuries ? null : _saveInjuries,
-                      icon: const Icon(LucideIcons.save,
-                          size: AppDimensions.iconSm),
-                      label: Text(
-                          _isSavingInjuries ? 'Saving…' : 'Save injuries'),
-                    ),
-                  TextButton.icon(
-                    onPressed: () => setState(
-                        () => _showInjurySelector = !_showInjurySelector),
-                    icon: Icon(
-                      _showInjurySelector
-                          ? LucideIcons.chevronUp
-                          : LucideIcons.chevronDown,
-                      size: AppDimensions.iconSm,
-                    ),
-                    label: Text(_showInjurySelector ? 'Hide map' : 'Show map'),
-                  ),
-                ],
-              ),
-              if (_showInjurySelector) ...[
-                const SizedBox(height: AppSpacing.sm),
-                AnatomicalInjurySelector(
-                  initialInjuries: _injuries,
-                  onChanged: (updated) {
-                    setState(() {
-                      _injuries = updated;
-                      _isDirty = true;
-                    });
-                  },
-                ),
-              ] else if (_injuries.isNotEmpty) ...[
+              if (_injuries.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Wrap(
                   spacing: AppSpacing.xsPlus,
@@ -148,17 +102,72 @@ class _ErTraumaSectionState extends State<ErTraumaSection> {
                   children: [
                     for (final inj in _injuries)
                       AppBadge(
-                        label: '${inj.bodyRegion}: ${inj.finding}',
+                        label: inj.label,
                         color: colors.dangerStrong,
                         icon: LucideIcons.triangleAlert,
                       ),
                   ],
                 ),
               ],
+              if (mayEdit) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const Key('er-trauma-edit-injuries'),
+                    onPressed: _edit,
+                    icon: const Icon(
+                      LucideIcons.crosshair,
+                      size: AppDimensions.iconSm,
+                    ),
+                    label: const Text('Edit injuries'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Text('Trauma orders', style: context.text.label),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                key: const Key('er-trauma-orders'),
+                spacing: AppSpacing.xsPlus,
+                runSpacing: AppSpacing.xsPlus,
+                children: [
+                  for (final order in TraumaOrder.values)
+                    _orderBadge(context, order, standings[order]),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Placed from the STAT orders; given on the MAR.',
+                style: context.text.caption,
+              ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  Widget _orderBadge(
+    BuildContext context,
+    TraumaOrder order,
+    ActionStanding? standing,
+  ) {
+    final colors = context.colors;
+    return switch (standing) {
+      null => AppBadge.neutral(context, '${order.label}: not ordered'),
+      ActionStanding.done => AppBadge(
+        key: ValueKey('trauma-order-${order.name}-done'),
+        label: '${order.label}: given',
+        color: colors.successStrong,
+        icon: LucideIcons.check,
+      ),
+      _ => AppBadge(
+        key: ValueKey('trauma-order-${order.name}-ordered'),
+        label: '${order.label}: ordered',
+        color: colors.warningStrong,
+        icon: LucideIcons.clock,
+      ),
+    };
   }
 }

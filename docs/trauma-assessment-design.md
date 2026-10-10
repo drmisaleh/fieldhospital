@@ -2,7 +2,7 @@
 
 Status: plan, 2026-10-10. Decisions confirmed; phase 1 built (migration
 `20261231500000`), phase 2 built (`20261231600000`), phase 3 built
-(`20261231700000`), all on local.
+(`20261231700000`), all on local; phase 4 built (no migration).
 
 ## What this is
 
@@ -235,7 +235,21 @@ fields and stay as they were. pgTAP `29_trauma_assessment`, Flutter
 - Tests: catalogue counts (`note_type_catalog_test.dart`), the body at
   100-200%, snapshot parse and render, the composer opening a type by code.
 
-### 4. The ER opens the right note
+### 4. The ER opens the right note (built)
+
+As built: `erAssessmentFor` (`widgets/er/er_assessment_choice.dart`)
+picks the note. The two-option switch is offered only until the
+assessment has been written (saved once); after that the note written
+decides, and the other can still be written from Notes. That is simpler
+than switching a saved draft's type in place, and no less safe: nothing is
+lost, because an untouched composer saves nothing. The trauma card keeps
+the survey card, shows the injuries with an Edit button (the shared
+`editEncounterInjuries`), and shows where TXA, tetanus and blood stand
+(`traumaOrderStandings`, read from the visit's orders by title); they are
+ordered from the STAT orders beside it, not from the card. The Burns card
+is unchanged: it already shows TBSA computed from the injury areas, and
+saves through the shared helper since phase 2. Flutter
+`test/er_trauma_assessment_test.dart`.
 
 - In order: an existing assessment draft or signed note of either type
   opens; else, with Trauma on the chart, the trauma assessment; else the

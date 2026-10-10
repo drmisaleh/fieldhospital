@@ -10,7 +10,6 @@ import '../../../../../data/models/smart_tools/note_snapshot.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
-import '../../../mci/widgets/anatomical_injury_selector.dart';
 import '../../controllers/clinical_note_composer_controller.dart';
 import 'injury_save.dart';
 import 'primary_survey_dialog.dart';
@@ -109,44 +108,12 @@ class _TraumaAssessmentBodyState extends State<TraumaAssessmentBody> {
   }
 
   Future<void> _editInjuries() async {
-    var working = List<AnatomicalInjury>.of(_injuries);
-    final edited = await showAppDialog<List<AnatomicalInjury>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AppDialog(
-        title: 'Injuries',
-        subtitle: 'Where the patient is injured, and what was found',
-        icon: LucideIcons.crosshair,
-        color: context.colors.dangerStrong,
-        maxWidth: AppDimensions.dialogLarge,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('trauma-body-injuries-save'),
-            onPressed: () => Navigator.of(dialogContext).pop(working),
-            child: const Text('Save injuries'),
-          ),
-        ],
-        child: AnatomicalInjurySelector(
-          initialInjuries: working,
-          onChanged: (list) => working = list,
-        ),
-      ),
+    final saved = await editEncounterInjuries(
+      context,
+      encounterId: _c.note.encounterId,
+      injuries: _injuries,
     );
-    if (edited == null || !mounted) return;
-    try {
-      final saved = await saveEncounterInjuries(
-        context,
-        encounterId: _c.note.encounterId,
-        injuries: edited,
-      );
-      if (saved != null) await _loadEncounter();
-    } catch (e) {
-      if (mounted) AppToast.error('Could not save the injuries', '$e');
-    }
+    if (saved != null) await _loadEncounter();
   }
 
   @override

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../app/utils/uuid_v4.dart';
 import '../../../../../data/models/mci_intake.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
+import '../../../mci/widgets/anatomical_injury_selector.dart';
 import '../order_reason_dialog.dart';
 
 /// Saves [injuries] as visit [encounterId]'s injury list
@@ -53,4 +55,53 @@ Future<List<AnatomicalInjury>?> saveEncounterInjuries(
     );
   }
   return saved;
+}
+
+/// Opens the injury map over [injuries] and, when the clinician saves,
+/// saves the list through [saveEncounterInjuries]. Returns the list as
+/// saved, or null when nothing was saved (cancelled, or a reason not
+/// given). Failures are toasted.
+Future<List<AnatomicalInjury>?> editEncounterInjuries(
+  BuildContext context, {
+  required String encounterId,
+  required List<AnatomicalInjury> injuries,
+}) async {
+  var working = List<AnatomicalInjury>.of(injuries);
+  final edited = await showAppDialog<List<AnatomicalInjury>>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => AppDialog(
+      title: 'Injuries',
+      subtitle: 'Where the patient is injured, and what was found',
+      icon: LucideIcons.crosshair,
+      color: context.colors.dangerStrong,
+      maxWidth: AppDimensions.dialogLarge,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('injury-editor-save'),
+          onPressed: () => Navigator.of(dialogContext).pop(working),
+          child: const Text('Save injuries'),
+        ),
+      ],
+      child: AnatomicalInjurySelector(
+        initialInjuries: working,
+        onChanged: (list) => working = list,
+      ),
+    ),
+  );
+  if (edited == null || !context.mounted) return null;
+  try {
+    return await saveEncounterInjuries(
+      context,
+      encounterId: encounterId,
+      injuries: edited,
+    );
+  } catch (e) {
+    AppToast.error('Could not save the injuries', '$e');
+    return null;
+  }
 }

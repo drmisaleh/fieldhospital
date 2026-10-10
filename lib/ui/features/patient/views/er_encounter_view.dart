@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_links.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
@@ -24,6 +23,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_dispos
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_complaints_card.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_assessment_choice.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -92,6 +92,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   Stream<List<LabResult>>? _labResultsStream;
 
   Timer? _clockTimer;
+
+  /// The assessment the clinician picked for a visit before writing it
+  /// (ErAssessmentKind), by encounter id. Once written, the note decides.
+  final Map<String, ErAssessmentKind> _chosenAssessment = {};
 
   // Selected section to highlight/scroll or view
 
@@ -329,16 +333,18 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       context,
                                       encounter,
                                       activePatient,
+                                      activeModules,
                                       canEdit,
                                     ),
                                     const SizedBox(height: AppSpacing.lg),
-                                    _buildRecentNotes(encounter),
+                                    _buildRecentNotes(encounter, activeModules),
                                     const SizedBox(height: AppSpacing.lg),
                                     ..._buildSpecialtySections(
                                       encounter,
                                       activePatient,
                                       activeModules,
                                       canEdit,
+                                      actions,
                                     ),
                                     const SizedBox(height: AppSpacing.lg),
                                     _buildOrdersPanel(
@@ -406,16 +412,21 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                             context,
                                             encounter,
                                             activePatient,
+                                            activeModules,
                                             canEdit,
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
-                                          _buildRecentNotes(encounter),
+                                          _buildRecentNotes(
+                                            encounter,
+                                            activeModules,
+                                          ),
                                           const SizedBox(height: AppSpacing.lg),
                                           ..._buildSpecialtySections(
                                             encounter,
                                             activePatient,
                                             activeModules,
                                             canEdit,
+                                            actions,
                                           ),
                                         ],
                                       ),
@@ -718,20 +729,42 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   /// The visit's other notes - the nurse's, a consult, an addendum - under
   /// the assessment written here. The draft the composer above is writing
   /// is not listed twice; a signed assessment is, to be read and added to.
-  Widget _buildRecentNotes(ClinicalService encounter) => EncounterRecentNotes(
-    encounterId: encounter.id,
-    inPlaceType: ClinicalEntryType.initialAssessment,
-    onOpenNotes: () => openEncounterPanel(
+  /// The assessment the ER writes for [encounter] (ErAssessmentKind): read
+  /// inside an Obx, as it follows the visit's notes.
+  ErAssessmentKind _assessmentFor(
+    ClinicalService encounter,
+    List<ClinicalModule> modules,
+  ) => erAssessmentFor(
+    entries: PatientScope.sessionOrFocused(
       context,
-      encounter.id,
-      const ChartTab(EncounterTab.notes),
-    ),
+    ).selectedEncounterClinicalEntries,
+    encounterId: encounter.id,
+    traumaOnChart: modules.contains(ClinicalModule.trauma),
+    chosen: _chosenAssessment[encounter.id],
   );
+
+  Widget _buildRecentNotes(
+    ClinicalService encounter,
+    List<ClinicalModule> modules,
+  ) => Obx(() {
+    final kind = _assessmentFor(encounter, modules);
+    return EncounterRecentNotes(
+      encounterId: encounter.id,
+      inPlaceType: kind.type,
+      inPlaceTypeCode: kind.typeCode,
+      onOpenNotes: () => openEncounterPanel(
+        context,
+        encounter.id,
+        const ChartTab(EncounterTab.notes),
+      ),
+    );
+  });
 
   Widget _buildGeneralAssessmentCard(
     BuildContext context,
     ClinicalService encounter,
     Patient patient,
+    List<ClinicalModule> modules,
     bool canEdit,
   ) {
     final colors = context.colors;
@@ -801,19 +834,60 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           ),
           const SizedBox(height: AppSpacing.smPlus),
 
-          // The initial assessment itself: the same composer as the notes
-          // tab, editing this encounter's open draft. Chief complaint, HPI
-          // and impression are its sections; the examination is its
-          // structured body. It checkpoints as they type and is signed
-          // here, so nothing is saved as a titled dump of free text.
-          EmbeddedClinicalNoteComposer(
-            key: ValueKey('er-assessment-${encounter.id}'),
-            patientId: patient.id,
-            encounterId: encounter.id,
-            type: ClinicalEntryType.initialAssessment,
-            canEdit: canEdit,
-            visitClosed: encounter.isClosed,
-          ),
+          // The visit's assessment itself: the same composer as the notes
+          // tab, editing this encounter's open draft. An injured patient's
+          // is the trauma assessment (the Trauma module on the chart), with
+          // the survey and the injuries as its structured body; anyone
+          // else's the initial assessment, with the examination. Until
+          // something is written either can be picked; after that the note
+          // written decides, one per visit.
+          Obx(() {
+            final kind = _assessmentFor(encounter, modules);
+            final written = erAssessmentWritten(
+              PatientScope.sessionOrFocused(
+                context,
+              ).selectedEncounterClinicalEntries,
+              encounter.id,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (written == null && canEdit) ...[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: AppTabBar<ErAssessmentKind>(
+                      key: const Key('er-assessment-kind'),
+                      fitContent: true,
+                      items: [
+                        for (final k in ErAssessmentKind.values)
+                          AppTabItem(value: k, label: k.label),
+                      ],
+                      selectedValue: kind,
+                      onSelected: (k) =>
+                          setState(() => _chosenAssessment[encounter.id] = k),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ] else if (written != null) ...[
+                  Text(
+                    'Written as the ${kind.label.toLowerCase()}. The other '
+                    'can still be written from Notes.',
+                    style: context.text.caption,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
+                EmbeddedClinicalNoteComposer(
+                  key: ValueKey('er-assessment-${encounter.id}-${kind.name}'),
+                  patientId: patient.id,
+                  encounterId: encounter.id,
+                  type: kind.type,
+                  typeCode: kind.typeCode,
+                  canEdit: canEdit,
+                  visitClosed: encounter.isClosed,
+                ),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -824,6 +898,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     Patient patient,
     List<ClinicalModule> modules,
     bool canEdit,
+    List<ClinicalAction> actions,
   ) {
     final widgets = <Widget>[];
 
@@ -833,6 +908,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
           encounter: encounter,
           patient: patient,
           canEdit: canEdit,
+          actions: actions,
         ),
       );
       widgets.add(const SizedBox(height: AppSpacing.lg));

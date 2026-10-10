@@ -225,8 +225,8 @@ database, `supabase migration up --local`; never `db reset`.
 - OPD booking uses the picker with Purpose rows; MCI intake and
   `encounter_form_view.dart` share it; OPD's complaint moves from the
   initial-assessment payload to `encounter_complaints`.
-- A trauma-attach complaint opens the trauma assessment note in the ER view
-  (the trauma note discussed separately).
+- Done (docs/trauma-assessment-design.md, phase 4): a trauma-attach complaint
+  puts Trauma on the chart, and the ER opens the trauma assessment for it.
 - Most-used complaints first; complaint counts in reports.
 
 ## Database impact

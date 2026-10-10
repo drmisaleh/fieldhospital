@@ -115,12 +115,18 @@ class EncounterRecentNotes extends StatelessWidget {
   /// signed it is listed like any other. Null to list every note.
   final ClinicalEntryType? inPlaceType;
 
+  /// The catalogue code of the note written in place, when it is a
+  /// catalogue type (the trauma assessment), which [inPlaceType] alone
+  /// cannot tell from another generic-shaped note.
+  final String? inPlaceTypeCode;
+
   const EncounterRecentNotes({
     super.key,
     required this.encounterId,
     required this.onOpenNotes,
     this.limit = 3,
     this.inPlaceType,
+    this.inPlaceTypeCode,
   });
 
   /// What a note is called: the hospital's name for its type when the
@@ -144,7 +150,8 @@ class EncounterRecentNotes extends StatelessWidget {
         final type = inPlaceType;
         final inPlace = type == null
             ? null
-            : openDraftOf(entries, type, encounterId);
+            : openDraftOf(entries, type, encounterId,
+                typeCode: inPlaceTypeCode);
         final listed = [
           for (final n in entries)
             if (n.encounterId == encounterId &&
