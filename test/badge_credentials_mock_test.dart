@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/models/staff_credentials.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
 
 /// The offline stand-in has to fail the same ways the database does, or
 /// the switch-user tests built on it prove nothing.

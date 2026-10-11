@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 void main() {
   group('LabTestComponent Reference Range & Flag Evaluation', () {
@@ -73,10 +73,10 @@ void main() {
         name: 'Blood Culture',
         category: 'Microbiology',
         processingLocation: LabProcessingType.sendOut,
-        sendOutFacility: 'ICRC Regional Reference Lab',
+        sendOutFacility: 'Regional reference laboratory',
       );
       expect(sendOutTest.isSendOut, isTrue);
-      expect(sendOutTest.sendOutFacility, 'ICRC Regional Reference Lab');
+      expect(sendOutTest.sendOutFacility, 'Regional reference laboratory');
     });
 
     test('deserializes with nested components', () {

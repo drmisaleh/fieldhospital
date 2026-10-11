@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/views/results_inbox_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/dashboard/views/results_inbox_view.dart';
 
 class _Db extends MockDatabaseService {
   final signedOff = <String>[];

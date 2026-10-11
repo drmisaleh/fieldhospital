@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/body_region.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/body_region.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
 
 void main() {
   group('catalogue', () {

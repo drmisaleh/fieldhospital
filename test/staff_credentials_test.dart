@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
-import 'package:icrc_fieldhospital/data/services/badge_auth_client.dart';
+import 'package:fieldhospital/data/models/staff_credentials.dart';
+import 'package:fieldhospital/data/services/badge_auth_client.dart';
 
 /// Badge and PIN value types. The PIN rules here must agree with
 /// `public._pin_problem()`; the server is the authority, this copy only lets
@@ -44,23 +44,23 @@ void main() {
     test('round-trips through the QR payload', () {
       const c = QrBadgeCredential(badgeNo: 'B-0042', token: token);
       final parsed = QrBadgeCredential.tryParse(c.encode());
-      expect(c.encode(), 'icrc-badge:1:B-0042:$token');
+      expect(c.encode(), 'staff-badge:1:B-0042:$token');
       expect(parsed?.badgeNo, 'B-0042');
       expect(parsed?.token, token);
       expect(parsed?.toRequest(), {'badgeToken': token});
     });
 
     test('tolerates the whitespace a barcode reader may add', () {
-      expect(QrBadgeCredential.tryParse('  icrc-badge:1:B-0042:$token\n'), isNotNull);
+      expect(QrBadgeCredential.tryParse('  staff-badge:1:B-0042:$token\n'), isNotNull);
     });
 
     test('refuses anything that is not a staff badge', () {
       expect(QrBadgeCredential.tryParse('https://example.org'), isNull);
-      expect(QrBadgeCredential.tryParse('icrc-badge:2:B-0042:$token'), isNull);
+      expect(QrBadgeCredential.tryParse('staff-badge:2:B-0042:$token'), isNull);
       expect(QrBadgeCredential.tryParse('other:1:B-0042:$token'), isNull);
-      expect(QrBadgeCredential.tryParse('icrc-badge:1:B-0042:short'), isNull);
-      expect(QrBadgeCredential.tryParse('icrc-badge:1:B-0042:$token:extra'), isNull);
-      expect(QrBadgeCredential.tryParse('icrc-badge:1:B-0042:bad token here padded out'), isNull);
+      expect(QrBadgeCredential.tryParse('staff-badge:1:B-0042:short'), isNull);
+      expect(QrBadgeCredential.tryParse('staff-badge:1:B-0042:$token:extra'), isNull);
+      expect(QrBadgeCredential.tryParse('staff-badge:1:B-0042:bad token here padded out'), isNull);
     });
 
     test('an issued badge prints a payload that scans back to itself', () {

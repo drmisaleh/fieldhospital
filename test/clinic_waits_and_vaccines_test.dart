@@ -3,13 +3,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/care_gaps.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/immunisation.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/clinic_vaccine_schedule_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/care_gaps.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/immunisation.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/clinic_vaccine_schedule_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
 
 final _at = DateTime(2026, 10, 6, 8);
 

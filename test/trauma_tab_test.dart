@@ -6,17 +6,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/primary_survey.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/trauma_tab.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/primary_survey.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/trauma_tab.dart';
 
 final _t0 = DateTime(2026, 10, 10, 9);
 

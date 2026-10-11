@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -9,7 +9,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/consent.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../patient/widgets/consents/consent_gate.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
 import '../../../../data/models/operation_theater.dart';

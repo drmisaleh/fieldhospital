@@ -91,7 +91,7 @@ class _BloodPatientPickerState extends State<BloodPatientPicker> {
           autofocus: true,
           decoration: const InputDecoration(
             labelText: 'Patient *',
-            hintText: 'Name, ICRC ID, national ID or casualty tag',
+            hintText: 'Name, Visit ID, national ID or casualty tag',
             prefixIcon: Icon(LucideIcons.search, size: 16),
             border: OutlineInputBorder(),
             isDense: true,
@@ -186,7 +186,7 @@ class BloodPatientIdentities {
   }
 
   /// Patients matching [query] by name, casualty label, national ID, or the
-  /// ICRC ID and casualty tag of their current encounter.
+  /// Visit ID and casualty tag of their current encounter.
   List<BloodPatientIdentity> search(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
@@ -197,7 +197,7 @@ class BloodPatientIdentities {
         p.name,
         p.unidentifiedLabel,
         p.nationalId,
-        identity.current?.icrcId,
+        identity.current?.visitId,
         identity.current?.casualtyTag,
       ];
       if (fields.any((f) => f != null && f.toLowerCase().contains(q))) {
@@ -246,7 +246,7 @@ class BloodPatientIdentity {
   /// The numbers that identify the patient, or null when there are none.
   String? get identifiers {
     final parts = [
-      if (_blankToNull(current?.icrcId) != null) 'ICRC ${current!.icrcId}',
+      if (_blankToNull(current?.visitId) != null) 'Visit ${current!.visitId}',
       if (_blankToNull(patient.nationalId) != null)
         'National ID ${patient.nationalId}',
       if (_blankToNull(current?.casualtyTag) != null)
@@ -362,9 +362,9 @@ class _IdentityCard extends StatelessWidget {
               key: const Key('blood-patient-same-name'),
               identity.othersWithName == 1
                   ? 'Another patient has this name. Check the date of birth '
-                      'and ICRC ID against the wristband.'
+                      'and Visit ID against the wristband.'
                   : '${identity.othersWithName} other patients have this name. '
-                      'Check the date of birth and ICRC ID against the '
+                      'Check the date of birth and Visit ID against the '
                       'wristband.',
               style: const TextStyle(fontSize: 12, color: Colors.orange),
             ),

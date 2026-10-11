@@ -6,14 +6,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/lab/views/lab_form_view.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 void main() {
   late MockDatabaseService db;
@@ -29,7 +29,7 @@ void main() {
     db = MockDatabaseService();
     Get.put<DatabaseService>(db);
     await tester.runAsync(() async {
-      await auth.login('admin@icrc-hospital.org', 'pw');
+      await auth.login('admin@fieldhospital.local', 'pw');
       final patient = (await db.getPatientsOnce()).first;
       patientName = patient.name;
       final encounterId = await db.addEncounter(ClinicalService(

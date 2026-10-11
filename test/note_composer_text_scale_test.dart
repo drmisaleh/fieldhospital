@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
 
 /// Large text is a normal state: the note composer floating over the chart,
 /// and the bar over a note read at phone width, lay out without overflowing

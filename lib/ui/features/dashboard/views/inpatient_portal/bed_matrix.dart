@@ -162,7 +162,7 @@ extension _BedMatrix on _InpatientPortalTabState {
     CheckpointDueSummary? carePrompts,
   }) {
     final colors = context.colors;
-    // By the admission's patient id only: matching the ICRC ID against
+    // By the admission's patient id only: matching the Visit ID against
     // national IDs could put another patient's name on this bed.
     final patient = patientCtrl.patientsById[admission.patientId];
     final isDaycare = admission.isDaycare == true;
@@ -240,7 +240,7 @@ extension _BedMatrix on _InpatientPortalTabState {
                   Text(patient?.name ?? 'Unknown Patient', style: context.text.cardTitle),
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    'ICRC: ${patient?.nationalId ?? admission.icrcId ?? "N/A"} • ${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""}',
+                    'Visit: ${patient?.nationalId ?? admission.visitId ?? "N/A"} • ${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""}',
                     style: context.text.caption,
                   ),
                   if (admission.serviceLineId != null) ...[

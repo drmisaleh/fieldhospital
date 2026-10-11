@@ -25,7 +25,15 @@ extension _DispositionSection on _ClinicalPlanFormState {
         ctrl.patients.firstWhereOrNull((p) => p.id == widget.patientId);
     return CareUnitRouter.wardOptions(
       gender: patient?.gender ?? Gender.other,
-      serviceLineId: widget.encounter?.serviceLineId,
+      // A visit on no line is placed by the line its modules suggest: a
+      // trauma patient's admission offered the medical ward first.
+      serviceLineId: widget.encounter?.serviceLineId ??
+          (patient == null || widget.encounter == null
+              ? null
+              : CareUnitRouter.lineForModules(
+                  CareUnitRouter.eligibleLines(patient, ctrl.serviceLines),
+                  ctrl.modulesFor(widget.encounter!, patient),
+                )?.id),
       wards: ctrl.wards,
       occupancy: CareUnitRouter.wardOccupancy(ctrl.allEncounters, ctrl.wards),
     );
@@ -57,6 +65,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'Discharge Home',
         'Discharge with home care instructions & take-home medications',
         EncounterDisposition.dischargeHome.color,
+        false,
       ),
       (
         EncounterDisposition.inpatientAdmission,
@@ -64,6 +73,17 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'Inpatient Admission',
         'Immediate or scheduled admission (inpatient or daycare)',
         EncounterDisposition.inpatientAdmission.color,
+        false,
+      ),
+      // The commonest end of an ER visit for a war wound: surgery first,
+      // then the ward. An immediate admission, with the theatre on the way.
+      (
+        EncounterDisposition.inpatientAdmission,
+        LucideIcons.scissors,
+        'To Theatre',
+        'To the operating theatre now, then admitted to the ward chosen below',
+        EncounterDisposition.inpatientAdmission.color,
+        true,
       ),
       (
         EncounterDisposition.internalTransfer,
@@ -71,6 +91,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'Internal Transfer',
         'Transfer between ICU, HDU, or other inpatient wards',
         EncounterDisposition.internalTransfer.color,
+        false,
       ),
       (
         EncounterDisposition.scheduleOpd,
@@ -78,6 +99,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'Schedule OPD',
         'Book outpatient clinic follow-up appointment',
         EncounterDisposition.scheduleOpd.color,
+        false,
       ),
       (
         EncounterDisposition.referToHospital,
@@ -85,6 +107,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'Refer to Hospital',
         'Transfer care to outside specialized hospital / facility',
         EncounterDisposition.referToHospital.color,
+        false,
       ),
       (
         EncounterDisposition.leftAgainstMedicalAdvice,
@@ -92,11 +115,25 @@ extension _DispositionSection on _ClinicalPlanFormState {
         'LAMA',
         'Left against medical advice / refusal of care',
         EncounterDisposition.leftAgainstMedicalAdvice.color,
+        false,
+      ),
+      // The carry-out form has always had the death's own checklist; the
+      // order form never offered it.
+      (
+        EncounterDisposition.deceased,
+        LucideIcons.heartOff,
+        'Death',
+        'The patient died: the time of death, next of kin and the body are recorded when it is carried out',
+        EncounterDisposition.deceased.color,
+        false,
       ),
     ];
 
-    void chooseOutcome(EncounterDisposition outcome) => setState(() {
+    void chooseOutcome(EncounterDisposition outcome, {bool viaTheatre = false}) => setState(() {
           _selectedDisposition = outcome;
+          _dispositionViaTheatre = viaTheatre;
+          // Theatre is now.
+          if (viaTheatre) _dispositionIsImmediate = true;
           _autoSelectDispositionPlan();
           // The clinic is chosen, not the first on the list.
           if ((outcome == EncounterDisposition.inpatientAdmission ||
@@ -107,7 +144,9 @@ extension _DispositionSection on _ClinicalPlanFormState {
             _dispositionWardId = _dispositionWard?.id;
           }
         });
-    final chosen = dispositionOptions.firstWhereOrNull((o) => o.$1 == _selectedDisposition);
+    bool isChosen(EncounterDisposition d, bool viaTheatre) =>
+        _selectedDisposition == d && _dispositionViaTheatre == viaTheatre;
+    final chosen = dispositionOptions.firstWhereOrNull((o) => isChosen(o.$1, o.$6));
     final conditions = [
       ('Stable', colors.success),
       ('Improved', colors.info),
@@ -149,20 +188,20 @@ extension _DispositionSection on _ClinicalPlanFormState {
             children: [
               for (final opt in dispositionOptions)
                 ChoiceChip(
-                  key: Key('disposition-${opt.$1.name}'),
+                  key: Key('disposition-${opt.$1.name}${opt.$6 ? '-theatre' : ''}'),
                   avatar: Icon(opt.$2, size: AppDimensions.iconSm, color: opt.$5),
                   label: Text(opt.$3),
                   tooltip: opt.$4,
-                  selected: _selectedDisposition == opt.$1,
+                  selected: isChosen(opt.$1, opt.$6),
                   showCheckmark: false,
                   color: AppChip.fill(context, selected: AppColors.tint(opt.$5)),
                   side: BorderSide(
-                    color: _selectedDisposition == opt.$1 ? opt.$5 : colors.borderStrong,
+                    color: isChosen(opt.$1, opt.$6) ? opt.$5 : colors.borderStrong,
                   ),
-                  labelStyle: _selectedDisposition == opt.$1
+                  labelStyle: isChosen(opt.$1, opt.$6)
                       ? TextStyle(color: opt.$5, fontWeight: FontWeight.w600)
                       : null,
-                  onSelected: (_) => chooseOutcome(opt.$1),
+                  onSelected: (_) => chooseOutcome(opt.$1, viaTheatre: opt.$6),
                 ),
             ],
           ),
@@ -298,7 +337,7 @@ extension _DispositionSection on _ClinicalPlanFormState {
                 controller: _dispositionHospitalCtrl,
                 decoration: InputDecoration(
                   labelText: 'Receiving Facility / Hospital Name *',
-                  hintText: 'e.g. ICRC Trauma Center',
+                  hintText: 'e.g. Regional trauma centre',
                   errorText: _errorText('disposition-facility'),
                 ),
               ),

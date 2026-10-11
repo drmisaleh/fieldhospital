@@ -2,13 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_module_page.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_module_page.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// The modules attached to an OPD visit, and the way to their records.

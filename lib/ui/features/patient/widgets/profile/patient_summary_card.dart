@@ -3,17 +3,17 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/consent.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/consulting_teams.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/consent.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/consulting_teams.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// What a clinician reads first on the patient page: where the patient is
 /// now, their long-term problems, the medicines they are on, the teams and

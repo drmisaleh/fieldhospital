@@ -6,10 +6,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_encounter_history.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/patient_encounter_history.dart';
 
 final _now = DateTime(2026, 10, 7, 12);
 

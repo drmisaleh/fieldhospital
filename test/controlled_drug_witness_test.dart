@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/administer_medication_dialog.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/staff_credentials.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/administer_medication_dialog.dart';
 
 // A controlled drug's every movement needs a witness (pharmacy_check_witness,
 // 20260912300000), and the database refuses to chart one without
@@ -88,6 +88,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> answerOpioidCheck(WidgetTester tester, {required int pain, required String sedation}) async {
+    for (final key in ['administer-opioid-pain-$pain', 'administer-opioid-sedation-$sedation']) {
+      final chip = find.byKey(ValueKey(key));
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+  }
+
   testWidgets('a controlled drug is not given without a witness', (tester) async {
     final documented = await pumpDialog(tester, order(drugProductId: 'dp_4', name: 'Morphine 10 mg/mL'));
 
@@ -120,9 +129,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Checked by Nurse Two'), findsOneWidget);
 
+    // An opioid: pain and sedation before it.
+    await answerOpioidCheck(tester, pain: 7, sedation: '1');
     await finalise(tester);
     expect(documented, hasLength(1));
     expect(documented.single, isNotNull, reason: 'the check goes with the dose');
+  });
+
+  // ER walkthrough, 2026-10-10: morphine was given with neither pain nor
+  // sedation asked.
+  testWidgets('an opioid is not given without pain and sedation, nor at sedation 3', (tester) async {
+    final documented = await pumpDialog(tester, order(drugProductId: 'dp_4', name: 'Morphine 10 mg/mL'));
+    final badge = find.byKey(const Key('scan-input-Witness badge'));
+    await tester.ensureVisible(badge);
+    await tester.enterText(badge, const QrBadgeCredential(badgeNo: 'B-0042', token: 'tokB0042abcdefghijklmnop').encode());
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('witness-pin')), '4826');
+    await tester.ensureVisible(find.byKey(const Key('witness-confirm')));
+    await tester.tap(find.byKey(const Key('witness-confirm')));
+    await tester.pumpAndSettle();
+
+    await finalise(tester);
+    expect(documented, isEmpty);
+    expect(find.byKey(const Key('administer-opioid-missing')), findsOneWidget);
+
+    await answerOpioidCheck(tester, pain: 6, sedation: '3');
+    expect(find.byKey(const Key('administer-opioid-too-sedated')), findsOneWidget);
+    await finalise(tester);
+    expect(documented, isEmpty);
   });
 
   testWidgets('a drug that is not controlled still needs no witness', (tester) async {

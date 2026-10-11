@@ -5,19 +5,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
-import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_prescriptions_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_reports_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_stock_view.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:fieldhospital/data/models/stock_requisition.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_prescriptions_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_reports_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_stock_view.dart';
 
 void main() {
   setUp(Get.reset);

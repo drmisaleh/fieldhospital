@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 void main() {
   late MockDatabaseService mockDb;

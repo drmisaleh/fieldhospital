@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
 
 /// The Notes tab's split between the list and the draft pane: what it is
 /// before anyone drags it, and how a dragged width is kept in bounds.

@@ -9,7 +9,7 @@ import '../../../../../data/models/checkpoint_form.dart';
 import '../../../../../data/models/clinical_module.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
@@ -870,6 +870,23 @@ class _EncounterCheckpointFormsState extends State<EncounterCheckpointForms> {
       var forms = patientCtrl.checkpointForms.toList();
       var responses = session.selectedEncounterCheckpointResponses.toList();
       var due = _due;
+      // Not offered to start when its module is not for this patient: a man
+      // was offered "Gynaecological history". Still offered when the module
+      // was put on this chart (with a reason), and a form already started or
+      // owed stays where it is.
+      final patient = patientCtrl.patientsById[widget.encounter.patientId];
+      if (patient != null) {
+        final onChart = patientCtrl.modulesFor(widget.encounter, patient).toSet();
+        final kept = {for (final r in responses) r.formId, for (final d in due) d.formId};
+        forms = [
+          for (final f in forms)
+            if (f.clinicalModule == null ||
+                f.clinicalModule!.definition.availableFor(patient) ||
+                onChart.contains(f.clinicalModule) ||
+                kept.contains(f.id))
+              f,
+        ];
+      }
       if (module != null) {
         forms = [
           for (final f in forms)

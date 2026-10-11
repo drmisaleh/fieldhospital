@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
 
 /// A MAR record answers for one slot, and only inside that slot's window.
 /// A dose given at 08:05 on a q1h order used to satisfy the 09:00 slot too.

@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 
 /// The prescribing form checks the drug against the allergy record of the
 /// patient it was opened for, and that patient is found by id: a dialog

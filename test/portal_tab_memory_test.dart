@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/remembers_portal_view.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/remembers_portal_view.dart';
 
 /// A portal tab keeps its search box and its place in the list while the
 /// clinician is elsewhere, without either going into the URL. Switching tabs

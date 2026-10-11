@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 
 /// Counts what reaches the database, which is the whole point of the cache.
 ///

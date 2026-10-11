@@ -2,8 +2,8 @@
 // the dose being given, and a dose is due, overdue or upcoming - one of them.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
 
 final start = DateTime(2026, 10, 1, 8);
 

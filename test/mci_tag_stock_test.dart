@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_tag_print.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_tag_stock_dialog.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_tag_print.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_tag_stock_dialog.dart';
 
 // Pre-made MCI tags carry reserved MRNs (20261228300000; the database side
 // is supabase/tests/15).

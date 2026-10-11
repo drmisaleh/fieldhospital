@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../embedded_clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// OPD SOAP note: the visit's progress note, written in the composer with
 /// Subjective, Objective, Assessment and Plan as its sections.
@@ -96,13 +96,11 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
                 for (final d in widget.diagnoses) _diagnosis(context, d),
               if (widget.canEdit)
                 TextButton.icon(
-                  onPressed: () {
-                    DiagnosisFormDialog.show(
-                      context,
-                      patientId: widget.patient.id,
-                      encounterId: widget.encounter.id,
-                    );
-                  },
+                  onPressed: () => DiagnosisFormDialog.addNew(
+                    context,
+                    patientId: widget.patient.id,
+                    encounterId: widget.encounter.id,
+                  ),
                   style: AppButtonStyles.dense(),
                   icon: const Icon(
                     LucideIcons.plus,

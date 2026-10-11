@@ -6,7 +6,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
 
 void main() {
   final sql = File('supabase/migrations/20261112100000_formulary_drugs.sql').readAsStringSync();

@@ -13,7 +13,7 @@ import '../../common/widgets/app_tab_bar.dart';
 import '../../common/widgets/app_toast.dart';
 import 'template_editor_dialog.dart';
 import '../../../../app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// Settings panel for managing, customizing, and sharing Clinical Plan Templates & Order Sets.
 class ClinicalPlanTemplatesPanel extends StatefulWidget {

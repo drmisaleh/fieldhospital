@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
 
 void main() {
   group('ClinicalService DateTime Local Conversion Tests', () {

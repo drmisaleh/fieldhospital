@@ -4,25 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_quick_result_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_request_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/lab_worklist.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_quick_result_dialog.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_request_card.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 final DateTime now = DateTime(2026, 9, 16, 12, 0);
 
@@ -49,13 +49,13 @@ LabActionOrder request(
   );
 }
 
-ClinicalService encounter(String id, {String patientId = 'p1', String? icrcId}) =>
+ClinicalService encounter(String id, {String patientId = 'p1', String? visitId}) =>
     ClinicalService(
       id: id,
       patientId: patientId,
       type: ServiceType.opd,
       timestamp: now,
-      icrcId: icrcId,
+      visitId: visitId,
     );
 
 List<LabWorklistItem> build(
@@ -373,10 +373,10 @@ void main() {
     test('resolves the patient and encounter', () {
       final item = build(
         [request('x')],
-        encounters: [encounter('e1', icrcId: 'ICRC-7')],
+        encounters: [encounter('e1', visitId: 'V-7')],
       ).single;
       expect(item.patientName, 'Amal Haddad');
-      expect(item.encounter.icrcId, 'ICRC-7');
+      expect(item.encounter.visitId, 'V-7');
     });
 
     test('an order whose encounter has not loaded still reaches the bench', () {
@@ -424,15 +424,15 @@ void main() {
       );
     });
 
-    test('search matches patient, ICRC id and test name', () {
-      final withIcrc = build(
+    test('search matches patient, visit ID and test name', () {
+      final withVisitId = build(
         [request('x', tests: ['CBC'])],
-        encounters: [encounter('e1', icrcId: 'ICRC-7')],
+        encounters: [encounter('e1', visitId: 'V-7')],
       );
-      expect(LabWorklist.apply(withIcrc, query: 'amal').length, 1);
-      expect(LabWorklist.apply(withIcrc, query: 'icrc-7').length, 1);
-      expect(LabWorklist.apply(withIcrc, query: 'cbc').length, 1);
-      expect(LabWorklist.apply(withIcrc, query: 'nothing').length, 0);
+      expect(LabWorklist.apply(withVisitId, query: 'amal').length, 1);
+      expect(LabWorklist.apply(withVisitId, query: 'v-7').length, 1);
+      expect(LabWorklist.apply(withVisitId, query: 'cbc').length, 1);
+      expect(LabWorklist.apply(withVisitId, query: 'nothing').length, 0);
     });
 
     test('a filter and a query both narrow', () {
@@ -723,7 +723,7 @@ void main() {
         // Sign in before the controller binds: its streams wait for a
         // session. The mock's labTech account is deliberately disabled, so
         // this signs in as the admin, who also holds enter_lab_results.
-        await auth.login('admin@icrc-hospital.org', 'pw');
+        await auth.login('admin@fieldhospital.local', 'pw');
         await authController.loadRolesCache();
         final patient = (await db.getPatientsOnce()).first;
         final encounterId = await db.addEncounter(ClinicalService(

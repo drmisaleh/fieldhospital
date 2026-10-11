@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_batch_entry.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_bench_sheet_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_critical_callback_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_quick_result_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/lab_reject_specimen_dialog.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/lab_worklist.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_batch_entry.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_bench_sheet_dialog.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_critical_callback_dialog.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_quick_result_dialog.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/lab_reject_specimen_dialog.dart';
 
 /// The laboratory's dialogs and batch entry at the largest text size the
 /// app offers (200%) on a phone: nothing overflows. A RenderFlex overflow
@@ -86,7 +86,7 @@ List<LabWorklistItem> _items(List<LabActionOrder> requests) => LabWorklist.build
             patientId: r.patientId,
             type: ServiceType.admission,
             timestamp: DateTime(2026, 9, 29, 7),
-            icrcId: 'ICRC-2026-000123-${r.id}',
+            visitId: 'V-2026-000123-${r.id}',
           ),
       ],
       now: DateTime(2026, 9, 29, 10),

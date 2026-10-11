@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/service_line.dart' show parseHexColor;

@@ -4,7 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/medication_handover.dart';
 import '../../../../data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The MAR at shift change: what is outstanding, what happened this shift
 /// and what comes next, for the nurse taking over (MedicationHandover). It

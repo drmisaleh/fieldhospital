@@ -1,3 +1,4 @@
+import 'clinical_module.dart';
 import 'clinical_service.dart';
 import 'er_room.dart';
 import 'outpatient_clinic.dart';
@@ -52,6 +53,27 @@ class CareUnitRouter {
       return order != 0 ? order : a.name.compareTo(b.name);
     });
     return eligible;
+  }
+
+  /// The line to suggest for a visit whose complaints bring [modules]: of
+  /// [eligible] (eligibleLines, in its order), the one whose capabilities
+  /// share the most with them; null when none shares any, and the desk
+  /// picks. A blast wound brings Trauma, which a surgical line that lists
+  /// it takes; it used to stay on no line, and so went to the first ward
+  /// with a bed (the medical ward) at disposition.
+  static ServiceLine? lineForModules(List<ServiceLine> eligible, Iterable<ClinicalModule> modules) {
+    final wanted = modules.toSet();
+    if (wanted.isEmpty) return null;
+    ServiceLine? best;
+    var bestShared = 0;
+    for (final line in eligible) {
+      final shared = line.capabilities.where(wanted.contains).length;
+      if (shared > bestShared) {
+        best = line;
+        bestShared = shared;
+      }
+    }
+    return best;
   }
 
   // --- ER rooms -------------------------------------------------------------

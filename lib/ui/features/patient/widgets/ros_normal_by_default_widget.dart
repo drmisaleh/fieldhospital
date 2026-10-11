@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/ros_models.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 class RosNormalByDefaultWidget extends StatefulWidget {
   final String chiefComplaint;

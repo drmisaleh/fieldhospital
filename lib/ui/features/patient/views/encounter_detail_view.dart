@@ -32,7 +32,7 @@ import '../widgets/encounter/encounter_timeline_events.dart';
 import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
 import '../../workspace/widgets/workspace_back.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 class EncounterDetailView extends StatefulWidget {
   final String? encounterId;
@@ -679,208 +679,195 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       backgroundColor: isDark
                           ? const Color(0xFF0F172A)
                           : const Color(0xFFF8FAFC),
-                      appBar: AppBar(
-                        // Three rows of 8.5-14.5pt text: 62 at 100%, plus
-                        // what those rows gain at the user's text size.
-                        toolbarHeight: AppDimensions.forText(context, 62, fontSize: 11, lines: 3),
-                        titleSpacing: 0,
-                        leading: IconButton(
-                          icon: const Icon(LucideIcons.arrowLeft),
-                          // Back to where the chart was opened from; the
-                          // fallback is for a chart reached by a link or a
-                          // restart, which was opened from nothing.
-                          onPressed: () => context.goBack(
-                            fallback: encounter.mciIncidentId != null
-                                ? Routes.MCI_PORTAL
-                                : encounter.type == ServiceType.er
-                                ? Routes.ER_PORTAL
-                                // Nothing below reaches a null patient: the
-                                // builder returns the spinner above until
-                                // both the encounter and the patient have
-                                // resolved.
-                                : AppLinks.patient(patient.id),
-                          ),
-                        ),
-                        title: EncounterAppBarTitle(
-                          patient: activePatient,
-                          encounter: encounter,
-                          accentColor: accentColor,
-                          canEdit: canEdit,
-                          actions: actions,
-                          onOpenPatientProfile: () => _navigateToPatientProfile(
-                            context,
-                            activePatient,
-                            encounter,
-                          ),
-                        ),
-                        centerTitle: false,
-                        elevation: 0,
-                        actions: [
-                          if (isMciEncounter)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              child: Tooltip(
-                                message: showMciMode
-                                    ? 'Switch to comprehensive inpatient chart with all tabs'
-                                    : 'Switch to rapid 2-tab trauma resuscitation mode',
-                                child: showMciMode
-                                    ? OutlinedButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.fileSpreadsheet,
-                                          size: 13,
-                                        ),
-                                        label: Text(
-                                          screenWidth > 720
-                                              ? 'Full Chart'
-                                              : 'Chart',
-                                        ),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: isDark
-                                              ? Colors.white
-                                              : Colors.black87,
-                                          side: BorderSide(
-                                            color: isDark
-                                                ? Colors.white24
-                                                : Colors.black26,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 6,
-                                          ),
-                                        ),
-                                        onPressed: () => setState(
-                                          () => _userMciModeOverride = false,
-                                        ),
-                                      )
-                                    : ElevatedButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.zap,
-                                          size: 13,
-                                        ),
-                                        label: Text(
-                                          screenWidth > 720
-                                              ? 'MCI Rapid Mode (2 Tabs)'
-                                              : 'MCI Rapid',
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(
-                                            0xFFDC2626,
-                                          ),
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 6,
-                                          ),
-                                        ),
-                                        onPressed: () => setState(
-                                          () => _userMciModeOverride = true,
-                                        ),
-                                      ),
-                              ),
+                      body: Column(
+                        children: [
+                          EncounterBanner(
+                            patient: activePatient,
+                            encounter: encounter,
+                            accentColor: accentColor,
+                            canEdit: canEdit,
+                            actions: actions,
+                            onOpenPatientProfile: () => _navigateToPatientProfile(
+                              context,
+                              activePatient,
+                              encounter,
                             ),
-                          // An MCI casualty is an ER visit: from its rapid
-                          // chart, back to the ER board. A clinic visit never
-                          // reaches this chart.
-                          if (encounter.type == ServiceType.er)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              child: ElevatedButton.icon(
-                                key: const ValueKey('return-to-er-canvas-btn'),
-                                icon: const Icon(
-                                  LucideIcons.activity,
-                                  size: 13,
-                                ),
-                                label: Text(
-                                  screenWidth > 720
-                                      ? 'ER Action Canvas'
-                                      : 'ER Canvas',
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFDC2626),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 6,
+                            onBack: () => context.goBack(
+                              fallback: encounter.mciIncidentId != null
+                                  ? Routes.MCI_PORTAL
+                                  : encounter.type == ServiceType.er
+                                  ? Routes.ER_PORTAL
+                                  // Nothing below reaches a null patient: the
+                                  // builder returns the spinner above until
+                                  // both the encounter and the patient have
+                                  // resolved.
+                                  : AppLinks.patient(patient.id),
+                            ),
+                            trailing: [
+                              if (isMciEncounter)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  child: Tooltip(
+                                    message: showMciMode
+                                        ? 'Switch to comprehensive inpatient chart with all tabs'
+                                        : 'Switch to rapid 2-tab trauma resuscitation mode',
+                                    child: showMciMode
+                                        ? OutlinedButton.icon(
+                                            icon: const Icon(
+                                              LucideIcons.fileSpreadsheet,
+                                              size: 13,
+                                            ),
+                                            label: Text(
+                                              screenWidth > 720
+                                                  ? 'Full Chart'
+                                                  : 'Chart',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: isDark
+                                                  ? Colors.white
+                                                  : Colors.black87,
+                                              side: BorderSide(
+                                                color: isDark
+                                                    ? Colors.white24
+                                                    : Colors.black26,
+                                              ),
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 6,
+                                              ),
+                                            ),
+                                            onPressed: () => setState(
+                                              () => _userMciModeOverride = false,
+                                            ),
+                                          )
+                                        : ElevatedButton.icon(
+                                            icon: const Icon(
+                                              LucideIcons.zap,
+                                              size: 13,
+                                            ),
+                                            label: Text(
+                                              screenWidth > 720
+                                                  ? 'MCI Rapid Mode (2 Tabs)'
+                                                  : 'MCI Rapid',
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: const Color(
+                                                0xFFDC2626,
+                                              ),
+                                              foregroundColor: Colors.white,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 6,
+                                              ),
+                                            ),
+                                            onPressed: () => setState(
+                                              () => _userMciModeOverride = true,
+                                            ),
+                                          ),
                                   ),
                                 ),
-                                onPressed: () => context.go(
-                                  AppLinks.encounter(encounter.id),
-                                ),
-                              ),
-                            ),
-                          if (!isFromPatientProfile)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              child: Tooltip(
-                                message: 'View Patient Profile',
-                                child: screenWidth > 850
-                                    ? TextButton.icon(
-                                        onPressed: () =>
-                                            _navigateToPatientProfile(
-                                              context,
-                                              activePatient,
-                                              encounter,
-                                            ),
-                                        icon: const Icon(
-                                          LucideIcons.userCheck,
-                                          size: 15,
-                                        ),
-                                        label: const Text('Patient Profile'),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: accentColor,
-                                          backgroundColor: accentColor
-                                              .withValues(alpha: 0.1),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    : IconButton(
-                                        icon: const Icon(
-                                          LucideIcons.userCheck,
-                                          size: 17,
-                                        ),
-                                        tooltip: 'Patient Profile',
-                                        style: IconButton.styleFrom(
-                                          foregroundColor: accentColor,
-                                          backgroundColor: accentColor
-                                              .withValues(alpha: 0.1),
-                                        ),
-                                        onPressed: () =>
-                                            _navigateToPatientProfile(
-                                              context,
-                                              activePatient,
-                                              encounter,
-                                            ),
+                              // An MCI casualty is an ER visit: from its rapid
+                              // chart, back to the ER board. A clinic visit never
+                              // reaches this chart.
+                              if (encounter.type == ServiceType.er)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  child: ElevatedButton.icon(
+                                    key: const ValueKey('return-to-er-canvas-btn'),
+                                    icon: const Icon(
+                                      LucideIcons.activity,
+                                      size: 13,
+                                    ),
+                                    label: Text(
+                                      screenWidth > 720
+                                          ? 'ER Action Canvas'
+                                          : 'ER Canvas',
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFDC2626),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
                                       ),
-                              ),
-                            ),
-                          if (canEdit)
-                            Container(
-                              margin: const EdgeInsets.only(right: 12),
-                              child: IconButton(
-                                icon: const Icon(LucideIcons.pencil, size: 17),
-                                tooltip: 'Edit Details',
-                                style: IconButton.styleFrom(
-                                  backgroundColor: isDark
-                                      ? const Color(0xFF1E293B)
-                                      : const Color(0xFFE2E8F0),
+                                    ),
+                                    onPressed: () => context.go(
+                                      AppLinks.encounter(encounter.id),
+                                    ),
+                                  ),
                                 ),
-                                onPressed: () => context.push(
-                                  AppLinks.editEncounter(encounter.id),
+                              if (!isFromPatientProfile)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  child: Tooltip(
+                                    message: 'View Patient Profile',
+                                    child: screenWidth > 850
+                                        ? TextButton.icon(
+                                            onPressed: () =>
+                                                _navigateToPatientProfile(
+                                                  context,
+                                                  activePatient,
+                                                  encounter,
+                                                ),
+                                            icon: const Icon(
+                                              LucideIcons.userCheck,
+                                              size: 15,
+                                            ),
+                                            label: const Text('Patient Profile'),
+                                            style: TextButton.styleFrom(
+                                              foregroundColor: accentColor,
+                                              backgroundColor: accentColor
+                                                  .withValues(alpha: 0.1),
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 6,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(
+                                                  20,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : IconButton(
+                                            icon: const Icon(
+                                              LucideIcons.userCheck,
+                                              size: 17,
+                                            ),
+                                            tooltip: 'Patient Profile',
+                                            style: IconButton.styleFrom(
+                                              foregroundColor: accentColor,
+                                              backgroundColor: accentColor
+                                                  .withValues(alpha: 0.1),
+                                            ),
+                                            onPressed: () =>
+                                                _navigateToPatientProfile(
+                                                  context,
+                                                  activePatient,
+                                                  encounter,
+                                                ),
+                                          ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                        ],
-                        bottom: PreferredSize(
-                          preferredSize: Size.fromHeight(_tabBarHeight(context)),
-                          child: Container(
+                              if (canEdit)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 12),
+                                  child: IconButton(
+                                    icon: const Icon(LucideIcons.pencil, size: 17),
+                                    tooltip: 'Edit Details',
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: isDark
+                                          ? const Color(0xFF1E293B)
+                                          : const Color(0xFFE2E8F0),
+                                    ),
+                                    onPressed: () => context.push(
+                                      AppLinks.editEncounter(encounter.id),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Container(
                             decoration: BoxDecoration(
                               color: isDark
                                   ? const Color(0xFF1E293B)
@@ -939,52 +926,54 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               ],
                             ),
                           ),
-                        ),
-                      ),
-                      body: _withModuleNotice(
-                        closed: encounter.isClosed ? encounter : null,
-                        missingModule == null
-                            ? null
-                            : ModuleNotOnChartBanner(
-                                module: missingModule,
-                                encounter: encounter,
-                                patient: activePatient,
-                                canEdit: canEdit,
-                                onAdd: () => patientCtrl.setEncounterModules(
-                                  encounter,
-                                  [...modules, missingModule],
-                                  patient: activePatient,
-                                ),
-                                onDismiss: () => setState(
-                                  () => _dismissedModuleNotice = widget.tab,
-                                ),
+                          Expanded(
+                            child: _withModuleNotice(
+                              closed: encounter.isClosed ? encounter : null,
+                              missingModule == null
+                                  ? null
+                                  : ModuleNotOnChartBanner(
+                                      module: missingModule,
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      canEdit: canEdit,
+                                      onAdd: () => patientCtrl.setEncounterModules(
+                                        encounter,
+                                        [...modules, missingModule],
+                                        patient: activePatient,
+                                      ),
+                                      onDismiss: () => setState(
+                                        () => _dismissedModuleNotice = widget.tab,
+                                      ),
+                                    ),
+                              TabBarView(
+                              physics: const NeverScrollableScrollPhysics(),
+                              controller: _tabController,
+                              children: showMciMode
+                                  ? [
+                                      MciEncounterResuscitationTab(
+                                        encounter: encounter,
+                                        patient: activePatient,
+                                        canEdit: canEdit,
+                                      ),
+                                      MciEncounterOrdersDispositionTab(
+                                        encounter: encounter,
+                                        patient: activePatient,
+                                        actions: actions,
+                                        plans: plans,
+                                        canEdit: canEdit,
+                                      ),
+                                    ]
+                                  : [
+                                      // One page per tab on screen, in order: the
+                                      // same pages the ER and clinic boards open
+                                      // in their panel.
+                                      for (final t in _visibleTabs)
+                                        buildEncounterChartTab(t, tabData),
+                                    ],
                               ),
-                        TabBarView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        controller: _tabController,
-                        children: showMciMode
-                            ? [
-                                MciEncounterResuscitationTab(
-                                  encounter: encounter,
-                                  patient: activePatient,
-                                  canEdit: canEdit,
-                                ),
-                                MciEncounterOrdersDispositionTab(
-                                  encounter: encounter,
-                                  patient: activePatient,
-                                  actions: actions,
-                                  plans: plans,
-                                  canEdit: canEdit,
-                                ),
-                              ]
-                            : [
-                                // One page per tab on screen, in order: the
-                                // same pages the ER and clinic boards open
-                                // in their panel.
-                                for (final t in _visibleTabs)
-                                  buildEncounterChartTab(t, tabData),
-                              ],
-                      ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );

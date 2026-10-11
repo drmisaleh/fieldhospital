@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module_record.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_tab_memory.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_module_record.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_tab_memory.dart';
 
 /// Which tab a chart was left on comes back next time, per encounter, and
 /// goes with the rest of the device's patient traces on sign-out.

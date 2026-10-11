@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// The ER Maternity Section: rapid emergency obstetric triage, bedside FHR,

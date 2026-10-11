@@ -13,11 +13,11 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_session.dart';
-import 'package:icrc_fieldhospital/data/models/physio_session.dart';
-import 'package:icrc_fieldhospital/data/models/therapy_group_session.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/mhpss_episode.dart';
+import 'package:fieldhospital/data/models/mhpss_session.dart';
+import 'package:fieldhospital/data/models/physio_session.dart';
+import 'package:fieldhospital/data/models/therapy_group_session.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 final _now = DateTime(2026, 9, 22, 14);
 

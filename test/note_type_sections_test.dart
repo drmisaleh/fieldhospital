@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_note_type.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
 
 ClinicalEntry progress({String subjective = '', String plan = ''}) =>
     ClinicalEntry(

@@ -11,6 +11,7 @@ import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/clinical_note_composer_controller.dart';
+import '../clinical_note_composer.dart';
 import 'injury_save.dart';
 import 'primary_survey_dialog.dart';
 
@@ -25,7 +26,7 @@ import 'primary_survey_dialog.dart';
 /// as a block the reader draws as a table, and keeps the record's id in the
 /// note (primarySurveyIds, injuryIds), so the note says which record it
 /// showed.
-class TraumaAssessmentBody extends StatefulWidget {
+class TraumaAssessmentBody extends StatefulWidget implements LeadingStructuredBody {
   final ClinicalNoteComposerController controller;
 
   const TraumaAssessmentBody({super.key, required this.controller});
@@ -151,7 +152,7 @@ class _TraumaAssessmentBodyState extends State<TraumaAssessmentBody> {
                     const SizedBox(height: AppSpacing.xs),
                     for (final e in latest.letterSummaries.entries)
                       AppDetailRow(
-                        label: '${e.key.letter}  ${e.key.label}',
+                        label: e.key.heading,
                         value: e.value,
                       ),
                   ],

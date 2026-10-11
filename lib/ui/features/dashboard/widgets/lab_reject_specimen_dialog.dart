@@ -50,7 +50,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final icrcId = widget.order.encounter.icrcId;
+    final visitId = widget.order.encounter.visitId;
 
     return AppDialog(
       title: 'Reject Specimen & Request Redraw',
@@ -91,9 +91,9 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
                   'Tests: ${widget.order.request.tests.join(', ')}',
                   style: context.text.bodySmall.copyWith(color: colors.textBody),
                 ),
-                if (icrcId != null && icrcId.isNotEmpty)
+                if (visitId != null && visitId.isNotEmpty)
                   Text(
-                    'ICRC ID: $icrcId',
+                    'Visit ID: $visitId',
                     style: context.text.bodySmall.copyWith(color: colors.textMuted),
                   ),
               ],

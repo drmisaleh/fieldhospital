@@ -1,11 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/care_unit_routing.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/er_room.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/service_line.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/models/care_unit_routing.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/er_room.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/service_line.dart';
+import 'package:fieldhospital/data/models/ward.dart';
 
 final _created = DateTime(2026, 9, 15);
 const _mat = 'sl-mat';
@@ -301,6 +302,27 @@ void main() {
         _enc(ServiceType.er, wardId: 'female'),
       ], wards);
       expect(occ, {'maternity': 1, 'female': 1});
+    });
+  });
+
+  group('the line a visit\'s complaints suggest', () {
+    // ER walkthrough, 2026-10-10: a blast wound stayed on no line, and its
+    // admission was offered the medical ward first.
+    // Wound care and chronic disease are composed modules, made by key.
+    final medicine = _line('med', 'Medicine').copyWith(capabilities: [ClinicalModule.fromWire('chronic_disease')!]);
+    final surgery = _line('surg', 'Surgery').copyWith(capabilities: [ClinicalModule.fromWire('wound_care')!, ClinicalModule.trauma]);
+    final ortho = _line('ortho', 'Ortho').copyWith(capabilities: [ClinicalModule.orthopaedics]);
+
+    test('the line that takes the most of the modules', () {
+      expect(
+        CareUnitRouter.lineForModules([medicine, ortho, surgery], [ClinicalModule.trauma, ClinicalModule.fromWire('wound_care')!])?.id,
+        'surg',
+      );
+    });
+
+    test('none when no line takes any, or nothing is brought', () {
+      expect(CareUnitRouter.lineForModules([medicine, ortho], [ClinicalModule.trauma]), isNull);
+      expect(CareUnitRouter.lineForModules([surgery], const []), isNull);
     });
   });
 }

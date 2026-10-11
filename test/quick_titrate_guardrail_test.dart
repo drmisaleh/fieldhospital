@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/quick_titrate_medication_dialog.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/quick_titrate_medication_dialog.dart';
 
 /// Guardrails are stored as "2000 units/hr". Parsing the whole string as a
 /// number gave null, so the quick titrate dialog never enforced them.

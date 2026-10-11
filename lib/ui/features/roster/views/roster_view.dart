@@ -11,7 +11,7 @@ import '../../../../data/services/database_service.dart';
 import '../controllers/roster_controller.dart';
 import '../widgets/roster_dialogs.dart';
 import '../widgets/shift_editor.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 const _accent = Color(0xFF0D9488);
 const _warning = Color(0xFFF59E0B);

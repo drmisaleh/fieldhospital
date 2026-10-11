@@ -1,4 +1,4 @@
-# ICRC Field Hospital — agent instructions
+# Field Hospital — agent instructions
 
 Project rules live in `.agents/AGENTS.md` (GetX and stream lifecycle, Supabase migration policy, UI and design system, live data and realtime channels). Read it before changing code.
 

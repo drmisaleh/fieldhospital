@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../patient/widgets/prescription_print.dart';
 
@@ -16,14 +17,14 @@ String groupedMrn(String mrn) => mrn.length == 8 ? '${mrn.substring(0, 4)} ${mrn
 Future<Uint8List> mciTagsPdf(List<String> mrns, {required String batchLabel}) async {
   final t = await BilingualPdf.load();
   const mm = PdfPageFormat.mm;
-  final doc = pw.Document(title: 'MCI tags', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'MCI tags', creator: FacilityIdentity.currentName);
   for (final mrn in mrns) {
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(100 * mm, 150 * mm, marginAll: 5 * mm),
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          t.line('ICRC FIELD HOSPITAL · MCI TAG', 8, bold: true),
+          t.line('${FacilityIdentity.currentName.toUpperCase()} · MCI TAG', 8, bold: true),
           t.line(batchLabel, 7),
           pw.SizedBox(height: 3 * mm),
           pw.Text(groupedMrn(mrn), textAlign: pw.TextAlign.center, style: t.style(30, rtl: false, bold: true)),

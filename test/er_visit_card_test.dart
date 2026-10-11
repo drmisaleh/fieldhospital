@@ -6,21 +6,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/checkpoint_form.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/ward_order_signals_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/er_visit_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/checkpoint_form.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/ward_order_signals_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/er_visit_card.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 void main() {
   setUp(Get.reset);
@@ -31,7 +31,7 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester,
     ClinicalService visit, {
-    String as = 'admin@icrc-hospital.org',
+    String as = 'admin@fieldhospital.local',
     Future<void> Function()? seed,
     bool signals = false,
     CheckpointDueSummary? carePrompts,
@@ -92,7 +92,7 @@ void main() {
   });
 
   testWidgets('somebody with none of the rights may only look', (tester) async {
-    await pumpCard(tester, visit(triage: ErTriageLevel.urgent), as: 'xray@icrc-hospital.org');
+    await pumpCard(tester, visit(triage: ErTriageLevel.urgent), as: 'xray@fieldhospital.local');
     expect(find.byKey(const Key('er-retriage-v1')), findsNothing);
     expect(find.byKey(const Key('er-move-room-v1')), findsNothing);
     expect(find.byKey(const Key('er-end-visit-v1')), findsNothing);

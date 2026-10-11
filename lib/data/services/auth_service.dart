@@ -327,7 +327,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'admin1',
       name: 'Dr. Sarah Carter (Admin)',
-      email: 'admin@icrc-hospital.org',
+      email: 'admin@fieldhospital.local',
       role: AppRoles.admin,
       roleDisplayName: 'Administrator',
       isActive: true,
@@ -335,7 +335,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'doctor1',
       name: 'Dr. James Smith',
-      email: 'doctor@icrc-hospital.org',
+      email: 'doctor@fieldhospital.local',
       role: 'doctor',
       roleDisplayName: 'Medical Doctor',
       isActive: true,
@@ -343,7 +343,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'doctor2',
       name: 'Dr. Emily Watson',
-      email: 'surgeon@icrc-hospital.org',
+      email: 'surgeon@fieldhospital.local',
       role: 'surgeon',
       roleDisplayName: 'Surgeon',
       isActive: true,
@@ -351,7 +351,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'nurse1',
       name: 'Nurse Clara Barton',
-      email: 'nurse@icrc-hospital.org',
+      email: 'nurse@fieldhospital.local',
       role: 'nurse',
       roleDisplayName: 'Clinical Nurse',
       isActive: true,
@@ -359,7 +359,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'tech1',
       name: 'Alex Rivera (X-Ray)',
-      email: 'xray@icrc-hospital.org',
+      email: 'xray@fieldhospital.local',
       role: 'xrayTech',
       roleDisplayName: 'Radiology Technician',
       isActive: true,
@@ -367,7 +367,7 @@ class MockAuthService implements AuthService {
     UserProfile(
       uid: 'tech2',
       name: 'Dana Vance (Lab)',
-      email: 'lab@icrc-hospital.org',
+      email: 'lab@fieldhospital.local',
       role: 'labTech',
       roleDisplayName: 'Laboratory Technician',
       isActive: false,
@@ -393,7 +393,7 @@ class MockAuthService implements AuthService {
     final found = mockStaff.firstWhere(
       (u) => u.email.toLowerCase() == email.toLowerCase().trim(),
       orElse: () => throw Exception(
-        'User not found. Use a valid email (admin@icrc-hospital.org, doctor@icrc-hospital.org, etc.)',
+        'User not found. Use a valid email (admin@fieldhospital.local, doctor@fieldhospital.local, etc.)',
       ),
     );
 

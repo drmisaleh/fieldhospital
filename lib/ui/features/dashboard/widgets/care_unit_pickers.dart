@@ -6,7 +6,7 @@ import '../../../../data/models/er_room.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/service_line.dart';
 import '../../../../data/models/ward.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 // Registration pickers for the care units CareUnitRouter chooses between.
 // They only present choices; the caller decides what to offer and what to
@@ -193,7 +193,7 @@ class ErRoomPicker extends StatelessWidget {
                         ? const Icon(LucideIcons.triangleAlert, size: 14, color: Colors.redAccent)
                         : _dot(color),
                     label: Text(
-                      room.capacity > 0 ? '${room.name}  $taken/${room.capacity}' : room.name,
+                      room.capacity > 0 ? '${room.label}  $taken/${room.capacity}' : room.label,
                       style: TextStyle(color: full ? Colors.redAccent : null),
                     ),
                     selected: value == room.id,

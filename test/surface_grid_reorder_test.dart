@@ -11,11 +11,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_store.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/widgets/surface_grid.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_store.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/widgets/surface_grid.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// A body distinctive enough to find, so a test can prove it is *not* in the

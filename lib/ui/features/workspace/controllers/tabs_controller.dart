@@ -1,5 +1,5 @@
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_links.dart';
@@ -457,6 +457,17 @@ class TabsController extends GetxController {
       return true;
     }
     return false;
+  }
+
+  /// Whether [back] has somewhere to go, without going: false for a tab
+  /// opened from nothing (a link, a restart, a closed opener).
+  bool get canGoBack {
+    final tab = active;
+    if (tab == null) return false;
+    if (tab.history.isNotEmpty) return true;
+    if (tabs.any((t) => t.id == tab.openerId)) return true;
+    final from = tab.openedFrom;
+    return from != null && LocationSubject.parse(from).isEmpty;
   }
 
   /// Step back within a tab's own history. Returns false when the tab has none

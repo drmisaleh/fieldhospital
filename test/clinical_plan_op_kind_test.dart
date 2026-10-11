@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 /// A new drug staged from the prescribing form reaches the plan labelled
 /// 'add'. create_clinical_plan knows it as a start; until the label was

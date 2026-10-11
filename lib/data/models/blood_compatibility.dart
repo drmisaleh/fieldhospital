@@ -77,6 +77,19 @@ class BloodGroupResult {
   final DateTime determinedAt;
   final String determinedBy;
 
+  /// Set when the patient's group was changed to one this disagrees with
+  /// (change_patient_blood_group): the tube is taken not to be this
+  /// patient's, and the two-sample rule no longer counts it.
+  final DateTime? voidedAt;
+  final String? voidedByName;
+  final String? voidReason;
+
+  bool get isVoided => voidedAt != null;
+
+  /// The group as the patient record spells it ("O-", with a hyphen), which
+  /// is what change_patient_blood_group takes. [groupLabel] is for reading.
+  String get recordLabel => ReportedBloodGroup.label(abo, rh);
+
   const BloodGroupResult({
     required this.id,
     required this.patientId,
@@ -87,6 +100,9 @@ class BloodGroupResult {
     this.determinedBy = 'Laboratory',
     this.antibodyScreenPositive = false,
     this.antibodySpecificity,
+    this.voidedAt,
+    this.voidedByName,
+    this.voidReason,
   });
 
   String get groupLabel => '${abo.label}${rh.sign}';
@@ -101,6 +117,9 @@ class BloodGroupResult {
         'specimenId': specimenId,
         'determinedAt': AppDateTimeUtils.toUtcIsoRequired(determinedAt),
         'determinedBy': determinedBy,
+        'voidedAt': AppDateTimeUtils.toUtcIso(voidedAt),
+        'voidedByName': voidedByName,
+        'voidReason': voidReason,
       };
 
   factory BloodGroupResult.fromMap(Map<String, dynamic> map) =>
@@ -115,7 +134,64 @@ class BloodGroupResult {
         determinedAt:
             AppDateTimeUtils.parseToLocalRequired(map['determinedAt']),
         determinedBy: map['determinedBy'] ?? 'Laboratory',
+        voidedAt: AppDateTimeUtils.parseToLocal(map['voidedAt']),
+        voidedByName: map['voidedByName'],
+        voidReason: map['voidReason'],
       );
+}
+
+/// A change to a patient's blood group, made with a reason
+/// (change_patient_blood_group).
+class BloodGroupChange {
+  final String id;
+  final String? fromGroup;
+
+  /// Null when the group was cleared.
+  final String? toGroup;
+  final String reason;
+
+  /// Groupings that disagreed with [toGroup], voided by this change.
+  final int voidedDeterminations;
+  final String changedByName;
+  final DateTime changedAt;
+
+  const BloodGroupChange({
+    required this.id,
+    required this.reason,
+    required this.changedByName,
+    required this.changedAt,
+    this.fromGroup,
+    this.toGroup,
+    this.voidedDeterminations = 0,
+  });
+
+  factory BloodGroupChange.fromMap(Map<String, dynamic> map) => BloodGroupChange(
+        id: map['id'] ?? '',
+        fromGroup: map['fromGroup'],
+        toGroup: map['toGroup'],
+        reason: map['reason'] ?? '',
+        voidedDeterminations: (map['voidedDeterminations'] as num?)?.toInt() ?? 0,
+        changedByName: map['changedByName'] ?? '',
+        changedAt: AppDateTimeUtils.parseToLocalRequired(map['changedAt']),
+      );
+}
+
+/// Everything behind one patient's blood group: every grouping, voided ones
+/// included, and every change made with a reason. Newest first.
+class PatientBloodGroupRecord {
+  final List<BloodGroupResult> determinations;
+  final List<BloodGroupChange> changes;
+
+  const PatientBloodGroupRecord({
+    this.determinations = const [],
+    this.changes = const [],
+  });
+
+  List<BloodGroupResult> get standing =>
+      [for (final d in determinations) if (!d.isVoided) d];
+
+  /// The groups a change may name: those a standing grouping found.
+  List<String> get groupsFound => {for (final d in standing) d.recordLabel}.toList();
 }
 
 /// A patient's group as the blood bank may rely on it.

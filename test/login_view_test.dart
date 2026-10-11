@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/badge_auth_client.dart';
-import 'package:icrc_fieldhospital/data/services/device_settings.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/views/login_view.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/badge_auth_client.dart';
+import 'package:fieldhospital/data/services/device_settings.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
+import 'package:fieldhospital/ui/features/auth/views/login_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -43,7 +43,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Brand panel presence
-    expect(find.text('ICRC Field Hospital'), findsOneWidget);
+    expect(find.text('Field Hospital'), findsOneWidget);
     expect(find.text('Rapid Triage & Telemetry'), findsOneWidget);
     expect(find.text('Instant Badge Sign-In'), findsOneWidget);
     expect(find.text('Zero-Trust Audit Security'), findsOneWidget);

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/smart_link_token.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/smart_phrase.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_autocomplete_overlay.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
+import 'package:fieldhospital/data/models/smart_tools/smart_link_token.dart';
+import 'package:fieldhospital/data/models/smart_tools/smart_phrase.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_autocomplete_overlay.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
 
 void main() {
   const soap = SmartPhrase(

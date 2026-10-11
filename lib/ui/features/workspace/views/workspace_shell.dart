@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_routes.dart';
+import '../../../../data/services/facility_identity.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../auth/widgets/degraded_access_banner.dart';
@@ -269,15 +270,15 @@ class WorkspaceShell extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text(
-                                  'ICRC Hospital',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
+                                Obx(() => Text(
+                                      FacilityIdentity.instance.name.value,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    )),
                                 Row(
                                   children: [
                                     Container(

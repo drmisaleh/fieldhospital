@@ -19,7 +19,7 @@ import '../../../../data/models/mhpss_episode.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/module_register_card.dart' show coordinatorName;
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 
 /// The waiting lists and cohort registries a longitudinal pathway makes possible.
@@ -1105,9 +1105,10 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
           break;
       }
 
+      final mother = _patientFor(p.patientId);
       final searchExtra =
-          '${p.riskFactors.join(" ")} ${p.notes ?? ""} ${p.bloodGroup ?? ""}';
-      return _matches(_patientFor(p.patientId), searchExtra);
+          '${p.riskFactors.join(" ")} ${p.notes ?? ""} ${mother?.bloodGroup ?? ""}';
+      return _matches(mother, searchExtra);
     }).toList();
 
     // Sort order:
@@ -1217,7 +1218,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
       if (pregnancy.obstetricSummary.isNotEmpty) pregnancy.obstetricSummary,
     ].join(' · ');
 
-    final isRhNegative = pregnancy.rhesus == Rhesus.negative;
+    // The mother's group is her patient record's.
+    final bloodGroup = patient?.bloodGroup?.trim() ?? '';
+    final isRhNegative = Rhesus.ofBloodGroup(bloodGroup) == Rhesus.negative;
 
     return _PathwayRow(
       accent: accent,
@@ -1236,10 +1239,9 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
           const _RowChip('In Active Labour', Color(0xFF10B981), LucideIcons.activity),
         if (pregnancy.obstetricSummary.isNotEmpty)
           _RowChip(pregnancy.obstetricSummary, accent, null),
-        if (pregnancy.bloodGroup != null || pregnancy.rhesus != null)
+        if (bloodGroup.isNotEmpty)
           _RowChip(
-            '${pregnancy.bloodGroup ?? ""}${pregnancy.rhesus != null ? " ${pregnancy.rhesus!.displayName}" : ""}'
-                .trim(),
+            patient!.bloodGroupDisputed ? '$bloodGroup (disputed)' : bloodGroup,
             isRhNegative ? const Color(0xFFEF4444) : Colors.grey,
             isRhNegative ? LucideIcons.alertCircle : null,
           ),
@@ -1465,7 +1467,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                   controller: notesCtrl,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    hintText: 'e.g. good conical shape, referred to ICRC limb centre',
+                    hintText: 'e.g. good conical shape, referred to limb centre',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),

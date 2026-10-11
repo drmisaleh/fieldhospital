@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import '../../../../app/utils/isolate_helper.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug.dart';
 import '../../../../data/services/live_feeds.dart';
 import '../../../../data/models/drug_product.dart';
@@ -798,7 +798,6 @@ class PatientController extends GetxController {
     required String nationalId,
     required Gender gender,
     required List<String> phoneNumbers,
-    String? bloodGroup,
     String? createdBy,
     bool isUnidentified = false,
     bool dobIsEstimated = false,
@@ -818,7 +817,8 @@ class PatientController extends GetxController {
         nationalId: nationalId,
         gender: gender,
         phoneNumbers: phoneNumbers,
-        bloodGroup: bloodGroup,
+        // No blood group: a grouping from a named specimen sets it
+        // (record_blood_group); the database ignores one typed here.
         createdBy: effectiveCreatedBy,
         isUnidentified: isUnidentified,
         dobIsEstimated: dobIsEstimated,
@@ -1035,7 +1035,7 @@ class PatientController extends GetxController {
   }
 
   /// Returns the next auto-increment sequence number for the given date (e.g. "001", "002", "1000").
-  String getNextIcrcSequence(DateTime date) {
+  String getNextVisitSequence(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
     final year = (date.year % 100).toString().padLeft(2, '0');
@@ -1043,9 +1043,9 @@ class PatientController extends GetxController {
 
     int maxSeq = 0;
     for (final enc in allEncounters) {
-      final icrc = enc.icrcId;
-      if (icrc != null && icrc.isNotEmpty && icrc.startsWith(datePrefix)) {
-        final parts = icrc.split('.');
+      final visitId = enc.visitId;
+      if (visitId != null && visitId.isNotEmpty && visitId.startsWith(datePrefix)) {
+        final parts = visitId.split('.');
         final seqNum = int.tryParse(parts.last);
         if (seqNum != null && seqNum > maxSeq) {
           maxSeq = seqNum;
@@ -1057,18 +1057,18 @@ class PatientController extends GetxController {
     return nextSeq.toString().padLeft(3, '0');
   }
 
-  /// Generates full ICRC ID string (e.g. "31.07.26.001") for the given date.
-  String generateNextIcrcId(DateTime date) {
+  /// Generates full Visit ID string (e.g. "31.07.26.001") for the given date.
+  String generateNextVisitId(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
     final year = (date.year % 100).toString().padLeft(2, '0');
-    final seq = getNextIcrcSequence(date);
+    final seq = getNextVisitSequence(date);
     return '$day.$month.$year.$seq';
   }
 
   /// Shows a visit just saved at once, before the live list brings it.
-  /// The database numbers a visit saved without an ICRC ID
-  /// (encounters_take_icrc_id); the live list brings the number.
+  /// The database numbers a visit saved without an Visit ID
+  /// (encounters_take_visit_id); the live list brings the number.
   void _keepSavedEncounter(ClinicalService saved) {
     final allIdx = allEncounters.indexWhere((e) => e.id == saved.id);
     if (allIdx >= 0) {

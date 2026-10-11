@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_mar.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/fluid_mar_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/fluid_order_panel.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/fluid_calculators.dart';
+import 'package:fieldhospital/data/models/fluid_mar.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/medication_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/fluid_mar_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/fluid_order_panel.dart';
 
 final _t0 = DateTime(2026, 9, 11, 8);
 

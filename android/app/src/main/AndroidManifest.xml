@@ -5,7 +5,7 @@
     <!-- A shared ward tablet: nothing this app stores may leave it in a backup. -->
     <application
         android:allowBackup="false"
-        android:label="icrc_fieldhospital"
+        android:label="Field Hospital"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

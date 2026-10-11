@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -24,7 +24,7 @@ import '../../patient/widgets/embedded_clinical_note_composer.dart';
 import '../../patient/widgets/er/er_assessment_choice.dart';
 import '../../patient/widgets/trauma/injury_save.dart';
 import '../../patient/widgets/trauma/primary_survey_card.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 class MciEncounterResuscitationTab extends StatefulWidget {
   final ClinicalService encounter;

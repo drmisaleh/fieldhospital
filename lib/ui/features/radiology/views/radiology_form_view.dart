@@ -11,7 +11,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../widgets/attachment_section.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 class RadiologyFormView extends StatefulWidget {
   final Map<String, dynamic>? extra;
@@ -312,7 +312,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'ICRC ID: ${encounter.icrcId ?? "N/A"}  •  ${encounter.type.name.toUpperCase()}',
+                                'Visit ID: ${encounter.visitId ?? "N/A"}  •  ${encounter.type.name.toUpperCase()}',
                                 style: const TextStyle(fontSize: 12, color: Colors.grey),
                               ),
                             ],

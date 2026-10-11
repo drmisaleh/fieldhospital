@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_identity_banners.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/identify_patient_dialogs.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/patient_identity_banners.dart';
 
 // An unknown patient is identified on their own record after a second
 // person's check (20261226200000; the database side is tested in

@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/lexicon_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/lexicon/lexicon_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
 
 /// Serves a small word list in place of the bundled one.
 class _Bundle extends CachingAssetBundle {

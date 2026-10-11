@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/roster_board.dart';
-import 'package:icrc_fieldhospital/data/models/roster_models.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/roster_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/roster_board.dart';
+import 'package:fieldhospital/data/models/roster_models.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/roster_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 /// Walks the whole duty-roster workflow against the in-memory store, which
 /// reproduces the constraints and triggers the migration installs: the

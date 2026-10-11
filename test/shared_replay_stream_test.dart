@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/shared_stream.dart';
+import 'package:fieldhospital/data/services/shared_stream.dart';
 
 void main() {
   late int opened;

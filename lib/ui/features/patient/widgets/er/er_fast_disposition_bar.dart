@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 
 /// The ER visit's way out, docked under the canvas.
 ///
@@ -24,11 +25,16 @@ class ErFastDispositionBar extends StatelessWidget {
   final Patient patient;
   final bool canEdit;
 
+  /// The visit's orders, as the chart streams them: the open disposition
+  /// order among them is named here, and the button carries it out.
+  final List<ClinicalAction> actions;
+
   const ErFastDispositionBar({
     super.key,
     required this.encounter,
     required this.patient,
     this.canEdit = true,
+    this.actions = const [],
   });
 
   @override
@@ -42,6 +48,11 @@ class ErFastDispositionBar extends StatelessWidget {
             auth.can(AppPermissions.nursingCarePlans) ||
             auth.can(AppPermissions.closeEncounter));
     final current = encounter.disposition;
+    // The newest order not yet carried out: it used to read the same before
+    // and after one was placed.
+    final ordered = (actions.whereType<DispositionActionOrder>().where((o) => o.isOpen).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+        .firstOrNull;
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
@@ -59,12 +70,20 @@ class ErFastDispositionBar extends StatelessWidget {
               Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm, color: colors.accent),
               Text('Disposition', style: context.text.cardTitle),
               if (current != null) AppBadge(label: current.displayName, color: colors.accent),
-              Text(
-                encounter.isOpen
-                    ? 'The visit ends by carrying out its disposition order.'
-                    : 'This visit has ended.',
-                style: context.text.caption,
-              ),
+              if (encounter.isOpen && ordered != null)
+                AppBadge(
+                  key: const Key('er-disposition-ordered'),
+                  icon: LucideIcons.clipboardCheck,
+                  label: 'Ordered: ${ordered.summary}',
+                  color: colors.info,
+                )
+              else
+                Text(
+                  encounter.isOpen
+                      ? 'The visit ends by carrying out its disposition order.'
+                      : 'This visit has ended.',
+                  style: context.text.caption,
+                ),
             ],
           ),
           if (mayEnd)
@@ -76,7 +95,7 @@ class ErFastDispositionBar extends StatelessWidget {
                 patient: patient,
               ),
               icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconSm),
-              label: const Text('Order or carry out the disposition'),
+              label: Text(ordered != null ? 'Carry out the disposition' : 'Order the disposition'),
             ),
         ],
       ),

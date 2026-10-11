@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// Categories of clinical note capabilities.
 enum HelpCategory {
@@ -264,7 +264,7 @@ class ClinicalHelpCatalog {
       description:
           'Toggle the Eye icon to view formatted markdown. Export to PDF with QR code verification and signature lines.',
       explanation:
-          'Produces an official ICRC field hospital clinical note ready for archiving, printing, or handover.',
+          'Produces an official clinical note ready for archiving, printing, or handover.',
       icon: LucideIcons.printer,
       accentColor: Color(0xFF059669),
       tags: ['preview', 'pdf', 'export', 'print', 'qr'],

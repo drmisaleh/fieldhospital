@@ -6,19 +6,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_value_interpretation.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/service_provider.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_timeline_events.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_vitals_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart';
+import 'package:fieldhospital/data/models/clinical_value_interpretation.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/service_provider.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_timeline_events.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_vitals_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart';
 
 final _at = DateTime(2026, 10, 7, 8);
 

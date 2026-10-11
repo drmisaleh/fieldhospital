@@ -7,8 +7,8 @@
 // impossible to question or follow up, which is worse than no note.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_authorship.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/models/clinical_authorship.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
 
 const _uuid = '11111111-1111-4111-8111-111111111111';
 

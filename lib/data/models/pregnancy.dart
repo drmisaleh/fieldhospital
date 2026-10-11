@@ -47,6 +47,15 @@ enum Rhesus {
     }
     return null;
   }
+
+  /// The RhD of a patient's blood group as the record spells it ("O-",
+  /// "AB+"), or null when there is none.
+  static Rhesus? ofBloodGroup(String? group) {
+    final g = group?.trim() ?? '';
+    if (g.endsWith('+')) return Rhesus.positive;
+    if (g.endsWith('-')) return Rhesus.negative;
+    return null;
+  }
 }
 
 class Pregnancy {
@@ -65,6 +74,10 @@ class Pregnancy {
   final int? para;
   final int? abortions;
   final int? livingChildren;
+  /// Typed on the antenatal record before 20261230300000. Kept for the
+  /// record, never read: the mother's group is the patient's
+  /// (Patient.bloodGroup), the one set by a grouping and changed only with a
+  /// reason.
   final String? bloodGroup;
   final Rhesus? rhesus;
   final List<String> riskFactors;

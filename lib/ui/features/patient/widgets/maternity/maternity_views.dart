@@ -10,7 +10,7 @@ import '../../../../../data/models/labour_record.dart';
 import '../../../../../data/models/partograph.dart';
 import '../../../../../data/models/pregnancy.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../controllers/patient_controller.dart';
 
 // Maternity seen from the portals: a status chip for ward, bed and ER cards,

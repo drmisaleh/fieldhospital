@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
 
 /// Every InkWell paints the theme's hoverColor over what it hovers. In light
 /// mode it was an opaque slate 50, so a selected chip, a tinted pill or a

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
 
 /// A blood group that cannot be read is an error, never O negative.
 void main() {

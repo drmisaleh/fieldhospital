@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/allergy_check_service.dart';
+import 'package:fieldhospital/data/services/allergy_check_service.dart';
 
 void main() {
   group('AllergyCheck', () {

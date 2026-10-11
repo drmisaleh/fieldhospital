@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/staged_medication_change.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/staged_medication_change.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 
 void main() {
   group('Medication Scheduler & Projection Tests', () {
@@ -164,6 +164,16 @@ void main() {
       expect(action.orderType, equals('adjust'));
       expect(action.title, startsWith('ADJUST:'));
       expect(action.planId, equals('session_plan_1'));
+    });
+
+    // ER walkthrough, 2026-10-10: the order tracker said "by Clinician" under
+    // every drug, the row's prescriber never read.
+    test('a medication order read as an action names its prescriber', () {
+      final action = MedicationActionOrder.fromMap(
+        {'medicationName': 'Morphine', 'dose': '5', 'route': 'IV', 'prescribedById': 'doc-1'},
+        docId: 'm1',
+      );
+      expect(action.requestedById, 'doc-1');
     });
 
     test('staging one drug in two formulary products keeps both orders', () {

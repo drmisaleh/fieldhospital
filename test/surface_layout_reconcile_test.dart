@@ -5,9 +5,9 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_reconciliation.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/models/surface_reconciliation.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
 
 class _Registry extends SurfaceRegistry<void> {
   _Registry(this.widgets);

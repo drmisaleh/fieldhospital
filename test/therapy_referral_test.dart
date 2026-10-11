@@ -12,9 +12,9 @@
 // fallback that keeps every specialty written before the split readable.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/services/clinical_plan_templates.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/services/clinical_plan_templates.dart';
 
 List<ClinicalAction> _build(OrderSetTemplate t) => t.actionBuilder(
       patientId: 'p1',

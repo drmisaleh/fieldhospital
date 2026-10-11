@@ -19,7 +19,7 @@ import '../../auth/controllers/auth_controller.dart';
 
 import '../views/clinical_plan_form_view.dart';
 import 'order_row.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;

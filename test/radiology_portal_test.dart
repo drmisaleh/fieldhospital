@@ -7,21 +7,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_portal.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/imaging_models.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/views/radiology_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/app/routes/app_router.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/ui/features/workspace/models/workspace_portal.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/imaging_models.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/views/radiology_portal_view.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 void main() {
   setUp(Get.reset);
@@ -76,7 +76,7 @@ void main() {
     WidgetTester tester,
     String location, {
     bool extra = false,
-    String email = 'admin@icrc-hospital.org',
+    String email = 'admin@fieldhospital.local',
   }) async {
     tester.view.physicalSize = const Size(1400, 2200);
     tester.view.devicePixelRatio = 1;
@@ -203,13 +203,13 @@ void main() {
   });
 
   testWidgets('a radiographer has no ultrasound view, and reports no ultrasound', (tester) async {
-    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=ultrasound', extra: true, email: 'xray@icrc-hospital.org');
+    await pumpPortal(tester, '${Routes.RADIOLOGY_PORTAL}?view=ultrasound', extra: true, email: 'xray@fieldhospital.local');
     expect(find.byKey(const Key('radiology-view-ultrasound')), findsNothing);
     expect(find.byKey(ValueKey(deptId)), findsOneWidget, reason: 'an unknown view opens the department');
   });
 
   testWidgets('a doctor who performs ultrasound opens it on the ultrasound', (tester) async {
-    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL, extra: true, email: 'doctor@icrc-hospital.org');
+    await pumpPortal(tester, Routes.RADIOLOGY_PORTAL, extra: true, email: 'doctor@fieldhospital.local');
     expect(find.byKey(const Key('radiology-view-department')), findsNothing);
     expect(find.byKey(const Key('radiology-view-portable')), findsNothing);
     expect(find.byKey(ValueKey(usId)), findsOneWidget);

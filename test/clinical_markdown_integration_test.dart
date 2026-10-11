@@ -10,13 +10,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_note_copy_forward.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_tools_guard.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_spans.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_note_copy_forward.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_tools_guard.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_spans.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
 
 const _theme = MarkdownSpanTheme(
   markerColor: Color(0x66000000),

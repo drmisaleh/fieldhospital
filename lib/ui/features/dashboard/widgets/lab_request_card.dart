@@ -322,8 +322,8 @@ class LabRequestCard extends StatelessWidget {
     final identity = [
       ?r.accessionNumber,
       ?_ageSex,
-      if (item.encounter.icrcId?.trim().isNotEmpty ?? false)
-        'ICRC ${item.encounter.icrcId!.trim()}',
+      if (item.encounter.visitId?.trim().isNotEmpty ?? false)
+        'Visit ${item.encounter.visitId!.trim()}',
       if (locationLabel.isNotEmpty) locationLabel,
     ].join(' · ');
     return Row(

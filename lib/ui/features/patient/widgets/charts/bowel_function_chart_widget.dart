@@ -8,7 +8,7 @@ import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/stoma_observation.dart';
 import '../../../../../data/models/stoma_pathway.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../controllers/patient_controller.dart';
 import 'pathway_chart_scaffold.dart';
 

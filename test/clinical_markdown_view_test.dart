@@ -7,10 +7,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/fishbone_widget.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/fishbone_widget.dart';
 
 Future<void> pumpView(
   WidgetTester tester,

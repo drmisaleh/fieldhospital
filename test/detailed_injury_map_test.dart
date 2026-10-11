@@ -2,12 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/body_region.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/detailed_injury_map.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/injury_geometry.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_theme.dart';
+import 'package:fieldhospital/data/models/body_region.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/detailed_injury_map.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/injury_geometry.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_theme.dart';
 
 /// The centroid of a fine region, in figure coordinates.
 Offset _centroidOf(String code, bool isPosterior) {

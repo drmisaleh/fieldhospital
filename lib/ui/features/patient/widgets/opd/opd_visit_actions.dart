@@ -3,11 +3,11 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_draw_schedule.dart' show onHospitalClock;
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_draw_schedule.dart' show onHospitalClock;
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 /// The hue an outpatient visit's state is shown in.
 Color opdVisitStateHue(AppColors colors, OpdVisitState state) => switch (state) {

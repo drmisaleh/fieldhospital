@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_narrative.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/structured_note_body.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_narrative.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/structured_note_body.dart';
 
 ClinicalEntry assessment({
   String id = 'a1',

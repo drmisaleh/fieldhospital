@@ -9,7 +9,7 @@ import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/models/order_signals.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'dashboard_controller.dart';
 

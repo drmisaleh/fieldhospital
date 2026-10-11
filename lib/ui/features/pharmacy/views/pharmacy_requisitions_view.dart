@@ -9,7 +9,7 @@ import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/witness_badge_check.dart';
 import '../controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// Which requisitions the tab lists.
 enum RequisitionFilter { open, requested, approved, done, all }

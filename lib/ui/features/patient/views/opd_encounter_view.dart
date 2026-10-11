@@ -1,27 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/immunisation.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_soap_note_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/immunisation.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_soap_note_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
@@ -39,7 +39,7 @@ import '../widgets/opd/visit_summary_print.dart';
 import '../widgets/opd/opd_history_card.dart';
 import '../widgets/opd/care_gaps_card.dart';
 import '../../workspace/widgets/workspace_back.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../widgets/history/history_review_banner.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
@@ -452,15 +452,15 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
               );
 
               return Scaffold(
-                appBar: _buildOpdAppBar(
-                  context,
-                  encounter: encounter,
-                  patient: activePatient,
-                  actions: actions,
-                  canEdit: canEdit,
-                ),
                 body: Column(
                   children: [
+                    _buildBanner(
+                      context,
+                      encounter: encounter,
+                      patient: activePatient,
+                      actions: actions,
+                      canEdit: canEdit,
+                    ),
                     Expanded(
                       child: EncounterPanelLayout(
                         panel: panel == null
@@ -554,49 +554,33 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     });
   }
 
-  /// The chart's header, as an admission's chart has it
-  /// (EncounterAppBarTitle): the patient, their status - and here the
-  /// clinic, where the visit stands and when it was - then allergies, what
-  /// is in force on their care, record numbers and the modules.
-  PreferredSizeWidget _buildOpdAppBar(
+  /// The chart's patient banner (EncounterBanner), as an admission's chart
+  /// has it: the patient, their status - and here the clinic, where the
+  /// visit stands and when it was - then allergies, what is in force on
+  /// their care, record numbers and the modules.
+  Widget _buildBanner(
     BuildContext context, {
     required ClinicalService encounter,
     required Patient patient,
     required List<ClinicalAction> actions,
     required bool canEdit,
   }) {
-    return AppBar(
-      // As the full chart's: three rows of 8.5-14.5pt text, 62 at 100%.
-      toolbarHeight: AppDimensions.forText(
-        context,
-        62,
-        fontSize: AppTypography.caption.fontSize!,
-        lines: 3,
-      ),
-      leading: IconButton(
-        icon: const Icon(LucideIcons.arrowLeft),
-        tooltip: 'Back',
-        onPressed: _leave,
-      ),
-      titleSpacing: 0,
-      centerTitle: false,
-      elevation: 0,
-      title: EncounterAppBarTitle(
-        patient: patient,
-        encounter: encounter,
-        accentColor: encounterAccentColor(encounter),
-        canEdit: canEdit,
-        actions: actions,
-        statusBadges: opdVisitBadges(context, encounter),
-        onOpenPatientProfile: () {
-          PatientScope.sessionOrFocused(context).selectedPatient.value =
-              patient;
-          context.go(
-            AppLinks.patient(patient.id, parentEncounterId: encounter.id),
-          );
-        },
-      ),
-      actions: [
+    return EncounterBanner(
+      patient: patient,
+      encounter: encounter,
+      accentColor: encounterAccentColor(encounter),
+      canEdit: canEdit,
+      actions: actions,
+      statusBadges: opdVisitBadges(context, encounter),
+      onBack: _leave,
+      onOpenPatientProfile: () {
+        PatientScope.sessionOrFocused(context).selectedPatient.value =
+            patient;
+        context.go(
+          AppLinks.patient(patient.id, parentEncounterId: encounter.id),
+        );
+      },
+      trailing: [
         // The rest of the chart, one tab at a time beside the sheet.
         EncounterPanelMenu(
           encounterId: encounter.id,
@@ -612,13 +596,12 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
             label: const Text('Chart'),
           ),
         ),
-        const SizedBox(width: AppSpacing.md),
       ],
     );
   }
 }
 
-/// What a clinic visit adds to the chart's header (EncounterAppBarTitle),
+/// What a clinic visit adds to the chart's banner (EncounterBanner),
 /// beside the patient's status: the clinic, where the visit stands, and when
 /// it was. Allergies, the consulting teams and the modules are the header's
 /// own, as on an admission's chart.

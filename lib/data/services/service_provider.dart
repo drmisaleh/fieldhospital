@@ -1371,6 +1371,12 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> setFacilityTimeZone(String timeZone) => _sp.db.setFacilityTimeZone(timeZone);
 
   @override
+  Future<String> getFacilityName() => _sp.db.getFacilityName();
+
+  @override
+  Future<void> setFacilityName(String name) => _sp.db.setFacilityName(name);
+
+  @override
   Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);
 
   @override
@@ -1504,6 +1510,18 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<BloodGroupResult>> getBloodGroupsStream() =>
       _sp.db.getBloodGroupsStream();
+
+  @override
+  Future<PatientBloodGroupRecord> getPatientBloodGroupRecord(String patientId) =>
+      _sp.db.getPatientBloodGroupRecord(patientId);
+
+  @override
+  Future<void> changePatientBloodGroup({
+    required String patientId,
+    required String? group,
+    required String reason,
+  }) =>
+      _sp.db.changePatientBloodGroup(patientId: patientId, group: group, reason: reason);
 
   @override
   Future<String> recordBloodGroup({

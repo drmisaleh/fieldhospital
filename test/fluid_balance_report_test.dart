@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_integration.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_record.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/charts/fluid_balance_report_dialog.dart';
+import 'package:fieldhospital/data/models/fluid_integration.dart';
+import 'package:fieldhospital/data/models/fluid_record.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/charts/fluid_balance_report_dialog.dart';
 
 final _dayStart = DateTime(2026, 9, 11, 7);
 final _now = DateTime(2026, 9, 11, 13, 30);

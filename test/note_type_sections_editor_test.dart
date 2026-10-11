@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/note_type_catalog_panel.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_note_type.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/note_type_catalog_panel.dart';
 
 void main() {
   group('1. a key is made from a title', () {

@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_vitals_section.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_vitals_section.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 
 /// The section used to hold three metric tiles across and a hand-set 215px
 /// body at every width, which overflowed on the right as soon as it was given

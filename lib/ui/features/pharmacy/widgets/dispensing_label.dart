@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/medical_record_number.dart';
 import '../../../../data/models/pharmacy_discharges.dart';
@@ -59,7 +60,7 @@ class DispensingLabel {
 Future<Uint8List> dispensingLabelsPdf(List<DispensingLabel> labels) async {
   final t = await BilingualPdf.load();
   const mm = PdfPageFormat.mm;
-  final doc = pw.Document(title: 'Dispensing labels', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Dispensing labels', creator: FacilityIdentity.currentName);
   for (final l in labels) {
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(80 * mm, 50 * mm, marginAll: 3 * mm),
@@ -73,7 +74,7 @@ Future<Uint8List> dispensingLabelsPdf(List<DispensingLabel> labels) async {
           pw.Spacer(),
           t.line(l.patientName, 8, bold: true),
           t.line([if (l.mrn != null) MedicalRecordNumber.label(l.mrn), l.quantity].join(' · '), 8, bold: true),
-          t.line('ICRC Field Hospital pharmacy · ${DateFormat('d MMM yyyy').format(l.dispensedAt)}', 7,
+          t.line('${FacilityIdentity.currentName} pharmacy · ${DateFormat('d MMM yyyy').format(l.dispensedAt)}', 7,
               color: BilingualPdf.muted),
         ],
       ),

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
-import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
+import 'package:fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:fieldhospital/data/models/stock_requisition.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
 
 // A ward's stock lives at 'ward:<ward id>', which is what a requisition
 // carries. The pharmacist reading the requisition needs the ward's name,

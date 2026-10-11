@@ -7,23 +7,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/app/routes/app_router.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/encounter_detail_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/er_encounter_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_visit_header.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/app/routes/app_router.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/views/encounter_detail_view.dart';
+import 'package:fieldhospital/ui/features/patient/views/er_encounter_view.dart';
+import 'package:fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_module_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_visit_header.dart';
 
 final _t0 = DateTime(2026, 10, 8, 9);
 
@@ -116,7 +117,7 @@ void main() {
   });
 
   group('the ER visit header', () {
-    // The ER chart's header is the admission chart's (EncounterAppBarTitle),
+    // The ER chart's banner is the admission chart's (EncounterBanner),
     // with the time in the ER and the tag beside the patient's status.
     Future<void> pump(
       WidgetTester tester, {
@@ -150,21 +151,25 @@ void main() {
           ),
           home: Builder(
             builder: (context) => Scaffold(
-              appBar: AppBar(
-                toolbarHeight: AppDimensions.forText(context, 62, fontSize: 11, lines: 3),
-                titleSpacing: 0,
-                title: EncounterAppBarTitle(
-                  patient: _patient,
-                  encounter: encounter,
-                  accentColor: Colors.red,
-                  canEdit: closedAt == null,
-                  onOpenPatientProfile: () {},
-                  statusBadges: erVisitBadges(
-                    context,
-                    encounter,
-                    _t0.add(const Duration(hours: 5, minutes: 12)),
+              body: Column(
+                children: [
+                  EncounterBanner(
+                    patient: _patient,
+                    encounter: encounter,
+                    accentColor: Colors.red,
+                    canEdit: closedAt == null,
+                    onOpenPatientProfile: () {},
+                    onBack: () {},
+                    statusBadges: erVisitBadges(
+                      context,
+                      encounter,
+                      _t0.add(const Duration(hours: 5, minutes: 12)),
+                    ),
+                    trailing: [
+                      OutlinedButton(onPressed: () {}, child: const Text('Chart')),
+                    ],
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -198,6 +203,50 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('hero-triage-badge')), findsOneWidget);
       expect(find.byKey(const Key('er-stay-badge')), findsOneWidget);
+    });
+
+    testWidgets('on a phone, stacks under the name and folds the modules', (
+      tester,
+    ) async {
+      await pump(tester, size: const Size(360, 800));
+      expect(tester.takeException(), isNull);
+
+      // The visit's badges sit on a line of their own below the name, not
+      // squeezed beside it.
+      final name = tester.getRect(find.text(_patient.name));
+      final stay = tester.getRect(find.byKey(const Key('er-stay-badge')));
+      expect(stay.top, greaterThanOrEqualTo(name.bottom));
+
+      // The modules and teams are one chip, opened in place.
+      final toggle = find.byKey(const Key('banner-modules-toggle'));
+      expect(toggle, findsOneWidget);
+      expect(find.byType(EncounterModuleBar), findsNothing);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.byType(EncounterModuleBar), findsOneWidget);
+    });
+
+    testWidgets('wide, the modules are in the banner, not folded', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.byKey(const Key('banner-modules-toggle')), findsNothing);
+      expect(find.byType(EncounterModuleBar), findsOneWidget);
+    });
+
+    testWidgets('an open visit carries no ACTIVE badge', (tester) async {
+      await pump(tester);
+      expect(find.text('ACTIVE'), findsNothing);
+      expect(find.byKey(const Key('banner-discharged')), findsNothing);
+    });
+
+    testWidgets('no back arrow when there is nothing to go back to', (
+      tester,
+    ) async {
+      // No router to pop and no tab history: the first page of its tab.
+      await pump(tester);
+      expect(find.byKey(const Key('encounter-banner-back')), findsNothing);
+      expect(find.text('Chart'), findsOneWidget);
     });
 
     testWidgets('offers re-triage to whoever may triage, on an open visit', (

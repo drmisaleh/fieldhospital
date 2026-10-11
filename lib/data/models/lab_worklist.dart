@@ -653,7 +653,7 @@ class LabWorklist {
   }
 
   /// [items] narrowed by [filter], [bench], [location], and by [query] against
-  /// the patient, their ICRC id and the tests requested.
+  /// the patient, their visit ID and the tests requested.
   static List<LabWorklistItem> apply(
     List<LabWorklistItem> items, {
     LabWorklistFilter filter = LabWorklistFilter.all,
@@ -670,7 +670,7 @@ class LabWorklist {
             (q.isEmpty ||
                 [
                   item.patientName,
-                  item.encounter.icrcId ?? '',
+                  item.encounter.visitId ?? '',
                   item.request.tests.join(' '),
                 ].any((s) => s.toLowerCase().contains(q))))
           item,

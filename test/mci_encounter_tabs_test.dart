@@ -1,23 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_encounter_orders_disposition_tab.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/mci/controllers/mci_controller.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_encounter_orders_disposition_tab.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 
 /// Records what the tab places outside a plan.
 class _PlacedDb extends MockDatabaseService {

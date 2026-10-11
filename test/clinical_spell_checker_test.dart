@@ -1,8 +1,8 @@
 import 'dart:ui' show TextRange;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/clinical_lexicon.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/clinical_spell_checker.dart';
+import 'package:fieldhospital/data/services/lexicon/clinical_lexicon.dart';
+import 'package:fieldhospital/data/services/lexicon/clinical_spell_checker.dart';
 
 void main() {
   final lexicon = ClinicalLexicon.parse(

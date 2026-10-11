@@ -141,7 +141,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   String? _selectedWardId;
 
   // Referral fields
-  String _transportMode = 'ICRC Ambulance';
+  String _transportMode = 'Ambulance';
   String _escortPersonnel = 'Nurse Only';
 
   // OPD Follow-up fields
@@ -173,6 +173,17 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
           'Body identified and tagged': false,
           'Belongings recorded and handed over': false,
         }
+      // A patient handed on inside the hospital is verified for the
+      // handover, not for going home.
+      : _handsOver
+      ? {
+          'Vital signs checked and recorded before handover': false,
+          'Lines, drains and catheters secured for the move': false,
+          'Wounds and dressings checked': false,
+          'Medicines given, and doses due handed over': false,
+          'Receiving ward informed and the bed confirmed': false,
+          'Identity band on, belongings with the patient': false,
+        }
       : {
           'Vital signs checked and clinically stable': false,
           'IV lines, catheters, or drains removed or secured': false,
@@ -183,6 +194,12 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         };
 
   bool _isExecuting = false;
+
+  /// An admission or an internal transfer: the patient stays in hospital.
+  bool get _handsOver => const {
+        EncounterDisposition.inpatientAdmission,
+        EncounterDisposition.internalTransfer,
+      }.contains(_selectedDisposition);
 
   /// The follow-ups this encounter ordered that nobody has closed: each is
   /// decided here - kept on the patient, done, or cancelled - or the
@@ -265,10 +282,14 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
     final patCtrl = Get.find<PatientController>();
     if (_selectedWardId == null && patCtrl.wards.isNotEmpty) {
+      // The ward the doctor ordered, first: it used to be the patient's
+      // current ward or the first with a bed, so an admission ordered to
+      // Surgical was carried out to Medical unless someone noticed.
+      final ordered = patCtrl.wards.firstWhereOrNull((w) => w.id == order.targetWardId);
       final match = patCtrl.wards.firstWhereOrNull(
         (w) => widget.encounter.isOnWard(w),
       );
-      _selectedWardId = match?.id ?? _suggestedWardId(patCtrl);
+      _selectedWardId = ordered?.id ?? match?.id ?? _suggestedWardId(patCtrl);
     }
   }
 
@@ -297,7 +318,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     final patCtrl = Get.find<PatientController>();
 
     return AppDialog(
-      title: 'Patient Discharge & Transfer Management',
+      title: 'Carry Out: ${_selectedDisposition.displayName}',
       subtitle:
           'Encounter #${widget.encounter.id.substring(0, widget.encounter.id.length.clamp(0, 8))} • ${widget.encounter.type.name.toUpperCase()}',
       icon: _selectedDisposition.icon,
@@ -895,7 +916,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       if (v.bloodPressure != null) 'BP ${v.bloodPressure}',
       if (v.heartRate != null) 'HR ${v.heartRate}',
       if (v.temperature != null) 'T ${v.temperature}°C',
-      if (v.spo2 != null) 'SpO₂ ${v.spo2}%',
+      if (v.spo2 != null) 'SpO2 ${v.spo2}%',
       if (v.respiratoryRate != null) 'RR ${v.respiratoryRate}',
     ];
     return 'Last: ${parts.join(' · ')} — ${vitalsAge(v.timestamp)}';
@@ -1052,9 +1073,12 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
             : Icon(_selectedDisposition.icon, size: AppDimensions.iconMd),
         label: Text(_isExecuting
             ? 'Finalizing...'
-            : (_selectedDisposition == EncounterDisposition.internalTransfer
-                ? 'Execute Transfer'
-                : 'Finalize & Discharge')),
+            : switch (_selectedDisposition) {
+                EncounterDisposition.internalTransfer => 'Execute Transfer',
+                EncounterDisposition.inpatientAdmission => 'Admit Patient',
+                EncounterDisposition.deceased => 'Record the Death',
+                _ => 'Finalize & Discharge',
+              }),
         onPressed: _isExecuting || _formsHold
             ? null
             : () => _executeDischarge(authCtrl),

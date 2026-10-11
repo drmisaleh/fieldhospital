@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
 
 void main() {
   group('Dose Occurrence Horizon Top-Up', () {

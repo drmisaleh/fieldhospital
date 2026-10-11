@@ -7,22 +7,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/models/ward_board.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/views/inpatient_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/ward_handover_print.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/models/ward_board.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/views/inpatient_portal_view.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/ward_handover_print.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 const _longDx = 'Open fracture of the left tibia and fibula with a contaminated wound, '
     'awaiting second-look debridement';
@@ -76,7 +76,7 @@ void main() {
     WidgetTester tester, {
     double scale = 1.0,
     Size size = const Size(1200, 2400),
-    String as = 'admin@icrc-hospital.org',
+    String as = 'admin@fieldhospital.local',
     bool onShift = false,
     bool census = false,
   }) async {
@@ -159,14 +159,14 @@ void main() {
   }
 
   testWidgets('a nurse off shift, with no ward on their profile, sees no ward', (tester) async {
-    await pumpWard(tester, as: 'nurse@icrc-hospital.org');
+    await pumpWard(tester, as: 'nurse@fieldhospital.local');
     expect(tester.takeException(), isNull);
     expect(find.text('No Ward Assigned'), findsOneWidget);
     expect(find.text('Dx: $_longDx'), findsNothing);
   });
 
   testWidgets("a nurse on a ward's shift now sees that ward", (tester) async {
-    await pumpWard(tester, as: 'nurse@icrc-hospital.org', onShift: true);
+    await pumpWard(tester, as: 'nurse@fieldhospital.local', onShift: true);
     expect(tester.takeException(), isNull);
     expect(find.text('No Ward Assigned'), findsNothing);
     expect(find.text('Dx: $_longDx'), findsOneWidget);

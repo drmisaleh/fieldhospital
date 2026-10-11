@@ -4,25 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/er_room.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_reports_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
-import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/er_room.dart';
+import 'package:fieldhospital/data/models/pharmacy_queue.dart';
+import 'package:fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_reports_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_requisitions_view.dart';
+import 'package:fieldhospital/data/models/stock_requisition.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 MedicationOrder order(
   String id, {
@@ -69,7 +69,7 @@ const ceftriaxone = DrugProduct(
 
 final ward = ClinicalService(
   id: 'e1', patientId: 'p1', type: ServiceType.admission, timestamp: DateTime(2026, 9, 10),
-  wardNumber: '3', bedNumber: '12', icrcId: 'ICRC-0042',
+  wardNumber: '3', bedNumber: '12', visitId: 'V-0042',
 );
 final erVisit = ClinicalService(id: 'e2', patientId: 'p2', type: ServiceType.er, timestamp: DateTime(2026, 9, 12));
 
@@ -298,11 +298,11 @@ void main() {
       });
     });
 
-    test('search matches the drug, the patient, the ward and the ICRC id', () {
+    test('search matches the drug, the patient, the ward and the visit ID', () {
       expect(ids(PharmacyQueueFilter.all, 'artes'), ['art']);
       expect(ids(PharmacyQueueFilter.all, 'OMAR'), ['art']);
       expect(ids(PharmacyQueueFilter.all, 'bed 12'), ['mor', 'cef']);
-      expect(ids(PharmacyQueueFilter.all, 'icrc-0042'), ['mor', 'cef']);
+      expect(ids(PharmacyQueueFilter.all, 'v-0042'), ['mor', 'cef']);
       expect(ids(PharmacyQueueFilter.urgent, 'ceftriaxone'), isEmpty);
     });
   });

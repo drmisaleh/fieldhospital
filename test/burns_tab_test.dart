@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/body_region.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/burn_tbsa.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/fluid_order_panel.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/burns_tab.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/body_region.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/burn_tbsa.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/fluid_calculators.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/fluid_order_panel.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/burns_tab.dart';
 
 AnatomicalInjury _burn(double coverage) => AnatomicalInjury.at(
       BodyRegions.byCode('anterior.chest.center')!,

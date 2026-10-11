@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_prescriptions.dart';
-import 'package:icrc_fieldhospital/data/models/prescription_sheet.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_print.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/widgets/dispensing_label.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
-import 'package:icrc_fieldhospital/data/models/prescription.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/pharmacy_discharges.dart';
+import 'package:fieldhospital/data/models/pharmacy_prescriptions.dart';
+import 'package:fieldhospital/data/models/prescription_sheet.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/prescription_print.dart';
+import 'package:fieldhospital/ui/features/pharmacy/widgets/dispensing_label.dart';
+import 'package:fieldhospital/data/models/pharmacy_queue.dart';
+import 'package:fieldhospital/data/models/prescription.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/prescription_form_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
 
 final _start = DateTime(2026, 9, 14, 9);
 

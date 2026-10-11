@@ -5,9 +5,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/services/allergy_conflict_engine.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/services/allergy_conflict_engine.dart';
 
 void main() {
   final sql = File('supabase/migrations/20260930100000_prescribing_checks_the_allergy_record.sql')

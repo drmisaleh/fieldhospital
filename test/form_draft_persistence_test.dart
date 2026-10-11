@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/form_draft.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/form_draft.dart';
 
 /// The in-memory store already carries a draft across leaving a chart. What it
 /// could not survive was the process going away — a browser refresh, a crash,

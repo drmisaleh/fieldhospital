@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/smart_phrase.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_list_parser.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_tools_guard.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/smart_tools/smart_phrase.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_list_parser.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_tools_guard.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
 
 void main() {
   group('SmartPhrase & SmartPhraseCatalog', () {

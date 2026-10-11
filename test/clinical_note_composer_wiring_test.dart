@@ -16,7 +16,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
 
 String cardSource() => File(
   'lib/ui/features/patient/widgets/encounter/timeline/'

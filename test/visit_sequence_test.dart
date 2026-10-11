@@ -1,15 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 
-// getNextIcrcSequence (patient_controller.dart:460) derived the next encounter number
+// getNextVisitSequence (patient_controller.dart:460) derived the next encounter number
 // by scanning the in-memory allEncounters list for the highest sequence with today's prefix.
-// Two clerks registering in the same second got the same ICRC ID.
+// Two clerks registering in the same second got the same Visit ID.
 //
-// Phase 1e introduces the row-locked public.next_icrc_id(p_day) Postgres function.
+// Phase 1e introduces the row-locked public.next_visit_id(p_day) Postgres function.
 // This test asserts that the client-side formatting convention (DD.MM.YY.NNN)
 // and sequence padding strictly agree with the server SQL implementation.
 
 void main() {
-  test('ICRC sequence format agrees between Dart and SQL conventions', () {
+  test('Visit ID format agrees between Dart and SQL conventions', () {
     final date = DateTime(2026, 9, 19);
 
     final day = date.day.toString().padLeft(2, '0');

@@ -10,7 +10,7 @@ import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 String _day(DateTime d) => DateFormat('d MMM yyyy').format(d);
 final _at = DateFormat('d MMM HH:mm');

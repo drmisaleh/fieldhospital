@@ -238,7 +238,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
       final inRoom = rows.where((r) => r.encounter.erRoomId == room.id).toList();
       if (inRoom.isEmpty) continue;
       entries.add(_RoomHeader(
-        name: room.name,
+        name: room.label,
         color: room.displayColor,
         visits: inRoom.length,
         occupied: occupancy[room.id] ?? 0,
@@ -323,7 +323,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
           LayoutBuilder(builder: (context, constraints) {
             final search = AppSearchField(
               controller: _searchCtrl,
-              hintText: 'Search by patient, complaint, ICRC ID or casualty tag',
+              hintText: 'Search by patient, complaint, Visit ID or casualty tag',
               onChanged: _onSearch,
             );
             final filters = Wrap(
@@ -666,14 +666,22 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
             ),
           ];
     if (phone) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            if (i > 0) const SizedBox(height: AppSpacing.sm),
-            tiles[i],
-          ],
-        ],
+      // Two to a row when they fit at the user's text size: one to a row,
+      // the four filled a phone's first screen before any patient showed.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final pairs = constraints.maxWidth / AppDimensions.textFactor(context) >= 320;
+          final width = pairs
+              ? (constraints.maxWidth - AppSpacing.sm) / 2
+              : constraints.maxWidth;
+          return Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final tile in tiles) SizedBox(width: width, child: tile),
+            ],
+          );
+        },
       );
     }
     return IntrinsicHeight(

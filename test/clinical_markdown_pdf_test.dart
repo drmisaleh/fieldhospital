@@ -7,7 +7,7 @@
 // built — a table that throws at save time would otherwise ship unnoticed.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_markdown_pdf.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_markdown_pdf.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 

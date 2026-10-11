@@ -5,13 +5,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
-import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:fieldhospital/data/models/staff_credentials.dart';
+import 'package:fieldhospital/data/models/stock_requisition.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
 
 void main() {
   setUp(Get.reset);

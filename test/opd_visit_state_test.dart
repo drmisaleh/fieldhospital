@@ -8,17 +8,17 @@
 // database, and the mock mirrors set_opd_visit_state (20261121100000).
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/order_repeat.dart' show heldUntil;
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/order_repeat.dart' show heldUntil;
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
 
 final _at = DateTime(2026, 10, 6, 9);
 

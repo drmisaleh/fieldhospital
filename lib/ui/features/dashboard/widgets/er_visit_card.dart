@@ -175,8 +175,8 @@ class ErVisitCard extends StatelessWidget {
                   if (visit.erRoomId != null) ErRoomChipById(id: visit.erRoomId!),
                   CareTeamChip(encounter: visit),
                   MaternityStatusChip(patientId: visit.patientId),
-                  if ((visit.icrcId ?? '').isNotEmpty)
-                    AppBadge(label: 'ICRC ${visit.icrcId}', color: colors.accent),
+                  if ((visit.visitId ?? '').isNotEmpty)
+                    AppBadge(label: 'Visit ${visit.visitId}', color: colors.accent),
                   // Every patient, not only those with an allergy: in the ER
                   // "not asked yet" is the one to see before the first dose.
                   if (patient != null) AllergyBannerChip(patient: patient!),
@@ -241,7 +241,9 @@ class ErVisitCard extends StatelessWidget {
           // Door to doctor: who saw the patient and how long after arrival.
           if (visit.seenAt != null)
             Text(
-              'Seen ${DateFormat('HH:mm').format(visit.seenAt!)}'
+              // With its day when not today, as the arrival has: "Seen
+              // 06:08" under "Arrived 5 Oct, 06:09" read as seen first.
+              'Seen ${DateFormat(DateUtils.isSameDay(visit.seenAt!, clock) ? 'HH:mm' : 'd MMM, HH:mm').format(visit.seenAt!)}'
               '${visit.seenByName == null ? '' : ' by ${visit.seenByName}'}'
               ' · ${ErBoard.formatStay(ErBoard.doorToDoctor(visit)!)} after arrival',
               key: Key('er-seen-line-${visit.id}'),
@@ -483,7 +485,7 @@ class _ErCardSignals extends StatelessWidget {
             AppBadge(
               key: Key('er-awaiting-${visit.id}'),
               icon: LucideIcons.doorOpen,
-              label: 'Ordered: ${awaiting.disposition.displayName}, not yet carried out',
+              label: 'Ordered: ${awaiting.summary}, not yet carried out',
               color: colors.info,
             ),
           for (final study in booked) _bookedBadge(context, study),

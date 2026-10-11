@@ -9,7 +9,7 @@ import '../../../../data/models/ward_board.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// Moves a patient in a bed to another bed, of their ward or another, or to
 /// Overflow; shows where they have been (move_bed). Beds held by another

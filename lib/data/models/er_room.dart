@@ -17,6 +17,14 @@ import '../../app/utils/app_datetime_utils.dart';
 class ErRoom {
   final String id;
   final String name;
+
+  /// [name] said as a place: "Yellow room". A room named for a triage colour
+  /// sat beside the triage badge of the same colour, and a GREEN patient in
+  /// the Yellow room read as yellow twice; a name that already says what it
+  /// is (Resus bay, Red zone) is kept as it is.
+  String get label => RegExp(r'\b(room|zone|bay|area|resus|ward|unit)\b', caseSensitive: false).hasMatch(name)
+      ? name
+      : '$name room';
   final String code;
   final int capacity;
   final ErTriageLevel? defaultTriage;

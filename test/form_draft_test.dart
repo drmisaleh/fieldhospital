@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/form_draft.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/form_draft.dart';
 
 /// Charts are not kept mounted, so leaving one disposes its form widgets.
 /// These drafts are what survives that — the clinical case being a nurse

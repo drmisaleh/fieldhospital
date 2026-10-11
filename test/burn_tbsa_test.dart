@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/body_region.dart';
-import 'package:icrc_fieldhospital/data/models/burn_tbsa.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/body_region.dart';
+import 'package:fieldhospital/data/models/burn_tbsa.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
 
 AnatomicalInjury _burn(Map<String, double> coverage) => AnatomicalInjury.at(
       BodyRegions.byCode(coverage.keys.first)!,

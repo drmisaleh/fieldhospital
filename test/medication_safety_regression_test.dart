@@ -3,8 +3,8 @@
 // Each test documents the specific failure mode it guards against so a
 // future change that reintroduces the bug fails loudly here.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
 
 void main() {
   group('PRN safety — structured caps, fail-closed verification', () {

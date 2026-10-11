@@ -24,7 +24,7 @@ extension _PortalHeader on _InpatientPortalTabState {
         const SizedBox(height: AppSpacing.md),
         AppSearchField(
           controller: _searchCtrl,
-          hintText: 'Search patient, ICRC ID or bed',
+          hintText: 'Search patient, Visit ID or bed',
           onChanged: (val) {
             portalMemory.search = val;
             setState(() => _searchQuery = val.trim());

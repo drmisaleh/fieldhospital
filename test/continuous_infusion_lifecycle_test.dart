@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/staged_medication_change.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/infusion_action_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/staged_medication_change.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/medication_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/infusion_action_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
 
 void main() {
   setUp(() {

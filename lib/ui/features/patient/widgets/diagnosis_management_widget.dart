@@ -7,7 +7,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/diagnosis_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'link_order_to_diagnosis_dialog.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 class DiagnosisManagementWidget extends StatefulWidget {
   final String patientId;

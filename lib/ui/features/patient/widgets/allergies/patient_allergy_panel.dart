@@ -10,7 +10,7 @@ import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
 import 'allergy_entry_dialog.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// Opens [patient]'s allergy record (docs/allergy-design.md): what they
 /// react to, how sure we are, and whether anyone has asked. Recording needs

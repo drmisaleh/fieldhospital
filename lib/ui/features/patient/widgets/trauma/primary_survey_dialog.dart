@@ -494,7 +494,7 @@ class _PrimarySurveyDialogState extends State<PrimarySurveyDialog> {
   Widget _letter(SurveyLetter letter) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.lg, bottom: AppSpacing.sm),
     child: Text(
-      '${letter.letter}  ${letter.label}',
+      letter.heading,
       style: context.text.cardTitle,
     ),
   );

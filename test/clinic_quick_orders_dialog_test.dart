@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/data/models/preset_dose_guard.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/clinic_quick_orders_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/opd_quick_order.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/models/preset_dose_guard.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/clinic_quick_orders_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 /// An administrator sets a clinic's quick orders: a drug from the
 /// formulary, a test from the lab catalog, in the order the screen shows.

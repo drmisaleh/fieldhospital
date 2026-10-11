@@ -340,13 +340,13 @@ class WardBoard {
     );
   }
 
-  /// Whether [e] answers the board's search: the patient's name, the ICRC
+  /// Whether [e] answers the board's search: the patient's name, the visit
   /// ID, or the bed. The search narrows what is listed; it never changes
   /// what is counted.
   static bool matches(ClinicalService e, Patient? patient, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return [patient?.name, e.icrcId, e.bedNumber]
+    return [patient?.name, e.visitId, e.bedNumber]
         .any((s) => s != null && s.toLowerCase().contains(q));
   }
 }

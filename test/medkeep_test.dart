@@ -1,20 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/models/role_definition.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
-import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/surgical_record.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/models/role_definition.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/models/operation_theater.dart';
+import 'package:fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 
 void main() {
   group('Patient Profile Model Tests', () {
@@ -330,7 +330,7 @@ void main() {
       // session revocation was wired up, is_active was a cosmetic flag and this
       // login succeeded.
       await expectLater(
-        auth.login('lab@icrc-hospital.org', 'pw'),
+        auth.login('lab@fieldhospital.local', 'pw'),
         throwsA(
           isA<Exception>().having(
             (e) => e.toString(),
@@ -341,7 +341,7 @@ void main() {
       );
 
       // An active account is unaffected.
-      final active = await auth.login('nurse@icrc-hospital.org', 'pw');
+      final active = await auth.login('nurse@fieldhospital.local', 'pw');
       expect(active.isActive, isTrue);
       expect(auth.currentUser?.uid, equals(active.uid));
     });
@@ -457,9 +457,9 @@ void main() {
     );
   });
 
-  group('ICRC ID Verification Tests', () {
+  group('Visit ID Verification Tests', () {
     test(
-      'ClinicalService correctly handles, copyWiths, and toMap/fromMap serializes icrcId',
+      'ClinicalService correctly handles, copyWiths, and toMap/fromMap serializes visitId',
       () {
         final encounter = ClinicalService(
           id: 'enc_1',
@@ -467,24 +467,24 @@ void main() {
           type: ServiceType.opd,
           timestamp: DateTime.now(),
           createdBy: 'Dr. Watson',
-          icrcId: '14.07.26.0001',
+          visitId: '14.07.26.0001',
         );
 
-        expect(encounter.icrcId, equals('14.07.26.0001'));
+        expect(encounter.visitId, equals('14.07.26.0001'));
 
-        final copied = encounter.copyWith(icrcId: '14.07.26.1000');
-        expect(copied.icrcId, equals('14.07.26.1000'));
+        final copied = encounter.copyWith(visitId: '14.07.26.1000');
+        expect(copied.visitId, equals('14.07.26.1000'));
 
         final map = copied.toMap();
-        expect(map['icrcId'], equals('14.07.26.1000'));
+        expect(map['visitId'], equals('14.07.26.1000'));
 
         final deserialized = ClinicalService.fromMap(map);
-        expect(deserialized.icrcId, equals('14.07.26.1000'));
+        expect(deserialized.visitId, equals('14.07.26.1000'));
       },
     );
 
-    test('ICRC ID sequence formatting supports 3-digit default starting from 001 and exceeding 999', () {
-      String formatIcrcSeq(DateTime date, String inputVal) {
+    test('Visit ID sequence formatting supports 3-digit default starting from 001 and exceeding 999', () {
+      String formatVisitSeq(DateTime date, String inputVal) {
         final day = date.day.toString().padLeft(2, '0');
         final month = date.month.toString().padLeft(2, '0');
         final year = (date.year % 100).toString().padLeft(2, '0');
@@ -494,11 +494,11 @@ void main() {
       }
 
       final date = DateTime(2026, 7, 31);
-      expect(formatIcrcSeq(date, '1'), equals('31.07.26.001'));
-      expect(formatIcrcSeq(date, '99'), equals('31.07.26.099'));
-      expect(formatIcrcSeq(date, '999'), equals('31.07.26.999'));
-      expect(formatIcrcSeq(date, '1000'), equals('31.07.26.1000'));
-      expect(formatIcrcSeq(date, '10524'), equals('31.07.26.10524'));
+      expect(formatVisitSeq(date, '1'), equals('31.07.26.001'));
+      expect(formatVisitSeq(date, '99'), equals('31.07.26.099'));
+      expect(formatVisitSeq(date, '999'), equals('31.07.26.999'));
+      expect(formatVisitSeq(date, '1000'), equals('31.07.26.1000'));
+      expect(formatVisitSeq(date, '10524'), equals('31.07.26.10524'));
     });
 
     test('Auto-increment logic correctly computes max sequence + 1 for each date', () {
@@ -510,7 +510,7 @@ void main() {
           type: ServiceType.er,
           timestamp: date,
           createdBy: 'u1',
-          icrcId: '31.07.26.001',
+          visitId: '31.07.26.001',
         ),
         ClinicalService(
           id: '2',
@@ -518,7 +518,7 @@ void main() {
           type: ServiceType.er,
           timestamp: date,
           createdBy: 'u1',
-          icrcId: '31.07.26.002',
+          visitId: '31.07.26.002',
         ),
         ClinicalService(
           id: '3',
@@ -526,7 +526,7 @@ void main() {
           type: ServiceType.er,
           timestamp: date,
           createdBy: 'u1',
-          icrcId: '31.07.26.004',
+          visitId: '31.07.26.004',
         ),
       ];
 
@@ -537,9 +537,9 @@ void main() {
 
       int maxSeq = 0;
       for (final enc in encounters) {
-        final icrc = enc.icrcId;
-        if (icrc != null && icrc.isNotEmpty && icrc.startsWith(datePrefix)) {
-          final parts = icrc.split('.');
+        final visitId = enc.visitId;
+        if (visitId != null && visitId.isNotEmpty && visitId.startsWith(datePrefix)) {
+          final parts = visitId.split('.');
           final seqNum = int.tryParse(parts.last);
           if (seqNum != null && seqNum > maxSeq) {
             maxSeq = seqNum;
@@ -565,7 +565,6 @@ void main() {
         nationalId: 'NID-998877',
         gender: Gender.female,
         phoneNumbers: ['+968-9999-8888'],
-        bloodGroup: 'A +ve',
       );
 
       expect(patient, isNotNull);

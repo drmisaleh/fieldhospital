@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
 import 'package:intl/intl.dart';
 
 Patient _patient({int ageYears = 30, Gender gender = Gender.male}) {
@@ -43,17 +43,26 @@ void main() {
   group('ER disposition', () {
     tearDown(Get.reset);
 
-    Future<void> pumpBar(WidgetTester tester, ClinicalService encounter) async {
+    Future<void> pumpBar(
+      WidgetTester tester,
+      ClinicalService encounter, {
+      List<ClinicalAction> actions = const [],
+    }) async {
       final service = MockAuthService();
       Get.put<AuthService>(service);
       final auth = Get.put(AuthController(AuthRepository(service)));
       await tester.runAsync(() async {
-        await service.login('admin@icrc-hospital.org', 'pw');
+        await service.login('admin@fieldhospital.local', 'pw');
         await auth.loadRolesCache();
       });
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: ErFastDispositionBar(encounter: encounter, patient: _patient(), canEdit: true),
+          body: ErFastDispositionBar(
+            encounter: encounter,
+            patient: _patient(),
+            canEdit: true,
+            actions: actions,
+          ),
         ),
       ));
       await tester.pump(const Duration(milliseconds: 300));
@@ -65,6 +74,35 @@ void main() {
       await pumpBar(tester, _encounter());
       expect(find.byKey(const Key('er-end-visit')), findsOneWidget);
       expect(find.text('Admit to Ward'), findsNothing);
+    });
+
+    // ER walkthrough, 2026-10-10: the bar read the same before and after
+    // the admission was ordered, and never said to which ward.
+    testWidgets('names the open order, with where to, and carries it out', (tester) async {
+      final now = DateTime.now();
+      await pumpBar(tester, _encounter(), actions: [
+        DispositionActionOrder(
+          id: 'd1',
+          patientId: 'p-er-1',
+          encounterId: 'enc-er-1',
+          planId: 'plan1',
+          createdAt: now,
+          updatedAt: now,
+          disposition: EncounterDisposition.inpatientAdmission,
+          isImmediate: true,
+          viaTheatre: true,
+          targetWardId: 'surg',
+          targetWardName: 'Surgical Ward',
+        ),
+      ]);
+      expect(find.text('Ordered: To Theatre, then Inpatient Admission to Surgical Ward'), findsOneWidget);
+      expect(find.text('Carry out the disposition'), findsOneWidget);
+    });
+
+    testWidgets('with nothing ordered, offers to order it', (tester) async {
+      await pumpBar(tester, _encounter());
+      expect(find.byKey(const Key('er-disposition-ordered')), findsNothing);
+      expect(find.text('Order the disposition'), findsOneWidget);
     });
 
     testWidgets('offers nothing on a visit that has ended', (tester) async {

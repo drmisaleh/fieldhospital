@@ -10,11 +10,11 @@
 // out before anyone presses it.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/stoma_observation.dart';
-import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
-import 'package:icrc_fieldhospital/data/models/stump_observation.dart';
-import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
-import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart'
+import 'package:fieldhospital/data/models/stoma_observation.dart';
+import 'package:fieldhospital/data/models/stoma_pathway.dart';
+import 'package:fieldhospital/data/models/stump_observation.dart';
+import 'package:fieldhospital/data/models/stump_pathway.dart';
+import 'package:fieldhospital/data/models/surgical_procedure.dart'
     show Laterality;
 
 final _created = DateTime(2026, 9, 16);

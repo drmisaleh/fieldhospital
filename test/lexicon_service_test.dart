@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/clinical_lexicon.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/lexicon_service.dart';
+import 'package:fieldhospital/data/services/lexicon/clinical_lexicon.dart';
+import 'package:fieldhospital/data/services/lexicon/lexicon_service.dart';
 
 /// Serves the given text for each asset key, or throws for a missing one,
 /// the way an offline web build does for an asset it never cached.

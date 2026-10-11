@@ -9,10 +9,10 @@
 // tokens do.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_tables.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_tables.dart';
 
 final _now = DateTime(2026, 9, 24, 14, 20);
 

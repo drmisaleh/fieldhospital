@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/common/command_palette/command_palette.dart';
+import 'package:fieldhospital/ui/features/common/command_palette/command_palette.dart';
 
 void main() {
   group('CommandItem matching tests', () {

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/plan_orders.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/plan_orders.dart';
 
 /// A plan's card lists its orders from the encounter's lists and the plan's
 /// medication log, instead of three live queries of its own. These pin that

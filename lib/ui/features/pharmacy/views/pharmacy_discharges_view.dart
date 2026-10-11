@@ -15,7 +15,7 @@ import '../../patient/widgets/prescription_print.dart';
 import '../controllers/pharmacy_controller.dart';
 import '../widgets/dispensing_label.dart';
 import '../widgets/pharmacy_check_actions.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The pharmacy portal's Discharges view (docs/pharmacy-portal-design.md
 /// §5, phase 5): patients ordered out of hospital, and those who left in

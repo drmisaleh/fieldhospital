@@ -1,23 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/app/routes/app_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module_record.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/app/routes/app_router.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_module_record.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/widgets/authorized.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/encounter_form_view.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/widgets/authorized.dart';
+import 'package:fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/ui/features/patient/views/encounter_form_view.dart';
+import 'package:fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// One screen had many URLs. An encounter chart alone was reachable as
 /// `/encounter/:id`, `/encounters/:id`, `/encounter-details?encounterId=`,

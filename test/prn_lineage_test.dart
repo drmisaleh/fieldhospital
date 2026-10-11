@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
 
 /// A PRN ceiling has to follow the regimen, not the row: adjusting the dose
 /// creates a new order id, and the doses already given under the old one

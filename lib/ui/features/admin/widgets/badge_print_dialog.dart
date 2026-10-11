@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/staff_credentials.dart';
 
@@ -41,7 +42,7 @@ class BadgeSheetLayout {
 /// most other scripts a staff name may be written in, and the screen can.
 Future<Uint8List> buildBadgeSheetPdf(List<Uint8List> cardPngs) async {
   const mm = BadgeSheetLayout.mm;
-  final doc = pw.Document(title: 'Staff badges', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Staff badges', creator: FacilityIdentity.currentName);
   for (var start = 0; start < cardPngs.length; start += BadgeSheetLayout.perPage) {
     final cards = cardPngs.skip(start).take(BadgeSheetLayout.perPage).toList();
     doc.addPage(
@@ -105,15 +106,15 @@ class StaffBadgeCard extends StatelessWidget {
                 height: 34,
                 color: ink,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(LucideIcons.heartPulse, color: Color(0xFF14B8A6), size: 16),
-                    SizedBox(width: 8),
+                    const Icon(LucideIcons.heartPulse, color: Color(0xFF14B8A6), size: 16),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'ICRC Field Hospital',
+                        FacilityIdentity.currentName,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 13,

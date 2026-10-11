@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 
-/// Interactive dialog providing a printable, official ICRC Discharge Summary.
+/// Interactive dialog providing a printable, official Discharge Summary.
 class PrintableDischargeSummaryDialog extends StatelessWidget {
   final Patient patient;
   final ClinicalService encounter;
@@ -64,7 +65,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
 
     final buffer = StringBuffer();
     buffer.writeln('========================================================');
-    buffer.writeln('   ICRC FIELD HOSPITAL — PATIENT DISCHARGE SUMMARY');
+    buffer.writeln('   ${FacilityIdentity.currentName.toUpperCase()} — PATIENT DISCHARGE SUMMARY');
     buffer.writeln('========================================================');
     buffer.writeln('Patient Name: ${patient.name}');
     buffer.writeln('MRN: ${MedicalRecordNumber.value(patient.mrn)}');
@@ -208,9 +209,9 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                const Text(
-                                  'ICRC FIELD HOSPITAL',
-                                  style: TextStyle(
+                                Text(
+                                  FacilityIdentity.currentName.toUpperCase(),
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: 1.2,
@@ -436,7 +437,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
   }
 }
 
-/// Interactive dialog providing a printable, official ICRC Inter-Facility Referral Handover Letter.
+/// Interactive dialog providing a printable, official Inter-Facility Referral Handover Letter.
 class PrintableReferralLetterDialog extends StatelessWidget {
   final Patient patient;
   final ClinicalService encounter;
@@ -511,7 +512,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
       _given(referralOrder?.transportMode) ??
       _given(_done?.transportMode) ??
       _given(dispositionOrder?.transportMode) ??
-      'ICRC Ambulance';
+      'Ambulance';
 
   String get escortPersonnel =>
       _given(referralOrder?.escortPersonnel) ??
@@ -548,7 +549,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     final df = DateFormat('yyyy-MM-dd HH:mm');
     final buffer = StringBuffer();
     buffer.writeln('========================================================');
-    buffer.writeln('   ICRC FIELD HOSPITAL — INTER-FACILITY REFERRAL LETTER');
+    buffer.writeln('   ${FacilityIdentity.currentName.toUpperCase()} — INTER-FACILITY REFERRAL LETTER');
     buffer.writeln('========================================================');
     buffer.writeln('To Facility: $targetFacility');
     buffer.writeln('Target Department: $targetDepartment');
@@ -557,7 +558,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('PATIENT DETAILS:');
     buffer.writeln('  Name: ${patient.name}');
-    buffer.writeln('  ICRC ID: ${patient.id}');
+    buffer.writeln('  Visit ID: ${patient.id}');
     buffer.writeln('  Age / Gender: ${patient.ageString} • ${patient.gender.displayName}');
     buffer.writeln('  Blood Group: ${patient.bloodGroup ?? "Unknown"}');
     buffer.writeln('  Arrival at Field Hospital: ${df.format(encounter.admissionDateTime ?? encounter.timestamp)}');
@@ -679,9 +680,9 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                const Text(
-                                  'ICRC FIELD HOSPITAL',
-                                  style: TextStyle(
+                                Text(
+                                  FacilityIdentity.currentName.toUpperCase(),
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: 1.2,

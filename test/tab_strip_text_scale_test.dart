@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
 /// The chart-tab strip is on every screen. At every text size it grows
 /// around its titles instead of clipping them, and is unchanged at 100%.

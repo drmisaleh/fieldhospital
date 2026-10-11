@@ -1,5 +1,5 @@
 # Clinical Notes & SmartTools Guide
-**ICRC Field Hospital Documentation Reference**
+**Field Hospital Documentation Reference**
 
 This guide provides clinicians with a complete cheatsheet of templates, dynamic chart links, interactive picklists, and markdown formatting available in the Clinical Note Composer.
 
@@ -104,7 +104,7 @@ Picklists allow rapid documentation of clinical options without manual typing.
 * **Live Preview:**
   * Tap the **Eye icon** (`👁️`) in the toolbar to preview formatted markdown. On wide screens / iPad landscape, it displays side-by-side.
 * **Official PDF Export:**
-  * Tap **"Export PDF"** to create a printable, QR-verified ICRC field hospital clinical document.
+  * Tap **"Export PDF"** to create a printable, QR-verified clinical document.
 
 ---
 

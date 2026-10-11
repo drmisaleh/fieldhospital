@@ -524,7 +524,7 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
   ) {
     final isUndischarged = enc.isOpen;
     final isUnidentified = pat?.isUnidentified ?? false;
-    final tag = enc.casualtyTag ?? enc.icrcId ?? 'TAG';
+    final tag = enc.casualtyTag ?? enc.visitId ?? 'TAG';
     final name = pat?.name ?? 'Unknown Casualty';
     final triageColor = _getTriageBg(enc.triageLevel);
     final triageTextColor = _getTriageFg(enc.triageLevel);

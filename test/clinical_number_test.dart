@@ -2,8 +2,8 @@
 // French- or Arabic-region keyboard was saved as no temperature at all.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/data/models/app_notification.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/data/models/app_notification.dart';
 
 void main() {
   group('ClinicalNumber', () {

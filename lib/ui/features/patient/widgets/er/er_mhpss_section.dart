@@ -11,7 +11,7 @@ import '../../../../../data/models/mhpss_episode.dart';
 import '../../../../../data/models/mhpss_session.dart';
 import '../../../../../data/models/patient.dart';
 import '../../controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// Psychological first aid, in the ER.
 ///

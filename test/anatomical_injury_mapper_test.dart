@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/body_region.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_geometry.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_theme.dart';
+import 'package:fieldhospital/data/models/body_region.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/body_map_geometry.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_theme.dart';
 
 AnatomicalInjury _injury(String code) => AnatomicalInjury.at(
       BodyRegions.byCode(code)!,

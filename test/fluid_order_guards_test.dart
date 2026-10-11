@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
+import 'package:fieldhospital/data/models/fluid_calculators.dart';
+import 'package:fieldhospital/data/models/fluid_therapy.dart';
 
 void main() {
   test("the burn preset finds Ringer's by its short name", () {

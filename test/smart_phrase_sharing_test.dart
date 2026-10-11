@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/smart_phrase.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_tab_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/smart_phrases_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_library.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_management_dialog.dart';
+import 'package:fieldhospital/data/models/smart_tools/smart_phrase.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_tab_bar.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/smart_phrases_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_library.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_management_dialog.dart';
 
 /// Phrases a clinician owns, shares, copies — and the hospital's, which
 /// whoever configures the facility edits

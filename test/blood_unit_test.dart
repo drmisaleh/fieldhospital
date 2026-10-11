@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/fluid_therapy.dart';
 
 /// The migration these enums must agree with. The database is the authority:
 /// if a value is added there and not here, a unit the server accepts would be

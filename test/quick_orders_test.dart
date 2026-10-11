@@ -2,30 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
-import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/preset_dose_guard.dart';
-import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/data/models/service_line.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_action_step.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/medication_models.dart';
+import 'package:fieldhospital/data/models/opd_quick_order.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/preset_dose_guard.dart';
+import 'package:fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/data/models/service_line.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 
 /// One order no longer needs a plan: it is placed outside any, among the
 /// encounter's orders outside a plan (place_orders, 20261103100000). The ER,
@@ -944,6 +944,54 @@ void main() {
       await tester.pumpAndSettle();
       expect((db.placed.single.single as MedicationActionOrder).medication, 'Tetanus toxoid');
       expect(find.text('order form medication'), findsNothing);
+    });
+
+    // ER walkthrough, 2026-10-10: the pack called "Type & Crossmatch" sent
+    // its own title as the one test, which the lab matched to a blood count
+    // and the instruction called a group and screen.
+    testWidgets('the crossmatch pack orders the catalogue tests it names', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('CBC, Type & Crossmatch STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place STAT Order'));
+      await tester.pumpAndSettle();
+      final lab = db.placed.single.single as LabActionOrder;
+      expect(lab.tests.length, 4);
+      expect(lab.tests.any((t) => t == 'XM' || t.contains('Crossmatch')), isTrue);
+      expect(lab.tests, isNot(contains('CBC, Type & Crossmatch STAT')));
+    });
+
+    testWidgets('tranexamic acid within 3 hours brings the 8-hour gram', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Tranexamic Acid 1g IV STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('injury-within')));
+      await tester.pumpAndSettle();
+      final placed = db.placed.single.cast<MedicationActionOrder>();
+      expect(placed.map((o) => o.medication), ['Tranexamic acid', 'Tranexamic acid']);
+      expect(placed.last.toMedicationOrder().schedule.kind, ScheduleKind.continuous);
+    });
+
+    testWidgets('tranexamic acid beyond 3 hours is not placed', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Tranexamic Acid 1g IV STAT'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('injury-beyond')));
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(db.placed, isEmpty);
+    });
+
+    testWidgets('a limb X-ray opens the imaging order to choose the limb', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Limb X-Ray STAT'));
+      await tester.pumpAndSettle();
+      expect(db.placed, isEmpty);
+      expect(find.text('order form radiology'), findsOneWidget);
     });
 
     testWidgets('doxycycline waits while pregnancy is possible', (tester) async {

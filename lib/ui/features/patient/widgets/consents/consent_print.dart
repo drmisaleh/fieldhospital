@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 /// What goes on a printed consent form: the template's text in the
 /// patient's language, who it is for, and the boxes to sign in.
@@ -17,7 +18,7 @@ class ConsentFormSheet {
   final String body;
   final List<String> risks;
   final String patientName;
-  final String? patientIcrcId;
+  final String? patientVisitId;
   final DateTime? dateOfBirth;
   final String procedureDescription;
   final String? interpreterName;
@@ -30,7 +31,7 @@ class ConsentFormSheet {
     required this.body,
     required this.risks,
     required this.patientName,
-    this.patientIcrcId,
+    this.patientVisitId,
     this.dateOfBirth,
     required this.procedureDescription,
     this.interpreterName,
@@ -207,7 +208,7 @@ Future<Uint8List> consentFormPdf(ConsentFormSheet sheet) async {
   );
 
   final dob = sheet.dateOfBirth;
-  final doc = pw.Document(title: sheet.title, creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: sheet.title, creator: FacilityIdentity.currentName);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -216,7 +217,7 @@ Future<Uint8List> consentFormPdf(ConsentFormSheet sheet) async {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            'ICRC Field Hospital',
+            FacilityIdentity.currentName,
             style: style(9, rtl: false, color: muted),
           ),
           pw.Text(
@@ -238,7 +239,7 @@ Future<Uint8List> consentFormPdf(ConsentFormSheet sheet) async {
             line(sheet.patientName, 12, bold: true),
             line(
               [
-                ?sheet.patientIcrcId,
+                ?sheet.patientVisitId,
                 if (dob != null) DateFormat('dd MMM yyyy').format(dob),
               ].join('   '),
               10,

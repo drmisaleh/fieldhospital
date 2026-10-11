@@ -36,7 +36,7 @@ extension _DeliverySection on _MaternityTabState {
     }
 
     final babies = _babiesOf(delivery);
-    final findings = DeliveryRules.findings(delivery, babies, pregnancy: pregnancy);
+    final findings = DeliveryRules.findings(delivery, babies, motherBloodGroup: mother.bloodGroup);
     final ga = pregnancy.gestationLabelOn(delivery.deliveredAt);
     final loss = delivery.bloodLossMl;
     final perineum = delivery.perineum == null

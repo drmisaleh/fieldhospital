@@ -8,10 +8,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
 
 final _patient = Patient(
   id: 'p1',

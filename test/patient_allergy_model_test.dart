@@ -7,8 +7,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
 
 void main() {
   final sql = File('supabase/migrations/20260928100000_patient_allergies_are_structured.sql')

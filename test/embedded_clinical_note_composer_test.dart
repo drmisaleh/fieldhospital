@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_authorship.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/embedded_clinical_note_composer.dart';
+import 'package:fieldhospital/data/models/clinical_authorship.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/embedded_clinical_note_composer.dart';
 
 ClinicalEntry entry({
   required String id,

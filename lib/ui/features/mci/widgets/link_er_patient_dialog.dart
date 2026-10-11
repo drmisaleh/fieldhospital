@@ -111,10 +111,10 @@ class _LinkErPatientDialogState extends State<LinkErPatientDialog> {
       if (query.isNotEmpty) {
         final patient = patientsById[e.patientId];
         final bed = (e.bedNumber ?? '').toLowerCase();
-        final icrc = (e.icrcId ?? '').toLowerCase();
+        final visitId = (e.visitId ?? '').toLowerCase();
         if (!(patient?.matchesSearch(query) ?? false) &&
             !bed.contains(query) &&
-            !icrc.contains(query)) {
+            !visitId.contains(query)) {
           return false;
         }
       }
@@ -182,7 +182,7 @@ class _LinkErPatientDialogState extends State<LinkErPatientDialog> {
               TextField(
                 controller: _searchController,
                 decoration: InputDecoration(
-                  hintText: 'Search by patient name, MRN, national ID, bed, or ICRC ID...',
+                  hintText: 'Search by patient name, MRN, national ID, bed, or Visit ID...',
                   prefixIcon: const Icon(LucideIcons.search, size: 18),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

@@ -175,6 +175,7 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
         _selectedDisposition = act.disposition;
         _dispositionCondition = act.conditionAtDisposition;
         _dispositionIsImmediate = act.isImmediate;
+        _dispositionViaTheatre = act.viaTheatre;
         _dispositionIsDaycare = act.isDaycare ?? false;
         if (act.scheduledDate != null) {
           _dispositionScheduledAdmDate = act.scheduledDate!;
@@ -744,6 +745,14 @@ extension _PlanFormStaging on _ClinicalPlanFormState {
           createdAt: now,
           updatedAt: now,
           disposition: disposition,
+          // A patient moved now is not routine: it read "Routine" on the
+          // immediate admission of a RED patient.
+          priority: (disposition == EncounterDisposition.inpatientAdmission &&
+                      _dispositionIsImmediate == true) ||
+                  disposition == EncounterDisposition.internalTransfer
+              ? ActionPriority.urgent
+              : ActionPriority.routine,
+          viaTheatre: disposition == EncounterDisposition.inpatientAdmission && _dispositionViaTheatre,
           isImmediate: disposition == EncounterDisposition.inpatientAdmission
               ? _dispositionIsImmediate
               : null,

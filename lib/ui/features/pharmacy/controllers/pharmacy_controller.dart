@@ -7,7 +7,7 @@ import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// What the dispense dialog asks [PharmacyController.dispense] to record.
 class DispenseRequest {

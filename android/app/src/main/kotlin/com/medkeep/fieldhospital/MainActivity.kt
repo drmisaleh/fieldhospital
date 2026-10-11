@@ -1,4 +1,4 @@
-package com.medkeep.icrc_fieldhospital
+package com.medkeep.fieldhospital
 
 import io.flutter.embedding.android.FlutterActivity
 

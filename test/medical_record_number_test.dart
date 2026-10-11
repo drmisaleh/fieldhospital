@@ -7,9 +7,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/smart_link_token.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/smart_tools/smart_link_token.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
 
 Patient _patient({String? mrn, String name = 'Amina Yusuf', String nationalId = 'NID-4471'}) =>
     Patient(

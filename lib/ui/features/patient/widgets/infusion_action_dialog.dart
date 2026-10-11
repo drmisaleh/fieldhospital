@@ -8,7 +8,7 @@ import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 enum InfusionActionMode {
   start,

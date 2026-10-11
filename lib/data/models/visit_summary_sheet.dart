@@ -37,7 +37,7 @@ class VisitSummaryAsNeeded extends VisitSummaryReturn {
 class VisitSummarySheet {
   final String patientName;
 
-  /// "Age 34 · Female · ICRC 06.10.26.004"; may be empty.
+  /// "Age 34 · Female · Visit 06.10.26.004"; may be empty.
   final String patientDetails;
 
   /// "Surgical OPD · Tue 6 Oct 2026 · Dr Amal Haddad".

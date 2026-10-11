@@ -3,7 +3,7 @@
 /// Import this one file when building UI:
 ///
 /// ```dart
-/// import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+/// import 'package:fieldhospital/ui/design_system/design_system.dart';
 /// ```
 ///
 /// Read docs/design_system.md before adding a screen, and look here before

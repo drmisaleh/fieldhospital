@@ -15,9 +15,9 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/therapy_group_session.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// The counsellor's own screen.
 ///

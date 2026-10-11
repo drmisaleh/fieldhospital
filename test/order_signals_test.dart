@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/order_signals.dart';
-import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/order_signals.dart';
+import 'package:fieldhospital/data/models/standing_order_schedule.dart';
 
 final _now = DateTime(2026, 9, 29, 12);
 

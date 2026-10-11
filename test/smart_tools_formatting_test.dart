@@ -7,7 +7,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/smart_text_editing_controller.dart';
 
 SmartTextEditingController withSelection(String text, int start, int end) {
   final c = SmartTextEditingController(text: text);

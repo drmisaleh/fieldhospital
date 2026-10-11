@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/storage_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/widgets/attachment_section.dart';
+import 'package:fieldhospital/data/services/storage_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/widgets/attachment_section.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// Attachment images on web come from our own storage server or not at all:

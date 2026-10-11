@@ -181,6 +181,7 @@ extension _PlanFormDraft on _ClinicalPlanFormState {
         'followUpTargetDate': _draftJson(_followUpTargetDate),
         'disposition': _selectedDisposition?.name,
         'dispositionIsImmediate': _dispositionIsImmediate,
+        'dispositionViaTheatre': _dispositionViaTheatre,
         'dispositionCondition': _dispositionCondition,
         'dispositionClinicId': _dispositionClinic?.id,
         'dispositionOpdDate': _draftJson(_dispositionOpdDate),
@@ -288,6 +289,7 @@ extension _PlanFormDraft on _ClinicalPlanFormState {
           (name is String ? EncounterDisposition.fromString(name) : null);
     }
     _dispositionIsImmediate = read<bool?>('dispositionIsImmediate', _dispositionIsImmediate);
+    _dispositionViaTheatre = read<bool?>('dispositionViaTheatre', _dispositionViaTheatre) ?? false;
     _dispositionCondition = read<String?>('dispositionCondition', _dispositionCondition);
     final patientCtrl = Get.isRegistered<PatientController>() ? Get.find<PatientController>() : null;
     if (draft.containsKey('dispositionClinicId')) {

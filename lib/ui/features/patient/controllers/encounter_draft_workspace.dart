@@ -3,7 +3,7 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_entry.dart';

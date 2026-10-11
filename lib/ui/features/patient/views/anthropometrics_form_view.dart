@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -768,7 +768,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  'ICRC / ID: ${patient!.nationalId}${encounter != null ? ' • Encounter #${encounter!.id.substring(0, encounter!.id.length.clamp(0, 8))}' : ''}',
+                  'ID: ${patient!.nationalId}${encounter != null ? ' • Encounter #${encounter!.id.substring(0, encounter!.id.length.clamp(0, 8))}' : ''}',
                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   overflow: TextOverflow.ellipsis,
                 ),

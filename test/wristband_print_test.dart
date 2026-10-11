@@ -3,9 +3,9 @@
 // (20261223100000), never a cut-down UUID.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/wristband_print.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/wristband_print.dart';
 
 Patient _patient({
   String? mrn = '10000011',

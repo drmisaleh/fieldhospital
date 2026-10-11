@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/settings_sections.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/settings_sections.dart';
 
 /// The Settings page opens one section at a time, named in its address.
 void main() {

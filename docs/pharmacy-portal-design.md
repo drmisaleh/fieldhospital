@@ -92,7 +92,7 @@ As built (`20260911234000_drug_products.sql`):
 ```sql
 create table public.drug_products (
   id               uuid primary key default gen_random_uuid(),
-  code             text,                  -- ICRC / supplier item code, optional
+  code             text,                  -- catalogue or supplier item code, optional
   generic_name     text not null,
   brand_name       text,
   form             text not null,         -- tablet, capsule, oralLiquid, injection, infusion, ...
@@ -386,7 +386,7 @@ Each phase ships on its own and is useful on its own.
   regimen, patient, ward and bed, time ordered and indication, with badges
   for priority, on hold, changed, controlled, high alert and not in
   formulary. Filters: all, urgent, not in formulary, controlled and high
-  alert; search by drug, patient, ward or ICRC id. "Open chart" goes to the
+  alert; search by drug, patient, ward or visit ID. "Open chart" goes to the
   encounter's medication tab.
 - Data: `getActiveMedicationOrdersStream` on every database service. The
   Supabase version streams `medication_orders` and filters by status in the

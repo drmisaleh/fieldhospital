@@ -16,7 +16,7 @@ import '../../models/lab_flowsheet_models.dart';
 import '../../../../design_system/design_system.dart';
 import '../enter_outside_lab_dialog.dart';
 import '../lab_trend_sheet.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// Epic-style Laboratory Results Flowsheet (Time-Series Matrix Grid).
 ///

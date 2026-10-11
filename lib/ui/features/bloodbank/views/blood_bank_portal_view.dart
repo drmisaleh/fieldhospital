@@ -12,7 +12,7 @@ import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
 import '../widgets/donor_panel.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the

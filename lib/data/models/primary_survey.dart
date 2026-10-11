@@ -219,6 +219,10 @@ enum SurveyLetter {
   const SurveyLetter(this.letter, this.label);
   final String letter;
   final String label;
+
+  /// "A  Airway"; said once where the letter is the name: it read
+  /// "eFAST eFAST".
+  String get heading => letter == label ? label : '$letter  $label';
 }
 
 /// A `<C>ABCDE` primary survey of a trauma patient, at a moment

@@ -2,15 +2,15 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/device_settings.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_memory.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/device_settings.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_draft_memory.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
 
 /// The draft workspace: who owns a note while it is written, and where its
 /// composer shows.

@@ -3,14 +3,14 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter_opened_in_error.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter_opened_in_error.dart';
 
 /// Which encounters the history shows.
 enum EncounterHistoryFilter {
@@ -375,7 +375,7 @@ class _EncounterRow extends StatelessWidget {
           : disp?.displayName;
       parts.add('${how ?? 'Ended'} ${DateFormat('MMM d, HH:mm').format(out)}');
     }
-    if ((e.icrcId ?? '').isNotEmpty) parts.add('ICRC ID ${e.icrcId}');
+    if ((e.visitId ?? '').isNotEmpty) parts.add('Visit ID ${e.visitId}');
     final by = auth?.getUserName(e.createdBy, fallback: '') ?? '';
     if (by.isNotEmpty) parts.add('by $by');
     return parts.join(' · ');

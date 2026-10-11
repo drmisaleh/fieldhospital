@@ -468,7 +468,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
             ],
           ),
           Text(
-            'ICRC Command Palette',
+            'Command Palette',
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w600,

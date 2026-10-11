@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/lab_worklist.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// Every way of narrowing the Requests tab, in one place and once each.
 ///
@@ -58,7 +58,7 @@ class LabRequestsToolbar extends StatelessWidget {
       onChanged: onSearch,
       decoration: InputDecoration(
         isDense: true,
-        hintText: 'Search by patient, ICRC ID or test',
+        hintText: 'Search by patient, Visit ID or test',
         prefixIcon: Icon(
           LucideIcons.search,
           size: 16,

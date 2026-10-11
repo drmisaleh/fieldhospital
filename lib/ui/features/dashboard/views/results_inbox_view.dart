@@ -18,7 +18,7 @@ import '../../patient/widgets/order_row.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../../design_system/design_system.dart' show AppTabBar, AppTabItem, AppSpacing;
 import '../widgets/inbox_folders.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// The inbox's folders: results to sign off, visits still open, notes to
 /// cosign (Epic's Results, My Open Charts and Cosign).

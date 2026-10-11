@@ -158,7 +158,7 @@ class _PrimarySurveyCardState extends State<PrimarySurveyCard> {
                 const SizedBox(height: AppSpacing.sm),
                 for (final e in latest.letterSummaries.entries)
                   AppDetailRow(
-                    label: '${e.key.letter}  ${e.key.label}',
+                    label: e.key.heading,
                     value: e.value,
                   ),
                 if (latest.notes != null) ...[

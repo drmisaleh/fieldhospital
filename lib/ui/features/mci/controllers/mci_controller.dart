@@ -7,7 +7,7 @@ import '../../../../data/models/mci_incident.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 class MciIncidentStats {

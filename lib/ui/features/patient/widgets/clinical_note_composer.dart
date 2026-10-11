@@ -405,6 +405,11 @@ List<NoteSectionSpec>? noteSectionTemplateFor(String typeCode) {
   return match.sections;
 }
 
+/// A note type's structured body that is read before its written sections
+/// rather than after them: the records the note is written from, such as a
+/// trauma assessment's primary survey and injuries.
+abstract interface class LeadingStructuredBody {}
+
 /// The clinical note composer (§7).
 ///
 /// Deliberately a widget that takes a controller rather than making its own:
@@ -2674,6 +2679,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
             },
           ),
         ],
+        // A body that leads comes before the written sections, where the
+        // clinician starts: the trauma survey and injuries were under Plan,
+        // at the bottom of the note.
+        if (widget.structuredBody case final LeadingStructuredBody body) ...[
+          RepaintBoundary(child: body as Widget),
+          const SizedBox(height: 16),
+        ],
         _SectionPrompts(controller: _c, template: _specs),
         const SizedBox(height: _promptGap),
         // Anchored with the layout-builder portal rather than a follower
@@ -2823,7 +2835,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
             fieldMinHeight: fieldMinHeight,
           ),
         ),
-        if (widget.structuredBody != null) ...[
+        if (widget.structuredBody != null && widget.structuredBody is! LeadingStructuredBody) ...[
           const SizedBox(height: 16),
           RepaintBoundary(child: widget.structuredBody!),
         ],

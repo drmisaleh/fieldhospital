@@ -4,7 +4,7 @@
 // must cost a card, never the screen.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
 
 void main() {
   const layout = SurfaceLayout(

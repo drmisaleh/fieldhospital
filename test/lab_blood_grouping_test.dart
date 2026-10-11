@@ -10,22 +10,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/blood_compatibility.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/data/models/blood_compatibility.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/lab/views/lab_form_view.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 void main() {
   group('reading a grouping', () {
@@ -57,23 +57,64 @@ void main() {
     });
   });
 
-  group('the mock database keeps the reported group as the server does', () {
-    test('set by agreeing results, cleared by a disagreeing one', () async {
-      final db = MockDatabaseService();
-      final patient = (await db.getPatientsOnce()).first;
-      Future<String?> reported() async =>
-          (await db.getPatientsOnce()).firstWhere((p) => p.id == patient.id).bloodGroup;
+  group('the mock database keeps the group as the server does', () {
+    late MockDatabaseService db;
+    late String patientId;
 
+    Future<Patient> current() async =>
+        (await db.getPatientsOnce()).firstWhere((p) => p.id == patientId);
+
+    setUp(() async {
+      db = MockDatabaseService();
+      patientId = await db.addPatient(Patient.create(
+        name: 'Grouping Test',
+        dateOfBirth: DateTime(1990, 1, 1),
+        nationalId: 'G-1',
+        gender: Gender.female,
+        phoneNumbers: const ['N/A'],
+      ));
+    });
+
+    test('set by the first grouping, disputed but never changed by a later one', () async {
       await db.recordBloodGroup(
-          patientId: patient.id, abo: AboGroup.a, rh: RhD.positive, specimenId: 's1');
-      expect(await reported(), 'A+');
+          patientId: patientId, abo: AboGroup.a, rh: RhD.positive, specimenId: 's1');
+      expect((await current()).bloodGroup, 'A+');
       await db.recordBloodGroup(
-          patientId: patient.id, abo: AboGroup.a, rh: RhD.positive, specimenId: 's2');
-      expect(await reported(), 'A+');
+          patientId: patientId, abo: AboGroup.a, rh: RhD.positive, specimenId: 's2');
+      expect((await current()).bloodGroupDisputed, isFalse);
       await db.recordBloodGroup(
-          patientId: patient.id, abo: AboGroup.o, rh: RhD.negative, specimenId: 's3');
-      expect(await reported(), isNull,
-          reason: 'two samples disagree: one of them is not this patient');
+          patientId: patientId, abo: AboGroup.o, rh: RhD.negative, specimenId: 's3');
+      final after = await current();
+      expect(after.bloodGroup, 'A+', reason: 'a grouping never changes the group on record');
+      expect(after.bloodGroupDisputed, isTrue);
+    });
+
+    test('changed only with a reason, to a group a grouping found', () async {
+      await db.recordBloodGroup(
+          patientId: patientId, abo: AboGroup.a, rh: RhD.positive, specimenId: 's1');
+      await db.recordBloodGroup(
+          patientId: patientId, abo: AboGroup.o, rh: RhD.negative, specimenId: 's2');
+
+      expect(
+        () => db.changePatientBloodGroup(patientId: patientId, group: 'B+', reason: 'Card'),
+        throwsA(isA<StateError>()),
+        reason: 'no grouping found B+',
+      );
+      await db.changePatientBloodGroup(
+          patientId: patientId, group: 'O-', reason: 's1 was the next patient\'s tube');
+
+      final after = await current();
+      expect(after.bloodGroup, 'O-');
+      expect(after.bloodGroupDisputed, isFalse);
+      final record = await db.getPatientBloodGroupRecord(patientId);
+      expect(record.changes.single.fromGroup, 'A+');
+      expect(record.changes.single.voidedDeterminations, 1);
+      expect(record.standing.map((d) => d.recordLabel), ['O-']);
+      expect(
+        (await db.getBloodGroupsStream().first).where((g) => g.patientId == patientId).map((g) => g.specimenId),
+        ['s2'],
+        reason: 'the voided grouping no longer counts towards the two-sample rule',
+      );
     });
   });
 
@@ -92,7 +133,7 @@ void main() {
       Get.put<DatabaseService>(db);
       late String id;
       await tester.runAsync(() async {
-        await auth.login('admin@icrc-hospital.org', 'pw');
+        await auth.login('admin@fieldhospital.local', 'pw');
         patient = (await db.getPatientsOnce()).first;
         final encounterId = await db.addEncounter(ClinicalService(
           id: '',

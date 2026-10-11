@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/mci_incident.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/add_mci_event_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_intake_panel.dart';
+import 'package:fieldhospital/data/models/mci_incident.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/mci/controllers/mci_controller.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/add_mci_event_dialog.dart';
+import 'package:fieldhospital/ui/features/mci/widgets/mci_intake_panel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

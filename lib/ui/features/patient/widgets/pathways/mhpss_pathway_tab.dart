@@ -15,7 +15,7 @@ import '../../../../../data/models/mhpss_session.dart';
 import '../../../../../data/models/mhpss_session_note.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';

@@ -5,7 +5,7 @@ import 'package:get/get.dart';
 import '../../../../data/models/blood_donor.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// The blood bank's stream of units, and the expiry sweep.

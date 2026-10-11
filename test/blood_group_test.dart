@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/blood_compatibility.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/bloodbank/widgets/blood_group_dialog.dart';
+import 'package:fieldhospital/data/models/blood_compatibility.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/bloodbank/widgets/blood_group_dialog.dart';
 
 // The two-sample rule is only a control if the person recording the second
 // sample can see that the first one did not settle anything. These are about

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -87,15 +88,15 @@ Future<StatPresetChoice?> confirmStatPreset(
   StatPresetKind kind = StatPresetKind.plain,
   String placeLabel = 'Place STAT Order',
   Color? color,
+  String? warning,
 }) {
   final filled = color == null ? null : AppButtonStyles.filledIn(color);
   return showDialog<StatPresetChoice>(
     context: context,
     builder: (ctx) {
       void choose(StatPresetChoice c) => Navigator.of(ctx).pop(c);
-      return AlertDialog(
-        title: Text(title),
-        content: Text(switch (kind) {
+      final hue = ctx.colors.danger;
+      final body = Text(switch (kind) {
           StatPresetKind.plain => 'Issue immediate STAT order for $forWhom:\n\n"$instruction"?',
           StatPresetKind.firstDose => 'Issue immediate STAT order for $forWhom:\n\n"$instruction"\n\n'
               'This is the first dose only. The course - dose, interval and how long - '
@@ -104,7 +105,41 @@ Future<StatPresetChoice?> confirmStatPreset(
               'A tetanus-prone wound - dirty, deep, a burn, devitalised tissue - in someone '
               'whose immunisation is incomplete or not known also needs tetanus '
               'immunoglobulin 250 IU IM, into the other limb.',
-        }),
+        });
+      return AlertDialog(
+        title: Text(title),
+        // As wide as a medium dialog: a long instruction stretched it across
+        // the whole screen.
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppDimensions.dialogMedium),
+          child: warning == null
+              ? body
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    body,
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      key: const Key('stat-warning'),
+                      padding: AppInsets.cardDense,
+                      radius: AppRadius.inset,
+                      color: AppColors.tint(hue),
+                      borderColor: AppColors.tintBorder(hue),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(LucideIcons.triangleAlert, size: AppDimensions.iconSm, color: hue),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(warning, style: ctx.text.bodySmall.copyWith(color: hue)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           ...switch (kind) {

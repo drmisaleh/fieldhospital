@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/audit_event.dart';

@@ -18,7 +18,7 @@ import '../widgets/add_mci_event_dialog.dart';
 import '../widgets/declare_mci_dialog.dart';
 import '../widgets/link_er_patient_dialog.dart';
 import '../widgets/previous_mci_card.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 enum MciTab {
   board('Casualty Operations', LucideIcons.layoutGrid),
@@ -156,11 +156,11 @@ class _MciPortalTabState extends State<MciPortalTab> {
       if (q.isNotEmpty) {
         final patient = patientsById[e.patientId];
         final name = patient?.name.toLowerCase() ?? '';
-        final icrc = e.icrcId?.toLowerCase() ?? '';
+        final visitId = e.visitId?.toLowerCase() ?? '';
         final casualty = e.casualtyTag?.toLowerCase() ?? '';
         final complaint = e.chiefComplaint?.toLowerCase() ?? '';
         return name.contains(q) ||
-            icrc.contains(q) ||
+            visitId.contains(q) ||
             casualty.contains(q) ||
             complaint.contains(q);
       }
@@ -1193,7 +1193,7 @@ class _MciPortalTabState extends State<MciPortalTab> {
                   controller: _searchCtrl,
                   onChanged: (val) => setState(() => _searchQuery = val),
                   decoration: InputDecoration(
-                    hintText: 'Search casualty tag, name, or ICRC ID...',
+                    hintText: 'Search casualty tag, name, or Visit ID...',
                     prefixIcon: const Icon(LucideIcons.search, size: 18),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(

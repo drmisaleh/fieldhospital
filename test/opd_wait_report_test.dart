@@ -2,8 +2,8 @@
 // doctor, to sign-off - from the times every visit already records.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/opd_wait_report.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/opd_wait_report.dart';
 
 final _at = DateTime(2026, 10, 6, 8);
 

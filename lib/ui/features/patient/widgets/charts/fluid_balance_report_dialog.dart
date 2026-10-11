@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 import '../../../../../data/models/fluid_integration.dart';
 import '../../../../../data/models/fluid_record.dart';
 import '../../../../../data/models/patient.dart';
@@ -92,7 +93,7 @@ class _FluidBalanceReportDialogState extends State<FluidBalanceReportDialog> {
   String _plainText(FluidBalanceReport r) {
     String pad(String s, int w) => s.padLeft(w);
     final b = StringBuffer()
-      ..writeln('ICRC FIELD HOSPITAL - FLUID BALANCE CHART')
+      ..writeln('${FacilityIdentity.currentName.toUpperCase()} - FLUID BALANCE CHART')
       ..writeln(_patientLine)
       ..writeln('Period: ${_periodText(r)}')
       ..writeln('Weight: $_weightText')
@@ -262,12 +263,12 @@ class _FluidBalanceReportDialogState extends State<FluidBalanceReportDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Center(
+        Center(
           child: Column(
             children: [
-              Text('ICRC FIELD HOSPITAL', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
-              SizedBox(height: 2),
-              Text('FLUID BALANCE CHART', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1)),
+              Text(FacilityIdentity.currentName.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+              const SizedBox(height: 2),
+              const Text('FLUID BALANCE CHART', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1)),
             ],
           ),
         ),

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
@@ -21,13 +22,13 @@ const _notGiven = {'cancelled', 'discontinued', 'withdrawn', 'rejected'};
 
 /// The line under the patient's name: the record number first - the one
 /// the wristband and the chart carry, and the one to quote at the next
-/// visit - then age, sex and the visit's ICRC number. A patient whose
+/// visit - then age, sex and the visit's visit number. A patient whose
 /// number has not reached this device prints without one.
-String visitSummaryPatientDetails(Patient patient, {String? icrcId}) => [
+String visitSummaryPatientDetails(Patient patient, {String? visitId}) => [
       if (patient.mrn != null) patient.mrnLabel,
       'Age ${patient.ageString}',
       patient.gender.displayName,
-      if (icrcId != null) 'ICRC $icrcId',
+      if (visitId != null) 'Visit $visitId',
     ].join(' · ');
 
 /// The summary of outpatient visit [encounterId] for [patient], read from
@@ -89,7 +90,7 @@ Future<VisitSummarySheet> loadOpdVisitSummary({
 
   return VisitSummarySheet.build(
     patientName: patient.name,
-    patientDetails: visitSummaryPatientDetails(patient, icrcId: visit?.icrcId),
+    patientDetails: visitSummaryPatientDetails(patient, visitId: visit?.visitId),
     visitLine: [
       if (visit?.clinicName?.isNotEmpty == true) visit!.clinicName!,
       if (visit != null) DateFormat('EEE d MMM yyyy').format(visit.timestamp),
@@ -127,7 +128,7 @@ Future<Uint8List> visitSummaryPdf(VisitSummarySheet sheet) async {
       );
 
   final next = sheet.nextVisit;
-  final doc = pw.Document(title: 'Visit Summary', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Visit Summary', creator: FacilityIdentity.currentName);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,

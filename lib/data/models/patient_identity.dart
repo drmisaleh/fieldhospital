@@ -27,7 +27,7 @@ enum IdentitySource {
   patient('patient', 'The patient said so'),
   relative('relative', 'A relative or companion'),
   document('document', 'An ID document'),
-  authority('authority', 'Police, ICRC tracing or another authority'),
+  authority('authority', 'Police, a tracing service or another authority'),
   other('other', 'Other');
 
   const IdentitySource(this.wire, this.label);

@@ -5,13 +5,13 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 
 final _now = DateTime.now();
 
@@ -81,7 +81,7 @@ void main() {
         Get.put<DatabaseService>(db);
         Get.put<AuthService>(auth);
         Get.put<PatientRepository>(PatientRepository(db));
-        await auth.login('doctor@icrc-hospital.org', 'x');
+        await auth.login('doctor@fieldhospital.local', 'x');
         Get.put(AuthController(AuthRepository(auth)));
         dash = Get.put(DashboardController());
         await Future<void>.delayed(const Duration(milliseconds: 50));

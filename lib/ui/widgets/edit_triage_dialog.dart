@@ -11,7 +11,7 @@ import '../features/common/widgets/app_toast.dart';
 import '../features/patient/controllers/patient_controller.dart';
 import '../features/dashboard/widgets/er_move_room_dialog.dart';
 import '../../data/models/care_unit_routing.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 Future<void> showEditTriageDialog(
   BuildContext context,

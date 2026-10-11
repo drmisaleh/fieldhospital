@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/master_data_audit_event.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/models/master_data_audit_event.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/models/operation_theater.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
 
 void main() {
   group('MasterDataAuditEvent & Lifecycle Tests', () {

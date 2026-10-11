@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/blood_donor.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/bloodbank/widgets/donor_panel.dart';
+import 'package:fieldhospital/data/models/blood_donor.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/fluid_therapy.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/bloodbank/widgets/donor_panel.dart';
 
 // The walking panel. Eligibility is derived rather than stored, because a
 // flag saying "eligible" is wrong the moment a clock ticks past it - so these

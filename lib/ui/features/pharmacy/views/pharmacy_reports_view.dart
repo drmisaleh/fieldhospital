@@ -8,7 +8,7 @@ import '../../../../data/models/pharmacy_reports.dart';
 import '../../../../data/models/pharmacy_stock.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The pharmacy portal's Reports view (docs/pharmacy-portal-design.md §7,
 /// phase 5): consumption over the last 7, 30 or 90 days, product by product,

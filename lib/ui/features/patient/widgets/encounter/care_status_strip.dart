@@ -103,18 +103,15 @@ class CareStatusStrip extends StatelessWidget {
               outlined: true,
             );
       final open = onOpen;
-      return Padding(
-        padding: const EdgeInsets.only(right: AppSpacing.xsPlus),
-        child: Tooltip(
-          message: tooltip ?? label,
-          child: order == null || open == null
-              ? body
-              : InkWell(
-                  borderRadius: AppRadius.badgeAll,
-                  onTap: () => open(order),
-                  child: body,
-                ),
-        ),
+      return Tooltip(
+        message: tooltip ?? label,
+        child: order == null || open == null
+            ? body
+            : InkWell(
+                borderRadius: AppRadius.badgeAll,
+                onTap: () => open(order),
+                child: body,
+              ),
       );
     }
 
@@ -163,6 +160,12 @@ class CareStatusStrip extends StatelessWidget {
       ));
     }
 
-    return Row(mainAxisSize: MainAxisSize.min, children: chips);
+    // Wraps rather than runs off a narrow header or ward card.
+    return Wrap(
+      spacing: AppSpacing.xsPlus,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: chips,
+    );
   }
 }

@@ -7,7 +7,7 @@ import '../../../../data/models/transfusion.dart';
 import '../controllers/medication_controller.dart';
 import 'administer_medication_dialog.dart';
 import 'allergy_override_dialog.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The STAT and one-off orders in [projection] whose dose is still to be
 /// given: none charted as given, by record or by slot.

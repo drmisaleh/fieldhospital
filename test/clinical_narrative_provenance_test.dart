@@ -12,7 +12,7 @@
 // text of unknown authorship counts as touched.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_narrative.dart';
+import 'package:fieldhospital/data/models/clinical_narrative.dart';
 
 /// Stands in for ExamNarrativeGenerator: deterministic, findings in, sentence
 /// out (§41).

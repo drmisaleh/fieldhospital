@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/isbt128.dart';
+import 'package:fieldhospital/data/models/isbt128.dart';
 
 // A wrong assumption in here matches the wrong bag, so these are deliberately
 // fussy about what is and is not a donation number.

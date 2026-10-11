@@ -11,7 +11,7 @@ import '../../patient/controllers/patient_controller.dart';
 import 'master_data_audit_dialog.dart';
 import 'settings_panel_parts.dart';
 import '../../../../data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 export 'clinical_module_catalog_panel.dart' show ClinicalModulesConfigPanel;
 export 'settings_panel_parts.dart' show careUnitPalette;
@@ -63,7 +63,7 @@ class ErRoomChipById extends StatelessWidget {
       // running off a narrow card.
       return AppBadge(
         icon: LucideIcons.doorOpen,
-        label: room.name,
+        label: room.label,
         color: room.displayColor ?? context.colors.textMuted,
         outlined: true,
       );

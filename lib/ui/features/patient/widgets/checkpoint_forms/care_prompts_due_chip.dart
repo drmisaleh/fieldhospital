@@ -6,7 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/checkpoint_form.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../../../design_system/design_system.dart';
 
 /// "2 care prompts due · 3 h" on a board row: what a visit still owes,

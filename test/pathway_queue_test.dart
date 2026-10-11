@@ -6,16 +6,16 @@
 // MHPSS episode shows no more here than on its own register.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/fracture.dart';
-import 'package:icrc_fieldhospital/data/models/labour_record.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
-import 'package:icrc_fieldhospital/data/models/pathway_queue.dart';
-import 'package:icrc_fieldhospital/data/models/physio_episode.dart';
-import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
-import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
-import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
-import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart'
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/fracture.dart';
+import 'package:fieldhospital/data/models/labour_record.dart';
+import 'package:fieldhospital/data/models/mhpss_episode.dart';
+import 'package:fieldhospital/data/models/pathway_queue.dart';
+import 'package:fieldhospital/data/models/physio_episode.dart';
+import 'package:fieldhospital/data/models/pregnancy.dart';
+import 'package:fieldhospital/data/models/stoma_pathway.dart';
+import 'package:fieldhospital/data/models/stump_pathway.dart';
+import 'package:fieldhospital/data/models/surgical_procedure.dart'
     show Laterality;
 
 final _now = DateTime(2026, 10, 7, 9);

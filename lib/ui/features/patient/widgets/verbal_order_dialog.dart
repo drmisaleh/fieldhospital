@@ -36,7 +36,7 @@ const verbalOrderCategories = [
 /// who gave it, what it is, and that it was read back. Returns whether it
 /// was entered.
 ///
-/// The dialog names the patient - [patient], with the visit's ICRC number
+/// The dialog names the patient - [patient], with the visit's visit number
 /// from [encounter] - at its head, as a telephone order is read back
 /// against the patient's name. With no patient it does not open: an order
 /// entered on nobody would reach no chart.
@@ -61,7 +61,7 @@ Future<bool> enterVerbalOrderDialog(
       encounterId: encounterId,
       patientId: patientId,
       patient: patient,
-      icrcId: encounter?.icrcId,
+      visitId: encounter?.visitId,
     ),
   );
   if (entered == null) return false;
@@ -89,13 +89,13 @@ class _VerbalOrderDialog extends StatefulWidget {
   final String encounterId;
   final String patientId;
   final Patient? patient;
-  final String? icrcId;
+  final String? visitId;
 
   const _VerbalOrderDialog({
     required this.encounterId,
     required this.patientId,
     this.patient,
-    this.icrcId,
+    this.visitId,
   });
 
   @override
@@ -258,7 +258,7 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
         patient.gender.displayName,
         if (patient.nationalId.trim().isNotEmpty) 'ID ${patient.nationalId.trim()}',
       ],
-      if (widget.icrcId?.trim().isNotEmpty ?? false) 'ICRC ${widget.icrcId!.trim()}',
+      if (widget.visitId?.trim().isNotEmpty ?? false) 'Visit ${widget.visitId!.trim()}',
       if (patient == null) 'Patient record ${widget.patientId}',
     ];
     return AppInset(

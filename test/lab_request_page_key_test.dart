@@ -6,8 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/app/routes/app_router.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
 
 Map<String, GoRoute> _allRoutes() {
   final out = <String, GoRoute>{};

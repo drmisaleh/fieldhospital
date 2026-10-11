@@ -106,7 +106,7 @@ class StrengthParseResult {
 /// same drug in a second strength is a second product.
 class DrugProduct {
   final String id;
-  final String? code; // ICRC or supplier item code
+  final String? code; // catalogue or supplier item code
 
   /// The [Drug] this is a form of. The database links a product saved
   /// without one by its name (20261112100000).

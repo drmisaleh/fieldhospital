@@ -3,9 +3,9 @@
 // calendar; the filters; what is counted; and the URL it keeps.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/er_board.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/er_board.dart';
+import 'package:fieldhospital/data/models/patient.dart';
 
 final _now = DateTime.utc(2026, 10, 8, 10);
 
@@ -16,7 +16,7 @@ ClinicalService _er(
   bool discharged = false,
   String? room,
   String? line,
-  String? icrc,
+  String? visitId,
   String patientId = 'p1',
 }) =>
     ClinicalService(
@@ -28,7 +28,7 @@ ClinicalService _er(
       dischargeDateTime: discharged ? at.add(const Duration(hours: 1)) : null,
       erRoomId: room,
       serviceLineId: line,
-      icrcId: icrc,
+      visitId: visitId,
     );
 
 Patient _patient(String id, String name) => Patient(
@@ -92,7 +92,7 @@ void main() {
   test('the filters narrow by triage, room, line and search', () {
     final at = _now.subtract(const Duration(hours: 1));
     final visits = [
-      _er('a', at: at, triage: ErTriageLevel.urgent, room: 'yellow', icrc: '08.10.26.001', patientId: 'pa'),
+      _er('a', at: at, triage: ErTriageLevel.urgent, room: 'yellow', visitId: '08.10.26.001', patientId: 'pa'),
       _er('b', at: at, triage: ErTriageLevel.immediate, line: 'sl-mat', patientId: 'pb'),
     ];
     final patients = {'pa': _patient('pa', 'Amina Yusuf'), 'pb': _patient('pb', 'Halima Musa')};

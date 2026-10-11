@@ -14,14 +14,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_catalog.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_safety_plan.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_session.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/mhpss_catalog.dart';
+import 'package:fieldhospital/data/models/mhpss_episode.dart';
+import 'package:fieldhospital/data/models/mhpss_safety_plan.dart';
+import 'package:fieldhospital/data/models/mhpss_session.dart';
+import 'package:fieldhospital/data/models/patient.dart';
 
 final _now = DateTime(2026, 9, 22, 10, 30);
 

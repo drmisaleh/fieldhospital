@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/patient_allergy.dart';
@@ -96,7 +97,7 @@ class WristbandContent {
 Future<Uint8List> patientWristbandPdf(WristbandContent band) async {
   final t = await BilingualPdf.load();
   const mm = PdfPageFormat.mm;
-  final doc = pw.Document(title: 'Wristband', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Wristband', creator: FacilityIdentity.currentName);
   doc.addPage(pw.Page(
     pageFormat: const PdfPageFormat(200 * mm, 25 * mm, marginAll: 2 * mm),
     build: (_) => pw.Row(

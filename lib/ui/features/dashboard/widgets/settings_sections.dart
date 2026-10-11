@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 import '../../../../app/routes/app_routes.dart';
 
@@ -11,6 +11,7 @@ enum SettingsGroup {
   services('Services'),
   documentation('Documentation'),
   clinicalRules('Clinical rules'),
+  facility('Facility'),
   device('This device');
 
   final String label;
@@ -34,6 +35,7 @@ enum SettingsSection {
   dictionary('dictionary', 'Shared dictionary', LucideIcons.spellCheck, SettingsGroup.documentation),
   roundTimes('round-times', 'Ward round times', LucideIcons.clock, SettingsGroup.clinicalRules),
   reviewIntervals('review-intervals', 'History review intervals', LucideIcons.history, SettingsGroup.clinicalRules),
+  facility('facility', 'Facility name', LucideIcons.hospital, SettingsGroup.facility),
   device('device', 'Shared device lock', LucideIcons.lockKeyhole, SettingsGroup.device);
 
   final String slug;

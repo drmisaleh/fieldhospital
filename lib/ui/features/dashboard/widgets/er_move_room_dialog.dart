@@ -10,7 +10,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'care_unit_pickers.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// Moves an open ER visit to another room, or to none, and shows where it
 /// has been (move_er_room). [suggestedRoomId] and [reason] start the form,

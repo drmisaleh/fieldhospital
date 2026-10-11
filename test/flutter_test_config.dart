@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
 
 /// Every test starts with an empty draft disk.
 ///

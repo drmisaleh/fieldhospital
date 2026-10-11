@@ -4,6 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/diagnosis_dictionary_service.dart';
+import '../../../../data/services/service_provider.dart';
+import '../../../design_system/design_system.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 class DiagnosisFormDialog extends StatefulWidget {
@@ -35,6 +37,26 @@ class DiagnosisFormDialog extends StatefulWidget {
     );
   }
 
+  /// Asks for a new diagnosis and saves it: the dialog only returns what
+  /// was written, and two "Add Dx" buttons (the ER board, the clinic's SOAP
+  /// note) closed it and saved nothing. Null when the clinician backs out
+  /// or the save fails, which is said.
+  static Future<DiagnosisModel?> addNew(
+    BuildContext context, {
+    required String patientId,
+    String? encounterId,
+  }) async {
+    final dx = await show(context, patientId: patientId, encounterId: encounterId);
+    if (dx == null) return null;
+    try {
+      final id = await Get.find<ServiceProvider>().db.addDiagnosis(dx);
+      return dx.copyWith(id: id);
+    } catch (e) {
+      AppToast.error('Diagnosis not saved', '$e');
+      return null;
+    }
+  }
+
   @override
   State<DiagnosisFormDialog> createState() => _DiagnosisFormDialogState();
 }
@@ -58,7 +80,9 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
   DiagnosisClinicalStatus _status = DiagnosisClinicalStatus.active;
   DiagnosisPriority _priority = DiagnosisPriority.primary;
   DiagnosisSeverity _severity = DiagnosisSeverity.moderate;
-  DiagnosisCertainty _certainty = DiagnosisCertainty.confirmed;
+  // A new diagnosis starts as a working one, so probable: it started as
+  // "Working" and "Confirmed" at once.
+  DiagnosisCertainty _certainty = DiagnosisCertainty.probable;
   String _laterality = 'unspecified';
 
   List<String> _associatedSymptoms = [];
@@ -402,6 +426,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                           Expanded(
                             flex: 1,
                             child: DropdownButtonFormField<DiagnosisScope>(
+                              isExpanded: true,
                               initialValue: _scope,
                               decoration: const InputDecoration(labelText: 'Scope *'),
                               items: DiagnosisScope.values.map((s) {
@@ -465,6 +490,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<DiagnosisStage>(
+                              isExpanded: true,
                               initialValue: _stage,
                               decoration: const InputDecoration(labelText: 'Stage / Category'),
                               items: DiagnosisStage.values.map((st) {
@@ -474,7 +500,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                                     children: [
                                       Container(width: 8, height: 8, decoration: BoxDecoration(color: st.color, shape: BoxShape.circle)),
                                       const SizedBox(width: 8),
-                                      Text(st.displayName, style: const TextStyle(fontSize: 12)),
+                                      Flexible(child: Text(st.displayName, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
                                     ],
                                   ),
                                 );
@@ -487,6 +513,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<DiagnosisClinicalStatus>(
+                              isExpanded: true,
                               initialValue: _status,
                               decoration: const InputDecoration(labelText: 'Clinical Status'),
                               items: DiagnosisClinicalStatus.values.map((cs) {
@@ -496,7 +523,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                                     children: [
                                       Container(width: 8, height: 8, decoration: BoxDecoration(color: cs.color, shape: BoxShape.circle)),
                                       const SizedBox(width: 8),
-                                      Text(cs.displayName, style: const TextStyle(fontSize: 12)),
+                                      Flexible(child: Text(cs.displayName, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
                                     ],
                                   ),
                                 );
@@ -509,6 +536,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<DiagnosisPriority>(
+                              isExpanded: true,
                               initialValue: _priority,
                               decoration: const InputDecoration(labelText: 'Priority'),
                               items: DiagnosisPriority.values.map((p) {
@@ -531,6 +559,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<DiagnosisSeverity>(
+                              isExpanded: true,
                               initialValue: _severity,
                               decoration: const InputDecoration(labelText: 'Severity'),
                               items: DiagnosisSeverity.values.map((sv) {
@@ -547,6 +576,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<DiagnosisCertainty>(
+                              isExpanded: true,
                               initialValue: _certainty,
                               decoration: const InputDecoration(labelText: 'Certainty'),
                               items: DiagnosisCertainty.values.map((ct) {
@@ -563,6 +593,7 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<String>(
+                              isExpanded: true,
                               initialValue: _laterality,
                               decoration: const InputDecoration(labelText: 'Laterality'),
                               items: const [

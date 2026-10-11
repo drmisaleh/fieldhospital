@@ -5,7 +5,7 @@ import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/utils/uuid_v4.dart';
+import 'package:fieldhospital/app/utils/uuid_v4.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
@@ -32,7 +32,7 @@ import '../../../../data/models/order_presets.dart';
 import 'order_set_picker.dart';
 import 'lab_test_picker.dart';
 import '../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -56,7 +56,7 @@ import 'standing_frequency_hint.dart';
 import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/order_duplicates.dart';
 import '../../../../data/models/clinical_action_step.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import 'lab_draw_timing.dart';
 import '../../../../data/models/lab_draw_schedule.dart';
 
@@ -317,6 +317,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _dispositionBedCtrl = TextEditingController();
   DateTime? _dispositionScheduledAdmDate;
   bool _dispositionIsDaycare = false;
+
+  /// An admission by way of theatre (DispositionActionOrder.viaTheatre).
+  bool _dispositionViaTheatre = false;
 
   // Take-Home Prescriptions state: medicines are the visit's prescriptions;
   // [_takeHomeMeds] is anything else to take (a dressing kit, say).

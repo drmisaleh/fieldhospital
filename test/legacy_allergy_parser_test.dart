@@ -6,9 +6,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/allergen_catalog.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/services/legacy_allergy_parser.dart';
+import 'package:fieldhospital/data/models/allergen_catalog.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/services/legacy_allergy_parser.dart';
 
 void main() {
   final catalog = AllergyCatalog.seeded;

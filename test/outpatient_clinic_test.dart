@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/opd_quick_order.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
 
 void main() {
   group('OutpatientClinic Model Tests', () {

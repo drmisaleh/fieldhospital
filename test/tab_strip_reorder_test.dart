@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
 /// The strip reorders with plain Draggable/DragTarget chips rather than a
 /// ReorderableListView. The reorderable built its items during layout and

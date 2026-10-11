@@ -4,13 +4,13 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/models/visit_summary_sheet.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/visit_summary_print.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/models/visit_summary_sheet.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/visit_summary_print.dart';
 
 final _at = DateTime(2026, 10, 6, 10);
 
@@ -134,8 +134,8 @@ void main() {
 
     test('the record number heads the line under the name', () {
       expect(
-        visitSummaryPatientDetails(patient, icrcId: 'ICRC-7'),
-        'MRN 10000011 · Age ${patient.ageString} · Female · ICRC ICRC-7',
+        visitSummaryPatientDetails(patient, visitId: 'V-7'),
+        'MRN 10000011 · Age ${patient.ageString} · Female · Visit V-7',
       );
       // Not yet on this device: no placeholder on the patient's paper.
       expect(

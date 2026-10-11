@@ -10,7 +10,7 @@ Under a mass casualty incident (blast, artillery, building collapse, major trans
 2. **Board blindness**: `erVisits` in `er_portal_view.dart` is unsorted, meaning a RED (immediate) patient can render below a GREEN (minor) patient. The board provides no wait clocks, no live per-colour counts, and no audit trail for re-triage events.
 3. **Ergonomic friction**: Standard small buttons (<48 dp), low-contrast themes unsuited to sunlit triage tents, and free-text entry requirements slow bedside documentation.
 4. **Performance degradation under load**: `getAllEncountersStream()` streams every hospital encounter without limit or filter. It is subscribed twice per client (`DashboardController` and `PatientController`). Per-encounter lookups like `patients.firstWhereOrNull(...)` on every keystroke cause massive UI rendering lag under large datasets.
-5. **Concurrency sequence race**: `getNextIcrcSequence` derives IDs by scanning in-memory lists, creating collisions when multiple clerks intake casualties simultaneously.
+5. **Concurrency sequence race**: `getNextVisitSequence` derives IDs by scanning in-memory lists, creating collisions when multiple clerks intake casualties simultaneously.
 
 ## Architectural Decisions
 
@@ -19,7 +19,7 @@ Under a mass casualty incident (blast, artillery, building collapse, major trans
 | **Triage Sort Order** | `untriaged (null)` → **RED** → **BLUE** → **YELLOW** → **GREEN** → BLACK | An unassessed casualty is the highest clinical risk (airway compromise, massive hemorrhage). Expectant directly follows immediate. |
 | **Ordering Stability** | Tiebreak by `timestamp` ASC (longest wait first), then `encounter.id` | Prevents CDC updates from reshuffling the board continuously. |
 | **Concurrent Incidents** | **One live incident at a time**, enforced by partial unique index | Prevents conflicting hospital-wide alert states. |
-| **Casualty Tag Storage** | Dedicated `encounters.casualty_tag` column separate from `icrc_id` | Preserves both official facility sequences and disaster wristband/barcode numbers. |
+| **Casualty Tag Storage** | Dedicated `encounters.casualty_tag` column separate from `visit_id` | Preserves both official facility sequences and disaster wristband/barcode numbers. |
 | **Unidentified Patients** | Sentinels + explicit flags (`is_unidentified`, `dob_is_estimated`), **no Dart nullability changes** | `Patient.dateOfBirth` remains non-nullable `DateTime`, safeguarding paediatric medication dosage formulas, growth charts, and fluid calculations. |
 | **Intake Payload** | Single atomic RPC (`admit_mci_casualty`), **zero vitals at intake** | Primary triage is a 10-second check: tag + color + age band. Vitals are recorded in treatment bays. |
 | **Tag Idempotency** | Existing tag returns `was_existing = true` | Prevents crashes or duplicate records if a wristband is scanned twice. |
@@ -31,9 +31,9 @@ Under a mass casualty incident (blast, artillery, building collapse, major trans
 
 ## Schema & Migration Roadmap
 
-### Phase 1e — Server-Side ICRC Sequence (`20260919000000_icrc_sequence.sql`)
-- Table `public.icrc_day_counters (day date primary key, seq int not null)`.
-- RPC `public.next_icrc_id(p_day date)` taking a row lock on `UPDATE ... RETURNING` to guarantee atomic collision-free sequence numbers across concurrent intake stations.
+### Phase 1e — Server-side visit sequence (`20260919000000_icrc_sequence.sql`)
+- Table `public.visit_day_counters (day date primary key, seq int not null)`.
+- RPC `public.next_visit_id(p_day date)` taking a row lock on `UPDATE ... RETURNING` to guarantee atomic collision-free sequence numbers across concurrent intake stations.
 
 ### Phase 2 — Incident Entity & Permissions (`20260919100000_mci_incidents.sql`)
 - Enum `public.mci_incident_type ('trauma','conflict','explosion','rta','outbreak','natural_disaster','other')`.

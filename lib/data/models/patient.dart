@@ -57,7 +57,17 @@ class Patient {
   final List<String> phoneNumbers;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// The patient's blood group, "A+" to "O-": the one the whole app shows.
+  /// Set by the first grouping the laboratory records and changed only with
+  /// a reason (change_patient_blood_group); a client never writes it.
   final String? bloodGroup;
+
+  /// When a later grouping disagreed with [bloodGroup]. Until someone
+  /// changes the group with a reason, it is shown flagged.
+  final DateTime? bloodGroupDisputedAt;
+
+  bool get bloodGroupDisputed => bloodGroupDisputedAt != null;
 
   /// The summary of the allergy record, kept by the database
   /// (patient_allergies). Written by a client, it is imported as unverified
@@ -111,6 +121,7 @@ class Patient {
     required this.createdAt,
     required this.updatedAt,
     this.bloodGroup,
+    this.bloodGroupDisputedAt,
     this.allergies,
     this.allergyStatus = PatientAllergyStatus.unknown,
     this.allergyHighRisk = false,
@@ -278,6 +289,7 @@ class Patient {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       bloodGroup: bloodGroup ?? this.bloodGroup,
+      bloodGroupDisputedAt: bloodGroupDisputedAt,
       allergies: allergies ?? this.allergies,
       allergyStatus: allergyStatus ?? this.allergyStatus,
       allergyHighRisk: allergyHighRisk ?? this.allergyHighRisk,
@@ -314,6 +326,7 @@ class Patient {
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'bloodGroup': bloodGroup,
+      'bloodGroupDisputedAt': AppDateTimeUtils.toUtcIso(bloodGroupDisputedAt),
       'allergies': allergies,
       'allergyStatus': allergyStatus.name,
       'allergyHighRisk': allergyHighRisk,
@@ -358,6 +371,8 @@ class Patient {
       updatedAt: AppDateTimeUtils.parseToLocalRequired(
           map['updatedAt'] ?? map['updated_at']),
       bloodGroup: map['bloodGroup'] ?? map['blood_group'],
+      bloodGroupDisputedAt: AppDateTimeUtils.parseToLocal(
+          map['bloodGroupDisputedAt'] ?? map['blood_group_disputed_at']),
       allergies: map['allergies'],
       allergyStatus: PatientAllergyStatus.fromString(map['allergyStatus'] ?? map['allergy_status']),
       allergyHighRisk: (map['allergyHighRisk'] ?? map['allergy_high_risk']) == true,

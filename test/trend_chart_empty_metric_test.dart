@@ -4,10 +4,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/ui/widgets/anthropometric_trend_chart.dart';
-import 'package:icrc_fieldhospital/ui/widgets/vitals_trend_chart.dart';
+import 'package:fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/ui/widgets/anthropometric_trend_chart.dart';
+import 'package:fieldhospital/ui/widgets/vitals_trend_chart.dart';
 
 VitalEntry _vital(int hour, {int? heartRate, String? bloodPressure}) => VitalEntry(
       id: 'v$hour',

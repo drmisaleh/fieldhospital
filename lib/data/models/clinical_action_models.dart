@@ -1533,6 +1533,49 @@ class MedicationActionOrder extends ClinicalAction {
         underlyingOrder: toMedicationOrder().copyWith(allergyOverrideReason: reason),
       );
 
+  /// This change with [note] added to its instructions, on the order it
+  /// writes too: what the nurse giving it and the pharmacy should know, such
+  /// as why it was ordered with the allergies not yet asked.
+  MedicationActionOrder withInstructionNote(String note) {
+    final order = toMedicationOrder();
+    final text = [order.instructions ?? instructions, note]
+        .whereType<String>()
+        .where((t) => t.trim().isNotEmpty)
+        .join('\n');
+    return MedicationActionOrder(
+        id: id,
+        patientId: patientId,
+        encounterId: encounterId,
+        planId: planId,
+        diagnosisId: diagnosisId,
+        requestedBy: requestedBy,
+        requestedById: requestedById,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        priority: priority,
+        status: status,
+        orderType: orderType,
+        medication: medication,
+        dose: dose,
+        route: route,
+        frequency: frequency,
+        duration: duration,
+        indication: indication,
+        instructions: text,
+        actionLogId: actionLogId,
+        originPlanId: originPlanId,
+        originPlanTitle: originPlanTitle,
+        originStartedAt: originStartedAt,
+        originStartedBy: originStartedBy,
+        originStartedById: originStartedById,
+        actionReason: actionReason,
+        actionChanges: actionChanges,
+        therapyCategory: therapyCategory,
+        fluidProfile: fluidProfile,
+        underlyingOrder: order.copyWith(instructions: text),
+    );
+  }
+
   MedicationActionOrder({
     required super.id,
     required super.patientId,
@@ -1796,7 +1839,9 @@ class MedicationActionOrder extends ClinicalAction {
       planId: medOrder.planId,
       diagnosisId: medOrder.diagnosisId,
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      requestedById: map['requestedById'],
+      // A medication_orders row names its prescriber, not a requester: the
+      // tracker said "by Clinician" under every drug.
+      requestedById: map['requestedById'] ?? map['prescribedById'],
       createdAt: medOrder.createdAt,
       updatedAt: medOrder.updatedAt,
       priority: medOrder.priority,
@@ -3311,8 +3356,8 @@ const kClosedDispositionStatuses = <String>{
 /// the discharge dialog so a value saved by one is always one the other can
 /// show.
 const kReferralTransportModes = <String>[
-  'ICRC Ambulance',
-  'Civil Defense / Red Crescent',
+  'Ambulance',
+  'Civil Defense',
   'Air Medical Evacuation',
   'Private Transport / Family',
 ];
@@ -3481,6 +3526,11 @@ class DispositionActionOrder extends ClinicalAction {
   /// What was confirmed at the bedside when the order was carried out.
   final DispositionExecution? execution;
 
+  /// An admission by way of the operating theatre: the ER patient goes for
+  /// surgery first, then to [targetWardName]. The ward is still where the
+  /// admission lands; this says where the patient goes on the way.
+  final bool viaTheatre;
+
   DispositionActionOrder({
     required super.id,
     required super.patientId,
@@ -3522,6 +3572,7 @@ class DispositionActionOrder extends ClinicalAction {
     this.dispatchedById,
     this.dispatchedAt,
     this.execution,
+    this.viaTheatre = false,
   }) : super(
          actionCategory: ActionCategory.disposition,
          title: _buildTitle(
@@ -3532,12 +3583,18 @@ class DispositionActionOrder extends ClinicalAction {
            targetClinicName: targetClinicName,
            isDaycare: isDaycare,
            isImmediate: isImmediate,
+           viaTheatre: viaTheatre,
          ),
          description: instructions ?? dischargeSummary ?? transferReason ?? conditionAtDisposition,
        );
 
   /// Not yet carried out or withdrawn.
   bool get isOpen => !kClosedDispositionStatuses.contains(status);
+
+  /// What was ordered, with where to: "Inpatient Admission to Surgical
+  /// Ward", "To Theatre, then ...". The board and the chart's bar said only
+  /// "Hospital Admission", which ward unsaid.
+  String get summary => title.replaceFirst('Disposition: ', '');
 
   static String _buildTitle(
     EncounterDisposition disposition, {
@@ -3547,6 +3604,7 @@ class DispositionActionOrder extends ClinicalAction {
     String? targetClinicName,
     bool? isDaycare,
     bool? isImmediate,
+    bool viaTheatre = false,
   }) {
     switch (disposition) {
       case EncounterDisposition.dischargeHome:
@@ -3555,6 +3613,7 @@ class DispositionActionOrder extends ClinicalAction {
         final timing = isImmediate == false ? 'Scheduled ' : '';
         final setting = isDaycare == true ? 'Daycare' : 'Inpatient';
         final dest = targetWardName ?? targetDepartment ?? 'Ward';
+        if (viaTheatre) return 'Disposition: To Theatre, then $setting Admission to $dest';
         return 'Disposition: $timing$setting Admission to $dest';
       case EncounterDisposition.internalTransfer:
         final dest = targetDepartment ?? targetWardName ?? 'Unit';
@@ -3613,6 +3672,7 @@ class DispositionActionOrder extends ClinicalAction {
     String? dispatchedById,
     DateTime? dispatchedAt,
     DispositionExecution? execution,
+    bool? viaTheatre,
   }) {
     return DispositionActionOrder(
       id: id ?? this.id,
@@ -3655,6 +3715,7 @@ class DispositionActionOrder extends ClinicalAction {
       dispatchedById: dispatchedById ?? this.dispatchedById,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
       execution: execution ?? this.execution,
+      viaTheatre: viaTheatre ?? this.viaTheatre,
     );
   }
 
@@ -3699,6 +3760,7 @@ class DispositionActionOrder extends ClinicalAction {
       'enRouteSupport': enRouteSupport,
       'receivingPhysician': receivingPhysician,
       'receivingContact': receivingContact,
+      'viaTheatre': viaTheatre,
       'dispatchedById': dispatchedById,
       'dispatchedAt': AppDateTimeUtils.toUtcIso(dispatchedAt),
       'execution': execution?.toMap(),
@@ -3757,6 +3819,7 @@ class DispositionActionOrder extends ClinicalAction {
       enRouteSupport: map['enRouteSupport'],
       receivingPhysician: map['receivingPhysician'],
       receivingContact: map['receivingContact'],
+      viaTheatre: map['viaTheatre'] == true,
       dispatchedById: map['dispatchedById'],
       dispatchedAt: AppDateTimeUtils.parseToLocal(map['dispatchedAt']),
       execution: map['execution'] is Map

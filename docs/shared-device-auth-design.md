@@ -154,7 +154,7 @@ create policy staff_badges_select on public.staff_badges
 -- Writes only through issue_badge / revoke_badge.
 ```
 
-QR payload: `icrc-badge:1:<badge_no>:<token>` where token is 32 random bytes,
+QR payload: `staff-badge:1:<badge_no>:<token>` where token is 32 random bytes,
 base64url. The version prefix lets a future badge format coexist. `badge_no`
 is what a person types when the camera is unavailable, and what appears in
 the audit log; it is not a secret and is not sufficient on its own.
@@ -221,7 +221,7 @@ how the notification sweeps are scheduled.
 ```
 SwitchUserController.switchUser()
   ├─ state = scanning            (SwitchUserSheet opens full-screen, camera on)
-  ├─ onScan(payload)             parse 'icrc-badge:1:<no>:<token>'; invalid → shake, keep scanning
+  ├─ onScan(payload)             parse 'staff-badge:1:<no>:<token>'; invalid → shake, keep scanning
   ├─ state = resolving           badge-auth resolve  →  name/photo/role shown
   ├─ state = pin                 numeric pad, autofocus, submit on Nth digit
   ├─ state = authenticating      badge-auth authenticate (with previousAccessToken, deviceId)
@@ -359,7 +359,7 @@ resume or switch.
 - **Print badges** for a filtered set of staff: an A4 sheet of 8 badges
   (54 × 86 mm, credit-card size) rendered by `qr_flutter`, in the same
   paper-styled dialog pattern as the discharge summary. Each badge carries
-  the ICRC mark, name, role, photo if present, the QR, and `badge_no` in
+  the facility name, name, role, photo if present, the QR, and `badge_no` in
   clear text. The raw token exists only in that dialog's memory; closing it
   without printing means issuing again.
 

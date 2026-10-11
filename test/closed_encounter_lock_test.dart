@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/closed_encounter_banner.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/closed_encounter_banner.dart';
 
 /// A closed encounter - discharged, or cancelled as opened in error - is
 /// read-only: no new orders, notes or edits. The database refuses them

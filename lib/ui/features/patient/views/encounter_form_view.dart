@@ -16,8 +16,8 @@ import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
 class EncounterFormView extends StatefulWidget {
@@ -126,7 +126,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   final heightCtrl = TextEditingController();
   final muacCtrl = TextEditingController();
 
-  final icrcDigitsCtrl = TextEditingController();
+  final visitDigitsCtrl = TextEditingController();
   final allergiesCtrl = TextEditingController();
 
   DateTime selectedDateTime = DateTime.now();
@@ -292,16 +292,16 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         selectedWardId = existingWard?.id;
         wardCtrl.text = selectedWardId ?? existingEncounter!.wardNumber ?? '';
         bedCtrl.text = existingEncounter!.bedNumber ?? '';
-        if (existingEncounter!.icrcId != null && existingEncounter!.icrcId!.isNotEmpty) {
-          final parts = existingEncounter!.icrcId!.split('.');
-          icrcDigitsCtrl.text = parts.last;
+        if (existingEncounter!.visitId != null && existingEncounter!.visitId!.isNotEmpty) {
+          final parts = existingEncounter!.visitId!.split('.');
+          visitDigitsCtrl.text = parts.last;
         }
 
         allergiesCtrl.text = currentPatient?.allergies ?? '';
       } else {
         allergiesCtrl.text = currentPatient?.allergies ?? '';
-        // Left empty, the database gives the day's next ICRC number
-        // (encounters_take_icrc_id); a guess filled in here was saved as
+        // Left empty, the database gives the day's next visit number
+        // (encounters_take_visit_id); a guess filled in here was saved as
         // typed and could be another patient's.
       }
       _bindDrafts();
@@ -343,7 +343,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     weightCtrl.dispose();
     heightCtrl.dispose();
     muacCtrl.dispose();
-    icrcDigitsCtrl.dispose();
+    visitDigitsCtrl.dispose();
     allergiesCtrl.dispose();
     referralDetailsCtrl.dispose();
     arrivalModeDetailsCtrl.dispose();
@@ -527,16 +527,16 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     // Check if this is an admission
     final isAdmission = activeType == ServiceType.admission;
 
-    // Build ICRC ID if entered
-    String? icrcId;
-    if (icrcDigitsCtrl.text.isNotEmpty) {
+    // Build Visit ID if entered
+    String? visitId;
+    if (visitDigitsCtrl.text.isNotEmpty) {
       final day = selectedDateTime.day.toString().padLeft(2, '0');
       final month = selectedDateTime.month.toString().padLeft(2, '0');
       final year = (selectedDateTime.year % 100).toString().padLeft(2, '0');
-      final rawSeq = icrcDigitsCtrl.text.trim();
+      final rawSeq = visitDigitsCtrl.text.trim();
       final numSeq = int.tryParse(rawSeq);
       final formattedSeq = numSeq != null ? numSeq.toString().padLeft(3, '0') : rawSeq;
-      icrcId = '$day.$month.$year.$formattedSeq';
+      visitId = '$day.$month.$year.$formattedSeq';
     }
 
     final allergiesVal = allergiesCtrl.text.trim().isNotEmpty ? allergiesCtrl.text.trim() : null;
@@ -631,9 +631,9 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           // booked time and stamps the arrival. A whole-row save would drop
           // the booking and take the booked time as the arrival.
           final visit = existingEncounter!;
-          if (icrcId != null && icrcId != visit.icrcId) {
+          if (visitId != null && visitId != visit.visitId) {
             await patientCtrl.updateEncounter(
-              visit.copyWith(icrcId: icrcId),
+              visit.copyWith(visitId: visitId),
               before: visit,
             );
           }
@@ -672,7 +672,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           await patientCtrl.updateEncounter(
             visit.copyWith(
               isDaycare: isDaycare,
-              icrcId: icrcId,
+              visitId: visitId,
               referralSource: referralSourceVal,
               referringFacility: referringFacilityVal,
               arrivalMode: arrivalModeVal,
@@ -697,7 +697,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             admissionDateTime: isAdmission ? selectedDateTime : null,
             isAdmissionScheduled: false,
             isNoShow: false,
-            icrcId: icrcId,
+            visitId: visitId,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
             referringFacility: referringFacilityVal,
@@ -730,7 +730,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             bedNumber: bedCtrl.text.trim().isNotEmpty ? bedCtrl.text.trim() : null,
             createdBy: activeUser?.uid,
             parentEncounterId: parentEncounterId,
-            icrcId: icrcId,
+            visitId: visitId,
             triageLevel: triageVal,
             referralSource: referralSourceVal,
             referringFacility: referringFacilityVal,
@@ -858,7 +858,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                           const SizedBox(height: 16),
                         ],
 
-                        // CARD 1: DATE & TIME SELECTOR & ICRC ID (ICRC ID hidden if scheduled/future)
+                        // CARD 1: DATE & TIME SELECTOR & Visit ID (Visit ID hidden if scheduled/future)
                         _buildDateTimeAndIdCard(context, isScheduledMode, accentColor),
                         const SizedBox(height: 20),
 
@@ -1053,11 +1053,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     );
   }
 
-  // --- CARD 1: DATE & TIME SELECTOR & ICRC ID ---
+  // --- CARD 1: DATE & TIME SELECTOR & Visit ID ---
   Widget _buildDateTimeAndIdCard(BuildContext context, bool isScheduledMode, Color accentColor) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Generate current ICRC prefix dynamically
+    // Generate current visit ID prefix dynamically
     final day = selectedDateTime.day.toString().padLeft(2, '0');
     final month = selectedDateTime.month.toString().padLeft(2, '0');
     final year = (selectedDateTime.year % 100).toString().padLeft(2, '0');
@@ -1178,11 +1178,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             ),
           ),
 
-          // ICRC ID Entry field — Hidden when future date / scheduled mode is active
+          // Visit ID Entry field — Hidden when future date / scheduled mode is active
           if (!isScheduledMode) ...[
             const SizedBox(height: 18),
             Text(
-              'ICRC Unique Identifier',
+              'Visit identifier',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -1196,10 +1196,10 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             ),
             const SizedBox(height: 10),
             TextFormField(
-              controller: icrcDigitsCtrl,
+              controller: visitDigitsCtrl,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                labelText: 'ICRC ID (Sequence number)',
+                labelText: 'Visit ID (Sequence number)',
                 prefixText: prefix,
                 prefixStyle: TextStyle(
                   fontWeight: FontWeight.bold,
@@ -1273,7 +1273,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                       ),
                       const SizedBox(height: 2),
                       const Text(
-                        'A future date is selected. ICRC ID and full clinical inputs are hidden now and will be captured when the patient checks in on the scheduled date.',
+                        'A future date is selected. Visit ID and full clinical inputs are hidden now and will be captured when the patient checks in on the scheduled date.',
                         style: TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                     ],
@@ -1493,7 +1493,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Patient Arrival Check-in Mode: Enter ICRC ID above and fill clinical observations below.',
+                      'Patient Arrival Check-in Mode: Enter Visit ID above and fill clinical observations below.',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF10B981)),
                     ),
                   ),

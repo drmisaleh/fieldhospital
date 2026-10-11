@@ -111,7 +111,7 @@ abstract class DatabaseService {
 
   /// Registers an ER visit with the first vitals and measurements taken at
   /// the desk, in one save (start_er_visit, 20261222200002): all of it or
-  /// none, once however often it is retried. A visit without an ICRC ID is
+  /// none, once however often it is retried. A visit without an Visit ID is
   /// given the day's next one. Throws [OpenErVisitExists] when the patient
   /// already has an open ER visit, unless [secondVisit] asks for another.
   ///
@@ -1033,9 +1033,23 @@ abstract class DatabaseService {
 
   // --- Crossmatch and issue (docs/blood-bank-design.md phase 3) ---
 
-  /// Every ABO/RhD determination on file, newest first. The two-sample rule
-  /// (BloodCompatibility.confirm) is applied over these, not stored.
+  /// Every standing ABO/RhD determination on file, newest first. The
+  /// two-sample rule (BloodCompatibility.confirm) is applied over these, not
+  /// stored. Voided ones (BloodGroupResult.isVoided) are left out.
   Stream<List<BloodGroupResult>> getBloodGroupsStream();
+
+  /// [patientId]'s groupings, voided ones included, and the changes made to
+  /// the group with a reason. Read once, for the patient's blood group.
+  Future<PatientBloodGroupRecord> getPatientBloodGroupRecord(String patientId);
+
+  /// Changes the patient's blood group, with [reason]. [group] ("A+") must
+  /// be one a standing grouping found; null clears the group. Groupings that
+  /// disagree with it are voided with the same reason.
+  Future<void> changePatientBloodGroup({
+    required String patientId,
+    required String? group,
+    required String reason,
+  });
 
   /// Records one determination, from one specimen. A second determination
   /// from a specimen already grouped is refused: the rule needs an
@@ -1778,6 +1792,12 @@ abstract class DatabaseService {
   Future<String> getFacilityTimeZone();
   Future<void> setFacilityTimeZone(String timeZone);
 
+  /// The facility's name (hospital_settings.facility_name, 20270101200000):
+  /// what the title bar and every printout call the place. "Field
+  /// Hospital" until whoever configures the facility names it.
+  Future<String> getFacilityName();
+  Future<void> setFacilityName(String name);
+
   /// Discontinues standing order [actionId] with [reason] and writes
   /// [replacement] into its plan, in one step (replace_order). Returns the
   /// replacement's id.
@@ -2423,7 +2443,7 @@ class MockDatabaseService implements DatabaseService {
         specimenType: 'Blood Culture Bottles',
         isActive: true,
         processingLocation: LabProcessingType.sendOut,
-        sendOutFacility: 'ICRC Regional Reference Lab',
+        sendOutFacility: 'Regional reference laboratory',
         turnaroundHours: 72,
         sortOrder: 30,
       ),
@@ -3248,13 +3268,13 @@ class MockDatabaseService implements DatabaseService {
     // As encounters_guard_attending: whoever opened it is its attending.
     final opener = encounter.createdBy ??
         (Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null);
-    // As encounters_take_icrc_id and guard_icrc_id_owner (20261222200002).
-    var icrcId = encounter.icrcId?.trim();
-    if ((icrcId == null || icrcId.isEmpty) && _mockUserId != null) {
-      icrcId = _nextIcrcId(encounter.timestamp);
+    // As encounters_take_visit_id and guard_visit_id_owner (20261222200002).
+    var visitId = encounter.visitId?.trim();
+    if ((visitId == null || visitId.isEmpty) && _mockUserId != null) {
+      visitId = _nextVisitId(encounter.timestamp);
     }
-    if (icrcId != null && icrcId.isNotEmpty) {
-      _requireIcrcIdIsTheirs(icrcId, encounter.patientId);
+    if (visitId != null && visitId.isNotEmpty) {
+      _requireVisitIdIsTheirs(visitId, encounter.patientId);
     }
     encounter = _takeBed(encounter);
     final encounterWithId = ClinicalService.fromMap({
@@ -3266,7 +3286,7 @@ class MockDatabaseService implements DatabaseService {
       'triagedAt': encounter.triageLevel == null ? null : DateTime.now().toUtc().toIso8601String(),
     }, docId: newId).copyWith(
       attendingId: encounter.attendingId ?? opener,
-      icrcId: icrcId,
+      visitId: visitId,
       moduleReasons: encounter.moduleReasons,
     );
     _encounters.insert(0, encounterWithId);
@@ -3290,14 +3310,14 @@ class MockDatabaseService implements DatabaseService {
     return newId;
   }
 
-  /// next_icrc_id: the day's next number, past any already used.
-  String _nextIcrcId(DateTime at) {
+  /// next_visit_id: the day's next number, past any already used.
+  String _nextVisitId(DateTime at) {
     final prefix = '${at.day.toString().padLeft(2, '0')}.'
         '${at.month.toString().padLeft(2, '0')}.'
         '${(at.year % 100).toString().padLeft(2, '0')}.';
     var used = 0;
     for (final e in _encounters) {
-      final id = e.icrcId;
+      final id = e.visitId;
       if (id == null || !id.startsWith(prefix)) continue;
       final n = int.tryParse(id.substring(prefix.length).replaceAll(RegExp(r'\D'), ''));
       if (n != null && n > used) used = n;
@@ -3305,9 +3325,9 @@ class MockDatabaseService implements DatabaseService {
     return '$prefix${(used + 1).toString().padLeft(3, '0')}';
   }
 
-  void _requireIcrcIdIsTheirs(String icrcId, String patientId) {
-    if (_encounters.any((e) => e.icrcId == icrcId && e.patientId != patientId)) {
-      throw StateError("ICRC ID $icrcId is already another patient's.");
+  void _requireVisitIdIsTheirs(String visitId, String patientId) {
+    if (_encounters.any((e) => e.visitId == visitId && e.patientId != patientId)) {
+      throw StateError("Visit ID $visitId is already another patient's.");
     }
   }
 
@@ -9276,6 +9296,19 @@ class MockDatabaseService implements DatabaseService {
     _facilityTimeZone = timeZone.trim();
   }
 
+  String _facilityName = 'Field Hospital';
+
+  @override
+  Future<String> getFacilityName() async => _facilityName;
+
+  @override
+  Future<void> setFacilityName(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) throw StateError('The facility needs a name.');
+    if (clean.length > 80) throw StateError('A facility name is 80 characters at most.');
+    _facilityName = clean;
+  }
+
   @override
   Future<void> completeFollowUp(String actionId, {String? note}) =>
       _closeFollowUp(actionId, 'completed', note?.trim() ?? '');
@@ -9848,12 +9881,78 @@ class MockDatabaseService implements DatabaseService {
   final RxList<BloodGroupResult> _bloodGroups = <BloodGroupResult>[].obs;
   final RxList<BloodCrossmatch> _crossmatches = <BloodCrossmatch>[].obs;
 
+  final List<BloodGroupChange> _bloodGroupChanges = [];
+
+  List<BloodGroupResult> get _standingGroups =>
+      [for (final g in _bloodGroups) if (!g.isVoided) g];
+
   @override
   Stream<List<BloodGroupResult>> getBloodGroupsStream() async* {
-    yield [..._bloodGroups];
+    yield _standingGroups;
     await for (final _ in _bloodGroups.stream) {
-      yield [..._bloodGroups];
+      yield _standingGroups;
     }
+  }
+
+  @override
+  Future<PatientBloodGroupRecord> getPatientBloodGroupRecord(String patientId) async =>
+      PatientBloodGroupRecord(
+        determinations: [
+          for (final g in _bloodGroups.reversed)
+            if (g.patientId == patientId) g,
+        ],
+        changes: [
+          for (final c in _bloodGroupChanges.reversed)
+            if (c.id.startsWith('$patientId:')) c,
+        ],
+      );
+
+  @override
+  Future<void> changePatientBloodGroup({
+    required String patientId,
+    required String? group,
+    required String reason,
+  }) async {
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why the blood group is being changed.');
+    }
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    if (idx == -1) throw StateError('Patient $patientId was not found.');
+    final standing = [
+      for (final g in _bloodGroups)
+        if (g.patientId == patientId && !g.isVoided) g,
+    ];
+    if (group != null && !standing.any((g) => g.recordLabel == group)) {
+      throw StateError('No grouping on record found $group. Group a sample first.');
+    }
+    var voided = 0;
+    if (group != null) {
+      for (final (i, g) in _bloodGroups.indexed) {
+        if (g.patientId != patientId || g.isVoided || g.recordLabel == group) continue;
+        _bloodGroups[i] = BloodGroupResult.fromMap({
+          ...g.toMap(),
+          'voidedAt': AppDateTimeUtils.toUtcIso(DateTime.now()),
+          'voidedByName': 'You',
+          'voidReason': reason.trim(),
+        });
+        voided++;
+      }
+    }
+    final from = _patients[idx].bloodGroup;
+    _patients[idx] = Patient.fromMap({
+      ..._patients[idx].toMap(),
+      'bloodGroup': group,
+      'bloodGroupDisputedAt': null,
+    }, docId: patientId);
+    _bloodGroupChanges.add(BloodGroupChange(
+      id: '$patientId:${DateTime.now().microsecondsSinceEpoch}',
+      fromGroup: from,
+      toGroup: group,
+      reason: reason.trim(),
+      voidedDeterminations: voided,
+      changedByName: 'You',
+      changedAt: DateTime.now(),
+    ));
   }
 
   @override
@@ -9880,8 +9979,12 @@ class MockDatabaseService implements DatabaseService {
       );
     }
     final id = 'bg_${DateTime.now().microsecondsSinceEpoch}';
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    final current = idx == -1 ? null : _patients[idx].bloodGroup;
+    final label = ReportedBloodGroup.label(abo, rh);
     final mismatch = _bloodGroups.any((g) =>
-        g.patientId == patientId && (g.abo != abo || g.rh != rh));
+            g.patientId == patientId && !g.isVoided && (g.abo != abo || g.rh != rh)) ||
+        (current != null && current != label);
     _bloodGroups.add(BloodGroupResult(
       id: id,
       patientId: patientId,
@@ -9892,14 +9995,21 @@ class MockDatabaseService implements DatabaseService {
       antibodyScreenPositive: antibodyScreenPositive,
       antibodySpecificity: antibodySpecificity,
     ));
-    // As record_blood_group does (20261031100000): the reported group follows
-    // an agreeing result and is cleared by a disagreeing one.
-    final idx = _patients.indexWhere((p) => p.id == patientId);
+    // As record_blood_group does (20261230300000): the first grouping sets
+    // the group; a later one that disagrees disputes it, never changes it.
     if (idx != -1) {
-      _patients[idx] = Patient.fromMap({
-        ..._patients[idx].toMap(),
-        'bloodGroup': mismatch ? null : ReportedBloodGroup.label(abo, rh),
-      }, docId: patientId);
+      if (current == null && !mismatch) {
+        _patients[idx] = Patient.fromMap({
+          ..._patients[idx].toMap(),
+          'bloodGroup': label,
+        }, docId: patientId);
+      } else if (current != null && mismatch) {
+        _patients[idx] = Patient.fromMap({
+          ..._patients[idx].toMap(),
+          'bloodGroupDisputedAt': AppDateTimeUtils.toUtcIso(
+              _patients[idx].bloodGroupDisputedAt ?? DateTime.now()),
+        }, docId: patientId);
+      }
     }
     return id;
   }
@@ -11405,7 +11515,7 @@ class MockDatabaseService implements DatabaseService {
           isDaycare: isDaycare,
           timestamp: now,
           createdBy: executedById,
-          icrcId: parentEnc?.icrcId,
+          visitId: parentEnc?.visitId,
           admissionDateTime: now,
           wardNumber: wardName ?? targetDepartment ?? wardId,
           bedNumber: bedNumber,
@@ -11422,7 +11532,7 @@ class MockDatabaseService implements DatabaseService {
           isDaycare: isDaycare,
           timestamp: now,
           createdBy: executedById,
-          icrcId: parentEnc?.icrcId,
+          visitId: parentEnc?.visitId,
           admissionDateTime: scheduledAdmissionDate ?? now.add(const Duration(days: 7)),
           wardNumber: wardName ?? targetDepartment ?? wardId,
           parentEncounterId: encounterId,

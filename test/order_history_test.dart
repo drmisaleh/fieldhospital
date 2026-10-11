@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
-import 'package:icrc_fieldhospital/data/models/order_history.dart';
-import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_action_step.dart';
+import 'package:fieldhospital/data/models/order_history.dart';
+import 'package:fieldhospital/data/models/standing_order_schedule.dart';
 
 ClinicalAction _lab(Map<String, dynamic> extra) => parseClinicalActionFromMap({
       'id': 'lab1',

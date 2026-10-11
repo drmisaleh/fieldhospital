@@ -10,7 +10,11 @@ import '../../../../data/services/database_service.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/medication_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../../../design_system/design_system.dart';
+import 'allergies/patient_allergy_panel.dart';
+import 'allergies_not_recorded_dialog.dart';
 import 'allergy_override_dialog.dart';
+import 'blood_group_order_check.dart';
 import '../../radiology/widgets/imaging_study_picker.dart';
 
 /// Saves a clinical plan after checking every new or changed drug in it
@@ -79,6 +83,11 @@ Future<String?> _withAllergyGate(
   // An imaging order written by modality is placed as the catalog study it
   // names (attachImagingStudies).
   actions = attachImagingStudies(actions);
+  // A grouping for a patient whose group is on record: asked, not refused.
+  if (!await confirmGroupingActions(context, patientId: patientId, actions: actions)) {
+    return null;
+  }
+  if (!context.mounted) return null;
   bool checked(ClinicalAction a) =>
       a is MedicationActionOrder && (a.planKind == 'start' || a.planKind == 'adjust');
   if (!actions.any(checked)) {
@@ -86,6 +95,40 @@ Future<String?> _withAllergyGate(
   }
 
   final allergies = await _allergiesFor(db, patientId);
+
+  // Nothing to compare a drug with: nobody has asked. Ask now, before the
+  // order, rather than let it pass as if the patient had said "none".
+  String? notAskedReason;
+  final patient = Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == patientId)
+      : null;
+  if (allergies.isEmpty && patient != null && patient.allergyStatus == PatientAllergyStatus.unknown) {
+    if (!context.mounted) return null;
+    final choice = await AllergiesNotRecordedDialog.show(
+      context,
+      patientName: patient.name,
+      drugs: [for (final a in actions) if (checked(a)) (a as MedicationActionOrder).medication],
+    );
+    switch (choice) {
+      case null:
+        return null;
+      case OpenAllergyRecord():
+        if (context.mounted) await showAllergyRecord(context, patient);
+        // Placed again once the record is written, and checked against it.
+        return null;
+      case RecordNkda():
+        try {
+          await db.setPatientAllergyStatus(patientId, PatientAllergyStatus.nkda);
+        } catch (e) {
+          AppToast.error('NKDA not recorded', '$e');
+          return null;
+        }
+      case GiveWithoutAsking(:final reason):
+        // On the order's instructions, where the nurse giving it reads it:
+        // the server keeps an override reason only for a conflict.
+        notAskedReason = 'Allergies not asked before ordering: $reason';
+    }
+  }
   final catalog =
       Get.isRegistered<PatientController>() ? Get.find<PatientController>().allergyCatalog : AllergyCatalog.seeded;
   final conflictsAt = <int, List<AllergyConflict>>{};
@@ -100,7 +143,10 @@ Future<String?> _withAllergyGate(
     if (AllergyOverrideDialog.needsAsking(conflicts)) conflictsAt[i] = conflicts;
   }
 
-  var toSave = actions;
+  var toSave = [
+    for (final a in actions)
+      notAskedReason != null && checked(a) ? (a as MedicationActionOrder).withInstructionNote(notAskedReason) : a,
+  ];
   if (conflictsAt.isNotEmpty) {
     if (!context.mounted) return null;
     final reason = await AllergyOverrideDialog.show(

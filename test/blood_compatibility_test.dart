@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/blood_compatibility.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
+import 'package:fieldhospital/data/models/blood_compatibility.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/fluid_therapy.dart';
 
 final DateTime now = DateTime(2026, 9, 16, 12);
 

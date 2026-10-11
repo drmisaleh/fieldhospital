@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/role_definition.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/role_definition.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
 
 // A permission the server enforces but the roles screen never lists is a
 // permission nobody can grant. The server refuses, the administrator looks for

@@ -13,7 +13,7 @@ import '../../../../data/models/staff_credentials.dart';
 import '../controllers/user_management_controller.dart';
 import '../widgets/badge_print_dialog.dart';
 import '../../patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 class UserManagementView extends StatelessWidget {
   const UserManagementView({super.key});
@@ -1464,7 +1464,7 @@ class UserManagementView extends StatelessWidget {
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
                         labelText: 'Email Address',
-                        hintText: 'user@icrc-hospital.org',
+                        hintText: 'user@fieldhospital.local',
                         prefixIcon: Icon(LucideIcons.mail, size: 18),
                       ),
                       validator: (v) {

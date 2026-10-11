@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
-import 'package:icrc_fieldhospital/data/models/follow_up_due.dart';
-import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_action_step.dart';
+import 'package:fieldhospital/data/models/follow_up_due.dart';
+import 'package:fieldhospital/data/models/standing_order_schedule.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 /// A follow-up outlives its visit (20261109100000): due on its last day,
 /// overdue once its date has passed, open until it is marked done or

@@ -1,32 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_soap_note_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/embedded_clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/opd_quick_order.dart';
-import 'package:icrc_fieldhospital/data/models/outpatient_clinic.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/order_row.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_disposition_scheduling_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_prescriptions_orders_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_soap_note_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_specialty_lens_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_vitals_intake_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/embedded_clinical_note_composer.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/opd_quick_order.dart';
+import 'package:fieldhospital/data/models/outpatient_clinic.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/order_row.dart';
+import 'package:fieldhospital/ui/features/patient/views/opd_encounter_view.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_hero_header.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/opd/opd_visit_actions.dart';
 
 class _FakeAuthController extends GetxController implements AuthController {
   @override
@@ -88,7 +88,7 @@ void main() {
   });
 
   group("the clinic visit's header is the admission chart's", () {
-    // EncounterAppBarTitle, with the clinic, where the visit stands and when
+    // EncounterBanner, with the clinic, where the visit stands and when
     // it was beside the patient's status.
     Future<void> pumpHeader(WidgetTester tester, {Size size = const Size(1200, 800), double scale = 1}) async {
       tester.view.physicalSize = size;
@@ -107,22 +107,17 @@ void main() {
           ),
           home: Builder(
             builder: (context) => Scaffold(
-              appBar: AppBar(
-                toolbarHeight: AppDimensions.forText(
-                  context,
-                  62,
-                  fontSize: AppTypography.caption.fontSize!,
-                  lines: 3,
-                ),
-                titleSpacing: 0,
-                title: EncounterAppBarTitle(
-                  patient: _patient(),
-                  encounter: encounter,
-                  accentColor: Colors.teal,
-                  canEdit: true,
-                  onOpenPatientProfile: () {},
-                  statusBadges: opdVisitBadges(context, encounter),
-                ),
+              body: Column(
+                children: [
+                  EncounterBanner(
+                    patient: _patient(),
+                    encounter: encounter,
+                    accentColor: Colors.teal,
+                    canEdit: true,
+                    onOpenPatientProfile: () {},
+                    statusBadges: opdVisitBadges(context, encounter),
+                  ),
+                ],
               ),
             ),
           ),

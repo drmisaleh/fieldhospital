@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/clinical_lexicon.dart';
+import 'package:fieldhospital/data/services/lexicon/clinical_lexicon.dart';
 
 void main() {
   late ClinicalLexicon lexicon;

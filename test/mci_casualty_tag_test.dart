@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/mci_incident.dart';
+import 'package:fieldhospital/data/models/mci_incident.dart';
 
 void main() {
   group('MciTag normalisation and formatting', () {

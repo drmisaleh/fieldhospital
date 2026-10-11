@@ -6,7 +6,7 @@ screens already did (the values below are the ones that occurred most in
 belongs.
 
 ```dart
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 ```
 
 That one import gives you the tokens, the theme extensions

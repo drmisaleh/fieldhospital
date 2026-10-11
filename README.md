@@ -1,4 +1,4 @@
-# icrc_fieldhospital
+# fieldhospital
 
 A new Flutter project.
 

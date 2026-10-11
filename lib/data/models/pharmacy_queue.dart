@@ -361,7 +361,7 @@ class PharmacyQueue {
   }
 
   /// [items] narrowed by [filter] and by [query] against the drug, the
-  /// patient, where they are and their ICRC id.
+  /// patient, where they are and their visit ID.
   static List<PharmacyQueueItem> apply(
     List<PharmacyQueueItem> items, {
     PharmacyQueueFilter filter = PharmacyQueueFilter.all,
@@ -377,7 +377,7 @@ class PharmacyQueue {
                   item.order.genericName ?? '',
                   item.patientName,
                   item.location,
-                  item.encounter?.icrcId ?? '',
+                  item.encounter?.visitId ?? '',
                 ].any((s) => s.toLowerCase().contains(q))))
           item,
     ];

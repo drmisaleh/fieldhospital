@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/antenatal_visit.dart';
-import 'package:icrc_fieldhospital/data/models/delivery_record.dart';
-import 'package:icrc_fieldhospital/data/models/labour_record.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/partograph.dart';
-import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/maternity/partograph_chart.dart';
+import 'package:fieldhospital/data/models/antenatal_visit.dart';
+import 'package:fieldhospital/data/models/delivery_record.dart';
+import 'package:fieldhospital/data/models/labour_record.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/partograph.dart';
+import 'package:fieldhospital/data/models/pregnancy.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/maternity/partograph_chart.dart';
 
 final _t0 = DateTime(2026, 9, 15, 8);
 
@@ -232,8 +232,8 @@ void main() {
           apgarMinuteFive: apgar5,
           patientId: patientId,
         );
-    List<String> msgs(Delivery d, List<Newborn> b, {Pregnancy? p}) =>
-        DeliveryRules.findings(d, b, pregnancy: p).map((f) => f.message).toList();
+    List<String> msgs(Delivery d, List<Newborn> b, {String? group}) =>
+        DeliveryRules.findings(d, b, motherBloodGroup: group).map((f) => f.message).toList();
 
     test('round-trips with wire values and reads snake_case', () {
       final d = delivery(loss: 350, placenta: PlacentaDelivery.manualRemoval, perineum: PerineumOutcome.secondDegree)
@@ -285,9 +285,16 @@ void main() {
     });
 
     test('anti-D for an Rh-negative mother of a live baby only', () {
-      final rhNeg = Pregnancy(id: 'p1', patientId: 'm1', rhesus: Rhesus.negative, createdAt: _t0);
-      expect(msgs(delivery(), [baby()], p: rhNeg).single, contains('anti-D'));
-      expect(msgs(delivery(), [baby(outcome: BirthOutcome.maceratedStillbirth, patientId: null)], p: rhNeg), isEmpty);
+      // The mother's group on her patient record, not one typed on the
+      // antenatal record.
+      expect(msgs(delivery(), [baby()], group: 'O-').single, contains('anti-D'));
+      expect(msgs(delivery(), [baby(outcome: BirthOutcome.maceratedStillbirth, patientId: null)], group: 'O-'), isEmpty);
+      expect(msgs(delivery(), [baby()], group: 'O+'), isEmpty);
+      expect(
+        msgs(delivery(), [baby()]),
+        isEmpty,
+        reason: 'no group on record says nothing, rather than guessing',
+      );
     });
 
     test('newborn weight, Apgar and registration, named per baby for twins', () {

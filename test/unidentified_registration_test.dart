@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/mci_intake.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 // The mock mirrors register_unidentified_patient (20261226100000, tested in
 // supabase/tests/10_unidentified_registration.test.sql): one way in, an

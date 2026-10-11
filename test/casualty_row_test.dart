@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/casualty_board.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/casualty_row.dart';
-import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
+import 'package:fieldhospital/data/models/casualty_board.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/casualty_row.dart';
+import 'package:fieldhospital/ui/features/mci/controllers/mci_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

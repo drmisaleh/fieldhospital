@@ -7,7 +7,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/allergen_catalog.dart';
+import 'package:fieldhospital/data/models/allergen_catalog.dart';
 
 void main() {
   final sql = File(

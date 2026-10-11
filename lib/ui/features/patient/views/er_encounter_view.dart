@@ -3,29 +3,29 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/data/models/diagnosis_model.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_mhpss_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_complaints_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_assessment_choice.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:fieldhospital/data/models/diagnosis_model.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_mhpss_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_complaints_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_assessment_choice.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
 import '../widgets/encounter/closed_encounter_banner.dart';
@@ -36,6 +36,8 @@ import '../widgets/er/er_visit_header.dart';
 import '../widgets/encounter/encounter_detail_shared.dart';
 import '../widgets/encounter/encounter_hero_header.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/clinical_value_interpretation.dart';
+import '../../../../data/models/er_vital_signals.dart';
 import '../../../../data/services/shared_stream.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
 import '../../../design_system/design_system.dart';
@@ -44,7 +46,7 @@ import '../widgets/consents/encounter_consents_card.dart';
 import '../widgets/open_follow_ups_card.dart';
 import '../widgets/encounter/encounter_attending_line.dart';
 import '../../workspace/widgets/workspace_back.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -263,15 +265,15 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
               return Scaffold(
                 backgroundColor: context.colors.background,
-                appBar: _buildErAppBar(
-                  context,
-                  encounter: encounter,
-                  patient: activePatient,
-                  actions: actions,
-                  canEdit: canEdit,
-                ),
                 body: Column(
                   children: [
+                    _buildBanner(
+                      context,
+                      encounter: encounter,
+                      patient: activePatient,
+                      actions: actions,
+                      canEdit: canEdit,
+                    ),
                     if (encounter.isClosed)
                       ClosedEncounterBanner(encounter: encounter),
                     Expanded(
@@ -297,49 +299,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    EncounterAttendingLine(
-                                      encounter: encounter,
-                                    ),
-                                    const SizedBox(height: AppSpacing.md),
-                                    ErComplaintsCard(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      canEdit: canEdit,
-                                    ),
-                                    const SizedBox(height: AppSpacing.lg),
-                                    PatientOpenFollowUps(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      margin: const EdgeInsets.only(
-                                        bottom: AppSpacing.lg,
-                                      ),
-                                    ),
-                                    EncounterCheckpointForms(
-                                      encounter: encounter,
-                                      margin: const EdgeInsets.only(
-                                        bottom: AppSpacing.lg,
-                                      ),
-                                    ),
-                                    EncounterConsents(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      margin: const EdgeInsets.only(
-                                        bottom: AppSpacing.lg,
-                                      ),
-                                    ),
-                                    _buildBedsideVitalsCard(context, encounter),
-                                    const SizedBox(height: AppSpacing.lg),
-                                    _buildGeneralAssessmentCard(
+                                    ..._boardSections(
                                       context,
-                                      encounter,
-                                      activePatient,
-                                      activeModules,
-                                      canEdit,
-                                    ),
-                                    const SizedBox(height: AppSpacing.lg),
-                                    _buildRecentNotes(encounter, activeModules),
-                                    const SizedBox(height: AppSpacing.lg),
-                                    ..._buildSpecialtySections(
                                       encounter,
                                       activePatient,
                                       activeModules,
@@ -372,63 +333,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
-                                        children: [
-                                          EncounterAttendingLine(
-                                            encounter: encounter,
-                                          ),
-                                          const SizedBox(height: AppSpacing.md),
-                                          ErComplaintsCard(
-                                            encounter: encounter,
-                                            patient: activePatient,
-                                            canEdit: canEdit,
-                                          ),
-                                          const SizedBox(height: AppSpacing.lg),
-                                          PatientOpenFollowUps(
-                                            encounter: encounter,
-                                            patient: activePatient,
-                                            margin: const EdgeInsets.only(
-                                              bottom: AppSpacing.lg,
-                                            ),
-                                          ),
-                                          EncounterCheckpointForms(
-                                            encounter: encounter,
-                                            margin: const EdgeInsets.only(
-                                              bottom: AppSpacing.lg,
-                                            ),
-                                          ),
-                                          EncounterConsents(
-                                            encounter: encounter,
-                                            patient: activePatient,
-                                            margin: const EdgeInsets.only(
-                                              bottom: AppSpacing.lg,
-                                            ),
-                                          ),
-                                          _buildBedsideVitalsCard(
-                                            context,
-                                            encounter,
-                                          ),
-                                          const SizedBox(height: AppSpacing.lg),
-                                          _buildGeneralAssessmentCard(
-                                            context,
-                                            encounter,
-                                            activePatient,
-                                            activeModules,
-                                            canEdit,
-                                          ),
-                                          const SizedBox(height: AppSpacing.lg),
-                                          _buildRecentNotes(
-                                            encounter,
-                                            activeModules,
-                                          ),
-                                          const SizedBox(height: AppSpacing.lg),
-                                          ..._buildSpecialtySections(
-                                            encounter,
-                                            activePatient,
-                                            activeModules,
-                                            canEdit,
-                                            actions,
-                                          ),
-                                        ],
+                                        children: _boardSections(
+                                          context,
+                                          encounter,
+                                          activePatient,
+                                          activeModules,
+                                          canEdit,
+                                          actions,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -460,6 +372,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                       encounter: encounter,
                       patient: activePatient,
                       canEdit: canEdit,
+                      actions: actions,
                     ),
                   ],
                 ),
@@ -486,50 +399,72 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     });
   }
 
-  /// The chart's header, as an admission's chart has it
-  /// (EncounterAppBarTitle): the patient, their status and bed - and here
-  /// how long they have been in the ER and any mass-casualty tag - then
-  /// allergies, what is in force on their care, record numbers, triage and
-  /// the modules.
-  PreferredSizeWidget _buildErAppBar(
+  /// The board's sections, in the order the patient needs them. A RED
+  /// patient's vitals and assessment (the primary survey) come straight
+  /// after the complaint; for anyone else, the follow-ups, care prompts and
+  /// consents come first, as before. Care prompts and consents sat above
+  /// the vitals of a shocked casualty, the survey below the fold.
+  List<Widget> _boardSections(
+    BuildContext context,
+    ClinicalService encounter,
+    Patient patient,
+    List<ClinicalModule> modules,
+    bool canEdit,
+    List<ClinicalAction> actions,
+  ) {
+    const gap = SizedBox(height: AppSpacing.lg);
+    const below = EdgeInsets.only(bottom: AppSpacing.lg);
+    final paperwork = [
+      PatientOpenFollowUps(encounter: encounter, patient: patient, margin: below),
+      EncounterCheckpointForms(encounter: encounter, margin: below),
+      EncounterConsents(encounter: encounter, patient: patient, margin: below),
+    ];
+    final assessment = [
+      _buildBedsideVitalsCard(context, encounter),
+      gap,
+      _buildGeneralAssessmentCard(context, encounter, patient, modules, canEdit),
+      gap,
+    ];
+    final red = encounter.triageLevel == ErTriageLevel.immediate;
+    return [
+      EncounterAttendingLine(encounter: encounter),
+      const SizedBox(height: AppSpacing.md),
+      ErComplaintsCard(encounter: encounter, patient: patient, canEdit: canEdit),
+      gap,
+      if (red) ...[...assessment, ...paperwork] else ...[...paperwork, ...assessment],
+      _buildRecentNotes(encounter, modules),
+      gap,
+      ..._buildSpecialtySections(encounter, patient, modules, canEdit, actions),
+    ];
+  }
+
+  /// The chart's patient banner (EncounterBanner), as an admission's chart
+  /// has it: the patient, their status and bed - and here how long they
+  /// have been in the ER and any mass-casualty tag - then allergies, what is
+  /// in force on their care, record numbers, triage and the modules.
+  Widget _buildBanner(
     BuildContext context, {
     required ClinicalService encounter,
     required Patient patient,
     required List<ClinicalAction> actions,
     required bool canEdit,
   }) {
-    return AppBar(
-      // As the full chart's: three rows of 8.5-14.5pt text, 62 at 100%.
-      toolbarHeight: AppDimensions.forText(
-        context,
-        62,
-        fontSize: AppTypography.caption.fontSize!,
-        lines: 3,
-      ),
-      leading: IconButton(
-        icon: const Icon(LucideIcons.arrowLeft),
-        tooltip: 'Back',
-        onPressed: () => context.goBack(fallback: '/dashboard'),
-      ),
-      titleSpacing: 0,
-      centerTitle: false,
-      elevation: 0,
-      title: EncounterAppBarTitle(
-        patient: patient,
-        encounter: encounter,
-        accentColor: encounterAccentColor(encounter),
-        canEdit: canEdit,
-        actions: actions,
-        statusBadges: erVisitBadges(context, encounter, DateTime.now()),
-        onOpenPatientProfile: () {
-          PatientScope.sessionOrFocused(context).selectedPatient.value =
-              patient;
-          context.go(
-            AppLinks.patient(patient.id, parentEncounterId: encounter.id),
-          );
-        },
-      ),
-      actions: [
+    return EncounterBanner(
+      patient: patient,
+      encounter: encounter,
+      accentColor: encounterAccentColor(encounter),
+      canEdit: canEdit,
+      actions: actions,
+      statusBadges: erVisitBadges(context, encounter, DateTime.now()),
+      onBack: () => context.goBack(fallback: '/dashboard'),
+      onOpenPatientProfile: () {
+        PatientScope.sessionOrFocused(context).selectedPatient.value =
+            patient;
+        context.go(
+          AppLinks.patient(patient.id, parentEncounterId: encounter.id),
+        );
+      },
+      trailing: [
         // The rest of the chart, one tab at a time beside the board.
         EncounterPanelMenu(
           encounterId: encounter.id,
@@ -545,7 +480,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             label: const Text('Chart'),
           ),
         ),
-        const SizedBox(width: AppSpacing.md),
       ],
     );
   }
@@ -597,17 +531,23 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                 ),
               ],
             )
-          else
+          else ...[
             Wrap(
               spacing: AppSpacing.md,
               runSpacing: AppSpacing.sm,
               children: [
+                // Each against the adult ranges (ClinicalThresholds): a
+                // heart rate of 118 was drawn like a normal one.
                 _vitalBadge(
                   context,
                   'BP',
                   latestVital.bloodPressure ?? '--/--',
                   'mmHg',
                   LucideIcons.gauge,
+                  status: _statusOf(
+                    ClinicalThresholds.systolicBp,
+                    ErVitalSignals.systolic(latestVital.bloodPressure),
+                  ),
                 ),
                 _vitalBadge(
                   context,
@@ -617,6 +557,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                       : '--',
                   'bpm',
                   LucideIcons.heartPulse,
+                  status: _statusOf(ClinicalThresholds.heartRate, latestVital.heartRate),
                 ),
                 _vitalBadge(
                   context,
@@ -624,6 +565,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   latestVital.spo2 != null ? '${latestVital.spo2}' : '--',
                   '%',
                   LucideIcons.wind,
+                  status: _statusOf(ClinicalThresholds.spo2, latestVital.spo2),
                 ),
                 _vitalBadge(
                   context,
@@ -633,6 +575,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                       : '--',
                   '/min',
                   LucideIcons.activity,
+                  status: _statusOf(ClinicalThresholds.respiratoryRate, latestVital.respiratoryRate),
                 ),
                 // The unit says degrees: the value used to as well, and
                 // read "37.2° °C".
@@ -644,6 +587,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                       : '--',
                   '°C',
                   LucideIcons.thermometer,
+                  status: _statusOf(ClinicalThresholds.temperatureC, latestVital.temperature),
                 ),
                 _vitalBadge(
                   context,
@@ -661,9 +605,29 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     '${latestVital.bloodGlucoseLevel}',
                     'mg/dL',
                     LucideIcons.testTube,
+                    status: _statusOf(ClinicalThresholds.bloodGlucoseMgDl, latestVital.bloodGlucoseLevel),
                   ),
               ],
             ),
+            // Shock before the pressure falls: a heart rate above the
+            // systolic. Each value alone can look near normal.
+            if (ErVitalSignals.inShock(
+              heartRate: latestVital.heartRate,
+              systolic: ErVitalSignals.systolic(latestVital.bloodPressure),
+            )) ...[
+              const SizedBox(height: AppSpacing.sm),
+              AppBadge(
+                key: const Key('er-vitals-shock'),
+                icon: LucideIcons.triangleAlert,
+                label: ErVitalSignals.redFlags(
+                  heartRate: latestVital.heartRate,
+                  bloodPressure: latestVital.bloodPressure,
+                ).first,
+                color: colors.danger,
+                outlined: true,
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -676,36 +640,54 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     String label,
     String value,
     String unit,
-    IconData icon,
-  ) {
+    IconData icon, {
+    ClinicalValueStatus? status,
+  }) {
     final colors = context.colors;
+    // Out of range in its hue, and said in words: not by colour alone.
+    final hue = status == null || !status.isAbnormal
+        ? null
+        : status.isCritical
+        ? colors.danger
+        : colors.warningStrong;
     return Container(
+      key: Key('er-vital-$label'),
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.smPlus,
         vertical: AppSpacing.xsPlus,
       ),
       decoration: BoxDecoration(
-        color: colors.inset,
+        color: hue == null ? colors.inset : AppColors.tint(hue),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: colors.border),
+        border: Border.all(color: hue == null ? colors.border : AppColors.tintBorder(hue)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: AppDimensions.iconSm, color: colors.accent),
+          Icon(icon, size: AppDimensions.iconSm, color: hue ?? colors.accent),
           const SizedBox(width: AppSpacing.xsPlus),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: context.text.caption),
-              Text('$value $unit'.trim(), style: context.text.clinicalValue),
+              Text(
+                hue == null ? label : '$label · ${status!.label}',
+                style: context.text.caption.copyWith(color: hue),
+              ),
+              Text(
+                '$value $unit'.trim(),
+                style: context.text.clinicalValue.copyWith(color: hue),
+              ),
             ],
           ),
         ],
       ),
     );
   }
+
+  /// [value] against [threshold]; null when there is no value.
+  static ClinicalValueStatus? _statusOf(ClinicalThreshold threshold, num? value) =>
+      value == null ? null : threshold.interpret(value.toDouble());
 
   /// The STAT order packs and the visit's orders, each with its result.
   Widget _buildOrdersPanel(
@@ -816,13 +798,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   ),
               if (canEdit)
                 TextButton.icon(
-                  onPressed: () {
-                    DiagnosisFormDialog.show(
-                      context,
-                      patientId: patient.id,
-                      encounterId: encounter.id,
-                    );
-                  },
+                  onPressed: () => DiagnosisFormDialog.addNew(
+                    context,
+                    patientId: patient.id,
+                    encounterId: encounter.id,
+                  ),
                   style: AppButtonStyles.dense(),
                   icon: const Icon(
                     LucideIcons.plus,

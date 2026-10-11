@@ -37,7 +37,8 @@ import 'mhpss_portal_view.dart';
 import 'results_inbox_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import '../widgets/facility_name_panel.dart';
 import '../widgets/lab_round_times_panel.dart';
 import '../widgets/history_review_intervals_panel.dart';
 import '../widgets/settings_sections.dart';
@@ -533,6 +534,7 @@ class _SettingsTabState extends State<_SettingsTab> {
 
   Widget _sectionBody(BuildContext context, SettingsSection section) {
     return switch (section) {
+      SettingsSection.facility => const FacilityNamePanel(),
       SettingsSection.clinics => const OutpatientClinicConfigPanel(),
       SettingsSection.erRooms => const ErRoomConfigPanel(),
       SettingsSection.wards => const WardConfigPanel(),

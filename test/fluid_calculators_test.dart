@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_posting.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_record.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/fluid_calculators.dart';
+import 'package:fieldhospital/data/models/fluid_posting.dart';
+import 'package:fieldhospital/data/models/fluid_record.dart';
 
 final _now = DateTime(2026, 9, 11, 12);
 

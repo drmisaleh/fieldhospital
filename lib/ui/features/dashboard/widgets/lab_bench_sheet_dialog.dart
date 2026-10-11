@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
@@ -38,7 +39,7 @@ class LabBenchSheetDialog extends StatelessWidget {
     final head = context.text.tableHeader;
 
     return AppDialog(
-      title: 'ICRC Field Hospital — Laboratory Bench Sheet',
+      title: '${FacilityIdentity.currentName} — Laboratory Bench Sheet',
       subtitle:
           'Printed ${DateFormat('yyyy-MM-dd HH:mm').format(date)} · Section: ${bench.label} · Total orders: ${items.length}',
       icon: LucideIcons.clipboardList,
@@ -82,7 +83,7 @@ class LabBenchSheetDialog extends StatelessWidget {
                   final item = items[index];
                   final primaryTest = item.request.tests.isNotEmpty ? item.request.tests.first : 'Test';
                   final tube = LabTubeHelper.forTest(primaryTest, specimenSource: item.request.specimenSource);
-                  final icrcId = item.encounter.icrcId;
+                  final visitId = item.encounter.visitId;
 
                   return DataRow(
                     cells: [
@@ -102,8 +103,8 @@ class LabBenchSheetDialog extends StatelessWidget {
                               item.patientName,
                               style: context.text.tableCell.copyWith(fontWeight: FontWeight.w600),
                             ),
-                            if (icrcId != null && icrcId.isNotEmpty)
-                              Text(icrcId, style: context.text.caption),
+                            if (visitId != null && visitId.isNotEmpty)
+                              Text(visitId, style: context.text.caption),
                           ],
                         ),
                       )),

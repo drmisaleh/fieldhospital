@@ -388,7 +388,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       }
 
       // The patient by name, national ID, record number or phone; the visit
-      // by ICRC ID, clinic, clinician or why they came.
+      // by Visit ID, clinic, clinician or why they came.
       bool matchesSearch(ClinicalService e) {
         if (query.isEmpty) return true;
         final patient = patientsById[e.patientId];
@@ -398,7 +398,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           return true;
         }
         final haystack = [
-          e.icrcId,
+          e.visitId,
           e.clinicName,
           _reasons[e.id],
           auth.getUserName(e.attendingId, fallback: ''),
@@ -703,7 +703,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     final compact = MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
     final search = AppSearchField(
       controller: _searchCtrl,
-      hintText: 'Search name, MRN, phone, ICRC ID, clinic, clinician or reason…',
+      hintText: 'Search name, MRN, phone, Visit ID, clinic, clinician or reason…',
       onChanged: (val) {
         portalMemory.search = val;
         setState(() => _searchQuery = val.trim());
@@ -1739,8 +1739,8 @@ class _VisitCard extends StatelessWidget {
               if (visit.opdPriority case final p?) OpdPriorityBadge(priority: p),
                 if (patient != null && !finished)
                   AllergyBannerChip(patient: patient!, compact: true),
-                if (visit.icrcId != null)
-                  AppBadge.neutral(context, 'ICRC ${visit.icrcId}'),
+                if (visit.visitId != null)
+                  AppBadge.neutral(context, 'Visit ${visit.visitId}'),
                 if (showClinic && visit.clinicName?.isNotEmpty == true)
                   AppBadge(
                     label: visit.clinicName!,
@@ -1919,8 +1919,8 @@ class _MissedVisitCard extends StatelessWidget {
                   color: colors.accent,
                   icon: LucideIcons.stethoscope,
                 ),
-              if (visit.icrcId != null)
-                AppBadge.neutral(context, 'ICRC ${visit.icrcId}'),
+              if (visit.visitId != null)
+                AppBadge.neutral(context, 'Visit ${visit.visitId}'),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),

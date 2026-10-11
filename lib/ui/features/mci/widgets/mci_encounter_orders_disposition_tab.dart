@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -14,6 +14,7 @@ import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/allergy_plan_gate.dart';
@@ -105,6 +106,9 @@ class _MciEncounterOrdersDispositionTabState
     StatPresetKind kind = StatPresetKind.plain,
     bool tranexamicAcid = false,
     String? studyCode,
+    // A lab preset's tests by lab catalog code, sent as the catalog names
+    // them; the title used to go as the one test.
+    List<String> labCodes = const [],
   }) async {
     if (_isOrderingPreset) return;
     // A study the examining doctor performs at the bedside is recorded
@@ -190,7 +194,16 @@ class _MciEncounterOrdersDispositionTabState
           createdAt: now,
           updatedAt: now,
           priority: ActionPriority.stat,
-          tests: [title],
+          tests: labCodes.isEmpty
+              ? [title]
+              : [
+                  for (final code in labCodes)
+                    LabTest.forOrderedTest(
+                          code,
+                          Get.find<PatientController>().labCatalog.where((t) => t.isActive),
+                        )?.name ??
+                        code,
+                ],
           clinicalNotes: instruction,
         );
       } else if (category == ActionCategory.medication) {
@@ -625,12 +638,13 @@ class _MciEncounterOrdersDispositionTabState
                 ),
               ),
               _presetChip(
-                label: 'Stat Blood Gas / Hemoglobin / Type & Screen',
+                label: 'Stat Blood Gas / Hemoglobin / Type & Crossmatch',
                 color: const Color(0xFF0284C7),
                 onTap: () => _orderPreset(
                   title: 'Stat Trauma Blood Panel',
                   category: ActionCategory.laboratory,
-                  instruction: 'Stat Venous Blood Gas, Bedside Hemoglobin, Lactate, and Blood Type & Crossmatch',
+                  instruction: 'Stat Venous Blood Gas, Hemoglobin (CBC), Lactate, and Blood Type & Crossmatch',
+                  labCodes: const ['BGA', 'CBC', 'LACT', 'ABORH', 'XM'],
                 ),
               ),
             ],

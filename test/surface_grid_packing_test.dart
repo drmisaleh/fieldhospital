@@ -8,8 +8,8 @@
 // the clinician's arrangement out from under them.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_grid_packing.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/models/surface_grid_packing.dart';
 
 SurfacePlacement _p(String id, int colSpan) =>
     SurfacePlacement(widgetId: id, colSpan: colSpan, rowSpan: 1);

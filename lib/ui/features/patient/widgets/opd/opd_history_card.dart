@@ -13,7 +13,7 @@ import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../smart_tools/clinical_markdown_view.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// What the clinician reads before seeing the patient, without leaving the
 /// visit for the full chart: the problem list, the last visit and what was

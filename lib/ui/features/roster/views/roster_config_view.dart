@@ -8,7 +8,7 @@ import '../../../../data/repositories/roster_repository.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/roster_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 const _accent = Color(0xFF0D9488);
 const _danger = Color(0xFFEF4444);

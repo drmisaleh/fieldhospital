@@ -34,6 +34,15 @@ Things to change in the app later. Tick an item when it's done.
   - [ ] Care prompt rules gain a filter for a module on the chart.
   - [ ] Care prompt rules gain a delay after the event ("24 h after admission").
 
+## Diagnoses
+
+- [ ] **A real diagnosis catalogue, injuries first**: "Add Dx" searches a hard-coded list of 14 conditions (`diagnosis_dictionary_service.dart`: appendicitis, MI, pneumonia, diabetes...), with no injuries, burns or war wounds, so an ER doctor types every trauma diagnosis by hand, uncoded. Found in the ER walkthrough, 2026-10-10.
+  - [ ] Injury chapter of ICD-10 (S00-T98) and external causes (blast, gunshot, landmine), searchable by plain words ("open wound thigh", "fragment", "GSW").
+  - [ ] Burns by site, depth and % TBSA (T20-T32).
+  - [ ] Body site and laterality picked from the coded injury, not typed again.
+  - [ ] The catalogue lives in the database, editable in Settings like the presenting complaints, so the hospital can add local terms.
+  - [ ] Suggested diagnoses follow the presenting complaint and the injury records (an "Explosive / shrapnel injury" with a thigh wound offers "Open wound of thigh"), not the generic symptom list (right iliac fossa pain, chest pain...) shown today.
+
 ## Inpatient wards
 
 - [ ] **NEWS2 early-warning score on the ward**: the ward board flags critical vitals one by one today. NEWS2 would score each set (respiratory rate, SpO2 on scale 1 or 2, supplemental oxygen, systolic BP, pulse, consciousness, temperature) and drive the escalation.
@@ -45,20 +54,20 @@ Things to change in the app later. Tick an item when it's done.
 
 The MRN is already on the chart headers, the patient profile, the wristband, specimen labels, the lab bench sheet, the visit summary, the prescription sheet, dispensing labels and the discharge and transfer printouts. Use `Patient.mrnLabel` / `MedicalRecordNumber.value` everywhere; never print `patient.id`.
 
-- [ ] **Boards and worklists show the MRN on each patient**: today they show the name, sometimes with the ICRC ID or national ID.
+- [ ] **Boards and worklists show the MRN on each patient**: today they show the name, sometimes with the Visit ID or national ID.
   - [ ] ER board cards (`er_visit_card.dart`) and the OPD board.
   - [ ] Inpatient bed matrix and patient list (`inpatient_portal/bed_matrix.dart`, `patient_list.dart`).
   - [ ] MCI casualty rows and the MCI merge dialog.
   - [ ] Surgery calendar and OT list.
   - [ ] Lab and radiology worklists and request forms (`lab_form_view.dart`, `radiology_form_view.dart`).
   - [ ] Pharmacy queue cards.
-- [ ] **Board searches find by MRN**: use `Patient.matchesSearch`. The ER, OPD, inpatient, MCI and surgery calendar searches, the MCI merge dialog and the lab/radiology worklists still match on name and ICRC ID only.
+- [ ] **Board searches find by MRN**: use `Patient.matchesSearch`. The ER, OPD, inpatient, MCI and surgery calendar searches, the MCI merge dialog and the lab/radiology worklists still match on name and Visit ID only.
 - [ ] **Remaining prints carry the MRN**:
   - [ ] Consent form (`consent_print.dart`).
   - [ ] Clinical note PDF (`clinical_markdown_pdf.dart`).
   - [ ] Ward handover sheet (`ward_handover_print.dart`).
   - [ ] Fluid balance report and generated documents (`fluid_balance_report_dialog.dart`, `generate_document_dialog.dart`).
-- [ ] **Blood bank checks the MRN against the wristband**: the patient picker tells staff to check the name and ICRC ID against the band (`blood_patient_picker.dart`); it should be the name and MRN, and accept a scan of the band's barcode.
+- [ ] **Blood bank checks the MRN against the wristband**: the patient picker tells staff to check the name and Visit ID against the band (`blood_patient_picker.dart`); it should be the name and MRN, and accept a scan of the band's barcode.
 - [x] **Scan a wristband anywhere to open the chart** (done: "Scan a Wristband or Tag" in the command palette and on Unidentified Patients; MRN, retired MRN, alias or casualty tag): scanning the band's barcode (from the command palette or a scan button) finds the patient by MRN and opens their chart.
 - [ ] **Registration shows the new MRN**: after registering a patient (and after MCI rapid intake), show the issued MRN and offer "Print wristband" straight away.
 - [ ] **A merged record names the survivor's MRN**: an MCI record merged into another keeps its own MRN, and says "merged into MRN …" wherever it still appears. The chart banner does (step 3 of the identity work); the MCI casualty rows and boards do not yet.

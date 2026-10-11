@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
+import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/views/workspace_shell.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
 /// The workspace chrome: one sidebar and one tab strip, on every
 /// authenticated route.

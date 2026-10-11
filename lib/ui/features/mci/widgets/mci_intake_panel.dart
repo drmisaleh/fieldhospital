@@ -8,8 +8,8 @@ import '../controllers/mci_controller.dart';
 import 'add_mci_event_dialog.dart';
 import 'anatomical_injury_selector.dart';
 import 'mci_theme.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 typedef MciRegisteredCallback = void Function(MciIntakeResult result, {required bool openChart});
 

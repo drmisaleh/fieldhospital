@@ -9,10 +9,10 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
-import 'package:icrc_fieldhospital/data/repositories/surface_layout_repository.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_store.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/data/repositories/surface_layout_repository.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_store.dart';
 
 /// Counts what reached the database, and can be told to fail.
 class CountingDatabaseService extends MockDatabaseService {

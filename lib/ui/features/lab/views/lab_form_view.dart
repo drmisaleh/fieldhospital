@@ -1,3 +1,4 @@
+import '../../patient/widgets/blood_group_order_check.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -23,7 +24,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/order_reason_dialog.dart';
 import '../../../widgets/attachment_section.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
 import '../../dashboard/widgets/lab_specimen_print.dart';
 
@@ -774,6 +775,11 @@ class _LabFormViewState extends State<LabFormView> {
         AppToast.snackbar('Input Required', 'Please select at least one test or attach a report.');
         return;
       }
+      // A grouping for a patient whose group is on record: asked, not refused.
+      if (!await confirmGroupingOrders(context, patientId: encounter.patientId, tests: finalRequests) ||
+          !mounted) {
+        return;
+      }
 
       setState(() => _isSaving = true);
       try {
@@ -1317,7 +1323,9 @@ class _LabFormViewState extends State<LabFormView> {
                           if (ageLabel != null) Text('$ageLabel · ${patient.gender.name}', style: meta),
                           if (patient.bloodGroup != null && patient.bloodGroup!.isNotEmpty)
                             AppBadge(
-                              label: 'Reported group: ${patient.bloodGroup} · not confirmed',
+                              label: patient.bloodGroupDisputed
+                                  ? 'Group on record: ${patient.bloodGroup} · disputed'
+                                  : 'Group on record: ${patient.bloodGroup}',
                               color: colors.danger,
                               icon: LucideIcons.droplet,
                               outlined: true,
@@ -1338,7 +1346,7 @@ class _LabFormViewState extends State<LabFormView> {
                               key: const Key('lab-form-accession'),
                               style: context.text.bodySmall.copyWith(fontWeight: FontWeight.w700),
                             ),
-                          Text('ICRC ID: ${encounter.icrcId ?? "N/A"}', style: meta),
+                          Text('Visit ID: ${encounter.visitId ?? "N/A"}', style: meta),
                           Text(
                             labPatientIdentifier(patient),
                             key: const Key('lab-form-identifier'),
@@ -1932,7 +1940,9 @@ class _LabFormViewState extends State<LabFormView> {
         if (onRecord.isNotEmpty) ...[
           Text(
             'On the patient\'s record: $onRecord. That is not this specimen\'s result - '
-            'group it here, as the bench reads it.',
+            'group it here, as the bench reads it. It is kept as another sample: '
+            'one that agrees confirms the group, one that disagrees disputes it, '
+            'and neither changes it.',
             key: const Key('lab-blood-group-on-record'),
             style: context.text.bodySmall,
           ),

@@ -155,7 +155,7 @@ class _LabCriticalCallbackDialogState extends State<LabCriticalCallbackDialog> {
               style: context.text.label.copyWith(color: colors.textBody),
             ),
             subtitle: Text(
-              'Complies with clinical safety standards (CAP / ICRC protocol)',
+              'Complies with clinical safety standards (CAP protocol)',
               style: context.text.caption,
             ),
           ),

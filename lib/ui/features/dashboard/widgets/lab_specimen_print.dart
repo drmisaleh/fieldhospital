@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
@@ -17,7 +18,7 @@ import '../../patient/widgets/prescription_print.dart';
 Future<Uint8List> labTubeLabelsPdf(List<LabWorklistItem> items, {Map<String, Patient> patients = const {}}) async {
   final t = await BilingualPdf.load();
   const mm = PdfPageFormat.mm;
-  final doc = pw.Document(title: 'Specimen labels', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Specimen labels', creator: FacilityIdentity.currentName);
   for (final i in items) {
     final r = i.request;
     doc.addPage(pw.Page(
@@ -87,7 +88,7 @@ Future<Uint8List> labBenchSheetPdf(
   Map<String, Patient> patients = const {},
 }) async {
   final t = await BilingualPdf.load();
-  final doc = pw.Document(title: 'Laboratory bench sheet', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Laboratory bench sheet', creator: FacilityIdentity.currentName);
   pw.Widget cell(String text, {bool bold = false}) =>
       pw.Padding(padding: const pw.EdgeInsets.all(3), child: t.line(text, 8, bold: bold));
   doc.addPage(pw.MultiPage(
@@ -96,7 +97,7 @@ Future<Uint8List> labBenchSheetPdf(
     header: (_) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        t.line('ICRC Field Hospital - Laboratory bench sheet', 13, bold: true),
+        t.line('${FacilityIdentity.currentName} - Laboratory bench sheet', 13, bold: true),
         t.line(
           'Printed ${DateFormat('d MMM yyyy HH:mm').format(printedAt)} · $section · ${items.length} order(s)',
           9,

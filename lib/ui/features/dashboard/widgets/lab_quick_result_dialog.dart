@@ -188,7 +188,7 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final priorityLabel = widget.order.priorityLabel;
-    final icrcId = widget.order.encounter.icrcId;
+    final visitId = widget.order.encounter.visitId;
 
     return AppDialog(
       title: 'Quick Result Entry',
@@ -225,9 +225,9 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(widget.order.patientName, style: context.text.cardTitle),
-                      if (icrcId != null && icrcId.isNotEmpty)
+                      if (visitId != null && visitId.isNotEmpty)
                         Text(
-                          'ICRC: $icrcId',
+                          'Visit: $visitId',
                           style: context.text.bodySmall.copyWith(color: colors.textMuted),
                         ),
                     ],

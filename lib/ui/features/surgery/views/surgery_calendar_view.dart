@@ -13,7 +13,7 @@ import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../patient/widgets/consents/consent_gate.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_notes_tab.dart';
 
 /// Which encounters the notes list had open comes back next time, per
 /// patient, and goes with the rest of the device's patient traces on

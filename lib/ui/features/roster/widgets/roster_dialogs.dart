@@ -7,7 +7,7 @@ import '../../../../data/models/roster_board.dart';
 import '../../../../data/models/roster_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../controllers/roster_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 const _accent = Color(0xFF0D9488);
 const _warning = Color(0xFFF59E0B);

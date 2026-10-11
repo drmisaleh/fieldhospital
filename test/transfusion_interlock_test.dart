@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
-import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/transfusion.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/blood_unit.dart';
+import 'package:fieldhospital/data/models/fluid_therapy.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/transfusion.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 // The bedside interlock (docs/blood-bank-design.md phase 4). Before this, two
 // nurses read a label aloud and typed what they saw: nothing could tell that

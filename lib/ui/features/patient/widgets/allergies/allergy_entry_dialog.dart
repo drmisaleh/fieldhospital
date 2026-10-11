@@ -3,7 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/allergen_catalog.dart';
 import '../../../../../data/models/patient_allergy.dart';
 import '../../../../../data/services/legacy_allergy_parser.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// Records one allergy, or edits one (docs/allergy-design.md). Returns the
 /// row to save, or null if cancelled.

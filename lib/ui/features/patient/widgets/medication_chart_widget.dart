@@ -29,7 +29,7 @@ import 'fluid_mar_section.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../workspace/widgets/patient_scope.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;

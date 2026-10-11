@@ -155,7 +155,7 @@ Model: `ClinicalService` (`lib/data/models/clinical_service.dart`)
 | bedNumber | String? | yes | `text` | |
 | parentEncounterId | String? | yes | `uuid` FK → encounters (self) | |
 | isAdmissionScheduled | bool? | yes (default false) | `boolean` | |
-| icrcId | String? | yes | `text` | |
+| visitId | String? | yes | `text` | |
 | referredHospitalName | String? | yes | `text` | |
 | dischargeType | enum? | yes | text/enum | |
 | followUpEncounterId | String? | yes | `uuid` FK → encounters | |

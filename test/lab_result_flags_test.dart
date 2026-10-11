@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/supabase_database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/supabase_database_service.dart';
+import 'package:fieldhospital/ui/features/lab/views/lab_form_view.dart';
 
 /// Structured lab results - one value each, with its flag - had never been
 /// saved: the lab form named its rows itself, which lab_results refused, and

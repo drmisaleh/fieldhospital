@@ -5,11 +5,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_measurements_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_profile_header.dart';
+import 'package:fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/patient_measurements_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/patient_profile_header.dart';
 
 final _at = DateTime(2026, 10, 7, 9);
 

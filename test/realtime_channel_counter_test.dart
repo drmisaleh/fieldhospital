@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/realtime_channel_counter.dart';
-import 'package:icrc_fieldhospital/data/services/scoped_channels.dart';
+import 'package:fieldhospital/data/services/realtime_channel_counter.dart';
+import 'package:fieldhospital/data/services/scoped_channels.dart';
 
 void main() {
   group('a channel is counted by what it watches', () {

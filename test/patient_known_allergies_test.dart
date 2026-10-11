@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient.dart';
 
 /// hasKnownAllergies turns a banner red. "NKDA" is a record that there are
 /// none; shown red, it reads as the opposite.

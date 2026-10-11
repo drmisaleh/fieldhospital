@@ -7,10 +7,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/ui/features/bloodbank/widgets/blood_patient_picker.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/ui/features/bloodbank/widgets/blood_patient_picker.dart';
 
 final _now = DateTime(2026, 10, 1);
 
@@ -36,7 +36,7 @@ Patient _patient(
 ClinicalService _encounter(
   String id,
   String patientId,
-  String icrcId, {
+  String visitId, {
   String? ward,
   String? bed,
   DateTime? dischargedAt,
@@ -46,7 +46,7 @@ ClinicalService _encounter(
       patientId: patientId,
       type: ServiceType.admission,
       timestamp: _now,
-      icrcId: icrcId,
+      visitId: visitId,
       wardNumber: ward,
       bedNumber: bed,
       dischargeDateTime: dischargedAt,
@@ -68,10 +68,10 @@ final _patients = [
 ];
 
 final _encounters = [
-  _encounter('e1', 'p1', 'ICRC-0001', ward: 'w1', bed: '4'),
-  _encounter('e2', 'p2', 'ICRC-0002', ward: 'w1', bed: '9'),
+  _encounter('e1', 'p1', 'V-0001', ward: 'w1', bed: '4'),
+  _encounter('e2', 'p2', 'V-0002', ward: 'w1', bed: '9'),
   // A finished visit says nothing about where the patient is now.
-  _encounter('e3', 'p3', 'ICRC-0003',
+  _encounter('e3', 'p3', 'V-0003',
       ward: 'w1', bed: '1', dischargedAt: DateTime(2026, 9, 1)),
 ];
 
@@ -97,17 +97,17 @@ void main() {
       final b = identities.of(_patients[1]);
       expect(a.demographics, contains('born 12 Mar 1990'));
       expect(b.demographics, contains('born 04 Jul 1972'));
-      expect(a.identifiers, 'ICRC ICRC-0001 · National ID N-111');
-      expect(b.identifiers, 'ICRC ICRC-0002 · National ID N-222');
+      expect(a.identifiers, 'Visit V-0001 · National ID N-111');
+      expect(b.identifiers, 'Visit V-0002 · National ID N-222');
       expect(a.location, 'Surgical Ward · bed 4');
     });
 
     test('found by hospital number and national ID, not only by name', () {
-      expect(identities.search('icrc-0002').single.patient.id, 'p2');
+      expect(identities.search('v-0002').single.patient.id, 'p2');
       expect(identities.search('N-111').single.patient.id, 'p1');
     });
 
-    test('a discharged visit gives no location or ICRC ID', () {
+    test('a discharged visit gives no location or Visit ID', () {
       final sara = identities.of(_patients[2]);
       expect(sara.location, isNull);
       expect(sara.identifiers, isNull);
@@ -155,13 +155,13 @@ void main() {
     ) async {
       await pump(tester);
       await tester.enterText(
-          find.byKey(const Key('blood-patient-search')), 'ICRC-0002');
+          find.byKey(const Key('blood-patient-search')), 'V-0002');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('blood-patient-option-p2')));
       await tester.pump();
 
       expect(find.byKey(const Key('blood-patient-selected')), findsOneWidget);
-      expect(find.textContaining('ICRC ICRC-0002'), findsOneWidget);
+      expect(find.textContaining('Visit V-0002'), findsOneWidget);
       expect(find.text('Surgical Ward · bed 9'), findsOneWidget);
       expect(find.byKey(const Key('blood-patient-same-name')), findsOneWidget);
 

@@ -169,7 +169,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> with RemembersP
       o.title,
       patient?.name ?? '',
       patient?.mrn ?? '',
-      _encounterOf(o).icrcId ?? '',
+      _encounterOf(o).visitId ?? '',
       o.referralFacility ?? '',
     ].any((s) => s.toLowerCase().contains(q));
   }

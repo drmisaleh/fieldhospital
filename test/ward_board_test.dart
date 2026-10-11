@@ -3,14 +3,14 @@
 // narrows the lists without changing a count.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/ward.dart';
-import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
-import 'package:icrc_fieldhospital/data/models/ward_board.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/ward.dart';
+import 'package:fieldhospital/data/models/standing_order_schedule.dart';
+import 'package:fieldhospital/data/models/ward_board.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 final _t = DateTime(2026, 10, 8, 9);
 
@@ -72,7 +72,7 @@ void main() {
     expect(census.highLoadWards, 1);
   });
 
-  test('the search finds a patient by name, ICRC ID or bed', () {
+  test('the search finds a patient by name, Visit ID or bed', () {
     final p = Patient(
       id: 'p1',
       name: 'Amina Yusuf',
@@ -83,7 +83,7 @@ void main() {
       createdAt: _t,
       updatedAt: _t,
     );
-    final e = _adm('a', 'w1', bed: '12').copyWith(icrcId: '08.10.26.004');
+    final e = _adm('a', 'w1', bed: '12').copyWith(visitId: '08.10.26.004');
     expect(WardBoard.matches(e, p, 'amina'), isTrue);
     expect(WardBoard.matches(e, p, '26.004'), isTrue);
     expect(WardBoard.matches(e, p, '12'), isTrue);

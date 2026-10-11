@@ -20,7 +20,7 @@ import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
 import 'formulary_options_list.dart';
 import '../controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 enum UnifiedMedicationFormMode {
   start,

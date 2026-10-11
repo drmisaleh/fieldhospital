@@ -670,12 +670,14 @@ class LabTest {
 
   /// A blood grouping, recorded as a determination (record_blood_group).
   /// "ABO" is matched as a word: "metabolic" and "laboratory" contain it.
+  /// So is the catalog code "ABORH", which order sets and the lab form's
+  /// request mode order by.
   static bool isBloodGroupTest(String test) {
     final t = test.toLowerCase();
     return t.contains('blood group') || t.contains('blood type') || _abo.hasMatch(t);
   }
 
-  static final _abo = RegExp(r'\babo\b');
+  static final _abo = RegExp(r'\babo(rh)?\b');
 
   const LabTest({
     required this.id,
@@ -1401,7 +1403,7 @@ class BuiltInLabCatalog {
       specimenType: 'Blood Culture Bottles',
       isActive: true,
       processingLocation: LabProcessingType.sendOut,
-      sendOutFacility: 'ICRC Regional Reference Laboratory',
+      sendOutFacility: 'Regional reference laboratory',
       turnaroundHours: 72,
       isPanel: false,
       sortOrder: 70,

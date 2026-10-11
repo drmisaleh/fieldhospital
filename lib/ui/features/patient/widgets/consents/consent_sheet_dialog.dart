@@ -296,7 +296,7 @@ class _ConsentSheetDialogState extends State<ConsentSheetDialog> {
           body: t.bodyIn(lang),
           risks: t.risksIn(lang),
           patientName: widget.patient.name,
-          patientIcrcId: widget.encounter.icrcId,
+          patientVisitId: widget.encounter.visitId,
           dateOfBirth: widget.patient.dateOfBirth,
           procedureDescription: _procedure.text.trim(),
           interpreterName: interpreter.isEmpty ? null : interpreter,

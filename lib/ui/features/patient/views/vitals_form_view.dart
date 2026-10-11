@@ -14,8 +14,8 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/workspace_back.dart';
 
 class VitalsFormView extends StatefulWidget {
@@ -1644,7 +1644,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  'ICRC / ID: ${patient.nationalId} • Encounter #${encounter.id.substring(0, encounter.id.length.clamp(0, 8))}',
+                  'ID: ${patient.nationalId} • Encounter #${encounter.id.substring(0, encounter.id.length.clamp(0, 8))}',
                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   overflow: TextOverflow.ellipsis,
                 ),

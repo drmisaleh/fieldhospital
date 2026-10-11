@@ -4,8 +4,8 @@
 // must come back null so the renderers show the text instead.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/smart_tools/fishbone.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/clinical_markdown_parser.dart';
+import 'package:fieldhospital/data/models/smart_tools/fishbone.dart';
+import 'package:fieldhospital/data/services/smart_tools/clinical_markdown_parser.dart';
 import 'package:markdown/markdown.dart' as md;
 
 md.Element firstPre(String source) =>

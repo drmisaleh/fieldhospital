@@ -5,12 +5,12 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 class _SignedIn extends MockAuthService {
   @override
@@ -18,13 +18,13 @@ class _SignedIn extends MockAuthService {
       UserProfile(uid: 'u1', name: 'Desk', email: 'd@x.org', role: 'admin');
 }
 
-ClinicalService _visit(String patientId, {DateTime? at, String? icrcId}) => ClinicalService(
+ClinicalService _visit(String patientId, {DateTime? at, String? visitId}) => ClinicalService(
       id: '',
       patientId: patientId,
       type: ServiceType.er,
       timestamp: at ?? DateTime.now(),
       triageLevel: ErTriageLevel.urgent,
-      icrcId: icrcId,
+      visitId: visitId,
     );
 
 void main() {
@@ -70,11 +70,11 @@ void main() {
     final at = DateTime(2026, 10, 8, 9);
     final a = await db.startErVisit(visit: _visit('p1', at: at));
     final b = await db.startErVisit(visit: _visit('p2', at: at));
-    expect((await stored('p1', a)).icrcId, '08.10.26.001');
-    expect((await stored('p2', b)).icrcId, '08.10.26.002');
+    expect((await stored('p1', a)).visitId, '08.10.26.001');
+    expect((await stored('p2', b)).visitId, '08.10.26.002');
 
     await expectLater(
-      db.startErVisit(visit: _visit('p3', at: at, icrcId: '08.10.26.001')),
+      db.startErVisit(visit: _visit('p3', at: at, visitId: '08.10.26.001')),
       throwsStateError,
     );
   });

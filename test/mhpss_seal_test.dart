@@ -6,10 +6,10 @@
 // A test that passes here and fails in the field is worse than no test.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_session.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_session_note.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/mhpss_episode.dart';
+import 'package:fieldhospital/data/models/mhpss_session.dart';
+import 'package:fieldhospital/data/models/mhpss_session_note.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 final _now = DateTime(2026, 9, 22, 11);
 

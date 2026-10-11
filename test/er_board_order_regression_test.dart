@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/casualty_board.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/casualty_board.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
 
 // The ER list was never sorted (er_portal_view.dart:148 built .toList() straight
 // off the stream), so rows reshuffled on every CDC event and RED could render below GREEN.

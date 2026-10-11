@@ -1,6 +1,6 @@
 {
-    "name": "icrc_fieldhospital",
-    "short_name": "icrc_fieldhospital",
+    "name": "Field Hospital",
+    "short_name": "Field Hospital",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

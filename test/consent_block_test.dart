@@ -7,21 +7,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/consent.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/user_profile.dart';
-import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/consents/consent_gate.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/consents/consent_sheet_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/surgery/widgets/surgical_dossier_dashboard_tab.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/consent.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/user_profile.dart';
+import 'package:fieldhospital/data/repositories/auth_repository.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/consents/consent_gate.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/consents/consent_sheet_dialog.dart';
+import 'package:fieldhospital/ui/features/surgery/widgets/surgical_dossier_dashboard_tab.dart';
 
 int _seq = 0;
 
@@ -236,7 +236,7 @@ void main() {
 
     test('a procedure waits for its consent', () async {
       final auth = MockAuthService();
-      await auth.login('doctor@icrc-hospital.org', '');
+      await auth.login('doctor@fieldhospital.local', '');
       Get.put<AuthService>(auth);
       final db = MockDatabaseService();
       await db.addEncounter(_encounter);

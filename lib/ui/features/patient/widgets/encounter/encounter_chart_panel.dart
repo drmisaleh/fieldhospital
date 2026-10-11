@@ -19,7 +19,7 @@ import '../../controllers/patient_controller.dart';
 import '../../controllers/patient_session_controller.dart';
 import 'encounter_chart_tab_body.dart';
 import 'encounter_timeline_events.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// The chart tabs an ER or clinic board opens in its panel. Overview is not
 /// among them: the board is that visit's overview.

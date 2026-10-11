@@ -6,9 +6,9 @@
 // docs/customisable-widget-surfaces-design.md says they must be.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/overview/encounter_overview_widgets.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
+import 'package:fieldhospital/data/models/surface_layout.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/overview/encounter_overview_widgets.dart';
+import 'package:fieldhospital/ui/features/workspace/widget_surface/models/surface_widget.dart';
 
 void main() {
   final registry = EncounterOverviewWidgets.instance;

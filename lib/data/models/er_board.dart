@@ -254,7 +254,7 @@ class ErBoard {
     if (q.isEmpty) return true;
     return [
       patient?.name,
-      e.icrcId,
+      e.visitId,
       e.casualtyTag,
       e.chiefComplaint,
     ].any((s) => s != null && s.toLowerCase().contains(q));

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/user_profile.dart';

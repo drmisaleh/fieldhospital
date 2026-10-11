@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart'
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart'
     show noteTitleOf;
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer_sheet.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/clinical_note_composer_sheet.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';

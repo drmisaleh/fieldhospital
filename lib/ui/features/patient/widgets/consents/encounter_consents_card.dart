@@ -12,7 +12,7 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/consent.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 import '../../../../../data/services/service_provider.dart';
 import '../../../../../data/services/storage_service.dart';
 import '../../../../design_system/design_system.dart';

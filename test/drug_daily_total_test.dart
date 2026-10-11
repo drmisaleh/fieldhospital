@@ -3,12 +3,12 @@
 // says which patients are over.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/drug.dart';
-import 'package:icrc_fieldhospital/data/models/drug_daily_total.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/drug.dart';
+import 'package:fieldhospital/data/models/drug_daily_total.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/pharmacy_queue.dart';
 
 const paracetamol = Drug(id: 'drug_pct', name: 'Paracetamol', maxDailyDose: 4, maxDailyDoseUnit: 'g');
 const tablet = DrugProduct(

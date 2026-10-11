@@ -257,7 +257,7 @@ class ClinicalService {
   // Relational & workflow variables
   final String? parentEncounterId;
   final bool? isAdmissionScheduled;
-  final String? icrcId;
+  final String? visitId;
   final String? referredHospitalName;
 
   /// The hospital that sent the patient here (referring_facility,
@@ -381,7 +381,7 @@ class ClinicalService {
     this.bedNumber,
     this.parentEncounterId,
     this.isAdmissionScheduled = false,
-    this.icrcId,
+    this.visitId,
     this.referredHospitalName,
     this.referringFacility,
     this.chiefComplaint,
@@ -487,7 +487,7 @@ class ClinicalService {
     String? bedNumber,
     String? parentEncounterId,
     bool? isAdmissionScheduled,
-    String? icrcId,
+    String? visitId,
     String? referredHospitalName,
     String? referringFacility,
     String? chiefComplaint,
@@ -554,7 +554,7 @@ class ClinicalService {
       bedNumber: bedNumber ?? this.bedNumber,
       parentEncounterId: parentEncounterId ?? this.parentEncounterId,
       isAdmissionScheduled: isAdmissionScheduled ?? this.isAdmissionScheduled,
-      icrcId: icrcId ?? this.icrcId,
+      visitId: visitId ?? this.visitId,
       referredHospitalName: (clearDisposition || clearReferredHospitalName)
           ? null
           : (referredHospitalName ?? this.referredHospitalName),
@@ -619,7 +619,7 @@ class ClinicalService {
       'bedNumber': bedNumber,
       'parentEncounterId': parentEncounterId,
       'isAdmissionScheduled': isAdmissionScheduled,
-      'icrcId': icrcId,
+      'visitId': visitId,
       'referredHospitalName': referredHospitalName,
       'referringFacility': referringFacility,
       'chiefComplaint': chiefComplaint,
@@ -709,7 +709,7 @@ class ClinicalService {
       bedNumber: map['bedNumber'],
       parentEncounterId: map['parentEncounterId'],
       isAdmissionScheduled: map['isAdmissionScheduled'] ?? false,
-      icrcId: map['icrcId'],
+      visitId: map['visitId'],
       referredHospitalName: map['referredHospitalName'],
       referringFacility: map['referringFacility'],
       chiefComplaint: map['chiefComplaint'] as String?,

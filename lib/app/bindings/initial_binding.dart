@@ -5,6 +5,7 @@ import '../theme/app_text_scale.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/badge_auth_client.dart';
 import '../../data/services/device_settings.dart';
+import '../../data/services/facility_identity.dart';
 import '../../data/services/database_service.dart';
 import '../../data/services/lexicon/lexicon_service.dart';
 import '../../data/services/notification_service.dart';
@@ -84,6 +85,9 @@ class InitialBinding extends Bindings {
     // Shared-device badge sign-in (docs/shared-device-auth-design.md). After
     // AuthController, because switching adopts sessions through it.
     unawaited(Get.put<DeviceSettings>(DeviceSettings(), permanent: true).load());
+    // The facility's name, for the title bar and every printout; reads the
+    // database once a user signs in.
+    Get.put<FacilityIdentity>(FacilityIdentity(), permanent: true);
     Get.put<BadgeAuthClient>(SupabaseBadgeAuthClient(), permanent: true);
     Get.put<SwitchUserController>(SwitchUserController(), permanent: true);
 

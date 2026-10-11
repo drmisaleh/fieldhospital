@@ -1,8 +1,8 @@
 // One list and one rule behind every way of adding a section.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/section_heading_catalog.dart';
+import 'package:fieldhospital/data/models/clinical_note_type.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/section_heading_catalog.dart';
 
 const template = [
   NoteSectionSpec('subjective', 'Subjective', hint: 'What the patient says'),

@@ -18,7 +18,7 @@ import 'diagnosis_form_dialog.dart';
 import 'exam_normal_by_default_widget.dart';
 import 'ros_normal_by_default_widget.dart';
 import 'trauma/trauma_assessment_body.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The structured editor for the note [controller] holds, or null when its
 /// type is narrative only.

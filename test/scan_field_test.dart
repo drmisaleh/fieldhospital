@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/scan_field.dart';
+import 'package:fieldhospital/ui/features/common/widgets/scan_field.dart';
 
 // The camera cannot be driven in a widget test, and that is the point worth
 // testing anyway: every scan has a keyboard beside it, because a torn label or

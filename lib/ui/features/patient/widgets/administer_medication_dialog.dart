@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/allergen_catalog.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
@@ -13,8 +14,8 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/patient_session_registry.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -108,6 +109,42 @@ class _AdministerMedicationDialogState
       _adminMode == AdminMode.given &&
       (widget.order.scheduleType == MedicationScheduleType.prn ||
           widget.order.schedule.kind == ScheduleKind.prn);
+
+  /// An opioid, by the allergen catalogue's drug classes: before it is
+  /// given, the patient's pain and sedation are recorded (POSS), and a
+  /// patient at sedation 3 or 4 is not given it. Morphine went in with
+  /// neither asked.
+  late final bool _isOpioid = () {
+    final catalog = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().allergyCatalog
+        : AllergyCatalog.seeded;
+    final codes = catalog.codesForDrug(
+      drugProductId: widget.order.drugProductId,
+      names: [widget.order.medicationName, widget.order.genericName],
+    );
+    return codes.any((c) => c == 'opioids' || catalog.ancestors(c).contains('opioids'));
+  }();
+  bool get _isOpioidDose => _adminMode == AdminMode.given && _isOpioid;
+
+  /// Pain (0-10) and sedation (POSS) before an opioid.
+  int? _painBefore;
+  String? _sedationBefore;
+  bool _opioidCheckMissing = false;
+
+  /// The Pasero Opioid-induced Sedation Scale.
+  static const _poss = {
+    'S': 'S - Asleep, easy to rouse',
+    '1': '1 - Awake and alert',
+    '2': '2 - Slightly drowsy, easily roused',
+    '3': '3 - Frequently drowsy, drifts off mid-sentence',
+    '4': '4 - Somnolent, minimal or no response',
+  };
+  bool get _tooSedated => _sedationBefore == '3' || _sedationBefore == '4';
+
+  /// The pain and sedation as kept on the dose.
+  String? get _opioidCheckLine => _isOpioidDose && _painBefore != null && _sedationBefore != null
+      ? 'Pain $_painBefore/10; sedation POSS ${_poss[_sedationBefore]!}'
+      : null;
 
   /// The order's hold parameters against the patient's latest reading of
   /// each in the last day: (parameter, reading or null, when).
@@ -1080,6 +1117,47 @@ class _AdministerMedicationDialogState
                     ),
                   ],
 
+                  // An opioid: how much pain, and how awake, before it.
+                  if (_isOpioidDose) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppChoiceGroup<int>(
+                      label: 'Pain before the dose (0-10) *',
+                      options: List.generate(11, (i) => i),
+                      value: _painBefore,
+                      labelOf: (i) => '$i',
+                      keyPrefix: 'administer-opioid-pain',
+                      onChanged: (v) => setState(() => _painBefore = v),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    AppChoiceGroup<String>(
+                      label: 'Sedation before the dose (POSS) *',
+                      options: _poss.keys.toList(),
+                      value: _sedationBefore,
+                      labelOf: (k) => _poss[k]!,
+                      keyPrefix: 'administer-opioid-sedation',
+                      onChanged: (v) => setState(() => _sedationBefore = v),
+                    ),
+                    if (_tooSedated)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Text(
+                          'Sedation 3 or 4: do not give the opioid. Chart it as not given (held) '
+                          'and tell the prescriber.',
+                          key: const Key('administer-opioid-too-sedated'),
+                          style: context.text.error,
+                        ),
+                      )
+                    else if (_opioidCheckMissing && (_painBefore == null || _sedationBefore == null))
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Text(
+                          'Record the pain and the sedation before an opioid.',
+                          key: const Key('administer-opioid-missing'),
+                          style: context.text.error,
+                        ),
+                      ),
+                  ],
+
                   // An injection says where it went: rotation, and the site
                   // to look at when a reaction follows.
                   if (_isInjection) ...[
@@ -1506,6 +1584,11 @@ class _AdministerMedicationDialogState
                                   setState(() => _siteMissing = true);
                                   return;
                                 }
+                                if (_isOpioidDose &&
+                                    (_painBefore == null || _sedationBefore == null || _tooSedated)) {
+                                  setState(() => _opioidCheckMissing = true);
+                                  return;
+                                }
                                 if (_formKey.currentState!.validate()) {
                                   final authCtrl =
                                       Get.isRegistered<AuthController>()
@@ -1633,7 +1716,13 @@ class _AdministerMedicationDialogState
                                     witnessAttestationId: _witness?.id,
                                     injectionSite: _isInjection ? _injectionSite : null,
                                     prnReason: _isPrnDose ? _prnReasonController.text.trim() : null,
-                                    preDoseAssessment: _isPrnDose ? _preDoseController.text.trim() : null,
+                                    preDoseAssessment: () {
+                                      final before = [
+                                        if (_isPrnDose) _preDoseController.text.trim(),
+                                        ?_opioidCheckLine,
+                                      ].where((t) => t.isNotEmpty).join('; ');
+                                      return before.isEmpty ? null : before;
+                                    }(),
                                     earlyReason: _isEarly ? _earlyReasonController.text.trim() : null,
                                     holdParameterReason: _adminMode == AdminMode.given && _holdMet.isNotEmpty
                                         ? _holdParamReasonController.text.trim()
@@ -1768,7 +1857,11 @@ class _AdministerMedicationDialogState
                     alignment: WrapAlignment.end,
                     children: [
                       _buildScheduleBadge(order.scheduleType),
-                      if (order.priority != ActionPriority.routine)
+                      // A STAT dose's schedule already says so: it read
+                      // "STAT (Immediate)" and "STAT" side by side.
+                      if (order.priority != ActionPriority.routine &&
+                          !(order.priority == ActionPriority.stat &&
+                              order.scheduleType == MedicationScheduleType.stat))
                         _buildPriorityBadge(order.priority),
                       if (order.isOnHold)
                         AppBadge(

@@ -18,6 +18,18 @@ extension WorkspaceBack on BuildContext {
   ///    portal a chart was opened from, where it was left;
   /// 4. go to [fallback], the screen's own "up", when the tab came from a
   ///    link or a restart and so was opened from nothing.
+  /// Whether [goBack] would go back rather than up to its fallback: a screen
+  /// pushed within the tab, the tab's history, or what it was opened from.
+  /// A chart that is the first page of its tab has none, and shows no arrow.
+  ///
+  /// Reactive to the tabs when read inside an Obx.
+  bool get canGoBack {
+    // The tabs first, so an Obx around this always reads them.
+    final viaTabs = Get.isRegistered<TabsController>() &&
+        Get.find<TabsController>().canGoBack;
+    return viaTabs || (GoRouter.maybeOf(this)?.canPop() ?? false);
+  }
+
   void goBack({required String fallback}) {
     if (canPop()) {
       pop();

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_value_interpretation.dart';
-import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
+import 'package:fieldhospital/data/models/clinical_value_interpretation.dart';
+import 'package:fieldhospital/data/models/vital_entry.dart';
 
 /// These assertions are the contract behind `vitals.is_critical`. The database
 /// trusts whatever the client writes there and fans a blocking alert out from

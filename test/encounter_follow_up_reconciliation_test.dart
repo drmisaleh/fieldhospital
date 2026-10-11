@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
 
 /// Every encounter ends one way: a clinician orders the disposition, and it is
 /// carried out through executeEncounterDischarge, which records the bedside
@@ -224,14 +224,14 @@ void main() {
       disposition: EncounterDisposition.referToHospital,
       receivingFacility: 'Al-Shifa Hospital',
       targetDepartment: 'Neurosurgery',
-      transportMode: 'ICRC Ambulance',
+      transportMode: 'Ambulance',
       execution: const DispositionExecution(escortPersonnel: 'Nurse Only'),
     );
 
     final copy = DispositionActionOrder.fromMap(original.toMap());
     expect(copy.receivingFacility, 'Al-Shifa Hospital');
     expect(copy.targetDepartment, 'Neurosurgery');
-    expect(copy.transportMode, 'ICRC Ambulance');
+    expect(copy.transportMode, 'Ambulance');
     expect(copy.execution?.escortPersonnel, 'Nurse Only');
     expect(copy.title, 'Disposition: External Referral to Al-Shifa Hospital');
 

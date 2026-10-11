@@ -2,21 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/drug_product.dart';
-import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
-import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
-import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
-import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_stock_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/drug_product.dart';
+import 'package:fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:fieldhospital/data/models/staff_credentials.dart';
+import 'package:fieldhospital/data/models/stock_requisition.dart';
+import 'package:fieldhospital/data/repositories/patient_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
+import 'package:fieldhospital/ui/features/pharmacy/views/pharmacy_stock_view.dart';
 
 final today = DateTime(2026, 9, 12);
 final nextYear = DateTime(DateTime.now().year + 3, 1, 31);
@@ -249,13 +249,13 @@ void main() {
       final auth = MockAuthService();
       Get.put<AuthService>(auth);
       addTearDown(Get.reset);
-      await auth.login('nurse@icrc-hospital.org', 'pw');
+      await auth.login('nurse@fieldhospital.local', 'pw');
       final db = MockDatabaseService();
       await expectLater(
         db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 10),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('permission'))),
       );
-      await auth.login('admin@icrc-hospital.org', 'pw');
+      await auth.login('admin@fieldhospital.local', 'pw');
       await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-1', expiryDate: nextYear, quantity: 10);
     });
 
@@ -268,7 +268,7 @@ void main() {
           (userId: 'u9', name: 'Pharmacist Nine', pin: '4826', roleName: 'Pharmacist', mayGive: true);
       // The doctor asked; the admin, who may change the formulary, tries to
       // use it.
-      await auth.login('doctor@icrc-hospital.org', 'pw');
+      await auth.login('doctor@fieldhospital.local', 'pw');
       final check = (await db.attestWitness(
         orderId: 'dp_4',
         purpose: 'pharmacy',
@@ -277,7 +277,7 @@ void main() {
       ))
           .attestation!
           .id;
-      await auth.login('admin@icrc-hospital.org', 'pw');
+      await auth.login('admin@fieldhospital.local', 'pw');
       await expectLater(
         db.releaseControlledProduct('dp_4', reason: 'Reclassified', witnessAttestationId: check),
         throwsA(isA<StateError>().having((e) => e.message, 'message', 'That witness check is not for this.')),

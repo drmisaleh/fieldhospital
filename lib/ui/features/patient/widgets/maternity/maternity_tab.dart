@@ -5,7 +5,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../app/routes/app_links.dart';
@@ -166,6 +166,7 @@ class _MaternityTabState extends State<MaternityTab> {
       context: context,
       builder: (_) => _PregnancyDialog(
         existing: existing,
+        motherBloodGroup: patient.bloodGroup,
         onSave: (p) async {
           if (existing == null) {
             await _db.addPregnancy(Pregnancy(
@@ -178,8 +179,6 @@ class _MaternityTabState extends State<MaternityTab> {
               para: p.para,
               abortions: p.abortions,
               livingChildren: p.livingChildren,
-              bloodGroup: p.bloodGroup,
-              rhesus: p.rhesus,
               riskFactors: p.riskFactors,
               notes: p.notes,
               createdAt: DateTime.now(),
@@ -487,7 +486,9 @@ class _MaternityTabState extends State<MaternityTab> {
             : gaDays > 42 * 7
                 ? ('Post-term', Colors.redAccent)
                 : ('Term', const Color(0xFF10B981));
-    final bloodGroup = [pregnancy.bloodGroup, pregnancy.rhesus?.displayName].whereType<String>().join(' ');
+    // The mother's group is her patient record's, not the antenatal record's.
+    final bloodGroup = patient.bloodGroup?.trim() ?? '';
+    final rhNegative = Rhesus.ofBloodGroup(bloodGroup) == Rhesus.negative;
 
     return _panel(
       isDark,
@@ -526,8 +527,14 @@ class _MaternityTabState extends State<MaternityTab> {
               _fact('EDD',
                   edd == null ? '—' : '${DateFormat('d MMM yyyy').format(edd)} (${pregnancy.effectiveEddSource?.displayName})'),
               _fact('Obstetric', pregnancy.obstetricSummary),
-              _fact('Blood group', bloodGroup.isEmpty ? '—' : bloodGroup,
-                  color: pregnancy.rhesus == Rhesus.negative ? Colors.redAccent : null),
+              _fact(
+                  'Blood group',
+                  bloodGroup.isEmpty
+                      ? 'Not grouped'
+                      : patient.bloodGroupDisputed
+                          ? '$bloodGroup (disputed)'
+                          : bloodGroup,
+                  color: rhNegative ? Colors.redAccent : null),
             ],
           ),
           Wrap(
@@ -535,7 +542,7 @@ class _MaternityTabState extends State<MaternityTab> {
             runSpacing: 6,
             children: [
               if (term != null) _chip(term.$1, color: term.$2),
-              if (pregnancy.rhesus == Rhesus.negative)
+              if (rhNegative)
                 _chip('Rh negative: anti-D after delivery', color: Colors.redAccent, icon: LucideIcons.droplet),
               for (final r in pregnancy.riskFactors) _chip(r, color: Colors.amber.shade800, icon: LucideIcons.triangleAlert),
             ],
@@ -823,9 +830,12 @@ class _DateTimeField extends StatelessWidget {
 
 class _PregnancyDialog extends StatefulWidget {
   final Pregnancy? existing;
+
+  /// The mother's group on her patient record, shown and not edited here.
+  final String? motherBloodGroup;
   final Future<void> Function(Pregnancy pregnancy) onSave;
 
-  const _PregnancyDialog({required this.existing, required this.onSave});
+  const _PregnancyDialog({required this.existing, required this.onSave, this.motherBloodGroup});
 
   @override
   State<_PregnancyDialog> createState() => _PregnancyDialogState();
@@ -840,8 +850,6 @@ class _PregnancyDialogState extends State<_PregnancyDialog> {
   late final _para = TextEditingController(text: widget.existing?.para?.toString() ?? '');
   late final _abortions = TextEditingController(text: widget.existing?.abortions?.toString() ?? '');
   late final _living = TextEditingController(text: widget.existing?.livingChildren?.toString() ?? '');
-  late String? _bloodGroup = widget.existing?.bloodGroup;
-  late Rhesus? _rhesus = widget.existing?.rhesus;
   late final Set<String> _risks = {...?widget.existing?.riskFactors};
   late final _notes = TextEditingController(text: widget.existing?.notes ?? '');
   final _customRisk = TextEditingController();
@@ -860,8 +868,6 @@ class _PregnancyDialogState extends State<_PregnancyDialog> {
       para: _int(_para),
       abortions: _int(_abortions),
       livingChildren: _int(_living),
-      bloodGroup: _bloodGroup,
-      rhesus: _rhesus,
       riskFactors: _risks.toList(),
       notes: _textOrNull(_notes),
     );
@@ -953,29 +959,16 @@ class _PregnancyDialogState extends State<_PregnancyDialog> {
                   _numberField(_living, 'Living children', 0, 30),
                 ]),
                 _sectionLabel('Blood group'),
-                _row([
-                  DropdownButtonFormField<String?>(
-                    initialValue: _bloodGroup,
-                    decoration: const InputDecoration(labelText: 'ABO', isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: null, child: Text('Unknown')),
-                      DropdownMenuItem(value: 'A', child: Text('A')),
-                      DropdownMenuItem(value: 'B', child: Text('B')),
-                      DropdownMenuItem(value: 'AB', child: Text('AB')),
-                      DropdownMenuItem(value: 'O', child: Text('O')),
-                    ],
-                    onChanged: (v) => setState(() => _bloodGroup = v),
-                  ),
-                  DropdownButtonFormField<Rhesus?>(
-                    initialValue: _rhesus,
-                    decoration: const InputDecoration(labelText: 'Rhesus', isDense: true),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Unknown')),
-                      for (final r in Rhesus.values) DropdownMenuItem(value: r, child: Text(r.displayName)),
-                    ],
-                    onChanged: (v) => setState(() => _rhesus = v),
-                  ),
-                ]),
+                // The mother's group is her patient record's: set by a
+                // grouping, changed only with a reason, never typed here.
+                Text(
+                  (widget.motherBloodGroup?.trim() ?? '').isEmpty
+                      ? 'Not grouped yet. Order an ABO & Rh grouping; the result '
+                          'fills this in.'
+                      : "${widget.motherBloodGroup!.trim()}, from the patient's record.",
+                  key: const Key('pregnancy-blood-group'),
+                  style: context.text.body,
+                ),
                 _sectionLabel('Risk factors'),
                 Wrap(
                   spacing: 6,

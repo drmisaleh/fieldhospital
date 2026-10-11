@@ -6,8 +6,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/live_data_banner.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/ui/features/common/widgets/live_data_banner.dart';
 
 void main() {
   tearDown(() => LiveFeeds.instance.failures.clear());

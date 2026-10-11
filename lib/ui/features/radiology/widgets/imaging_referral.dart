@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
@@ -281,12 +282,12 @@ Future<Uint8List> imagingReferralPdf(
           ],
         ),
       );
-  final doc = pw.Document(title: 'Imaging referral', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Imaging referral', creator: FacilityIdentity.currentName);
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4,
     margin: const pw.EdgeInsets.all(40),
     build: (_) => [
-      pw.Text('ICRC Field Hospital', style: _pdfText(12, color: PdfColors.grey700)),
+      pw.Text(FacilityIdentity.currentName, style: _pdfText(12, color: PdfColors.grey700)),
       pw.SizedBox(height: 4),
       pw.Text('Imaging referral', style: _pdfText(22, bold: true)),
       pw.SizedBox(height: 4),

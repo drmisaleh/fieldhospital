@@ -14,6 +14,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/care_unit_routing.dart';
 import '../../../../data/models/er_room.dart';
+import '../../../../data/models/er_vital_signals.dart';
 import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../app/routes/app_links.dart';
@@ -23,11 +24,11 @@ import '../../patient/widgets/opd/opd_visit_actions.dart'
     show opdArrivedStates, opdVisitBesideWalkIn;
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/encounter/encounter_attending_line.dart';
-import 'package:icrc_fieldhospital/app/utils/clinical_number.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/app/utils/clinical_number.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
-/// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
-/// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
+/// Shows a modal dialog to start an active ER Visit immediately with Visit ID input.
+/// Shows a modal dialog to start an active ER Visit immediately with Visit ID input.
 /// On small screens (< 640px), opens as a bottom sheet.
 Future<void> showStartErVisitDialog(BuildContext context) async {
   final isMobile = MediaQuery.of(context).size.width < 640;
@@ -120,7 +121,6 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   // Asked, never assumed: a default of male passed every pregnancy check
   // for a woman registered in a hurry.
   Gender? _gender;
-  String? _bloodGroup;
 
   // Unidentified Patient Form Controllers
   final _unidentifiedPatientFormKey = GlobalKey<FormState>();
@@ -139,7 +139,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   // Visit Form Controllers & State
   final _visitFormKey = GlobalKey<FormState>();
   late DateTime _visitDateTime;
-  final TextEditingController _icrcIdCtrl = TextEditingController();
+  final TextEditingController _visitIdCtrl = TextEditingController();
 
   /// Why the patient came: on the board's card, and searched there. Typed
   /// only when the facility has no complaint list; otherwise picked.
@@ -163,13 +163,21 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   final TextEditingController _hrCtrl = TextEditingController();
   final TextEditingController _bpCtrl = TextEditingController();
   final TextEditingController _spo2Ctrl = TextEditingController();
+  final TextEditingController _rrCtrl = TextEditingController();
+  final TextEditingController _painCtrl = TextEditingController();
+
+  /// AVPU on arrival, as the vitals keep it: A, V, P or U.
+  String? _avpu;
 
   // Anthropometrics Controllers
   final TextEditingController _weightCtrl = TextEditingController();
   final TextEditingController _heightCtrl = TextEditingController();
   final TextEditingController _muacCtrl = TextEditingController();
 
-  ErTriageLevel _triageLevel = ErTriageLevel.urgent;
+  // Nobody's triage until someone chooses one: it used to start at YELLOW
+  // and be saved as a triage nobody made. Left unchosen, the visit starts
+  // untriaged and the board says so.
+  ErTriageLevel? _triageLevel;
 
   // Care unit: the service line the patient is put on (null = general) and
   // the ER room, which follows the line and triage until picked by hand.
@@ -177,21 +185,28 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   String? _erRoomId;
   bool _erRoomTouched = false;
 
+  /// The line was picked by hand; until then it follows the complaints'
+  /// modules (CareUnitRouter.lineForModules).
+  bool _serviceLineTouched = false;
+
   /// Triage is a permissioned act; without it the visit is scheduled untriaged
   /// rather than rejected outright by guard_encounter_transitions.
   bool get _canTriage =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.triagePatient);
-  String? _referralSource = 'Self-referred';
-  String? _arrivalMode = 'Walk-in';
-  String? _arrivalMobility = 'Walking independently';
-  String? _accompaniedBy = 'Alone';
+  // Unanswered until answered: each started on the walk-in answer, and a
+  // stretchered blast casualty was saved as walking in alone.
+  String? _referralSource;
+  String? _arrivalMode;
+  String? _arrivalMobility;
+  String? _accompaniedBy;
   final TextEditingController _referralDetailsCtrl = TextEditingController();
   final TextEditingController _arrivalModeDetailsCtrl = TextEditingController();
   final TextEditingController _arrivalMobilityDetailsCtrl = TextEditingController();
   final TextEditingController _accompaniedByDetailsCtrl = TextEditingController();
 
   static const List<Map<String, dynamic>> _referralSources = [
+    {'label': 'Scene / casualty collection point', 'icon': LucideIcons.mapPin},
     {'label': 'Home', 'icon': LucideIcons.house},
     {'label': 'Self-referred', 'icon': LucideIcons.user},
     {'label': 'Primary Care Clinic', 'icon': LucideIcons.building2},
@@ -259,12 +274,14 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     _nameCtrl.dispose();
     _nationalIdCtrl.dispose();
     _phoneCtrl.dispose();
-    _icrcIdCtrl.dispose();
+    _visitIdCtrl.dispose();
     _complaintCtrl.dispose();
     _tempCtrl.dispose();
     _hrCtrl.dispose();
     _bpCtrl.dispose();
     _spo2Ctrl.dispose();
+    _rrCtrl.dispose();
+    _painCtrl.dispose();
     _weightCtrl.dispose();
     _heightCtrl.dispose();
     _muacCtrl.dispose();
@@ -282,12 +299,20 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     setState(() {
       _selectedPatient = p;
       _serviceLineId = null;
+      _serviceLineTouched = false;
+      _resuggestServiceLine();
       _resuggestErRoom();
     });
   }
 
   void _resuggestErRoom() {
     if (_erRoomTouched) return;
+    // Not triaged yet: no room. Any room fits "no triage", so the first in
+    // order - resus - was suggested for a patient nobody had triaged.
+    if (_canTriage && _triageLevel == null) {
+      _erRoomId = null;
+      return;
+    }
     _erRoomId = CareUnitRouter.suggestErRoom(
       serviceLineId: _serviceLineId,
       triage: _canTriage ? _triageLevel : null,
@@ -296,9 +321,20 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     )?.id;
   }
 
+  /// The line the complaints suggest, until one is picked by hand.
+  void _resuggestServiceLine() {
+    final patient = _selectedPatient;
+    if (_serviceLineTouched || patient == null) return;
+    _serviceLineId = CareUnitRouter.lineForModules(
+      CareUnitRouter.eligibleLines(patient, patientCtrl.serviceLines),
+      _complaintModules.attach.where((m) => !_untickedModules.contains(m)),
+    )?.id;
+  }
+
   void _onServiceLineChanged(String? id) {
     setState(() {
       _serviceLineId = id;
+      _serviceLineTouched = true;
       // A room picked by hand stays only while the new line still offers it.
       if (_erRoomTouched &&
           !CareUnitRouter.erRoomsFor(id, patientCtrl.erRooms).any((r) => r.id == _erRoomId)) {
@@ -428,7 +464,6 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         nationalId: _nationalIdCtrl.text.trim(),
         gender: _gender!,
         phoneNumbers: phone.isNotEmpty ? [phone] : ['N/A'],
-        bloodGroup: _bloodGroup,
       );
 
       if (newPatient != null) {
@@ -496,11 +531,11 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     router.go(AppLinks.encounter(encounterId));
   }
 
-  String _getPreviewIcrcId() {
-    final val = _icrcIdCtrl.text.trim();
+  String _getPreviewVisitId() {
+    final val = _visitIdCtrl.text.trim();
     final patientCtrl = Get.find<PatientController>();
     if (val.isEmpty) {
-      return patientCtrl.generateNextIcrcId(_visitDateTime);
+      return patientCtrl.generateNextVisitId(_visitDateTime);
     }
     if (val.contains('.')) return val;
     final day = _visitDateTime.day.toString().padLeft(2, '0');
@@ -509,6 +544,45 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     final numVal = int.tryParse(val);
     final formattedSeq = numVal != null ? numVal.toString().padLeft(3, '0') : val;
     return '$day.$month.$year.$formattedSeq';
+  }
+
+  /// Under the triage chips: what the vitals say when they point to RED and
+  /// RED is not chosen, and that the visit starts untriaged when none is.
+  Widget _buildTriagePrompt() {
+    final colors = context.colors;
+    final flags = ErVitalSignals.redFlags(
+      heartRate: ClinicalNumber.parseWhole(_hrCtrl.text),
+      bloodPressure: _bpCtrl.text,
+      spo2: ClinicalNumber.parseWhole(_spo2Ctrl.text),
+      respiratoryRate: ClinicalNumber.parseWhole(_rrCtrl.text),
+      avpu: _avpu,
+    );
+    final red = flags.isNotEmpty && _triageLevel != ErTriageLevel.immediate;
+    if (!red && (_triageLevel != null || !_canTriage)) return const SizedBox.shrink();
+    final hue = red ? colors.danger : colors.warning;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Row(
+        key: Key(red ? 'er-start-red-flags' : 'er-start-untriaged'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            red ? LucideIcons.triangleAlert : LucideIcons.circleHelp,
+            size: AppDimensions.iconSm,
+            color: hue,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              red
+                  ? 'The vitals point to RED: ${flags.join('; ')}.'
+                  : 'No triage chosen: the visit starts untriaged, and the board shows it as not triaged.',
+              style: context.text.bodySmall.copyWith(color: hue),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Service line and ER room; nothing until either is configured.
@@ -549,7 +623,12 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     // Read before anything is created: a decimal comma is read ("39,8"), and
     // anything else that is not a number is refused by name, not dropped.
     final unreadable = ClinicalNumber.unreadable(
-      wholes: {'Heart rate': _hrCtrl.text, 'SpO2': _spo2Ctrl.text},
+      wholes: {
+        'Heart rate': _hrCtrl.text,
+        'SpO2': _spo2Ctrl.text,
+        'Respiratory rate': _rrCtrl.text,
+        'Pain': _painCtrl.text,
+      },
       decimals: {
         'Temperature': _tempCtrl.text,
         'Weight': _weightCtrl.text,
@@ -588,10 +667,10 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       final currentUser = authCtrl.user.value;
       final currentUserId = currentUser?.uid;
 
-      String? icrcId;
-      final rawIcrc = _icrcIdCtrl.text.trim();
-      if (rawIcrc.isNotEmpty) {
-        icrcId = _getPreviewIcrcId();
+      String? visitId;
+      final rawVisitId = _visitIdCtrl.text.trim();
+      if (rawVisitId.isNotEmpty) {
+        visitId = _getPreviewVisitId();
       }
 
       String? referralVal = _referralSource;
@@ -626,7 +705,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         type: ServiceType.er,
         timestamp: _visitDateTime,
         createdBy: currentUserId,
-        icrcId: icrcId,
+        visitId: visitId,
         chiefComplaint: _complaintCtrl.text.trim().isEmpty ? null : _complaintCtrl.text.trim(),
         triageLevel: _canTriage ? _triageLevel : null,
         casualtyTag: _selectedPatient!.isUnidentified ? _casualtyTag : null,
@@ -643,7 +722,15 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       final hrVal = ClinicalNumber.parseWhole(_hrCtrl.text);
       final bpVal = _bpCtrl.text.trim().isNotEmpty ? _bpCtrl.text.trim() : null;
       final spo2Val = ClinicalNumber.parseWhole(_spo2Ctrl.text);
-      final vital = (tempVal != null || hrVal != null || bpVal != null || spo2Val != null)
+      final rrVal = ClinicalNumber.parseWhole(_rrCtrl.text);
+      final painVal = ClinicalNumber.parseWhole(_painCtrl.text);
+      final vital = (tempVal != null ||
+              hrVal != null ||
+              bpVal != null ||
+              spo2Val != null ||
+              rrVal != null ||
+              painVal != null ||
+              _avpu != null)
           ? VitalEntry(
               id: '',
               patientId: _selectedPatient!.id,
@@ -653,6 +740,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
               heartRate: hrVal,
               bloodPressure: bpVal,
               spo2: spo2Val,
+              respiratoryRate: rrVal,
+              painLevel: painVal,
+              consciousLevel: _avpu,
               createdBy: currentUserId,
             )
           : null;
@@ -790,7 +880,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      'Select or create a patient file to log an emergency room visit and assign ICRC ID.',
+                      'Select or create a patient file to log an emergency room visit and assign Visit ID.',
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],
@@ -958,7 +1048,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   Text(
                     isUnidentified
                         ? '${_selectedPatient!.mrnLabel}${_casualtyTag == null ? '' : '  •  Tag: $_casualtyTag'}  •  Est. Age: ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}'
-                        : 'National ID: ${_selectedPatient!.nationalId.isNotEmpty ? _selectedPatient!.nationalId : "N/A"}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
+                        : '${_selectedPatient!.mrnLabel}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   if (isUnidentified &&
@@ -1115,36 +1205,15 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone Number',
-                        prefixIcon: Icon(LucideIcons.phone, size: 18),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _bloodGroup,
-                      decoration: const InputDecoration(
-                        labelText: 'Blood Group (Optional)',
-                        prefixIcon: Icon(LucideIcons.droplet, size: 18),
-                      ),
-                      items: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-                          .map(
-                            (bg) =>
-                                DropdownMenuItem(value: bg, child: Text(bg)),
-                          )
-                          .toList(),
-                      onChanged: (val) => setState(() => _bloodGroup = val),
-                    ),
-                  ),
-                ],
+              // No blood group here: it is set by a grouping from a named
+              // specimen (record_blood_group), never typed at registration.
+              TextFormField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone Number',
+                  prefixIcon: Icon(LucideIcons.phone, size: 18),
+                ),
               ),
               const SizedBox(height: 16),
               Align(
@@ -1327,6 +1396,10 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 
     // Search Patient Interface
     final results = _filteredPatients;
+    final inErNow = {
+      for (final e in patientCtrl.allEncounters)
+        if (e.type == ServiceType.er && e.isOpen) e.patientId,
+    };
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1479,9 +1552,27 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                         fontSize: 14,
                       ),
                     ),
-                    subtitle: Text(
-                      'ID: ${patient.nationalId.isNotEmpty ? patient.nationalId : "N/A"} • ${patient.ageString} • ${patient.gender.displayName}',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    // The MRN, as on every other screen; and whether the
+                    // patient is already in the ER, before a second visit
+                    // is started by mistake.
+                    subtitle: Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xxs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${patient.mrnLabel} • ${patient.ageString} • ${patient.gender.displayName}',
+                          style: context.text.caption,
+                        ),
+                        if (inErNow.contains(patient.id))
+                          AppBadge(
+                            key: Key('er-picker-in-er-${patient.id}'),
+                            label: 'In the ER now',
+                            icon: LucideIcons.siren,
+                            color: context.colors.warningStrong,
+                            outlined: true,
+                          ),
+                      ],
                     ),
                     trailing: ElevatedButton(
                       onPressed: () => _selectPatient(patient),
@@ -1508,7 +1599,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   }
 
   Widget _buildVisitSection(ThemeData theme, bool isDark, Color cardBorder) {
-    final previewId = _getPreviewIcrcId();
+    final previewId = _getPreviewVisitId();
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1530,24 +1621,24 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             ),
             const SizedBox(height: 16),
 
-            // ICRC ID Input Row + Date/Time
+            // Visit ID Input Row + Date/Time
             Row(
               children: [
                 Expanded(
                   child: TextFormField(
-                    controller: _icrcIdCtrl,
+                    controller: _visitIdCtrl,
                     keyboardType: TextInputType.text,
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      labelText: 'ICRC ID (Digits or Full ID)',
+                      labelText: 'Visit ID (Digits or Full ID)',
                       hintText: 'e.g. 001 or 29.07.26.001',
                       prefixIcon: const Icon(LucideIcons.idCard, size: 18),
                       // Empty, the database gives the day's next number
                       // on saving; a number typed here must not be
                       // another patient's.
-                      helperText: _icrcIdCtrl.text.trim().isEmpty
+                      helperText: _visitIdCtrl.text.trim().isEmpty
                           ? 'Left empty, the next number is given on saving'
-                          : 'ICRC ID: $previewId',
+                          : 'Visit ID: $previewId',
                       helperMaxLines: 2,
                     ),
                   ),
@@ -1600,7 +1691,11 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     catalog: catalog,
                     service: ServiceType.er,
                     value: _complaints,
-                    onChanged: (next) => setState(() => _complaints = next),
+                    onChanged: (next) => setState(() {
+                      _complaints = next;
+                      _resuggestServiceLine();
+                      _resuggestErRoom();
+                    }),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   PresentingComplaintModules(
@@ -1651,6 +1746,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                 Expanded(
                   child: TextFormField(
                     controller: _hrCtrl,
+                    onChanged: (_) => setState(() {}),
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'HR (bpm)',
@@ -1668,6 +1764,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                 Expanded(
                   child: TextFormField(
                     controller: _bpCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'BP (mmHg)',
                       hintText: '120/80',
@@ -1680,6 +1777,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                 Expanded(
                   child: TextFormField(
                     controller: _spo2Ctrl,
+                    onChanged: (_) => setState(() {}),
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'SpO2 (%)',
@@ -1690,6 +1788,55 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            // What triage scales lean on most, beside the four above.
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('er-start-rr'),
+                    controller: _rrCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'RR (/min)',
+                      hintText: '16',
+                      isDense: true,
+                      prefixIcon: Icon(LucideIcons.wind, size: AppDimensions.iconSm),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.smPlus),
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('er-start-pain'),
+                    controller: _painCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Pain (0-10)',
+                      hintText: '0',
+                      isDense: true,
+                      prefixIcon: Icon(LucideIcons.frown, size: AppDimensions.iconSm),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.smPlus),
+            AppChoiceGroup<String>(
+              label: 'Conscious level (AVPU)',
+              options: const ['A', 'V', 'P', 'U'],
+              value: _avpu,
+              labelOf: (code) => switch (code) {
+                'A' => 'Alert',
+                'V' => 'Voice',
+                'P' => 'Pain',
+                _ => 'Unresponsive',
+              },
+              clearable: true,
+              keyPrefix: 'er-start-avpu',
+              onChanged: (code) => setState(() => _avpu = code),
             ),
             const SizedBox(height: 16),
 
@@ -1805,18 +1952,17 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     width: isSelected ? 2 : 1,
                   ),
                   onSelected: _canTriage
-                      ? (selected) {
-                          if (selected) {
-                            setState(() {
-                              _triageLevel = level;
-                              _resuggestErRoom();
-                            });
-                          }
-                        }
+                      ? (selected) => setState(() {
+                            // Tapped again, it is taken back: the visit
+                            // starts untriaged.
+                            _triageLevel = selected ? level : null;
+                            _resuggestErRoom();
+                          })
                       : null,
                 );
               }).toList(),
             ),
+            _buildTriagePrompt(),
             const SizedBox(height: 16),
             _buildCareUnitSection(),
             const SizedBox(height: 16),
@@ -1857,7 +2003,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: _referralSources.map((item) {
+              children: [
+              ..._referralSources.map((item) {
                 final String label = item['label'] as String;
                 final IconData icon = item['icon'] as IconData;
                 final isSelected = _referralSource == label;
@@ -1896,24 +2043,28 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     if (selected) setState(() => _referralSource = label);
                   },
                 );
-              }).toList(),
-            ),
-            if (_referralSource == 'Other Hospital' || _referralSource == 'Other') ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _referralDetailsCtrl,
-                decoration: InputDecoration(
-                  labelText: _referralSource == 'Other Hospital'
-                      ? 'Specify Hospital Name *'
-                      : 'Specify Referral Source Details *',
-                  hintText: _referralSource == 'Other Hospital'
-                      ? 'e.g. Al-Shifa Hospital / Nasser Hospital'
-                      : 'Enter details...',
-                  prefixIcon: const Icon(LucideIcons.hospital, size: 16),
-                  isDense: true,
+              }),
+              // In the row, after the chip that asks for it: below the row,
+              // it pushed every choice under it down mid-tap.
+              if (_referralSource == 'Other Hospital' || _referralSource == 'Other')
+                SizedBox(
+                  width: AppDimensions.scaled(context, 300),
+                  child: TextFormField(
+                    controller: _referralDetailsCtrl,
+                    decoration: InputDecoration(
+                      labelText: _referralSource == 'Other Hospital'
+                          ? 'Specify Hospital Name *'
+                          : 'Specify Referral Source Details *',
+                      hintText: _referralSource == 'Other Hospital'
+                          ? 'e.g. Al-Shifa Hospital / Nasser Hospital'
+                          : 'Enter details...',
+                      prefixIcon: const Icon(LucideIcons.hospital, size: 16),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              ),
             ],
+            ),
             const SizedBox(height: 12),
 
             // 2. Mode of Arrival
@@ -1929,7 +2080,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: _arrivalModes.map((item) {
+              children: [
+              ..._arrivalModes.map((item) {
                 final String label = item['label'] as String;
                 final IconData icon = item['icon'] as IconData;
                 final isSelected = _arrivalMode == label;
@@ -1968,20 +2120,24 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     if (selected) setState(() => _arrivalMode = label);
                   },
                 );
-              }).toList(),
-            ),
-            if (_arrivalMode == 'Other') ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _arrivalModeDetailsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Specify Mode of Arrival Details *',
-                  hintText: 'e.g. Helicopter / Boat / Scooter',
-                  prefixIcon: Icon(LucideIcons.truck, size: 16),
-                  isDense: true,
+              }),
+              // In the row, after the chip that asks for it: below the row,
+              // it pushed every choice under it down mid-tap.
+              if (_arrivalMode == 'Other')
+                SizedBox(
+                  width: AppDimensions.scaled(context, 300),
+                  child: TextFormField(
+                    controller: _arrivalModeDetailsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Specify Mode of Arrival Details *',
+                      hintText: 'e.g. Helicopter / Boat / Scooter',
+                      prefixIcon: Icon(LucideIcons.truck, size: 16),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              ),
             ],
+            ),
             const SizedBox(height: 12),
 
             // 3. Arrival Mobility
@@ -1997,7 +2153,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: _arrivalMobilities.map((item) {
+              children: [
+              ..._arrivalMobilities.map((item) {
                 final String label = item['label'] as String;
                 final IconData icon = item['icon'] as IconData;
                 final isSelected = _arrivalMobility == label;
@@ -2036,20 +2193,24 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     if (selected) setState(() => _arrivalMobility = label);
                   },
                 );
-              }).toList(),
-            ),
-            if (_arrivalMobility == 'Other') ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _arrivalMobilityDetailsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Specify Arrival Mobility Details *',
-                  hintText: 'e.g. Immobile / Custom support device',
-                  prefixIcon: Icon(LucideIcons.activity, size: 16),
-                  isDense: true,
+              }),
+              // In the row, after the chip that asks for it: below the row,
+              // it pushed every choice under it down mid-tap.
+              if (_arrivalMobility == 'Other')
+                SizedBox(
+                  width: AppDimensions.scaled(context, 300),
+                  child: TextFormField(
+                    controller: _arrivalMobilityDetailsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Specify Arrival Mobility Details *',
+                      hintText: 'e.g. Immobile / Custom support device',
+                      prefixIcon: Icon(LucideIcons.activity, size: 16),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              ),
             ],
+            ),
             const SizedBox(height: 12),
 
             // 4. Accompanied By
@@ -2065,7 +2226,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: _accompaniedByOptions.map((item) {
+              children: [
+              ..._accompaniedByOptions.map((item) {
                 final String label = item['label'] as String;
                 final IconData icon = item['icon'] as IconData;
                 final isSelected = _accompaniedBy == label;
@@ -2104,20 +2266,24 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     if (selected) setState(() => _accompaniedBy = label);
                   },
                 );
-              }).toList(),
-            ),
-            if (_accompaniedBy == 'Other') ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _accompaniedByDetailsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Specify Accompanied Details *',
-                  hintText: 'e.g. Neighbor / Bystander / NGO Staff',
-                  prefixIcon: Icon(LucideIcons.userCheck, size: 16),
-                  isDense: true,
+              }),
+              // In the row, after the chip that asks for it: below the row,
+              // it pushed every choice under it down mid-tap.
+              if (_accompaniedBy == 'Other')
+                SizedBox(
+                  width: AppDimensions.scaled(context, 300),
+                  child: TextFormField(
+                    controller: _accompaniedByDetailsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Specify Accompanied Details *',
+                      hintText: 'e.g. Neighbor / Bystander / NGO Staff',
+                      prefixIcon: Icon(LucideIcons.userCheck, size: 16),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              ),
             ],
+            ),
           ],
         ),
       ),
@@ -2170,7 +2336,6 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   // Asked, never assumed: a default of male passed every pregnancy check
   // for a woman registered in a hurry.
   Gender? _gender;
-  String? _bloodGroup;
 
   // Visit Form Controllers & State
   final _visitFormKey = GlobalKey<FormState>();
@@ -2410,7 +2575,6 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         nationalId: _nationalIdCtrl.text.trim(),
         gender: _gender!,
         phoneNumbers: phone.isNotEmpty ? [phone] : ['N/A'],
-        bloodGroup: _bloodGroup,
       );
 
       if (newPatient != null) {
@@ -3010,36 +3174,15 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                 },
               ),
               const SizedBox(height: 12),
-              _FieldRow(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone Number',
-                        prefixIcon: Icon(LucideIcons.phone, size: 18),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _bloodGroup,
-                      decoration: const InputDecoration(
-                        labelText: 'Blood Group (Optional)',
-                        prefixIcon: Icon(LucideIcons.droplet, size: 18),
-                      ),
-                      items: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-                          .map(
-                            (bg) =>
-                                DropdownMenuItem(value: bg, child: Text(bg)),
-                          )
-                          .toList(),
-                      onChanged: (val) => setState(() => _bloodGroup = val),
-                    ),
-                  ),
-                ],
+              // No blood group here: it is set by a grouping from a named
+              // specimen (record_blood_group), never typed at registration.
+              TextFormField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone Number',
+                  prefixIcon: Icon(LucideIcons.phone, size: 18),
+                ),
               ),
               const SizedBox(height: 16),
               Align(

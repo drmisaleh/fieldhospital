@@ -31,7 +31,7 @@ import '../../dashboard/widgets/fluid_formulary_panel.dart';
 import '../../dashboard/widgets/allergen_catalog_panel.dart';
 import '../../../../data/models/prescription.dart';
 import 'pharmacy_prescriptions_view.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
@@ -542,7 +542,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
             child: AppSearchField(
               key: const Key('pharmacy-search'),
               controller: _search,
-              hintText: 'Search by drug, patient, ward or ICRC ID',
+              hintText: 'Search by drug, patient, ward or Visit ID',
               onChanged: (value) {
                 portalMemory.search = value;
                 setState(() {});
@@ -647,7 +647,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     final tally = p.tally;
     final about = [
       if (p.bed.isNotEmpty) 'Bed ${p.bed}',
-      if (p.encounter?.icrcId != null) p.encounter!.icrcId!,
+      if (p.encounter?.visitId != null) p.encounter!.visitId!,
       if (patient != null) '${patient.ageString} · ${patient.gender.displayName}',
     ].join('  ·  ');
     return Padding(

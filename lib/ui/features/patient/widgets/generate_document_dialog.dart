@@ -4,11 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../workspace/widgets/patient_scope.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 enum DocumentType {
   progressNote,
@@ -98,7 +99,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
     sb.writeln('                 CLINICAL PROGRESS NOTE               ');
     sb.writeln('=====================================================');
     sb.writeln('Patient Name: ${widget.patient.name}');
-    sb.writeln('National ID / ICRC ID: ${widget.patient.nationalId} / ${widget.encounter.icrcId ?? "N/A"}');
+    sb.writeln('National ID / Visit ID: ${widget.patient.nationalId} / ${widget.encounter.visitId ?? "N/A"}');
     sb.writeln('Age / Gender: ${widget.patient.ageFormatted} / ${widget.patient.gender.displayName}');
     sb.writeln('Encounter ID: ${widget.encounter.id} (${widget.encounter.type.displayName})');
     sb.writeln('Date & Time: ${_dateFormatter.format(widget.encounter.timestamp)}');
@@ -289,7 +290,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
     sb.writeln('                 PATIENT DISCHARGE SUMMARY           ');
     sb.writeln('=====================================================');
     sb.writeln('Patient Name: ${widget.patient.name}');
-    sb.writeln('National ID / ICRC ID: ${widget.patient.nationalId} / ${widget.encounter.icrcId ?? "N/A"}');
+    sb.writeln('National ID / Visit ID: ${widget.patient.nationalId} / ${widget.encounter.visitId ?? "N/A"}');
     sb.writeln('Age / Gender: ${widget.patient.ageFormatted} / ${widget.patient.gender.displayName}');
     sb.writeln('Admission Date: ${_dateFormatter.format(widget.encounter.admissionDateTime ?? widget.encounter.timestamp)}');
     sb.writeln('Discharge Date: ${_dateFormatter.format(widget.encounter.dischargeDateTime ?? DateTime.now())}');
@@ -354,12 +355,12 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
     sb.writeln('=====================================================');
     sb.writeln('Date: ${DateFormat('yyyy-MM-dd').format(DateTime.now())}');
     sb.writeln('To: Receiving Hospital / Specialist Team');
-    sb.writeln('From: ICRC Field Hospital Medical Team');
+    sb.writeln('From: ${FacilityIdentity.currentName} Medical Team');
     sb.writeln('-----------------------------------------------------\n');
 
     sb.writeln('PATIENT INFORMATION:');
     sb.writeln('Name: ${widget.patient.name}');
-    sb.writeln('National ID / ICRC ID: ${widget.patient.nationalId} / ${widget.encounter.icrcId ?? "N/A"}');
+    sb.writeln('National ID / Visit ID: ${widget.patient.nationalId} / ${widget.encounter.visitId ?? "N/A"}');
     sb.writeln('DOB / Age: ${DateFormat('yyyy-MM-dd').format(widget.patient.dateOfBirth)} (${widget.patient.ageFormatted})');
     sb.writeln('Gender: ${widget.patient.gender.displayName}');
     sb.writeln('');
@@ -389,7 +390,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
     sb.writeln('');
 
     sb.writeln('Thank you for providing ongoing care for this patient.');
-    sb.writeln('\nSincerely,\nICRC Field Hospital Medical Staff');
+    sb.writeln('\nSincerely,\n${FacilityIdentity.currentName} Medical Staff');
     sb.writeln('=====================================================');
     return sb.toString();
   }

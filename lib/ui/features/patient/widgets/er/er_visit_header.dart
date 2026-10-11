@@ -5,7 +5,7 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/er_board.dart';
 import '../../../../design_system/design_system.dart';
 
-/// What an ER visit adds to the chart's header (EncounterAppBarTitle), beside
+/// What an ER visit adds to the chart's banner (EncounterBanner), beside
 /// the patient's status and bed: how long the patient has been in the ER,
 /// and the mass-casualty tag. Triage, allergies, the consulting teams and the
 /// modules are the header's own, as on an admission's chart.

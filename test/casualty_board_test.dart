@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/casualty_board.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/casualty_board.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
 
 // The ER list was previously unsorted, causing CDC updates to reshuffle rows
 // and allowing RED casualties to render beneath GREEN ones.
@@ -33,7 +33,7 @@ void main() {
     ErTriageLevel? triageLevel,
     DateTime? dischargeDateTime,
     String? casualtyTag,
-    String? icrcId,
+    String? visitId,
   }) {
     return ClinicalService(
       id: id,
@@ -43,7 +43,7 @@ void main() {
       triageLevel: triageLevel,
       dischargeDateTime: dischargeDateTime,
       casualtyTag: casualtyTag,
-      icrcId: icrcId,
+      visitId: visitId,
     );
   }
 

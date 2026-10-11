@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_chart_panel.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/encounter_chart_tab_body.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_chart_panel.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/encounter_chart_tab_body.dart';
 
 /// A board with something typed on it, to tell a kept board from a rebuilt
 /// one.

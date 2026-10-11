@@ -27,6 +27,7 @@ class DeviceSettings extends GetxService {
   static const _kSpellCheck = 'composer.spellcheck';
   static const _kWordCompletion = 'composer.word_completion';
   static const _kOrdersCompact = 'orders_tab.compact_list';
+  static const _kFacilityName = 'facility.name';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -96,6 +97,10 @@ class DeviceSettings extends GetxService {
   /// this screen holds.
   final RxBool ordersCompact = false.obs;
 
+  /// The facility's name as last read from the database, so the login
+  /// screen names the place before anyone signs in. Null until a user has.
+  final RxnString facilityName = RxnString();
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -133,6 +138,7 @@ class DeviceSettings extends GetxService {
       spellCheck.value = prefs.getBool(_kSpellCheck) ?? true;
       wordCompletion.value = prefs.getBool(_kWordCompletion) ?? true;
       ordersCompact.value = prefs.getBool(_kOrdersCompact) ?? false;
+      facilityName.value = prefs.getString(_kFacilityName);
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -216,6 +222,11 @@ class DeviceSettings extends GetxService {
   Future<void> setOrdersCompact(bool value) async {
     ordersCompact.value = value;
     await _prefs?.setBool(_kOrdersCompact, value);
+  }
+
+  Future<void> setFacilityName(String value) async {
+    facilityName.value = value;
+    await _prefs?.setString(_kFacilityName, value);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite

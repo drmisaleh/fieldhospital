@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/fluid_calculators.dart';
 import '../../../../../data/models/stat_fluid_orders.dart';
@@ -16,6 +16,7 @@ import '../../controllers/patient_controller.dart';
 import '../allergy_plan_gate.dart';
 import '../preset_dose_check.dart';
 import '../../../../../data/models/stat_drug_orders.dart';
+import '../../../../../data/models/er_vital_signals.dart';
 import '../stat_fluid_order.dart';
 import '../give_medication_dose.dart';
 import '../../controllers/patient_session_registry.dart';
@@ -96,6 +97,19 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       color: Color(0xFFDC2626),
       fluid: StatFluid.emergencyONeg,
     ),
+    // Within 3 hours of injury, for a bleeding trauma patient (CRASH-2).
+    _StatPresetItem(
+      title: 'Tranexamic Acid 1g IV STAT',
+      category: ActionCategory.medication,
+      drug: 'Tranexamic acid',
+      dose: '1 g',
+      route: 'IV',
+      group: 'Fluids',
+      instruction: 'Tranexamic acid 1 g IV in 100 mL 0.9% sodium chloride over 10 minutes',
+      icon: LucideIcons.droplet,
+      color: AppPalette.red600,
+      tranexamicAcid: true,
+    ),
 
     // Analgesia & Sedation
     _StatPresetItem(
@@ -175,6 +189,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'Point-of-care fingerstick capillary blood glucose',
       icon: LucideIcons.testTube2,
       color: Color(0xFFD97706),
+      labCodes: ['GLUC_POC'],
     ),
     _StatPresetItem(
       title: 'Emergency Blood Gas (ABG/VBG)',
@@ -183,14 +198,17 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'Blood gas analysis, lactate, pH, and electrolytes STAT',
       icon: LucideIcons.testTube2,
       color: Color(0xFFD97706),
+      labCodes: ['BGA', 'LACT'],
     ),
     _StatPresetItem(
       title: 'CBC, Type & Crossmatch STAT',
       category: ActionCategory.laboratory,
       group: 'Labs',
-      instruction: 'Complete Blood Count, Blood Group & Screen, Coagulation panel',
+      // A crossmatch, as the title says: it ordered a group and screen.
+      instruction: 'Complete blood count, ABO & Rh(D) group, crossmatch, coagulation profile',
       icon: LucideIcons.testTube2,
       color: Color(0xFFD97706),
+      labCodes: ['CBC', 'ABORH', 'XM', 'COAG'],
     ),
 
     // Emergency Imaging
@@ -222,6 +240,14 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       color: Color(0xFF0891B2),
       studyCode: 'xr_pelvis',
     ),
+    _StatPresetItem(
+      title: 'Limb X-Ray STAT',
+      category: ActionCategory.radiology,
+      group: 'Imaging',
+      instruction: 'Choose the limb and views on the imaging order',
+      icon: LucideIcons.image,
+      color: AppPalette.cyan600,
+    ),
   ];
 
   Future<void> _orderPreset(_StatPresetItem preset) async {
@@ -237,6 +263,17 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       } finally {
         if (mounted) setState(() => _isOrdering = false);
       }
+      return;
+    }
+    // An imaging preset without a study is chosen on the order form.
+    if (preset.category == ActionCategory.radiology && preset.studyCode == null) {
+      ClinicalPlanFormView.openOrders(
+        context,
+        encounterId: widget.encounter.id,
+        encounter: widget.encounter,
+        patient: widget.patient,
+        section: ActionCategory.radiology,
+      );
       return;
     }
     // A dose by weight is worked out on the prescribing form, not guessed.
@@ -265,11 +302,27 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     // done; the answer is the confirmation. Any other preset is confirmed.
     final study = preset.studyCode == null ? null : imagingStudyFor(preset.studyCode!);
     bool bedside = false;
+    String? injuryNote;
     final StatPresetChoice? choice;
     if (study != null && study.portableCapable) {
       final where = await askBedside(context, study, forWhom: widget.patient.name);
       if (where == null || !mounted) return;
       bedside = where;
+      choice = StatPresetChoice.place;
+    } else if (preset.tranexamicAcid) {
+      // When the injury was is its confirmation: within 3 hours it is given,
+      // with the 8-hour gram after the first.
+      final injury = await askTimeSinceInjury(context);
+      if (injury == null || !mounted) return;
+      if (injury == InjuryTime.beyond) {
+        AppToast.warning(
+          'Tranexamic acid not placed',
+          'More than 3 hours after injury it raises the risk of death from bleeding.',
+          duration: const Duration(seconds: 5),
+        );
+        return;
+      }
+      if (injury == InjuryTime.unknown) injuryNote = 'Time of injury not known when ordered.';
       choice = StatPresetChoice.place;
     } else {
       choice = await confirmStatPreset(
@@ -279,6 +332,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
         forWhom: widget.patient.name,
         kind: preset.kind,
         color: preset.color,
+        warning: _opioidInShockWarning(preset),
       );
     }
     if (choice == null || !mounted) return;
@@ -301,7 +355,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           createdAt: now,
           updatedAt: now,
           priority: ActionPriority.stat,
-          tests: [preset.title],
+          tests: _labTestNames(preset),
           clinicalNotes: preset.instruction,
         );
       } else if (preset.category == ActionCategory.medication) {
@@ -322,7 +376,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           route: preset.route ?? 'IV',
           frequency: 'STAT',
           // How it is given, not why: it used to be filed as the indication.
-          instructions: preset.instruction,
+          instructions: [preset.instruction, ?injuryNote].join(' '),
           therapyCategory: TherapyCategory.medication,
           status: 'active',
         );
@@ -350,6 +404,14 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
         encounterId: widget.encounter.id,
         actions: [
           action,
+          if (preset.tranexamicAcid)
+            txaMaintenanceOrder(
+              patientId: widget.patient.id,
+              encounterId: widget.encounter.id,
+              now: now,
+              requestedById: currentUserId,
+              injuryNote: injuryNote,
+            ),
           if (choice == StatPresetChoice.placeWithImmunoglobulin)
             tetanusImmunoglobulinOrder(
               patientId: widget.patient.id,
@@ -392,6 +454,36 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
     } finally {
       if (mounted) setState(() => _isOrdering = false);
     }
+  }
+
+  /// The lab catalog's names for [preset]'s tests, as the order form sends
+  /// them; a code the catalog lacks goes as the code, which the lab still
+  /// matches (LabTest.forOrderedTest).
+  List<String> _labTestNames(_StatPresetItem preset) {
+    if (preset.labCodes.isEmpty) return [preset.title];
+    final catalog = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().labCatalog.where((t) => t.isActive).toList()
+        : const <LabTest>[];
+    return [
+      for (final code in preset.labCodes) LabTest.forOrderedTest(code, catalog)?.name ?? code,
+    ];
+  }
+
+  /// Said before an opioid is ordered into shock (the latest vitals: a
+  /// systolic under 90, or a shock index of 1 or more), where morphine can
+  /// drop the pressure further and ketamine keeps it.
+  String? _opioidInShockWarning(_StatPresetItem preset) {
+    // No chart session (a test, a panel outside the chart): no vitals to read.
+    if (preset.drug != 'Morphine' || !Get.isRegistered<PatientSessionRegistry>()) return null;
+    final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
+    if (vitals.isEmpty) return null;
+    final v = vitals.first;
+    final sbp = ErVitalSignals.systolic(v.bloodPressure);
+    if (!ErVitalSignals.inShock(heartRate: v.heartRate, systolic: sbp)) return null;
+    final si = ErVitalSignals.shockIndex(heartRate: v.heartRate, systolic: sbp);
+    return 'The last vitals show shock (BP ${v.bloodPressure}, HR ${v.heartRate ?? '-'}'
+        '${si == null ? '' : ', shock index ${si.toStringAsFixed(1)}'}). Morphine can drop '
+        'the pressure further; ketamine 0.25-0.5 mg/kg IV is the safer analgesic in shock.';
   }
 
   /// The formulary's active fluids, or the built-in list until it loads.
@@ -762,8 +854,17 @@ class _StatPresetItem {
 
   /// An imaging preset's study in the imaging catalog. A preset whose study
   /// the catalog no longer offers is not shown; whether one available at the
-  /// bedside is done there is asked as it is placed (askBedside).
+  /// bedside is done there is asked as it is placed (askBedside). An imaging
+  /// preset without one opens the order form on imaging, to choose it there
+  /// (a limb: which one is the clinician's to say).
   final String? studyCode;
+
+  /// A lab preset's tests, by lab catalog code: the lab receives each as
+  /// the catalog names it. The title is only the button.
+  final List<String> labCodes;
+
+  /// Tranexamic acid: asks when the injury was, and brings the 8-hour gram.
+  final bool tranexamicAcid;
 
   const _StatPresetItem({
     required this.title,
@@ -778,5 +879,7 @@ class _StatPresetItem {
     this.route,
     this.kind = StatPresetKind.plain,
     this.studyCode,
+    this.labCodes = const [],
+    this.tranexamicAcid = false,
   });
 }

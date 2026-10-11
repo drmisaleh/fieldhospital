@@ -390,7 +390,8 @@ class DeliveryRules {
   static const lowBirthWeightG = 2500;
   static const veryLowBirthWeightG = 1500;
 
-  static List<PartographFinding> findings(Delivery d, List<Newborn> babies, {Pregnancy? pregnancy}) {
+  /// [motherBloodGroup] is the mother's group on her patient record ("O-").
+  static List<PartographFinding> findings(Delivery d, List<Newborn> babies, {String? motherBloodGroup}) {
     final out = <PartographFinding>[];
     final loss = d.bloodLossMl;
     if (loss != null && loss >= severePphMl) {
@@ -408,7 +409,7 @@ class DeliveryRules {
     if (d.perineum?.isSevere == true && d.perineumRepaired != true) {
       out.add(PartographFinding(FindingSeverity.warning, '${d.perineum!.displayName} not yet repaired.'));
     }
-    if (pregnancy?.rhesus == Rhesus.negative && babies.any((b) => b.outcome.isLiveBorn)) {
+    if (Rhesus.ofBloodGroup(motherBloodGroup) == Rhesus.negative && babies.any((b) => b.outcome.isLiveBorn)) {
       out.add(const PartographFinding(FindingSeverity.warning,
           'Rh-negative mother: give anti-D within 72 hours unless the baby is Rh negative.'));
     }

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/lab_models.dart';
-import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/models/lab_flowsheet_models.dart';
+import 'package:fieldhospital/data/models/lab_models.dart';
+import 'package:fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:fieldhospital/ui/features/patient/models/lab_flowsheet_models.dart';
 
 void main() {
   final now = DateTime(2026, 9, 30, 14, 0);

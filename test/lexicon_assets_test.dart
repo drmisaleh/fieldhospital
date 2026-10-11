@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/lexicon/lexicon_service.dart';
+import 'package:fieldhospital/data/services/lexicon/lexicon_service.dart';
 
 /// The bundled word lists are data the checker trusts line by line, so their
 /// shape is checked here rather than tolerated at runtime.

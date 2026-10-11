@@ -12,6 +12,7 @@ import 'supabase_options.dart';
 import 'ui/features/auth/widgets/shared_device_host.dart';
 import 'ui/features/common/widgets/app_toast.dart';
 import 'ui/features/patient/controllers/draft_persistence.dart';
+import 'data/services/facility_identity.dart';
 import 'data/services/realtime_channel_counter.dart';
 import 'data/services/secure_session_storage.dart';
 
@@ -50,7 +51,7 @@ void main() async {
   // Initialize global bindings
   InitialBinding().dependencies();
 
-  runApp(const ICRCFieldHospitalApp());
+  runApp(const FieldHospitalApp());
 }
 
 class NoStretchScrollBehavior extends ScrollBehavior {
@@ -79,13 +80,14 @@ class NoStretchScrollBehavior extends ScrollBehavior {
   };
 }
 
-class ICRCFieldHospitalApp extends StatelessWidget {
-  const ICRCFieldHospitalApp({super.key});
+class FieldHospitalApp extends StatelessWidget {
+  const FieldHospitalApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp.router(
-      title: 'ICRC Field Hospital Patient Management System',
+      title: FacilityIdentity.defaultName,
+      onGenerateTitle: (_) => FacilityIdentity.currentName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

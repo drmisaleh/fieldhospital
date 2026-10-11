@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/prescription_sheet.dart';
 
@@ -104,7 +105,7 @@ Future<Uint8List> prescriptionPdf(PrescriptionSheet sheet) async {
   final t = await BilingualPdf.load();
   const muted = BilingualPdf.muted;
 
-  final doc = pw.Document(title: 'Prescription', creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: 'Prescription', creator: FacilityIdentity.currentName);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,

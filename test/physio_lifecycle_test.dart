@@ -11,13 +11,13 @@
 // silently reported as a normal one.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/physio_catalog.dart';
-import 'package:icrc_fieldhospital/data/models/physio_episode.dart';
-import 'package:icrc_fieldhospital/data/models/physio_goal.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/physio_session.dart';
+import 'package:fieldhospital/data/models/clinical_module.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/physio_catalog.dart';
+import 'package:fieldhospital/data/models/physio_episode.dart';
+import 'package:fieldhospital/data/models/physio_goal.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/physio_session.dart';
 
 final _now = DateTime(2026, 9, 22, 10, 30);
 

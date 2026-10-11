@@ -1,7 +1,7 @@
 import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/services/device_settings.dart';
+import 'package:fieldhospital/data/services/device_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The note composer's side column keeps its width across launches, on the

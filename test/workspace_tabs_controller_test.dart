@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/controllers/workspace_tab_memory.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:fieldhospital/ui/features/workspace/controllers/workspace_tab_memory.dart';
+import 'package:fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// Stage 2 of docs/patient-tabs-design.md. Tabs are derived from the router
 /// location, so these tests drive [TabsController.syncLocation] the way the
@@ -543,6 +543,27 @@ void main() {
 
       expect(after.active?.openerId, isNull);
       expect(after.back(), isFalse);
+    });
+
+    test('canGoBack says what back would do, without going', () {
+      // A chart's banner shows its arrow only when back leads somewhere.
+      tabs.syncLocation('/encounters/e1');
+      expect(tabs.canGoBack, isFalse, reason: 'the first page of its tab');
+
+      tabs.syncLocation('/er-portal');
+      tabs.syncLocation('/encounters/e2');
+      navigated.clear();
+      expect(tabs.canGoBack, isTrue, reason: 'opened from the ER portal');
+      expect(navigated, isEmpty, reason: 'asking does not go');
+
+      tabs.close(
+        tabs.tabs.firstWhere((t) => t.recordId == '/er-portal').id,
+      );
+      expect(tabs.canGoBack, tabs.back(),
+          reason: 'with its opener closed, as back has it');
+
+      tabs.syncLocation('/dashboard');
+      expect(tabs.canGoBack, isFalse, reason: 'nothing focused');
     });
   });
 

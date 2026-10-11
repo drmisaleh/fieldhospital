@@ -6,11 +6,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/allergy_plan_gate.dart';
+import 'package:fieldhospital/data/models/clinical_action_models.dart';
+import 'package:fieldhospital/data/models/allergen_catalog.dart';
+import 'package:fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/allergy_plan_gate.dart';
+
+/// The patient list the gate reads a patient's allergy status from.
+class _Patients extends GetxController implements PatientController {
+  _Patients(Patient p) : patients = <Patient>[p].obs;
+
+  @override
+  final RxList<Patient> patients;
+
+  @override
+  AllergyCatalog get allergyCatalog => AllergyCatalog.seeded;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late MockDatabaseService db;
@@ -165,5 +182,72 @@ void main() {
 
     expect(find.byKey(const Key('allergy-override-dialog')), findsNothing);
     expect(results.single, isNotNull);
+  });
+
+  group('allergies never recorded', () {
+    // Nothing on the record to compare a drug with: STAT morphine went to a
+    // patient whose banner said "Allergies not recorded" (ER walkthrough,
+    // 2026-10-10). The gate now asks first.
+    Future<void> notAsked(WidgetTester tester) => tester.runAsync(() async {
+          final p = Patient(
+            id: 'p1',
+            name: 'ER Walkthrough Test',
+            dateOfBirth: DateTime(2001),
+            nationalId: 'T1',
+            gender: Gender.male,
+            phoneNumbers: const [],
+            createdAt: now,
+            updatedAt: now,
+          );
+          await db.addPatient(p);
+          Get.put<PatientController>(_Patients(p.copyWith(allergyStatus: PatientAllergyStatus.unknown)));
+        });
+
+    testWidgets('asks, and "No known allergies" records NKDA and places the order', (tester) async {
+      await notAsked(tester);
+      final results = <String?>[];
+      await pumpButton(tester, [stat('Morphine', '5 mg')], results);
+
+      expect(find.text('Allergies not recorded'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('allergy-gate-nkda')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      final patient = (await tester.runAsync(() => db.getPatientsOnce()))!.firstWhere((p) => p.id == 'p1');
+      expect(patient.allergyStatus, PatientAllergyStatus.nkda);
+      expect(results.single, isNotNull);
+      expect((await orders(tester)).single.instructions ?? '', isNot(contains('not asked')));
+    });
+
+    testWidgets('nobody to ask: the order goes with the reason on it', (tester) async {
+      await notAsked(tester);
+      final results = <String?>[];
+      await pumpButton(tester, [stat('Morphine', '5 mg')], results);
+
+      // Not without a reason.
+      await tester.tap(find.byKey(const Key('allergy-gate-without')));
+      await tester.pumpAndSettle();
+      expect(find.text('Allergies not recorded'), findsOneWidget);
+
+      await tester.tap(find.text('Unconscious or unable to speak'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('allergy-gate-without')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(results.single, isNotNull);
+      expect((await orders(tester)).single.instructions,
+          contains('Allergies not asked before ordering: Unconscious or unable to speak'));
+    });
+
+    testWidgets('cancelling orders nothing', (tester) async {
+      await notAsked(tester);
+      final results = <String?>[];
+      await pumpButton(tester, [stat('Morphine', '5 mg')], results);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(results, [null]);
+      expect(await orders(tester), isEmpty);
+    });
   });
 }

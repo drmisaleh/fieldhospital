@@ -162,9 +162,9 @@ extension _WardPatientList on _InpatientPortalTabState {
                               children: [
                                 Text('Age: ${patient.ageString}', style: muted),
                                 Text('ID: ${patient.nationalId}', style: muted.copyWith(fontWeight: FontWeight.w500)),
-                                if (admission.icrcId != null && admission.icrcId!.isNotEmpty)
+                                if (admission.visitId != null && admission.visitId!.isNotEmpty)
                                   Text(
-                                    'ICRC: ${admission.icrcId}',
+                                    'Visit: ${admission.visitId}',
                                     style: muted.copyWith(color: colors.accent, fontWeight: FontWeight.bold),
                                   ),
                               ],

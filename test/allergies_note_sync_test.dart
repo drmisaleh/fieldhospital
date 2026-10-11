@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/note_document.dart';
+import 'package:fieldhospital/data/models/patient_allergy.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/smart_tools/note_document.dart';
 
 void main() {
   group('NoteDocument.replaceOrInsertSection', () {

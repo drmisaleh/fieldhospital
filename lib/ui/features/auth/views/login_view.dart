@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../data/services/facility_identity.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/switch_user_controller.dart';
 import '../widgets/switch_user_panel.dart';
@@ -161,7 +162,7 @@ class _LoginViewState extends State<LoginView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Access to the ICRC Field Hospital Patient Management System is strictly restricted to active clinical and operational personnel.',
+              'Access to this patient management system is restricted to active clinical and operational personnel.',
               style: TextStyle(fontSize: 14, height: 1.4),
             ),
             const SizedBox(height: 16),
@@ -374,7 +375,7 @@ class _LoginViewState extends State<LoginView> {
                         ),
                         const SizedBox(width: 8),
                         const Text(
-                          'ICRC Field EMR • Node Active',
+                          'Field EMR • Node Active',
                           style: TextStyle(
                             color: Color(0xFF5EEAD4),
                             fontSize: 12,
@@ -418,9 +419,9 @@ class _LoginViewState extends State<LoginView> {
                   const SizedBox(height: 24),
 
                   // Main Title
-                  const Text(
-                    'ICRC Field Hospital',
-                    style: TextStyle(
+                  Text(
+                    FacilityIdentity.currentName,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 36,
                       fontWeight: FontWeight.w800,
@@ -491,7 +492,7 @@ class _LoginViewState extends State<LoginView> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Protected medical data strictly reserved for authorized ICRC healthcare personnel.',
+                            'Protected medical data strictly reserved for authorized healthcare personnel.',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.65),
                               fontSize: 12,
@@ -681,7 +682,7 @@ class _LoginViewState extends State<LoginView> {
             ),
             const SizedBox(height: 14),
             Text(
-              'ICRC Field Hospital',
+              FacilityIdentity.currentName,
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -859,7 +860,7 @@ class _LoginViewState extends State<LoginView> {
                 textInputAction: TextInputAction.next,
                 onFieldSubmitted: (_) => _passwordFocusNode.requestFocus(),
                 decoration: InputDecoration(
-                  hintText: 'clinician@icrc.org',
+                  hintText: 'clinician@fieldhospital.local',
                   prefixIcon: const Icon(LucideIcons.mail, size: 18),
                   filled: true,
                   fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),

@@ -4,7 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/clinical_service.dart';
 import '../../controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// How the patient reached the hospital: who sent them, what they arrived in,
 /// how they were moving, and who came with them.

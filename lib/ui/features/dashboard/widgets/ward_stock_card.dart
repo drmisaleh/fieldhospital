@@ -14,7 +14,7 @@ import '../../../../data/models/ward.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// One product on the ward's shelf: its in-date quantity and whether any
 /// of it expires soon.

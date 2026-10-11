@@ -3196,10 +3196,47 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('patient_blood_groups')
         .stream(primaryKey: ['id'])
         .map(
-          (rows) =>
-              [for (final r in rows) BloodGroupResult.fromMap(_toModelMap(r))]
-                ..sort((a, b) => b.determinedAt.compareTo(a.determinedAt)),
+          (rows) => [
+            for (final r in rows)
+              // A voided grouping is not this patient's (20261230300000).
+              if (r['voided_at'] == null) BloodGroupResult.fromMap(_toModelMap(r)),
+          ]..sort((a, b) => b.determinedAt.compareTo(a.determinedAt)),
         );
+  }
+
+  @override
+  Future<PatientBloodGroupRecord> getPatientBloodGroupRecord(String patientId) async {
+    final groupings = await _db
+        .from('patient_blood_groups')
+        .select()
+        .eq('patient_id', patientId)
+        .order('determined_at', ascending: false);
+    final changes = await _db
+        .from('patient_blood_group_changes')
+        .select()
+        .eq('patient_id', patientId)
+        .order('changed_at', ascending: false);
+    return PatientBloodGroupRecord(
+      determinations: [
+        for (final r in groupings) BloodGroupResult.fromMap(_toModelMap(r)),
+      ],
+      changes: [
+        for (final r in changes) BloodGroupChange.fromMap(_toModelMap(r)),
+      ],
+    );
+  }
+
+  @override
+  Future<void> changePatientBloodGroup({
+    required String patientId,
+    required String? group,
+    required String reason,
+  }) async {
+    await _pharmacyRpc('change_patient_blood_group', {
+      'p_patient_id': patientId,
+      'p_group': group,
+      'p_reason': reason,
+    });
   }
 
   @override
@@ -3437,6 +3474,22 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> setFacilityTimeZone(String timeZone) async {
     try {
       await _db.rpc('set_facility_time_zone', params: {'p_time_zone': timeZone});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<String> getFacilityName() async {
+    final row = await _db.from('hospital_settings').select('facility_name').maybeSingle();
+    final name = row?['facility_name']?.toString().trim();
+    return (name == null || name.isEmpty) ? 'Field Hospital' : name;
+  }
+
+  @override
+  Future<void> setFacilityName(String name) async {
+    try {
+      await _db.rpc('set_facility_name', params: {'p_name': name});
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }

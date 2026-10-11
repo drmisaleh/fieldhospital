@@ -34,14 +34,14 @@ import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/order_signals_chips.dart';
 import '../widgets/ward_care_chips.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import '../../../../data/models/lab_draw_schedule.dart';
 import '../widgets/ward_draws_due.dart';
 import '../widgets/ward_pin_care_due.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/fracture.dart' show pinCareDue;
 import '../../workspace/widgets/remembers_portal_view.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 part 'inpatient_portal/bed_matrix.dart';
 part 'inpatient_portal/census.dart';

@@ -13,15 +13,15 @@ class CasualtyRow {
     required this.waiting,
   });
 
-  /// Display tag: casualty tag if assigned, otherwise ICRC ID, or fallback to encounter ID.
+  /// Display tag: casualty tag if assigned, otherwise Visit ID, or fallback to encounter ID.
   String get tag {
     final casualtyTag = encounter.casualtyTag;
     if (casualtyTag != null && casualtyTag.trim().isNotEmpty) {
       return casualtyTag.trim();
     }
-    final icrc = encounter.icrcId;
-    if (icrc != null && icrc.trim().isNotEmpty) {
-      return icrc.trim();
+    final visitId = encounter.visitId;
+    if (visitId != null && visitId.trim().isNotEmpty) {
+      return visitId.trim();
     }
     return encounter.id.substring(0, encounter.id.length.clamp(0, 8));
   }

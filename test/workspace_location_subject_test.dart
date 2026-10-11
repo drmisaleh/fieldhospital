@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
+import 'package:fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// Every case below is a real path from AppRouter's route table. Tabs are
 /// derived from the location, so if this parser is wrong the wrong patient's

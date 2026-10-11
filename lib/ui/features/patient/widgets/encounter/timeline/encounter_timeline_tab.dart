@@ -21,7 +21,7 @@ import '../encounter_order_dialogs.dart';
 import 'encounter_clinical_entry_card.dart';
 import 'encounter_order_timeline_cards.dart';
 import 'encounter_surgical_card.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 /// The whole encounter in one chronological column: notes, orders, results,
 /// drugs given, vitals taken.

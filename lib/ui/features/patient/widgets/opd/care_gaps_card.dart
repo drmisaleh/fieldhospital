@@ -12,7 +12,7 @@ import '../../../../../data/models/pregnancy.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/data/services/live_feeds.dart';
+import 'package:fieldhospital/data/services/live_feeds.dart';
 
 /// What the patient is due for and has not had (care_gaps.dart): a child's
 /// vaccinations by the EPI schedule, a pregnancy's antenatal care by WHO's

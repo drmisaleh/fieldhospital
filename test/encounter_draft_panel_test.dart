@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/data/services/device_settings.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart';
+import 'package:fieldhospital/data/models/clinical_entry.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/data/services/device_settings.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart';
 
 /// The floating composer: what shows in each state, that it can be dragged
 /// and resized without leaving the body, and that moving it between the

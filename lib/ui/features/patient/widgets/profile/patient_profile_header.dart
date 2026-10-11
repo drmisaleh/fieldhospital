@@ -3,21 +3,22 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/app/routes/app_links.dart';
-import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
-import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
-import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
-import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/schedule_visit_dialog.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/profile/patient_summary_card.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/wristband_print.dart';
-import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
-import 'package:icrc_fieldhospital/ui/widgets/allergy_banner_chip.dart';
-import 'package:icrc_fieldhospital/ui/widgets/edit_allergies_dialog.dart';
-import 'package:icrc_fieldhospital/ui/widgets/edit_anthropometrics_dialog.dart';
+import 'package:fieldhospital/app/routes/app_links.dart';
+import 'package:fieldhospital/data/models/app_permissions.dart';
+import 'package:fieldhospital/data/models/clinical_service.dart';
+import 'package:fieldhospital/data/models/mhpss_episode.dart';
+import 'package:fieldhospital/data/models/patient.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
+import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:fieldhospital/ui/features/bloodbank/widgets/patient_blood_group_dialog.dart';
+import 'package:fieldhospital/ui/features/dashboard/widgets/schedule_visit_dialog.dart';
+import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/profile/patient_summary_card.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/wristband_print.dart';
+import 'package:fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+import 'package:fieldhospital/ui/widgets/allergy_banner_chip.dart';
+import 'package:fieldhospital/ui/widgets/edit_allergies_dialog.dart';
+import 'package:fieldhospital/ui/widgets/edit_anthropometrics_dialog.dart';
 
 /// Who the patient is: name, sex, age, blood group and allergies on one
 /// line, a psychosocial risk under it, then the identifying details.
@@ -73,12 +74,28 @@ class PatientProfileHeader extends StatelessWidget {
                                   : patient.ageString,
                               style: context.text.label,
                             ),
-                            if (blood.isNotEmpty)
-                              AppBadge(
-                                label: 'Blood group $blood',
-                                color: colors.dangerStrong,
-                                icon: LucideIcons.droplet,
+                            // Read-only: set by the first grouping, changed
+                            // only with a reason, from what it opens.
+                            Semantics(
+                              button: true,
+                              child: InkWell(
+                                key: const Key('patient-blood-group'),
+                                borderRadius: AppRadius.badgeAll,
+                                onTap: () => showPatientBloodGroupDialog(context, patient),
+                                child: AppBadge(
+                                  label: blood.isEmpty
+                                      ? 'No blood group'
+                                      : patient.bloodGroupDisputed
+                                          ? 'Blood group $blood · disputed'
+                                          : 'Blood group $blood',
+                                  color: blood.isEmpty ? colors.textMuted : colors.dangerStrong,
+                                  icon: patient.bloodGroupDisputed
+                                      ? LucideIcons.triangleAlert
+                                      : LucideIcons.droplet,
+                                  outlined: blood.isEmpty,
+                                ),
                               ),
+                            ),
                             AllergyBannerChip(
                               patient: patient,
                               onTap: () => showEditAllergiesDialog(context, patient),

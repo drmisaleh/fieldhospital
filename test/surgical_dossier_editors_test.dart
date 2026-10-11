@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:icrc_fieldhospital/data/models/surgical_dossier_models.dart';
-import 'package:icrc_fieldhospital/data/repositories/surgery_repository.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
-import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/surgery/controllers/surgery_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/surgery/widgets/surgical_dossier_module_editors.dart';
+import 'package:fieldhospital/data/models/surgical_dossier_models.dart';
+import 'package:fieldhospital/data/repositories/surgery_repository.dart';
+import 'package:fieldhospital/data/services/auth_service.dart';
+import 'package:fieldhospital/data/services/database_service.dart';
+import 'package:fieldhospital/ui/features/surgery/controllers/surgery_controller.dart';
+import 'package:fieldhospital/ui/features/surgery/widgets/surgical_dossier_module_editors.dart';
 
 /// Behaviour of the dossier's write dialogs.
 ///

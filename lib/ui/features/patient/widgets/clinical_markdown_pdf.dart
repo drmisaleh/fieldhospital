@@ -18,6 +18,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:fieldhospital/data/services/facility_identity.dart';
 
 import '../../../../data/models/smart_tools/fishbone.dart';
 import '../../../../data/models/smart_tools/note_snapshot.dart';
@@ -644,7 +645,7 @@ Future<Uint8List> clinicalNotePdf({
     );
   }
 
-  final doc = pw.Document(title: title, creator: 'ICRC Field Hospital');
+  final doc = pw.Document(title: title, creator: FacilityIdentity.currentName);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,

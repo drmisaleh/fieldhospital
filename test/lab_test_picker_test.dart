@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/lab_test_picker.dart';
+import 'package:fieldhospital/app/theme/app_theme.dart';
+import 'package:fieldhospital/ui/features/patient/widgets/lab_test_picker.dart';
 
 /// Choosing a lab order's tests: a search that also takes a test the
 /// catalogue does not list, what is chosen (removable), and the catalogue a

@@ -56,12 +56,12 @@ String? normalizeBadgeNo(String input) {
   return 'B-${digits.padLeft(4, '0')}';
 }
 
-/// The contents of a badge's QR code: `icrc-badge:1:<badge no>:<token>`.
+/// The contents of a badge's QR code: `staff-badge:1:<badge no>:<token>`.
 ///
 /// The token is 32 random bytes, base64url-encoded. The server keeps only its
 /// hash, so a badge is useless without the card itself.
 class QrBadgeCredential extends BadgeCredential {
-  static const String scheme = 'icrc-badge';
+  static const String scheme = 'staff-badge';
   static const int version = 1;
 
   static final RegExp _token = RegExp(r'^[A-Za-z0-9_-]{20,128}$');

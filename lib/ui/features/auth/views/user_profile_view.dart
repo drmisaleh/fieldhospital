@@ -1,11 +1,12 @@
 import 'dart:typed_data';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../data/services/facility_identity.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/services/storage_service.dart';
 import '../../../widgets/attachment_section.dart';
@@ -194,7 +195,7 @@ class _UserProfileViewState extends State<UserProfileView> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'ICRC Field Hospital Medical Staff Portal',
+                            '${FacilityIdentity.currentName} Medical Staff Portal',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.6),
                               fontSize: 12,

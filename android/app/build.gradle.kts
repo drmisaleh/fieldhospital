@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.medkeep.icrc_fieldhospital"
+    namespace = "com.medkeep.fieldhospital"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
