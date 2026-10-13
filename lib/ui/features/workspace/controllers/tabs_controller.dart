@@ -5,6 +5,7 @@ import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
@@ -668,7 +669,10 @@ class TabsController extends GetxController {
         if (subject.patientId == null) return ('Encounter', null);
         final patient = _patient(subject.patientId!);
         if (patient == null) return ('Patient', null);
-        return (patient.name, '${patient.age}y ${patient.gender.symbol}');
+        final who = '${patient.age}y ${patient.gender.symbol}';
+        if (subject.kind == TabKind.patient) return (patient.name, 'Profile · $who');
+        final visit = _visitKind(subject.encounterId);
+        return (patient.name, visit == null ? who : '$visit · $who');
     }
   }
 
@@ -697,6 +701,19 @@ class TabsController extends GetxController {
           (p) => p.id == patientId,
         )
       : null;
+
+  /// "Admission", "Emergency visit", "Outpatient visit": which of the
+  /// patient's visits a chart tab holds.
+  String? _visitKind(String? encounterId) {
+    if (encounterId == null || !Get.isRegistered<DashboardController>()) return null;
+    final e = Get.find<DashboardController>().allEncounters.firstWhereOrNull((e) => e.id == encounterId);
+    if (e == null) return null;
+    return switch (e.type) {
+      ServiceType.admission => e.isDaycare == true ? 'Daycare admission' : 'Admission',
+      ServiceType.er => 'Emergency visit',
+      ServiceType.opd => 'Outpatient visit',
+    };
+  }
 
   String? _patientName(String? patientId) =>
       patientId == null ? null : _patient(patientId)?.name;

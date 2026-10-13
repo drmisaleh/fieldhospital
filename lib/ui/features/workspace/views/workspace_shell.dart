@@ -39,6 +39,10 @@ import '../../mci/controllers/mci_controller.dart';
 /// navigation. Hosting it in a `ShellRoute` instead keeps a single instance
 /// alive across route changes, which is what lets tab state outlive navigation.
 /// See `docs/patient-tabs-design.md`.
+/// Service lines whose portals the sidebar is showing, besides the one in
+/// view. Kept while the app runs, so a line opened stays open.
+final RxSet<String> _openServiceLines = <String>{}.obs;
+
 class WorkspaceShell extends StatelessWidget {
   /// The current router location, used to derive sidebar selection. Replaces
   /// the `routeIndex` that each `DashboardView` factory used to pass down.
@@ -480,12 +484,21 @@ class WorkspaceShell extends StatelessWidget {
                     ),
 
                   // --- SERVICE LINES (e.g. Maternity), from configuration ---
-                  ..._buildServiceLineSections(
-                    context,
-                    authCtrl,
-                    isCollapsed,
-                    isDrawer,
-                  ),
+                  // Obx: a line opened or closed redraws its entries.
+                  Obx(() {
+                    // Read here, so the Obx has something to watch even
+                    // before any service line has loaded.
+                    _openServiceLines.length;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _buildServiceLineSections(
+                        context,
+                        authCtrl,
+                        isCollapsed,
+                        isDrawer,
+                      ),
+                    );
+                  }),
 
                   // --- SECTION 2: DIAGNOSTICS & PHARMACY ---
                   if (authCtrl.can(AppPermissions.accessLabPortal) ||
@@ -616,7 +629,20 @@ class WorkspaceShell extends StatelessWidget {
           (WorkspacePortal.inpatient, 5),
       ];
       if (entries.isEmpty) continue;
-      widgets.add(_buildCategoryHeader(line.name, isCollapsed));
+      // Each line is one row that opens to its portals, rather than a
+      // heading and two or three entries per line always shown: with five
+      // lines that was fifteen rows, most of them nobody on shift uses. The
+      // line in view stays open. The collapsed rail keeps every icon.
+      final onLine = selectedLine == line.id;
+      final open = isCollapsed || onLine || _openServiceLines.contains(line.id);
+      if (!isCollapsed) {
+        widgets.add(_serviceLineToggle(line.name, line.displayColor, open, onLine, () {
+          if (!_openServiceLines.remove(line.id)) _openServiceLines.add(line.id);
+        }));
+      } else {
+        widgets.add(_buildCategoryHeader(line.name, isCollapsed));
+      }
+      if (!open) continue;
       for (final (portal, index) in entries) {
         final route = portal.path;
         final icon = portal.icon;
@@ -641,6 +667,43 @@ class WorkspaceShell extends StatelessWidget {
     return widgets;
   }
 
+  /// A service line's row: its name, and whether its portals are showing.
+  Widget _serviceLineToggle(
+    String name,
+    Color? hue,
+    bool open,
+    bool onLine,
+    VoidCallback onTap,
+  ) {
+    return Semantics(
+      button: true,
+      expanded: open,
+      child: InkWell(
+        // The line in view cannot be folded away from under the page.
+        onTap: onLine ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 22, right: 16, top: 12, bottom: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name.toUpperCase(),
+                  style: onLine && hue != null ? _categoryStyle.copyWith(color: hue) : _categoryStyle,
+                ),
+              ),
+              if (!onLine)
+                Icon(
+                  open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                  size: 14,
+                  color: _categoryStyle.color,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCategoryHeader(String title, bool isCollapsed) {
     if (isCollapsed) {
       return const Padding(
@@ -650,17 +713,17 @@ class WorkspaceShell extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(left: 22, right: 16, top: 16, bottom: 6),
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(
-          color: Colors.white38,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.2,
-        ),
-      ),
+      child: Text(title.toUpperCase(), style: _categoryStyle),
     );
   }
+
+  /// A sidebar section's heading, and a service line's row.
+  static const _categoryStyle = TextStyle(
+    color: Colors.white38,
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 1.2,
+  );
 
   Widget _sidebarItem(
     BuildContext context,

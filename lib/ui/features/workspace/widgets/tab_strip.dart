@@ -91,8 +91,10 @@ class TabStrip extends StatelessWidget {
                             tabsCtrl.tabs[i - 1].kind == TabKind.portal &&
                             tabsCtrl.tabs[i].kind != TabKind.portal)
                           const SizedBox(width: AppSpacing.sm),
-                        _DraggableTab(
+                        _RevealWhenActive(
                           key: ValueKey(tabsCtrl.tabs[i].id),
+                          active: tabsCtrl.tabs[i].id == activeId,
+                          child: _DraggableTab(
                           tab: tabsCtrl.tabs[i],
                           startsGroup: i == 0 ||
                               (tabsCtrl.tabs[i - 1].kind == TabKind.portal) !=
@@ -106,6 +108,7 @@ class TabStrip extends StatelessWidget {
                               tabsCtrl.togglePinned(tabsCtrl.tabs[i].id),
                           onDropped: (draggedId) =>
                               tabsCtrl.moveToIndex(draggedId, i),
+                          ),
                         ),
                       ],
                     ],
@@ -224,8 +227,59 @@ IconData? _kindIcon(WorkspaceTab tab) => switch (tab.kind) {
   TabKind.radiologyRequest => LucideIcons.eye,
   TabKind.portal =>
     WorkspacePortal.forKey(tab.recordId ?? '')?.icon ?? LucideIcons.layoutGrid,
-  TabKind.patient || TabKind.encounter => null,
+  // A profile and a visit of the same patient share a name and a colour;
+  // the icon tells them apart.
+  TabKind.patient => LucideIcons.user,
+  TabKind.encounter => LucideIcons.clipboardList,
 };
+
+/// Scrolls its tab into view when it becomes the active one. On a phone the
+/// strip shows two or three tabs; opening the ER from the menu left its tab
+/// off-screen, so nothing in the strip said where you were.
+class _RevealWhenActive extends StatefulWidget {
+  final bool active;
+  final Widget child;
+
+  const _RevealWhenActive({super.key, required this.active, required this.child});
+
+  @override
+  State<_RevealWhenActive> createState() => _RevealWhenActiveState();
+}
+
+class _RevealWhenActiveState extends State<_RevealWhenActive> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _reveal();
+  }
+
+  @override
+  void didUpdateWidget(_RevealWhenActive old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _reveal();
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: const Duration(milliseconds: 200),
+      );
+      // keepVisibleAtEnd only scrolls forward; a tab off the start needs
+      // the other policy.
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        duration: const Duration(milliseconds: 200),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 /// The colour a tab is marked with. A portal's is neutral: the per-patient
 /// hues tell charts apart, and a portal wearing one would read as a patient.
@@ -252,7 +306,6 @@ class _DraggableTab extends StatelessWidget {
   final ValueChanged<String> onDropped;
 
   const _DraggableTab({
-    super.key,
     required this.tab,
     required this.startsGroup,
     required this.isActive,
