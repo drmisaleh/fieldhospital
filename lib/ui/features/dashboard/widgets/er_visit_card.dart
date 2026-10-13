@@ -313,16 +313,38 @@ class ErVisitCard extends StatelessWidget {
           ),
         if (canEdit && patient?.isUnidentified == true) _identifyButton(context),
         // Ends the visit the one way there is: carry out its disposition
-        // order, or order it first.
-        if (mayEnd)
-          FilledButton.icon(
-            key: Key('er-end-visit-${visit.id}'),
-            icon: const Icon(LucideIcons.doorOpen, size: AppDimensions.iconXs),
-            label: const Text('End Visit'),
-            onPressed: () => DischargeEncounterDialog.begin(context, encounter: visit, patient: patient),
-          ),
+        // order, or order it first. With one already ordered the button says
+        // which: "End Visit" beside "Admission ordered, not yet carried out"
+        // read as closing the visit over the admission.
+        if (mayEnd) _endVisitButton(context),
       ],
     );
+  }
+
+  Widget _endVisitButton(BuildContext context) {
+    final signals = Get.isRegistered<WardOrderSignalsController>()
+        ? Get.find<WardOrderSignalsController>()
+        : null;
+    Widget button() {
+      final awaiting = signals
+          ?.actionsFor(visit.id)
+          .whereType<DispositionActionOrder>()
+          .where((o) => o.isOpen)
+          .firstOrNull;
+      return FilledButton.icon(
+        key: Key('er-end-visit-${visit.id}'),
+        icon: Icon(
+          awaiting == null ? LucideIcons.doorOpen : LucideIcons.circleArrowRight,
+          size: AppDimensions.iconXs,
+        ),
+        label: Text(
+          awaiting == null ? 'End Visit' : 'Carry out: ${awaiting.disposition.displayName}',
+        ),
+        onPressed: () => DischargeEncounterDialog.begin(context, encounter: visit, patient: patient),
+      );
+    }
+
+    return signals == null ? button() : Obx(button);
   }
 
   Widget _identifyButton(BuildContext context) => OutlinedButton.icon(

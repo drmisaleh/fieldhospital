@@ -119,6 +119,21 @@ void main() {
     expect([s.total, s.untriaged, s.longStays, s.stillIn, s.left], [3, 1, 1, 2, 1]);
   });
 
+  test('an open visit past a day is counted as probably never closed', () {
+    final visits = [
+      _er('days', at: _now.subtract(const Duration(hours: 70))),
+      _er('hours', at: _now.subtract(const Duration(hours: 6))),
+      _er('gone', at: _now.subtract(const Duration(hours: 30)), discharged: true),
+    ];
+    final s = ErBoard.summary(ErBoard.rows(visits,
+        patientsById: const {},
+        query: const ErBoardQuery(view: ErBoardView.now),
+        now: _now,
+        offset: Duration.zero));
+    expect(s.longStays, 2);
+    expect(s.overADay, 1);
+  });
+
   group('the URL', () {
     test('keeps the view, the day and the filters, never the search', () {
       final q = ErBoardQuery(

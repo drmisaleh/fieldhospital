@@ -143,6 +143,10 @@ class ErBoardSummary {
   /// Open visits no clinician has marked seen yet.
   final int notSeen;
 
+  /// Open visits in the ER longer than [ErBoard.staleStay]: most likely
+  /// patients who left or were moved without their visit being closed.
+  final int overADay;
+
   /// The middle wait from arrival to a clinician, of the visits seen; null
   /// when none was.
   final Duration? medianToDoctor;
@@ -158,6 +162,7 @@ class ErBoardSummary {
     required this.stillIn,
     required this.left,
     this.notSeen = 0,
+    this.overADay = 0,
     this.medianToDoctor,
     this.medianStay,
   });
@@ -168,6 +173,9 @@ class ErBoard {
 
   /// A stay the board marks as long: the four-hour ER standard.
   static const longStay = Duration(hours: 4);
+
+  /// A stay so long the visit was probably never closed: a day.
+  static const staleStay = Duration(hours: 24);
 
   /// The hospital's date [now] falls on ([offset]: the hospital's UTC
   /// offset, or null for the device's own clock).
@@ -261,7 +269,7 @@ class ErBoard {
   }
 
   static ErBoardSummary summary(Iterable<CasualtyRow> rows) {
-    var untriaged = 0, longStays = 0, stillIn = 0, left = 0, notSeen = 0;
+    var untriaged = 0, longStays = 0, stillIn = 0, left = 0, notSeen = 0, overADay = 0;
     final toDoctor = <Duration>[];
     final stays = <Duration>[];
     for (final r in rows) {
@@ -273,6 +281,7 @@ class ErBoard {
         if (e.triageLevel == null) untriaged++;
         if (e.seenAt == null) notSeen++;
         if (r.waiting >= longStay) longStays++;
+        if (r.waiting >= staleStay) overADay++;
       } else {
         left++;
         if (e.dischargeDateTime != null) stays.add(r.waiting);
@@ -285,6 +294,7 @@ class ErBoard {
       stillIn: stillIn,
       left: left,
       notSeen: notSeen,
+      overADay: overADay,
       medianToDoctor: _median(toDoctor),
       medianStay: _median(stays),
     );

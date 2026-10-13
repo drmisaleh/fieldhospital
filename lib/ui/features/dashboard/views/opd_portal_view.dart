@@ -26,6 +26,7 @@ import '../../patient/widgets/opd/opd_visit_actions.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/dashboard_controller.dart';
 import '../controllers/ward_order_signals_controller.dart';
+import '../widgets/stale_visits_notice.dart';
 import '../widgets/order_signals_chips.dart';
 import '../../../../data/models/clinical_value_interpretation.dart' show VitalCriticality;
 import '../widgets/schedule_visit_dialog.dart';
@@ -459,6 +460,11 @@ class _OpdPortalTabState extends State<OpdPortalTab>
       WidgetsBinding.instance.addPostFrameCallback((_) => _askReasons(reasonIds));
 
       int count(OpdVisitState s) => visits.where((v) => v.opdState == s).length;
+      // Kept on today's queue from an earlier day (see opdVisitsOnBoard):
+      // most are patients who went home without the visit being closed.
+      final fromEarlierDays = todaysQueue
+          ? visits.where((v) => _hospitalDay(v.timestamp).isBefore(_today)).length
+          : 0;
       // Every clinic that runs on the day is listed, with nobody yet, while
       // nothing narrows the board to particular patients.
       final listEmptyClinics =
@@ -542,6 +548,18 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                           noShow: count(OpdVisitState.noShow),
                           cancelled: count(OpdVisitState.cancelled),
                         ),
+                        if (fromEarlierDays > 0) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          StaleVisitsNotice(
+                            key: const Key('opd-stale-visits'),
+                            title: fromEarlierDays == 1
+                                ? '1 visit from an earlier day is still open'
+                                : '$fromEarlierDays visits from earlier days are still open',
+                            message: 'They are kept on today\'s queue in case the patient is '
+                                'still here. If they went home, sign the visit off, or use Left '
+                                'Unseen, so the counts and Call Next are right.',
+                          ),
+                        ],
                         const SizedBox(height: AppSpacing.xxl),
                         if (_stateFilter case final state?) ...[
                           Align(
@@ -1206,6 +1224,16 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     return AppBadge(label: 'Closed at ${hm.format(closes)}', color: colors.textMuted);
   }
 
+  /// Whether [clinic] has closed for today, as the hospital's clock reads
+  /// now. Only today: another day shown is never "closed now".
+  bool _closedNow(OutpatientClinic clinic) {
+    if (_shownDate != _today || !clinic.operatesOn(_shownDate)) return false;
+    final closes = clinic.closingOn(_shownDate);
+    if (closes == null) return false;
+    final now = onHospitalClock(DateTime.now(), _offset);
+    return !DateTime(now.year, now.month, now.day, now.hour, now.minute).isBefore(closes);
+  }
+
   List<Widget> _buildClinicSections(
     BuildContext context,
     List<ClinicalService> visits,
@@ -1339,6 +1367,9 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         .length;
     final ready = visits.where((v) => v.opdState == OpdVisitState.ready).length;
     final callNext = canEdit && waiting + ready > 0 && allowCallNext;
+    // Past closing, Call Next stays usable - a clinic running late still
+    // calls - but stops being the screen's main action and says so.
+    final afterHours = clinic != null && _closedNow(clinic);
     final writesPlans = Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
     final clinicsById = {for (final c in patientCtrl.outpatientClinics) c.id: c};
     return SliverPadding(
@@ -1394,7 +1425,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                               ],
                             ),
                           if (callNext)
-                            FilledButton.icon(
+                            (afterHours ? OutlinedButton.icon : FilledButton.icon)(
                               key: Key('opd-call-next-$title'),
                               onPressed: _calling ? null : () => _callNext(visits),
                               icon: const Icon(
@@ -1403,7 +1434,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
                               ),
                               label: Text(
                                 [
-                                  'Call Next (',
+                                  afterHours ? 'Call Next after hours (' : 'Call Next (',
                                   if (ready > 0) '$ready ready',
                                   if (ready > 0 && waiting > 0) ' · ',
                                   if (waiting > 0) '$waiting waiting',

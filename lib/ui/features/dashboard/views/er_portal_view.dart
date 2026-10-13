@@ -28,6 +28,7 @@ import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../workspace/widgets/remembers_portal_view.dart';
 import '../controllers/dashboard_controller.dart';
 import '../controllers/ward_order_signals_controller.dart';
+import '../widgets/stale_visits_notice.dart';
 import '../widgets/er_visit_card.dart';
 import '../widgets/schedule_visit_dialog.dart';
 
@@ -178,7 +179,25 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
                       const LabourBoard(),
                       const SizedBox(height: AppSpacing.lg),
                     ],
-                    _stats(ErBoard.summary(rows), phone: phone),
+                    ...() {
+                      final summary = ErBoard.summary(rows);
+                      final stale = summary.overADay;
+                      return [
+                        _stats(summary, phone: phone),
+                        if (_query.view == ErBoardView.now && stale > 0) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          StaleVisitsNotice(
+                            key: const Key('er-stale-visits'),
+                            title: stale == 1
+                                ? '1 patient has been in the ER for more than a day'
+                                : '$stale patients have been in the ER for more than a day',
+                            message: 'They may have left or moved without the visit being '
+                                'closed. Check each one: carry out its disposition, or close '
+                                'it as opened in error.',
+                          ),
+                        ],
+                      ];
+                    }(),
                     const SizedBox(height: AppSpacing.xl),
                     Text(
                       _query.view == ErBoardView.now
