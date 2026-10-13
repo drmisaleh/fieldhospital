@@ -137,15 +137,25 @@ class PatientDetailView extends StatelessWidget {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // The history's nine sections went in the
+                                // narrow column, three screens of it beside two
+                                // rows of visits; it sits under the visits now,
+                                // and the columns end nearer together.
                                 Expanded(
                                   flex: 4,
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: [...glance, gap, patientHistory, gap, measures],
+                                    children: [...glance, gap, measures],
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.section),
-                                Expanded(flex: 6, child: history),
+                                Expanded(
+                                  flex: 6,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [history, gap, patientHistory],
+                                  ),
+                                ),
                               ],
                             ),
                           ],

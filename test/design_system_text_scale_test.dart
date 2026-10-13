@@ -124,6 +124,17 @@ void main() {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        SizedBox(
+          width: 260,
+          child: AppStatCard(
+            compact: true,
+            title: 'Patients in the ER over four hours',
+            value: '128',
+            icon: Icons.hourglass_bottom,
+            color: context.colors.info,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
         AppTabBar<int>(
           items: const [
             AppTabItem(value: 0, label: 'Requests', icon: Icons.inbox),

@@ -632,6 +632,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
     final tiles = _query.view == ErBoardView.now
         ? [
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-in'),
               title: 'In the ER',
               value: '${s.total}',
@@ -639,6 +640,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               color: colors.danger,
             ),
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-not-seen'),
               title: 'Not yet seen',
               value: '${s.notSeen}',
@@ -646,6 +648,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               color: colors.warning,
             ),
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-untriaged'),
               title: 'Not yet triaged',
               value: '${s.untriaged}',
@@ -653,6 +656,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               color: colors.warning,
             ),
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-long'),
               title: 'In the ER over 4 h',
               value: '${s.longStays}',
@@ -662,6 +666,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
           ]
         : [
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-arrived'),
               title: 'Arrived',
               value: '${s.total}',
@@ -670,6 +675,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               subtitle: '${s.stillIn} still in, ${s.left} left',
             ),
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-to-doctor'),
               title: 'Door to doctor (median)',
               value: median(s.medianToDoctor),
@@ -677,6 +683,7 @@ class _ErPortalTabState extends State<ErPortalTab> with RemembersPortalView {
               color: colors.warning,
             ),
             AppStatCard(
+              compact: true,
               key: const Key('er-stat-stay'),
               title: 'Stay of those who left (median)',
               value: median(s.medianStay),

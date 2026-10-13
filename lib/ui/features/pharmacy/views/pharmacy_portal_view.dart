@@ -326,6 +326,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
     Widget counter(PharmacyQueueFilter filter, String title, IconData icon, Color hue) {
       final n = counts[filter] ?? 0;
       return AppStatCard(
+        compact: true,
         key: Key('pharmacy-counter-${filter.name}'),
         title: title,
         value: '$n',

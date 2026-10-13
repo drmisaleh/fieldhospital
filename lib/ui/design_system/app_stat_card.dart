@@ -19,6 +19,11 @@ class AppStatCard extends StatelessWidget {
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
 
+  /// One line: the icon, what is counted, and the figure, at about half the
+  /// height. For a board's counts above its worklist, where four or seven
+  /// full tiles pushed the patients below the fold.
+  final bool compact;
+
   const AppStatCard({
     super.key,
     required this.title,
@@ -28,11 +33,40 @@ class AppStatCard extends StatelessWidget {
     this.subtitle,
     this.onTap,
     this.padding = const EdgeInsets.all(AppSpacing.lgPlus),
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (compact) {
+      return AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        onTap: onTap,
+        child: Row(
+          children: [
+            AppIconTile(icon: icon, color: color, circle: true, size: AppIconTileSize.small),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: context.text.bodySmall.copyWith(color: colors.textMuted)),
+                  if (subtitle != null) Text(subtitle!, style: context.text.caption),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            // The figure is never cut: at large text a duration ("2 h 05
+            // min") wraps under itself rather than running off the card.
+            Flexible(
+              child: Text(value, style: context.text.sectionTitle, textAlign: TextAlign.end),
+            ),
+          ],
+        ),
+      );
+    }
     return AppCard(
       padding: padding,
       onTap: onTap,

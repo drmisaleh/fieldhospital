@@ -173,9 +173,11 @@ extension _BedMatrix on _InpatientPortalTabState {
     // 1. What needs eyes now (WardBoard.alertsFor): critical vitals or an
     // unsigned critical result. Nothing is called "stable" without them.
     final acuityColor = alerts.isNotEmpty ? colors.danger : colors.textMuted;
+    // Only what is there to see: a "NO ALERT" pill on every quiet bed was
+    // noise the stripe already says.
     final acuityLabel = alerts.isNotEmpty
         ? alerts.map((a) => a.label).join(' · ')
-        : (isDaycare ? 'Daycare' : 'No alert');
+        : (isDaycare ? 'Daycare' : null);
 
     // 2. The visit's primary diagnosis (WardBoard.primaryDiagnosis).
     final displayDiagnosis = _diagnosisOf(admission);
@@ -223,7 +225,7 @@ extension _BedMatrix on _InpatientPortalTabState {
                                 : 'Bed $bedNumber',
                             style: context.text.cardTitle,
                           ),
-                          AppBadge(label: acuityLabel, color: acuityColor, uppercase: true),
+                          if (acuityLabel != null) AppBadge(label: acuityLabel, color: acuityColor, uppercase: true),
                         ],
                       ),
                       Wrap(
@@ -239,8 +241,14 @@ extension _BedMatrix on _InpatientPortalTabState {
                   const SizedBox(height: AppSpacing.sm),
                   Text(patient?.name ?? 'Unknown Patient', style: context.text.cardTitle),
                   const SizedBox(height: AppSpacing.xxs),
+                  // The record number and the visit's own ID: this line said
+                  // "Visit:" before the patient's national ID.
                   Text(
-                    'Visit: ${patient?.nationalId ?? admission.visitId ?? "N/A"} • ${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""}',
+                    [
+                      if (patient != null) patient.mrnLabel,
+                      if (admission.visitId != null) 'Visit ${admission.visitId}',
+                      '${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""}'.trim(),
+                    ].join(' · '),
                     style: context.text.caption,
                   ),
                   if (admission.serviceLineId != null) ...[

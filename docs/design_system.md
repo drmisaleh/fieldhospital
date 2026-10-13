@@ -162,7 +162,7 @@ dashboard tile. `AppShadows.raised` is for a segmented control's thumb.
 | `AppSectionHeader` | A section's title row | Title in the section hue by default (`tintTitle: false` for primary). `trailing` for a count or action. |
 | `AppPageHeader` | The top of a portal or page | Icon tile, title, subtitle and actions. Stacks the actions under the title when narrow or at large text. |
 | `AppBadge` | A status pill | Always give a meaningful hue; `AppBadge.neutral` otherwise. `outlined`, `uppercase`, `icon`. |
-| `AppStatCard` | A metric tile | The title may ellipsise; the figure never does. |
+| `AppStatCard` | A metric tile; `compact: true` for one line above a worklist | The title may ellipsise; the figure never does. |
 | `AppDetailRow` | Label ... value | 2:3 split. Stacks when narrow. `.custom` for a widget value. |
 | `AppEmptyState` / `.card` | Nothing to show | Icon, title, message, optional action |
 | `AppLoadingState` | Waiting | |

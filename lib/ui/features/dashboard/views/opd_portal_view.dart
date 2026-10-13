@@ -887,6 +887,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
     final colors = context.colors;
     final tiles = [
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-booked'),
         onTap: _tileFilter(OpdVisitState.booked),
         subtitle: _stateFilter == OpdVisitState.booked ? 'Shown below' : null,
@@ -896,6 +897,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.booked),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-waiting'),
         onTap: _tileFilter(OpdVisitState.waiting),
         subtitle: _stateFilter == OpdVisitState.waiting ? 'Shown below' : null,
@@ -905,6 +907,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.waiting),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-ready'),
         onTap: _tileFilter(OpdVisitState.ready),
         subtitle: _stateFilter == OpdVisitState.ready ? 'Shown below' : null,
@@ -914,6 +917,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.ready),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-inConsultation'),
         onTap: _tileFilter(OpdVisitState.inConsultation),
         subtitle: _stateFilter == OpdVisitState.inConsultation ? 'Shown below' : null,
@@ -923,6 +927,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.inConsultation),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-done'),
         onTap: _tileFilter(OpdVisitState.done),
         subtitle: _stateFilter == OpdVisitState.done ? 'Shown below' : null,
@@ -932,6 +937,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.done),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-noShow'),
         onTap: _tileFilter(OpdVisitState.noShow),
         subtitle: _stateFilter == OpdVisitState.noShow ? 'Shown below' : null,
@@ -941,6 +947,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
         color: opdVisitStateHue(colors, OpdVisitState.noShow),
       ),
       AppStatCard(
+        compact: true,
         key: const Key('opd-tile-cancelled'),
         onTap: _tileFilter(OpdVisitState.cancelled),
         subtitle: _stateFilter == OpdVisitState.cancelled ? 'Shown below' : null,
