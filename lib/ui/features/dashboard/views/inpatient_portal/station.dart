@@ -71,20 +71,20 @@ extension _WardStation on _InpatientPortalTabState {
           items: [
             AppTabItem(
               value: WardStationTab.bedMatrix,
-              label: '1. Bed Matrix (${admissions.length}/${ward.capacity})',
+              label: 'Beds (${admissions.length}/${ward.capacity})',
               icon: LucideIcons.layoutGrid,
             ),
             AppTabItem(
               value: WardStationTab.tasksAndMar,
               label: overdueVitalsCount > 0
-                  ? '2. Nursing Tasks & MAR ($overdueVitalsCount due)'
-                  : '2. Nursing Tasks & MAR',
+                  ? 'Nursing Tasks & MAR ($overdueVitalsCount due)'
+                  : 'Nursing Tasks & MAR',
               icon: LucideIcons.checkSquare,
             ),
-            const AppTabItem(value: WardStationTab.wardStock, label: '3. Ward Stock', icon: LucideIcons.package),
+            const AppTabItem(value: WardStationTab.wardStock, label: 'Ward Stock', icon: LucideIcons.package),
             const AppTabItem(
               value: WardStationTab.handover,
-              label: '4. Shift Handover',
+              label: 'Shift Handover',
               icon: LucideIcons.clipboardList,
             ),
           ],

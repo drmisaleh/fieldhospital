@@ -185,7 +185,6 @@ class _PhysioPortalTabState extends State<PhysioPortalTab>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
 
     return StreamBuilder<List<ConsultationActionOrder>>(
       stream: _referralStream,
@@ -216,15 +215,12 @@ class _PhysioPortalTabState extends State<PhysioPortalTab>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Physiotherapy',
-                        style: theme.textTheme.headlineMedium),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Referrals waiting, the courses currently being carried, '
-                      'and what was recorded today. A course runs between '
-                      'visits, so most of these patients have no encounter '
-                      'open.',
-                      style: TextStyle(color: Colors.grey),
+                    const AppPageHeader(
+                      title: 'Physiotherapy',
+                      subtitle: 'Referrals waiting, the courses being carried, and what was '
+                          'recorded today. A course runs between visits, so most of these '
+                          'patients have no visit open.',
+                      icon: LucideIcons.activity,
                     ),
                     const SizedBox(height: 20),
                     _metrics(episodes, referrals.length, today.length),

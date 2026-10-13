@@ -314,8 +314,8 @@ Known gaps, in rough order of value:
 - Around a dozen private stat-card copies. `AppStatCard` should replace them.
 - Around ten empty-state helpers. `AppEmptyState` should replace them.
 - About 35 custom dialogs. `AppDialog` should replace them.
-- Portal headers in variants B and C (text only, or a bare icon) should move
-  to `AppPageHeader`.
+- Every portal opens with `AppPageHeader` except MCI, whose standby and
+  incident headers are still its own.
 - In the medication grid, drug names in the pinned regimen column still
   ellipsise inside fixed-height rows. The rows need to grow together with
   the grid.

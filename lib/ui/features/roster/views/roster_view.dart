@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 
 import '../../../../data/models/roster_board.dart';
 import '../../../../data/models/roster_models.dart';
@@ -83,35 +84,14 @@ class _RosterViewState extends State<RosterView> {
   final RxInt _tab = 0.obs;
 
   Widget _buildHeader(BuildContext context, bool isDark) {
-    final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: 12,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(LucideIcons.calendarClock, size: 26, color: _accent),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Duty Roster',
-                    style: theme.textTheme.headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.bold, fontSize: 22),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-                Text(
-                  'Shift staffing by department and duty role',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ],
-            ),
+        AppPageHeader(
+          title: 'Duty Roster',
+          subtitle: 'Shift staffing by department and duty role',
+          icon: LucideIcons.calendarClock,
+          actions: [
             if (controller.canManage)
               FilledButton.icon(
                 onPressed: () async {
@@ -121,66 +101,28 @@ class _RosterViewState extends State<RosterView> {
                   );
                   if (id != null) _tab.value = 1;
                 },
-                icon: const Icon(LucideIcons.calendarPlus, size: 16),
+                icon: const Icon(LucideIcons.calendarPlus, size: AppDimensions.iconSm),
                 label: const Text('Create Shift'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _accent,
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                ),
               ),
           ],
         ),
-        const SizedBox(height: 18),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade100,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isDark ? const Color(0xFF334155) : Colors.grey.shade300,
-            ),
+        const SizedBox(height: AppSpacing.lg),
+        // The shared tab bar: it wraps at large text and tells a screen
+        // reader which view is selected, as the hand-made pills did not.
+        Obx(
+          () => AppTabBar<int>(
+            fitContent: true,
+            selectedValue: _tab.value,
+            onSelected: (v) => _tab.value = v,
+            items: const [
+              AppTabItem(value: 0, label: 'On Duty Now', icon: LucideIcons.radio),
+              AppTabItem(value: 1, label: 'Rosters', icon: LucideIcons.calendarRange),
+              AppTabItem(value: 2, label: 'My Duty', icon: LucideIcons.userCheck),
+              AppTabItem(value: 3, label: 'History', icon: LucideIcons.history),
+            ],
           ),
-          padding: const EdgeInsets.all(4),
-          child: Obx(() => Row(mainAxisSize: MainAxisSize.min, children: [
-                _tabButton(0, 'On Duty Now', LucideIcons.radio),
-                const SizedBox(width: 4),
-                _tabButton(1, 'Rosters', LucideIcons.calendarRange),
-                const SizedBox(width: 4),
-                _tabButton(2, 'My Duty', LucideIcons.userCheck),
-                const SizedBox(width: 4),
-                _tabButton(3, 'History', LucideIcons.history),
-              ])),
         ),
       ],
-    );
-  }
-
-  Widget _tabButton(int index, String title, IconData icon) {
-    final selected = _tab.value == index;
-    return InkWell(
-      onTap: () => _tab.value = index,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? _accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 15, color: selected ? Colors.white : Colors.grey),
-          const SizedBox(width: 8),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : Colors.grey.shade600,
-            ),
-          ),
-        ]),
-      ),
     );
   }
 }

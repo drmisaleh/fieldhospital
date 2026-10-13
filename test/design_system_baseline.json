@@ -3,8 +3,8 @@
     "colours": 5
   },
   "lib/ui/features/admin/views/user_management_view.dart": {
-    "colours": 87,
-    "fontSizes": 37,
+    "colours": 84,
+    "fontSizes": 36,
     "radii": 26
   },
   "lib/ui/features/admin/widgets/badge_print_dialog.dart": {
@@ -48,7 +48,7 @@
     "radii": 5
   },
   "lib/ui/features/bloodbank/views/blood_bank_portal_view.dart": {
-    "colours": 42,
+    "colours": 39,
     "fontSizes": 11,
     "radii": 5
   },
@@ -104,17 +104,17 @@
     "radii": 4
   },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
-    "colours": 18,
+    "colours": 17,
     "fontSizes": 9,
     "radii": 6
   },
   "lib/ui/features/dashboard/views/pathways_portal_view.dart": {
-    "colours": 57,
+    "colours": 56,
     "fontSizes": 28,
     "radii": 8
   },
   "lib/ui/features/dashboard/views/physio_portal_view.dart": {
-    "colours": 14,
+    "colours": 13,
     "fontSizes": 7,
     "radii": 5
   },
@@ -612,9 +612,9 @@
     "radii": 4
   },
   "lib/ui/features/roster/views/roster_view.dart": {
-    "colours": 50,
-    "fontSizes": 31,
-    "radii": 16
+    "colours": 44,
+    "fontSizes": 29,
+    "radii": 13
   },
   "lib/ui/features/roster/widgets/roster_dialogs.dart": {
     "colours": 20,

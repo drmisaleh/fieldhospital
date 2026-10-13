@@ -49,69 +49,29 @@ class UserManagementView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header Title & Action Bar
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(LucideIcons.shieldCheck, size: 28, color: Color(0xFF0D9488)),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Access Control & Staff Management',
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Manage hospital staff accounts, dynamic roles, and granular capability matrices',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      if (controller.selectedAdminTab.value == 0) ...[
-                        OutlinedButton.icon(
-                          onPressed: () => _showBulkBadgeDialog(context, controller),
-                          icon: const Icon(LucideIcons.printer, size: 16),
-                          label: const Text('Issue Missing Badges'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      if (controller.selectedAdminTab.value == 0)
-                        FilledButton.icon(
-                          onPressed: () => _showAddEditUserDialog(context, controller),
-                          icon: const Icon(LucideIcons.userPlus, size: 16),
-                          label: const Text('Add Staff User'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF0D9488),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                          ),
-                        )
-                      else
-                        FilledButton.icon(
-                          onPressed: () => _showAddEditRoleDialog(context, controller),
-                          icon: const Icon(LucideIcons.plusCircle, size: 16),
-                          label: const Text('New Custom Role'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF0D9488),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                          ),
-                        ),
-                    ],
-                  ),
+              AppPageHeader(
+                title: 'User Management',
+                subtitle: 'Staff accounts, their roles, and what each role may do.',
+                icon: LucideIcons.shieldCheck,
+                actions: [
+                  if (controller.selectedAdminTab.value == 0)
+                    OutlinedButton.icon(
+                      onPressed: () => _showBulkBadgeDialog(context, controller),
+                      icon: const Icon(LucideIcons.printer, size: AppDimensions.iconSm),
+                      label: const Text('Issue Missing Badges'),
+                    ),
+                  if (controller.selectedAdminTab.value == 0)
+                    FilledButton.icon(
+                      onPressed: () => _showAddEditUserDialog(context, controller),
+                      icon: const Icon(LucideIcons.userPlus, size: AppDimensions.iconSm),
+                      label: const Text('Add Staff User'),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: () => _showAddEditRoleDialog(context, controller),
+                      icon: const Icon(LucideIcons.plusCircle, size: AppDimensions.iconSm),
+                      label: const Text('New Custom Role'),
+                    ),
                 ],
               ),
 

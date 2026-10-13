@@ -379,9 +379,8 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab>
           children: [
             const AppPageHeader(
               title: 'Pharmacy Portal',
-              subtitle: 'Every active prescription in the hospital, by place and patient, most urgent first: '
-                  'check it, supply the ward, and take back what is no longer needed. '
-                  'Nothing here stops a dose being given.',
+              subtitle: 'Every active prescription, most urgent first: check it, supply the ward, '
+                  'and take back what is no longer needed. A check here never holds up a dose on the ward.',
               icon: LucideIcons.pill,
             ),
             const SizedBox(height: AppSpacing.lg),

@@ -98,13 +98,13 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text('Blood Bank',
-                      style: theme.textTheme.headlineMedium),
-                ),
+            AppPageHeader(
+              title: 'Blood Bank',
+              subtitle: 'What is in the fridge, by component and group. A unit is not '
+                  'available until every screening assay is non-reactive.',
+              icon: LucideIcons.droplet,
+              color: context.colors.danger,
+              actions: [
                 OutlinedButton.icon(
                   key: const Key('bb-emergency'),
                   onPressed: () => showDialog<void>(
@@ -112,26 +112,19 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab>
                     builder: (_) => const EmergencyReleaseDialog(),
                   ),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFDC2626),
-                    side: const BorderSide(color: Color(0xFFDC2626)),
+                    foregroundColor: context.colors.dangerStrong,
+                    side: BorderSide(color: context.colors.dangerStrong),
                   ),
-                  icon: const Icon(LucideIcons.triangleAlert, size: 16),
+                  icon: const Icon(LucideIcons.triangleAlert, size: AppDimensions.iconSm),
                   label: const Text('Emergency release'),
                 ),
-                const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('bb-receive'),
                   onPressed: _receiveUnit,
-                  icon: const Icon(LucideIcons.plus, size: 16),
+                  icon: const Icon(LucideIcons.plus, size: AppDimensions.iconSm),
                   label: const Text('Receive a unit'),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'What is in the fridge, by component and group. A unit is not '
-              'available until every screening assay is non-reactive.',
-              style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 16),
 

@@ -202,7 +202,6 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
 
     return Obx(() {
       final queue = _queueRows();
@@ -217,13 +216,12 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Pathways & Registries', style: theme.textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            const Text(
-              'Hospital-wide longitudinal registries carrying patients between encounters: '
-              'stomas awaiting takedown, residual limbs undergoing prosthetic rehabilitation, '
-              'active antenatal pregnancies, and fractures still being treated.',
-              style: TextStyle(color: Colors.grey),
+            const AppPageHeader(
+              title: 'Pathways',
+              subtitle: 'Patients followed between visits: stomas awaiting takedown, residual '
+                  'limbs in prosthetic rehabilitation, pregnancies, and fractures still being '
+                  'treated.',
+              icon: LucideIcons.signpost,
             ),
             const SizedBox(height: 20),
             _listPicker(_queueCount(), stoma.length, stump.length,

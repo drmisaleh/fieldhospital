@@ -124,9 +124,18 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('OT Portal & Surgical Workflow')),
       body: Column(
         children: [
+          // The page header every portal opens with, rather than a Material
+          // app bar no other portal has.
+          const Padding(
+            padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xs),
+            child: AppPageHeader(
+              title: 'Operating Theatre (OT)',
+              subtitle: 'Today\'s cases from the queue to recovery, and the theatre schedule.',
+              icon: LucideIcons.scissors,
+            ),
+          ),
           // Top Primary Workspace Selector
           _buildWorkspaceSwitcher(context, isDark),
 
@@ -373,13 +382,13 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
                     _buildLiveTabButton(
                       0,
                       LucideIcons.columns3,
-                      '1. Pipeline',
+                      'Pipeline',
                       isDark,
                     ),
                     _buildLiveTabButton(
                       1,
                       LucideIcons.layoutGrid,
-                      '2. Theaters & PACU',
+                      'Theatres & PACU',
                       isDark,
                     ),
                   ],

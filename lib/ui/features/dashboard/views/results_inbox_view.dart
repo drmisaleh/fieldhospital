@@ -16,7 +16,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/order_row.dart';
 import '../controllers/dashboard_controller.dart';
-import '../../../design_system/design_system.dart' show AppTabBar, AppTabItem, AppSpacing;
+import '../../../design_system/design_system.dart' show AppPageHeader, AppTabBar, AppTabItem, AppSpacing;
 import '../widgets/inbox_folders.dart';
 import 'package:fieldhospital/data/services/live_feeds.dart';
 
@@ -82,6 +82,13 @@ class _ResultsInboxTabState extends State<ResultsInboxTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Every page opens with what it is, as the portals do.
+                  const AppPageHeader(
+                    title: 'Inbox',
+                    subtitle: 'Results to review, your open visits, and notes waiting for your cosignature.',
+                    icon: LucideIcons.inbox,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
                   AppTabBar<InboxFolder>(
                     fitContent: true,
                     items: [

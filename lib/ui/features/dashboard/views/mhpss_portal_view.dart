@@ -167,7 +167,6 @@ class _MhpssPortalTabState extends State<MhpssPortalTab>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
 
     return StreamBuilder<List<ConsultationActionOrder>>(
       stream: _referralStream,
@@ -193,13 +192,12 @@ class _MhpssPortalTabState extends State<MhpssPortalTab>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Mental health & psychosocial support',
-                        style: theme.textTheme.headlineMedium),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Referrals waiting, the episodes being carried, and the '
-                      'groups run in the last month. Ordered by risk.',
-                      style: TextStyle(color: Colors.grey),
+                    const AppPageHeader(
+                      title: 'MHPSS',
+                      subtitle: 'Mental health and psychosocial support: referrals waiting, the '
+                          'episodes being carried, and the groups run in the last month. '
+                          'Ordered by risk.',
+                      icon: LucideIcons.heartHandshake,
                     ),
                     const SizedBox(height: 20),
                     _metrics(episodes, referrals.length, groups.length),
