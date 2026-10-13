@@ -531,16 +531,14 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab>
       _say(onSuccess ?? (result is String ? result : 'Done.'));
     } catch (e) {
       if (!mounted) return;
-      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+      _say(describeError(e), isError: true);
     }
   }
 
-  void _say(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: isError ? const Color(0xFFDC2626) : null,
-    ));
-  }
+  // A refusal stays until dismissed; a confirmation goes on its own.
+  void _say(String message, {bool isError = false}) => isError
+      ? AppToast.error('Not done', message)
+      : AppToast.success('Blood bank', message);
 
   Widget _pill(String text, Color colour) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

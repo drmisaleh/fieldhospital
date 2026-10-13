@@ -48,7 +48,7 @@
     "radii": 5
   },
   "lib/ui/features/bloodbank/views/blood_bank_portal_view.dart": {
-    "colours": 43,
+    "colours": 42,
     "fontSizes": 11,
     "radii": 5
   },
@@ -109,7 +109,7 @@
     "radii": 6
   },
   "lib/ui/features/dashboard/views/pathways_portal_view.dart": {
-    "colours": 60,
+    "colours": 57,
     "fontSizes": 28,
     "radii": 8
   },

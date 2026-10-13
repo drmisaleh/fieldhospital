@@ -154,7 +154,7 @@ class AppToast {
     final item = ToastItem(
       id: id,
       title: title,
-      message: message,
+      message: plainErrorText(message),
       type: type,
       duration: effectiveDuration,
       actionLabel: actionLabel,
@@ -246,10 +246,13 @@ class AppToast {
     VoidCallback? onAction,
   }) {
     final lowerTitle = title.toLowerCase();
-    final lowerMessage = message.toLowerCase();
 
-    ToastType resolvedType = type ?? ToastType.info;
-    if (type == null) {
+    // A caller that coloured its snackbar said what it meant: red for a
+    // refusal, green for done. That used to be ignored and the kind guessed
+    // from the words, so "Role Deleted", styled red, showed as info.
+    ToastType resolvedType =
+        type ?? _typeFromHue(backgroundColor ?? leftBarIndicatorColor) ?? ToastType.info;
+    if (type == null && (backgroundColor ?? leftBarIndicatorColor) == null) {
       if (lowerTitle.contains('fail') ||
           lowerTitle.contains('error') ||
           lowerTitle.contains('denied') ||
@@ -266,9 +269,9 @@ class AppToast {
           lowerTitle.contains('unavailable') ||
           lowerTitle.contains('missing') ||
           lowerTitle.contains('required') ||
-          lowerTitle.contains('conflict') ||
-          lowerMessage.contains('required') ||
-          lowerMessage.contains('must')) {
+          lowerTitle.contains('conflict')) {
+        // The title only. "must" or "required" anywhere in the message used
+        // to turn a success into a warning that never went away.
         resolvedType = ToastType.warning;
       } else if (lowerTitle.contains('success') ||
           lowerTitle.contains('saved') ||
@@ -280,7 +283,20 @@ class AppToast {
           lowerTitle.contains('complete') ||
           lowerTitle.contains('verified') ||
           lowerTitle.contains('added') ||
-          lowerTitle.contains('started')) {
+          lowerTitle.contains('started') ||
+          lowerTitle.contains('placed') ||
+          lowerTitle.contains('deleted') ||
+          lowerTitle.contains('removed') ||
+          lowerTitle.contains('recorded') ||
+          lowerTitle.contains('signed') ||
+          lowerTitle.contains('registered') ||
+          lowerTitle.contains('released') ||
+          lowerTitle.contains('dispensed') ||
+          lowerTitle.contains('issued') ||
+          lowerTitle.contains('archived') ||
+          lowerTitle.contains('restored') ||
+          lowerTitle.contains('moved') ||
+          lowerTitle.contains('sent')) {
         resolvedType = ToastType.success;
       }
     }
@@ -294,6 +310,78 @@ class AppToast {
       onAction: onAction,
     );
   }
+}
+
+/// The kind a snackbar's colour says: red an error, amber a warning, green a
+/// success, blue info. Null for no colour, or a grey that says nothing.
+ToastType? _typeFromHue(Color? color) {
+  if (color == null) return null;
+  final hsv = HSVColor.fromColor(color);
+  if (hsv.saturation < 0.25) return null;
+  final h = hsv.hue;
+  if (h < 20 || h >= 330) return ToastType.error;
+  if (h < 60) return ToastType.warning;
+  if (h < 170) return ToastType.success;
+  return ToastType.info;
+}
+
+/// What went wrong, said plainly: for a toast or a form's error line.
+///
+/// Screens wrote `'Failed to save: $e'`, which put a Postgrest or Dart
+/// exception's text in front of a clinician - "PostgrestException(message:
+/// new row violates row-level security policy ..., code: 42501, ...)" - with
+/// nothing about what to do. Use this for new messages; [AppToast] also runs
+/// every message through [plainErrorText], so the old ones read better too.
+String describeError(Object error) => plainErrorText(error.toString());
+
+/// [message] with any raw exception text in it made plain. Text that is not
+/// an exception passes through unchanged.
+String plainErrorText(String message) {
+  var m = message;
+  final lower = m.toLowerCase();
+  // Where it failed is the same whatever the wording: say so once.
+  if (lower.contains('socketexception') ||
+      lower.contains('clientexception') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('xmlhttprequest error') ||
+      lower.contains('failed to fetch') ||
+      lower.contains('connection refused') ||
+      lower.contains('timeoutexception')) {
+    return _withLead(m, 'Could not reach the server. Check the connection and try again.');
+  }
+  if (lower.contains('jwt expired') || lower.contains('refresh token')) {
+    return _withLead(m, 'Your session has expired. Sign in again.');
+  }
+  // Postgrest and auth exceptions: their message, without the wrapper.
+  m = m.replaceAllMapped(
+    RegExp(r'(?:Postgrest|AuthApi|Auth|Storage|Functions?)Exception\(message: (.*?)(?:, (?:code|statusCode|details|hint|status):.*?)?\)',
+        dotAll: true),
+    (match) => _friendlyDbMessage(match.group(1)!.trim()),
+  );
+  m = m.replaceAll(RegExp(r'\b(?:Exception|Bad state|Invalid argument\(s\)|FormatException): '), '');
+  m = m.replaceAll(RegExp(r"Instance of '[^']*'"), 'an unexpected error');
+  return m;
+}
+
+/// A message before [plain] - "Failed to save:" - is kept as its lead.
+String _withLead(String message, String plain) {
+  final colon = message.indexOf(': ');
+  if (colon <= 0 || colon > 60) return plain;
+  final lead = message.substring(0, colon).trim();
+  if (lead.contains('Exception') || lead.contains('(')) return plain;
+  return '$lead. $plain';
+}
+
+/// The few database refusals people meet, in their words.
+String _friendlyDbMessage(String raw) {
+  final lower = raw.toLowerCase();
+  if (lower.contains('row-level security') || lower.contains('permission denied')) {
+    return 'you do not have permission to do this';
+  }
+  if (lower.contains('duplicate key')) return 'this already exists';
+  if (lower.contains('violates foreign key')) return 'it is still linked to other records';
+  if (lower.contains('violates not-null')) return 'a required field is empty';
+  return raw;
 }
 
 /// Host widget wrapping the application to display top-right stacked toasts.
@@ -564,8 +652,6 @@ class _ToastCardState extends State<ToastCard>
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],

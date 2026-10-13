@@ -520,7 +520,7 @@ class _LabPortalTabState extends State<LabPortalTab>
       _say('${order.patientName}: run started.');
     } catch (e) {
       if (!mounted) return;
-      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+      _say(describeError(e), isError: true);
     }
   }
 
@@ -533,7 +533,7 @@ class _LabPortalTabState extends State<LabPortalTab>
       _say('${order.patientName}: second check recorded.');
     } catch (e) {
       if (!mounted) return;
-      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+      _say(describeError(e), isError: true);
     }
   }
 
@@ -547,7 +547,7 @@ class _LabPortalTabState extends State<LabPortalTab>
       _say('${order.patientName}: specimen redrawn.');
     } catch (e) {
       if (!mounted) return;
-      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+      _say(describeError(e), isError: true);
     }
   }
 
@@ -564,16 +564,12 @@ class _LabPortalTabState extends State<LabPortalTab>
     } catch (e) {
       if (!mounted) return;
       // The server's words: it knows whose job this was.
-      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+      _say(describeError(e), isError: true);
     }
   }
 
-  void _say(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? LabResultFlag.criticalHigh.color : null,
-      ),
-    );
-  }
+  // A refusal stays until dismissed; a confirmation goes on its own.
+  void _say(String message, {bool isError = false}) => isError
+      ? AppToast.error('Not done', message)
+      : AppToast.success('Laboratory', message);
 }

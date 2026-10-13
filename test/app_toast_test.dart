@@ -258,5 +258,50 @@ void main() {
       expect(toast.isPersistent, isFalse);
     });
   });
-}
 
+  group('the snackbar adapter believes what it is told', () {
+    test('a success whose message says "must" stays a success that goes away', () {
+      AppToast.snackbar('Saved', 'Staff must sign the record at handover.');
+      final toast = AppToast.toasts.single;
+      expect(toast.type, ToastType.success);
+      expect(toast.isPersistent, isFalse);
+    });
+
+    test('a colour given is the kind meant', () {
+      AppToast.snackbar('Role Deleted', 'The role was removed.', backgroundColor: Colors.red.shade700);
+      AppToast.snackbar('Heads up', 'Two orders overlap.', backgroundColor: Colors.orange);
+      AppToast.snackbar('Done', 'All set.', backgroundColor: Colors.green);
+      expect([for (final t in AppToast.toasts) t.type],
+          [ToastType.error, ToastType.warning, ToastType.success]);
+    });
+
+    test('a past-tense title is a success', () {
+      AppToast.snackbar('Order Placed', 'CBC sent to the lab.');
+      expect(AppToast.toasts.single.type, ToastType.success);
+    });
+  });
+
+  group('errors are said plainly', () {
+    test('a Postgrest refusal reads as what it means', () {
+      AppToast.error('Not saved',
+          'Failed to save: PostgrestException(message: new row violates row-level security policy for table "orders", code: 42501, details: Forbidden, hint: null)');
+      expect(AppToast.toasts.single.message, 'Failed to save: you do not have permission to do this');
+    });
+
+    test('a lost connection says so, keeping what failed', () {
+      expect(plainErrorText('Failed to load: ClientException: Failed to fetch, uri=http://x'),
+          'Failed to load. Could not reach the server. Check the connection and try again.');
+    });
+
+    test('a database message passes through without its wrapper', () {
+      expect(plainErrorText('PostgrestException(message: Bed 4 is taken, code: P0001, details: null, hint: null)'),
+          'Bed 4 is taken');
+      expect(describeError(StateError('No room left')), 'No room left');
+      expect(describeError(Exception('Ward is full')), 'Ward is full');
+    });
+
+    test('ordinary text is left alone', () {
+      expect(plainErrorText('Body site is required'), 'Body site is required');
+    });
+  });
+}

@@ -1364,12 +1364,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                 await patientCtrl.patientRepo.updateStomaPathway(updated);
                 if (context.mounted) {
                   Navigator.of(dialogCtx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Stoma takedown status updated.'),
-                      backgroundColor: Color(0xFF10B981),
-                    ),
-                  );
+                  AppToast.success('Saved', 'Stoma takedown status updated.');
                 }
               },
               child: const Text('Save'),
@@ -1492,12 +1487,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                 await patientCtrl.patientRepo.updateStumpPathway(updated);
                 if (context.mounted) {
                   Navigator.of(dialogCtx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Residual limb status updated.'),
-                      backgroundColor: Color(0xFF10B981),
-                    ),
-                  );
+                  AppToast.success('Saved', 'Residual limb status updated.');
                 }
               },
               child: const Text('Save'),
@@ -1616,12 +1606,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                 await patientCtrl.patientRepo.updatePregnancy(updated);
                 if (context.mounted) {
                   Navigator.of(dialogCtx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Maternity record updated.'),
-                      backgroundColor: Color(0xFF10B981),
-                    ),
-                  );
+                  AppToast.success('Saved', 'Maternity record updated.');
                 }
               },
               child: const Text('Save'),

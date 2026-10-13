@@ -12,7 +12,7 @@ library;
 
 export '../../app/theme/app_theme.dart';
 export '../features/common/widgets/app_tab_bar.dart';
-export '../features/common/widgets/app_toast.dart' show AppToast;
+export '../features/common/widgets/app_toast.dart' show AppToast, describeError;
 export 'app_badge.dart';
 export 'app_buttons.dart';
 export 'app_card.dart';
