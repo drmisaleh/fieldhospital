@@ -1353,7 +1353,7 @@ class _LabFormViewState extends State<LabFormView> {
                             style: context.text.bodySmall,
                           ),
                           Text('•  ${encounter.type.name.toUpperCase()}', style: meta),
-                          if (req?.requestedBy != null) Text('•  Dr. ${req!.requestedBy}', style: meta),
+                          if (req != null) Text('•  Requested by ${orderRequesterName(req)}', style: meta),
                         ],
                       ),
                     ],

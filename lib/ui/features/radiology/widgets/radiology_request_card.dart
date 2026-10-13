@@ -5,7 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
-import 'package:get/get.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../design_system/design_system.dart';
 
@@ -54,10 +53,7 @@ class RadiologyRequestCard extends StatelessWidget {
   }
 
   /// Who asked for it, by name: an order may carry only its orderer's id.
-  static String _requester(RadiologyActionOrder o) {
-    if (!Get.isRegistered<AuthController>()) return o.requestedBy;
-    return Get.find<AuthController>().getUserName(o.requestedById, fallback: o.requestedBy);
-  }
+  static String _requester(RadiologyActionOrder o) => orderRequesterName(o);
 
   Widget _status(BuildContext context) {
     final colors = context.colors;

@@ -356,7 +356,7 @@ class _EncounterRow extends StatelessWidget {
         if ((e.clinicName ?? '').isNotEmpty) parts.add(e.clinicName!);
       case ServiceType.er:
         final room = ctrl?.erRoomById(e.erRoomId);
-        if (room != null) parts.add(room.name);
+        if (room != null) parts.add(room.label);
       case ServiceType.admission:
         final ward = ctrl?.wards.firstWhereOrNull((w) => e.isOnWard(w));
         if (ward != null) {

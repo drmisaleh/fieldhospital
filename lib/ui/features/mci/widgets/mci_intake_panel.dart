@@ -152,26 +152,11 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
           _lastRegisteredTag = result.casualtyTag;
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: const Color(0xFF1B5E20),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    openChart
-                        ? 'Casualty Registered: ${result.casualtyTag} • Opening chart...'
-                        : 'Casualty Registered: ${result.casualtyTag} • Ready for next',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        AppToast.success(
+          'Casualty registered',
+          openChart
+              ? '${result.casualtyTag} · opening chart'
+              : '${result.casualtyTag} · ready for the next casualty',
         );
 
         if (!openChart) {
@@ -189,11 +174,11 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.red.shade900,
-            content: Text('Error registering casualty: $e'),
-          ),
+        // Stays until dismissed: during an incident a failure that faded
+        // after four seconds left a casualty silently unregistered.
+        AppToast.error(
+          'Casualty not registered',
+          'Nothing was saved. Check the connection and press Register again.\n($e)',
         );
       }
     } finally {

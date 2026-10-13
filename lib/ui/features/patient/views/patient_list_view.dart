@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:fieldhospital/ui/features/common/widgets/app_toast.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,7 +11,6 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart' show AppDimensions;
 
 class PatientListView extends StatefulWidget {
   const PatientListView({super.key});
@@ -95,7 +94,7 @@ class _PatientListViewState extends State<PatientListView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Patient Registry'),
+        title: const Text('Patient Directory'),
         actions: [
           Obx(() {
             // Check permission to register patients
@@ -357,26 +356,20 @@ class _PatientCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
+                      // The record number leads: it is the one ID the
+                      // wristband, chart header and lab labels carry.
+                      // Each fact wraps whole, never mid-way.
                       Wrap(
+                        spacing: AppSpacing.md,
+                        runSpacing: AppSpacing.xxs,
                         children: [
-                          Text(
-                            'DOB: $dobFormatted (${patient.ageString})',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          const SizedBox(width: 12),
-                          Container(
-                            width: 4,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: isDark ? Colors.white24 : Colors.black26,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            'ID: ${patient.nationalId}',
-                            style: theme.textTheme.bodyMedium,
-                          ),
+                          for (final fact in [
+                            patient.mrnLabel,
+                            'DOB $dobFormatted (${patient.ageString})',
+                            if (patient.nationalId.trim().isNotEmpty)
+                              'National ID ${patient.nationalId.trim()}',
+                          ])
+                            Text(fact, style: theme.textTheme.bodyMedium),
                         ],
                       ),
                     ],

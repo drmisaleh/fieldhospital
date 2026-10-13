@@ -68,7 +68,7 @@ dark value; the pair is the token.
   a border at `tintBorder` (0.3). Use `AppColors.tint(hue)` and
   `AppColors.tintBorder(hue)`.
 - **Meaning hues keep their own definitions.** A lab flag
-  (`LabResultFlag.color`), a triage level (`MciTheme`, the ER triage map), an
+  (`LabResultFlag.color`), a triage level (`ErTriageLevel.color`; `MciTheme` uses the same shades), an
   allergy tier, an order's standing, a category: these say something, so they
   live next to what they mean, not in the theme. The blue literals that remain
   are such hues; `test/action_colour_test.dart` lists them.
@@ -316,7 +316,6 @@ Known gaps, in rough order of value:
 - About 35 custom dialogs. `AppDialog` should replace them.
 - Portal headers in variants B and C (text only, or a bare icon) should move
   to `AppPageHeader`.
-- Two triage palettes: ER uses the Tailwind set, MCI uses Material.
 - In the medication grid, drug names in the pinned regimen column still
   ellipsise inside fixed-height rows. The rows need to grow together with
   the grid.

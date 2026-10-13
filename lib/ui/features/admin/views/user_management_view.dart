@@ -777,6 +777,34 @@ class UserManagementView extends StatelessWidget {
     await BadgePrintDialog.show(context, [_printable(controller, user, badge)]);
   }
 
+  /// Deleting a role cannot be undone, so it asks first, the same as
+  /// deleting a user.
+  Future<void> _confirmDeleteRole(
+    BuildContext context,
+    UserManagementController controller,
+    RoleDefinition role,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete the ${role.name} role?'),
+        content: const Text(
+          'Its permissions are removed for good. A role still held by staff '
+          'cannot be deleted.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: AppButtonStyles.destructive(ctx),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete role'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await controller.deleteRole(role.id);
+  }
+
   Future<void> _showBulkBadgeDialog(
     BuildContext context,
     UserManagementController controller,
@@ -1384,7 +1412,7 @@ class UserManagementView extends StatelessWidget {
                               IconButton(
                                 icon: Icon(LucideIcons.trash2, size: 16, color: Colors.red.shade600),
                                 tooltip: 'Delete Role',
-                                onPressed: () => controller.deleteRole(role.id),
+                                onPressed: () => _confirmDeleteRole(context, controller, role),
                               ),
                           ],
                         ),

@@ -161,6 +161,23 @@ class CommandPaletteController extends GetxController {
     }
   }
 
+  /// Who a context action is for, as a clinician checks it: name and record
+  /// number, never the row id. An id names nobody, so acting on "Encounter
+  /// #5eed6100-..." left no way to see it was the right patient.
+  String? _patientLabel(String patientId) {
+    final patient = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().patients.firstWhereOrNull((p) => p.id == patientId)
+        : null;
+    return patient == null ? null : '${patient.name} · ${patient.mrnLabel}';
+  }
+
+  String _encounterLabel(String encounterId) {
+    final encounter = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>().allEncounters.firstWhereOrNull((e) => e.id == encounterId)
+        : null;
+    return (encounter == null ? null : _patientLabel(encounter.patientId)) ?? 'this visit';
+  }
+
   /// Resolves contextual actions based on the current GoRouter path & query parameters.
   List<CommandItem> _resolveContextualCommands(BuildContext? context) {
     if (context == null) return [];
@@ -180,12 +197,13 @@ class CommandPaletteController extends GetxController {
 
       // --- ENCOUNTER CONTEXT ---
       if (encounterId != null && encounterId.isNotEmpty) {
-        currentContextSummary.value = 'Encounter #$encounterId';
+        final who = _encounterLabel(encounterId);
+        currentContextSummary.value = who == 'this visit' ? 'This visit' : who;
         items.addAll([
           CommandItem(
             id: 'ctx_enc_vitals',
             title: 'Record Vital Signs',
-            subtitle: 'Add BP, Pulse, SpO2, Temp for Encounter #$encounterId',
+            subtitle: 'Add BP, Pulse, SpO2, Temp for $who',
             icon: LucideIcons.heartPulse,
             category: CommandCategory.contextual,
             trailingBadge: 'Active Encounter',
@@ -251,7 +269,7 @@ class CommandPaletteController extends GetxController {
         ]);
       } else if (patientId != null && patientId.isNotEmpty) {
         // --- PATIENT PROFILE CONTEXT ---
-        currentContextSummary.value = 'Patient #$patientId';
+        currentContextSummary.value = _patientLabel(patientId) ?? 'This patient';
         items.addAll([
           CommandItem(
             id: 'ctx_patient_new_encounter',

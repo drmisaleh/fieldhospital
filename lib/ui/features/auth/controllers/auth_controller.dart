@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/theme/app_text_scale.dart';
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/models/user_profile.dart';
@@ -683,4 +684,20 @@ class AuthController extends GetxController {
       );
     }
   }
+}
+
+/// Who asked for [order], by name.
+///
+/// An order read back from the database knows its orderer only by id
+/// (`requested_by_id`), and the model keeps that id as `requestedBy` too, so
+/// printing `requestedBy` as it stands shows a uuid. This looks the id up
+/// instead, and never answers with the id itself.
+String orderRequesterName(ClinicalAction order) {
+  if (!Get.isRegistered<AuthController>()) {
+    return order.requestedBy == order.requestedById ? 'Clinician' : order.requestedBy;
+  }
+  return Get.find<AuthController>().getUserName(
+    order.requestedById ?? order.requestedBy,
+    fallback: 'Clinician',
+  );
 }

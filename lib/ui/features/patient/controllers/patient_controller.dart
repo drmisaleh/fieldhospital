@@ -1175,7 +1175,7 @@ class PatientController extends GetxController {
       );
       _mergeEncounterChanges(encounterId, {'erRoomId': roomId});
       final room = erRooms.firstWhereOrNull((r) => r.id == roomId);
-      _showNotification('Moved', room == null ? 'Not assigned to a room.' : 'Now in ${room.name}.');
+      _showNotification('Moved', room == null ? 'Not assigned to a room.' : 'Now in ${room.label}.');
     } on ErRoomFull {
       rethrow;
     } catch (e) {

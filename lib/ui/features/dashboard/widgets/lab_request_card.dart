@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -6,6 +7,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
+import '../../auth/controllers/auth_controller.dart';
 import 'lab_critical_callback_dialog.dart';
 import 'lab_specimen_print.dart';
 import '../../../design_system/design_system.dart';
@@ -906,8 +908,8 @@ class LabRequestCard extends StatelessWidget {
         requested.year == now.year &&
         requested.month == now.month &&
         requested.day == now.day;
-    final segments = <InlineSpan>[
-      if (r.requestedBy.trim().isNotEmpty) TextSpan(text: r.requestedBy.trim()),
+    List<InlineSpan> segments() => <InlineSpan>[
+      TextSpan(text: orderRequesterName(r)),
       TextSpan(
         text:
             'Requested ${DateFormat(sameDay ? 'HH:mm' : 'd MMM HH:mm').format(requested)}',
@@ -939,18 +941,24 @@ class LabRequestCard extends StatelessWidget {
               '${DateFormat('HH:mm').format(r.criticalCallbackAt!)}',
         ),
     ];
-    final meta = Text.rich(
-      TextSpan(
-        style: muted,
-        children: [
-          for (var i = 0; i < segments.length; i++) ...[
-            if (i > 0) const TextSpan(text: ' · '),
-            segments[i],
+    Widget metaText() {
+      final parts = segments();
+      return Text.rich(
+        TextSpan(
+          style: muted,
+          children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              if (i > 0) const TextSpan(text: ' · '),
+              parts[i],
+            ],
           ],
-        ],
-      ),
-      key: Key('lab-meta-${r.id}'),
-    );
+        ),
+        key: Key('lab-meta-${r.id}'),
+      );
+    }
+
+    // The orderer's name may still be loading; Obx repaints it when it lands.
+    final meta = Get.isRegistered<AuthController>() ? Obx(metaText) : metaText();
 
     final buttons = _buttons(context);
     return Wrap(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../controllers/mci_controller.dart';
+import 'mci_theme.dart';
 import '../../../../data/models/mci_incident.dart';
 
 class MciBanner extends StatelessWidget {
@@ -34,13 +35,13 @@ class MciBanner extends StatelessWidget {
             final badges = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildAcuityBadge('RED', mciCtrl.redCount, const Color(0xFFD32F2F), Colors.white),
+                _buildAcuityBadge('RED', mciCtrl.redCount, MciTheme.triageRed, MciTheme.onTriageRed),
                 const SizedBox(width: 6),
-                _buildAcuityBadge('YELLOW', mciCtrl.yellowCount, const Color(0xFFFFA000), Colors.black),
+                _buildAcuityBadge('YELLOW', mciCtrl.yellowCount, MciTheme.triageYellow, MciTheme.onTriageYellow),
                 const SizedBox(width: 6),
-                _buildAcuityBadge('GREEN', mciCtrl.greenCount, const Color(0xFF388E3C), Colors.white),
+                _buildAcuityBadge('GREEN', mciCtrl.greenCount, MciTheme.triageGreen, MciTheme.onTriageGreen),
                 const SizedBox(width: 6),
-                _buildAcuityBadge('BLACK', mciCtrl.blackCount, const Color(0xFF212121), Colors.white),
+                _buildAcuityBadge('BLACK', mciCtrl.blackCount, MciTheme.triageBlack, MciTheme.onTriageBlack),
               ],
             );
 

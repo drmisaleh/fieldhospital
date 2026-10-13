@@ -102,22 +102,8 @@ class _MciEncounterResuscitationTabState
     );
   }
 
-  Color _getTriageColor(ErTriageLevel? level) {
-    switch (level) {
-      case ErTriageLevel.immediate:
-        return MciTheme.triageRed;
-      case ErTriageLevel.urgent:
-        return MciTheme.triageYellow;
-      case ErTriageLevel.nonUrgent:
-        return MciTheme.triageGreen;
-      case ErTriageLevel.expectant:
-        return MciTheme.triageBlue;
-      case ErTriageLevel.deceased:
-        return MciTheme.triageBlack;
-      case null:
-        return const Color(0xFF64748B);
-    }
-  }
+  Color _getTriageColor(ErTriageLevel? level) => MciTheme.colorFor(level);
+
 
   Color _getTriageTextColor(ErTriageLevel? level) {
     if (level == ErTriageLevel.urgent) return MciTheme.onTriageYellow;

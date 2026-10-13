@@ -132,7 +132,7 @@
     "fontSizes": 7
   },
   "lib/ui/features/dashboard/widgets/casualty_row.dart": {
-    "colours": 12,
+    "colours": 11,
     "fontSizes": 6,
     "radii": 2
   },
@@ -172,8 +172,8 @@
     "radii": 1
   },
   "lib/ui/features/dashboard/widgets/schedule_visit_dialog.dart": {
-    "colours": 94,
-    "fontSizes": 27,
+    "colours": 93,
+    "fontSizes": 26,
     "radii": 15
   },
   "lib/ui/features/dashboard/widgets/shared_dictionary_panel.dart": {
@@ -227,7 +227,7 @@
     "radii": 7
   },
   "lib/ui/features/mci/widgets/mci_banner.dart": {
-    "colours": 7,
+    "colours": 3,
     "fontSizes": 7,
     "radii": 1
   },
@@ -242,27 +242,22 @@
     "radii": 9
   },
   "lib/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart": {
-    "colours": 40,
+    "colours": 39,
     "fontSizes": 9,
     "radii": 11
   },
   "lib/ui/features/mci/widgets/mci_intake_panel.dart": {
-    "colours": 11,
-    "fontSizes": 17,
+    "colours": 10,
+    "fontSizes": 16,
     "radii": 8
   },
   "lib/ui/features/mci/widgets/mci_theme.dart": {
-    "colours": 8,
+    "colours": 3,
     "fontSizes": 1,
     "radii": 1
   },
-  "lib/ui/features/mci/widgets/merge_mci_patient_dialog.dart": {
-    "colours": 31,
-    "fontSizes": 34,
-    "radii": 18
-  },
   "lib/ui/features/mci/widgets/previous_mci_card.dart": {
-    "colours": 61,
+    "colours": 60,
     "fontSizes": 21,
     "radii": 15
   },
@@ -276,8 +271,8 @@
     "radii": 17
   },
   "lib/ui/features/patient/views/encounter_detail_view.dart": {
-    "colours": 15,
-    "fontSizes": 3,
+    "colours": 14,
+    "fontSizes": 2,
     "radii": 1
   },
   "lib/ui/features/patient/views/encounter_form_view.dart": {
@@ -640,9 +635,9 @@
     "radii": 105
   },
   "lib/ui/features/surgery/views/surgical_dossier_view.dart": {
-    "colours": 166,
-    "fontSizes": 77,
-    "radii": 32
+    "colours": 164,
+    "fontSizes": 76,
+    "radii": 31
   },
   "lib/ui/features/surgery/widgets/surgical_dossier_dashboard_tab.dart": {
     "colours": 119,

@@ -5,6 +5,7 @@ import 'package:fieldhospital/app/routes/app_router.dart';
 import 'package:fieldhospital/app/routes/app_routes.dart';
 import 'package:fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
+import 'package:fieldhospital/ui/features/auth/widgets/sign_out.dart';
 import 'package:fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
 import 'package:fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../models/command_item.dart';
@@ -123,7 +124,7 @@ class CommandRegistryService extends GetxService {
       if (mayOpen(Routes.PATIENTS))
         CommandItem(
           id: 'nav_patients',
-          title: 'Go to Patient Registry',
+          title: 'Go to Patient Directory',
           subtitle: 'Search, register, and view all patient medical records',
           icon: LucideIcons.users,
           category: CommandCategory.navigation,
@@ -389,12 +390,9 @@ class CommandRegistryService extends GetxService {
           icon: LucideIcons.logOut,
           category: CommandCategory.system,
           keywords: const ['logout', 'signout', 'exit', 'leave'],
-          // The shared-device sign-out, not the bare auth logout: it clears
-          // form drafts and flushes pending layout writes before the session
-          // ends, the same as the Sign out button does.
-          onExecute: () => Get.isRegistered<SwitchUserController>()
-              ? SwitchUserController.to.signOut()
-              : Get.find<AuthController>().logout(),
+          // Asks first when a chart holds unsaved input, then signs out the
+          // shared-device way (drafts cleared, layout writes flushed).
+          onExecute: () => signOutWithCheck(context),
         ),
     ];
   }

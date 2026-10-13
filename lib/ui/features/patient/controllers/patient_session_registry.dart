@@ -122,6 +122,10 @@ class PatientSessionRegistry extends GetxService {
   bool has(String patientId) =>
       Get.isRegistered<PatientSessionController>(tag: patientId);
 
+  /// Whether any open chart holds unsaved form input. Signing out clears
+  /// every draft, so this is asked before it.
+  bool get anyUnsavedDrafts => _recent.any(hasUnsavedDrafts);
+
   /// Whether [patientId]'s chart holds unsaved form input, **without creating
   /// a session** for a chart that has none yet.
   ///

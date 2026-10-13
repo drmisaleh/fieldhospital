@@ -85,31 +85,11 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
     return '${mins}m';
   }
 
-  Color _getTriageBg(ErTriageLevel? level) {
-    switch (level) {
-      case ErTriageLevel.immediate:
-        return MciTheme.triageRed;
-      case ErTriageLevel.urgent:
-        return MciTheme.triageYellow;
-      case ErTriageLevel.nonUrgent:
-        return MciTheme.triageGreen;
-      case ErTriageLevel.expectant:
-        return MciTheme.triageBlue;
-      case ErTriageLevel.deceased:
-        return MciTheme.triageBlack;
-      case null:
-        return const Color(0xFF64748B);
-    }
-  }
+  Color _getTriageBg(ErTriageLevel? level) => MciTheme.colorFor(level);
 
-  Color _getTriageFg(ErTriageLevel? level) {
-    switch (level) {
-      case ErTriageLevel.urgent:
-        return MciTheme.onTriageYellow;
-      default:
-        return Colors.white;
-    }
-  }
+
+  Color _getTriageFg(ErTriageLevel? level) => MciTheme.onColorFor(level);
+
 
   @override
   Widget build(BuildContext context) {

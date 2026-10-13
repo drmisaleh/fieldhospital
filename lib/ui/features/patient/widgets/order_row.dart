@@ -585,11 +585,14 @@ class OrderRow extends StatelessWidget {
                 : '${waited.inDays}d ago';
   }
 
-  /// "Ordered 3h ago by Dr Haddad".
+  /// "Ordered 3h ago by Dr Haddad"; a result from another facility was
+  /// never ordered here, only recorded: "Recorded 3d ago by Amal".
   String _orderedLine(DateTime? clockNow) {
     final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
         action.requestedBy;
-    return 'Ordered ${_ago(action.createdAt, clockNow: clockNow)} by $by';
+    final order = action;
+    final verb = order is LabActionOrder && order.isExternal ? 'Recorded' : 'Ordered';
+    return '$verb ${_ago(action.createdAt, clockNow: clockNow)} by $by';
   }
 
   /// When a scheduled standing order was last done and is due again:

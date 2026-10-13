@@ -1313,7 +1313,9 @@ class _MciPortalTabState extends State<MciPortalTab> {
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
             color: isSelected
-                ? (color == MciTheme.triageYellow ? Colors.black : Colors.white)
+                ? (color == MciTheme.triageYellow || color == MciTheme.triageGreen
+                    ? Colors.black
+                    : Colors.white)
                 : (isDark ? Colors.grey[300] : Colors.grey[800]),
           ),
         ),

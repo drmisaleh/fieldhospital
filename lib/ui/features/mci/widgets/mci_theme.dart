@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_colors.dart';
+import '../../../../data/models/clinical_service.dart';
+
 /// Ergonomic constants and high-contrast color tokens designed specifically
 /// for outdoor daylight glare and gloved-hand interaction in disaster tents.
 class MciTheme {
@@ -11,21 +14,47 @@ class MciTheme {
   /// Generous spacing to prevent accidental taps while wearing surgical/thick gloves.
   static const double touchSpacing = 12.0;
 
-  // Ultra-High-Contrast Emergency Triage Palette
-  static const Color triageRed = Color(0xFFD32F2F);
+  // The triage hues are the ER's (`ErTriageLevel.color`): a casualty tagged
+  // RED in the incident is the same red on the ER board and in the chart.
+  // MCI used to draw its own Material set, so one level showed in two reds.
+  // The "on" colours are chosen for contrast against these shades.
+  static const Color triageRed = AppPalette.red500;
   static const Color onTriageRed = Colors.white;
 
-  static const Color triageYellow = Color(0xFFFFB300);
+  static const Color triageYellow = AppPalette.amber500;
   static const Color onTriageYellow = Colors.black;
 
-  static const Color triageGreen = Color(0xFF2E7D32);
-  static const Color onTriageGreen = Colors.white;
+  static const Color triageGreen = AppPalette.emerald500;
+  static const Color onTriageGreen = Colors.black;
 
-  static const Color triageBlack = Color(0xFF1E1E1E);
+  static const Color triageBlack = AppPalette.slate700;
   static const Color onTriageBlack = Colors.white;
 
-  static const Color triageBlue = Color(0xFF1565C0);
+  static const Color triageBlue = AppPalette.blue600;
   static const Color onTriageBlue = Colors.white;
+
+  /// Not yet triaged.
+  static const Color untriaged = AppPalette.slate500;
+
+  /// The fill for a casualty at [level].
+  static Color colorFor(ErTriageLevel? level) => switch (level) {
+        ErTriageLevel.immediate => triageRed,
+        ErTriageLevel.urgent => triageYellow,
+        ErTriageLevel.nonUrgent => triageGreen,
+        ErTriageLevel.expectant => triageBlue,
+        ErTriageLevel.deceased => triageBlack,
+        null => untriaged,
+      };
+
+  /// Text and icons drawn on [colorFor] the same level.
+  static Color onColorFor(ErTriageLevel? level) => switch (level) {
+        ErTriageLevel.immediate => onTriageRed,
+        ErTriageLevel.urgent => onTriageYellow,
+        ErTriageLevel.nonUrgent => onTriageGreen,
+        ErTriageLevel.expectant => onTriageBlue,
+        ErTriageLevel.deceased => onTriageBlack,
+        null => Colors.white,
+      };
 
   // Background and Surface for high visibility
   static const Color darkSurface = Color(0xFF121212);

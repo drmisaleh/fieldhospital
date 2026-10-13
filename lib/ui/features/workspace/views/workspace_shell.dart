@@ -10,6 +10,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../auth/widgets/degraded_access_banner.dart';
 import '../../common/widgets/live_data_banner.dart';
+import '../../auth/widgets/sign_out.dart';
 import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
@@ -866,8 +867,6 @@ class WorkspaceShell extends StatelessWidget {
                       color: Colors.white70,
                       size: 16,
                     ),
-                    padding: const EdgeInsets.all(4),
-                    constraints: const BoxConstraints(),
                     tooltip: 'Switch user (scan badge)',
                     onPressed: () => showSwitchUserSheet(context),
                   ),
@@ -969,17 +968,14 @@ class WorkspaceShell extends StatelessWidget {
                     tooltip: 'Switch user (scan badge)',
                     onPressed: () => showSwitchUserSheet(context),
                   ),
-                  const SizedBox(width: 4),
                   IconButton(
                     icon: const Icon(
                       LucideIcons.logOut,
                       color: Colors.white54,
                       size: 16,
                     ),
-                    padding: const EdgeInsets.all(4),
-                    constraints: const BoxConstraints(),
                     tooltip: 'Logout',
-                    onPressed: authCtrl.logout,
+                    onPressed: () => signOutWithCheck(context),
                   ),
                 ],
               ),

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../design_system/design_system.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 /// Dialog to document telephone notification and read-back verification of critical lab results.
 class LabCriticalCallbackDialog extends StatefulWidget {
@@ -33,8 +34,11 @@ class _LabCriticalCallbackDialogState extends State<LabCriticalCallbackDialog> {
   void initState() {
     super.initState();
     // Default recipient to ordering clinician if available
-    final requestedBy = widget.order.request.requestedBy;
-    if (requestedBy.isNotEmpty && requestedBy.toLowerCase() != 'clinician') {
+    final requestedBy = orderRequesterName(widget.order.request);
+    if (requestedBy.isNotEmpty &&
+        requestedBy != 'Clinician' &&
+        requestedBy != AuthController.resolvingUserName &&
+        requestedBy != AuthController.unknownUserName) {
       _recipientCtrl.text = requestedBy;
     }
   }

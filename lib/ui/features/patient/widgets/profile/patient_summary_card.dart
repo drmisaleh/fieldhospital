@@ -264,7 +264,7 @@ class _WhereNow extends StatelessWidget {
         final room = ctrl?.erRoomById(e.erRoomId);
         return [
           'Emergency',
-          if (room != null) room.name,
+          if (room != null) room.label,
           if (e.triageLevel != null) e.triageLevel!.shortName,
           'since $since',
         ].join(' · ');

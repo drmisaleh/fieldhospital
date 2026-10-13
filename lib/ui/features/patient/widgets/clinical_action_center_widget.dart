@@ -1418,6 +1418,18 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// A timed lab draw not yet due: the 06:00 bloods, at 22:00.
   bool _isScheduled(ClinicalAction a) => _facts.of(a).awaitsDrawTime;
 
+  /// A result recorded from another facility: nothing here performs or
+  /// collects it, so it waits for review rather than among pending orders.
+  bool _isOutsideResult(ClinicalAction a) =>
+      a is LabActionOrder && a.isExternal && !_facts.of(a).isClosed;
+
+  Widget _outsideSection(
+    Widget Function(String, IconData, Color, String, List<ClinicalAction>) section,
+    List<ClinicalAction> outside,
+  ) =>
+      section('Results From Elsewhere', LucideIcons.building2, ActionStanding.pending.color,
+          'Recorded here from another facility, waiting for review', outside);
+
   bool _isNeedsAttention(ClinicalAction a) {
     final f = _facts.of(a);
     if (f.isClosed || a.isHeld || f.awaitsDrawTime) return false;
@@ -1559,7 +1571,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         final descMatch = a.description?.toLowerCase().contains(q) ?? false;
         final catMatch = a.actionCategory.displayName.toLowerCase().contains(q);
         final priMatch = a.priority.displayName.toLowerCase().contains(q);
-        final reqMatch = a.requestedBy.toLowerCase().contains(q);
+        final reqMatch = orderRequesterName(a).toLowerCase().contains(q);
         final statusMatch = statusLabel(a).toLowerCase().contains(q);
         return titleMatch || descMatch || catMatch || priMatch || reqMatch || statusMatch;
       }).toList();
@@ -1621,6 +1633,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       final held = <ClinicalAction>[];
       final scheduled = <ClinicalAction>[];
       final active = <ClinicalAction>[];
+      final outside = <ClinicalAction>[];
       for (final a in actions) {
         final attention = _isNeedsAttention(a);
         final closed = _facts.of(a).isClosed;
@@ -1628,7 +1641,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         if (closed) completed.add(a);
         if (a.isHeld) held.add(a);
         if (_isScheduled(a)) scheduled.add(a);
-        if (!attention && !closed && !a.isHeld && !_isScheduled(a)) active.add(a);
+        if (!attention && !closed && !a.isHeld && !_isScheduled(a)) {
+          (_isOutsideResult(a) ? outside : active).add(a);
+        }
       }
       scheduled.sort(
         (a, b) => (a as LabActionOrder).drawAt!.compareTo((b as LabActionOrder).drawAt!),
@@ -1639,6 +1654,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         if (needsAttention.isNotEmpty)
           section(_needsAttentionTitle, LucideIcons.alertTriangle, context.colors.dangerStrong,
               _needsAttentionSubtitle, needsAttention),
+        if (outside.isNotEmpty) _outsideSection(section, outside),
         if (active.isNotEmpty)
           section('Active Orders', LucideIcons.clock, ActionStanding.ongoing.color,
               'In progress or pending execution', active),
@@ -1656,13 +1672,19 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
     if (_statusFilter == ActionFilter.pending) {
       final urgentPending = actions.where(_isNeedsAttention).toList();
-      final regularPending = actions.where((a) => !_isNeedsAttention(a)).toList();
+      final outside = actions
+          .where((a) => !_isNeedsAttention(a) && _isOutsideResult(a))
+          .toList();
+      final regularPending = actions
+          .where((a) => !_isNeedsAttention(a) && !_isOutsideResult(a))
+          .toList();
 
       return [
         ...batchBar,
         if (urgentPending.isNotEmpty)
           section(_needsAttentionTitle, LucideIcons.alertTriangle, context.colors.dangerStrong,
               _needsAttentionSubtitle, urgentPending),
+        if (outside.isNotEmpty) _outsideSection(section, outside),
         if (regularPending.isNotEmpty)
           section('Pending Orders', LucideIcons.clock, ActionStanding.pending.color,
               'Waiting to be performed or collected', regularPending),

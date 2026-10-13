@@ -11,6 +11,7 @@ import 'package:fieldhospital/data/services/facility_identity.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../design_system/design_system.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 /// What was recorded as a study's patient was referred for it.
 typedef ImagingReferral = ({String facility, DateTime? appointmentAt, bool printLetter});
@@ -303,7 +304,7 @@ Future<Uint8List> imagingReferralPdf(
       row('Study requested', order.title),
       row('Priority', order.priority.displayName),
       if (order.clinicalIndication != null) row('Clinical indication', order.clinicalIndication!),
-      row('Requested by', order.requestedBy),
+      row('Requested by', orderRequesterName(order)),
       row('Requested on', when.format(order.createdAt)),
       pw.SizedBox(height: 16),
       pw.Text('Please send the report back with the patient, or to the referring team.'),
