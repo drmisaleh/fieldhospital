@@ -48,6 +48,7 @@ class AppStatCard extends StatelessWidget {
             AppIconTile(icon: icon, color: color, circle: true, size: AppIconTileSize.small),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
+              flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -58,10 +59,15 @@ class AppStatCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            // The figure is never cut: at large text a duration ("2 h 05
-            // min") wraps under itself rather than running off the card.
+            // The figure sits at the end and is never cut: at large text a
+            // duration ("2 h 05 min") wraps under itself rather than running
+            // off the card.
             Flexible(
-              child: Text(value, style: context.text.sectionTitle, textAlign: TextAlign.end),
+              flex: 2,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(value, style: context.text.sectionTitle, textAlign: TextAlign.end),
+              ),
             ),
           ],
         ),

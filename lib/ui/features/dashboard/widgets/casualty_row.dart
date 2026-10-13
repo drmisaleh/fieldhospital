@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import '../../../../app/routes/app_links.dart';
@@ -25,6 +26,7 @@ class CasualtyRowWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final enc = casualty.encounter;
     final pat = casualty.patient;
     final triageColor = _getTriageBg(enc.triageLevel);
@@ -36,113 +38,79 @@ class CasualtyRowWidget extends StatelessWidget {
         pat.identifiedAt == null;
 
     return InkWell(
-      onTap: () {
-        if (pat != null) {
-          try {
-            context.go(
-              AppLinks.mciEncounter(enc.id),
-              extra: {'patient': pat, 'encounter': enc},
-            );
-          } catch (_) {}
-        }
-      },
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border(
-            bottom: BorderSide(color: Colors.grey.shade200, width: 1),
-            left: BorderSide(color: triageColor, width: 6),
-          ),
-        ),
-        child: Row(
-          children: [
-            // Tag / Acuity Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: triageColor,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                casualty.tag,
-                style: TextStyle(
-                  color: triageTextColor,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 12,
-                  letterSpacing: 0.5,
-                ),
-              ),
+      // The record opens by its id; with no patient record yet it still
+      // opens. A tap that did nothing, its error swallowed, left a casualty
+      // looking unopenable mid-incident.
+      onTap: () => context.go(
+        AppLinks.mciEncounter(enc.id),
+        extra: {'patient': ?pat, 'encounter': enc},
+      ),
+      // At least the row height the board was laid out for, and taller with
+      // larger text: a fixed 56 clipped the name at 200%.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: AppDimensions.scaled(context, 56)),
+        child: DecoratedBox(
+          // The card colour, light or dark: a hard-coded white row was a
+          // white bar across the dark board.
+          decoration: BoxDecoration(
+            color: colors.card,
+            border: Border(
+              bottom: BorderSide(color: colors.divider),
+              left: BorderSide(color: triageColor, width: AppSpacing.xsPlus),
             ),
-            const SizedBox(width: 12),
-
-            // Patient Name & Identifiers
-            Expanded(
-              flex: 3,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    pat?.displayIdentifier ?? casualty.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+            child: Row(
+              children: [
+                // Tag in its triage colour.
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: triageColor,
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+                    child: Text(
+                      casualty.tag,
+                      style: context.text.label.copyWith(color: triageTextColor, fontWeight: FontWeight.w900),
                     ),
                   ),
-                  if (enc.referralSource != null && enc.referralSource!.isNotEmpty)
-                    Text(
-                      enc.referralSource!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade700,
-                      ),
-                    ),
-                ],
-              ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(pat?.displayIdentifier ?? casualty.displayName, style: context.text.cardTitle),
+                      if (enc.referralSource != null && enc.referralSource!.isNotEmpty)
+                        Text(enc.referralSource!, style: context.text.caption),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    pat != null ? '${pat.ageFormatted} • ${pat.gender.displayName}' : 'Unidentified',
+                    style: context.text.bodySmall.copyWith(color: colors.textMuted),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                _IsolatedElapsedWait(timestamp: enc.timestamp),
+                // Reconcile / merge, only for an unidentified record not yet
+                // identified or merged. A full-size target: it was 28px.
+                if (canMerge)
+                  IconButton(
+                    icon: Icon(LucideIcons.gitMerge, size: AppDimensions.iconSm, color: colors.info),
+                    tooltip: 'Reconcile / Merge Casualty Record',
+                    onPressed: () => showMergePatientDialog(context, pat),
+                  ),
+                Icon(LucideIcons.chevronRight, size: AppDimensions.iconSm, color: colors.textMuted),
+              ],
             ),
-            const SizedBox(width: 10),
-
-            // Age & Gender
-            Text(
-              pat != null
-                  ? '${pat.ageFormatted} • ${pat.gender.displayName}'
-                  : 'Unidentified',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey.shade600,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Isolated Elapsed Wait Time (Obx scoped solely to this widget)
-            _IsolatedElapsedWait(timestamp: enc.timestamp),
-            const SizedBox(width: 8),
-
-            // Reconcile / Merge Button only if patient is unidentified, not already identified, and not merged
-            if (canMerge) ...[
-              IconButton(
-                icon: const Icon(LucideIcons.gitMerge,
-                    size: 16, color: Color(0xFF1E88E5)),
-                tooltip: 'Reconcile / Merge Casualty Record',
-                splashRadius: 16,
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                onPressed: () =>
-                    showMergePatientDialog(context, pat),
-              ),
-              const SizedBox(width: 4),
-            ],
-
-            const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
-          ],
+          ),
         ),
       ),
     );
@@ -154,44 +122,21 @@ class _IsolatedElapsedWait extends StatelessWidget {
 
   const _IsolatedElapsedWait({required this.timestamp});
 
+  static String _label(Duration d) =>
+      d.inHours > 0 ? '${d.inHours}h ${d.inMinutes % 60}m wait' : '${d.inMinutes}m wait';
+
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget badge(Duration d) => AppBadge(
+          label: _label(d),
+          // An hour waiting is overdue in an incident.
+          color: d.inMinutes >= 60 ? colors.danger : colors.textMuted,
+        );
     if (!Get.isRegistered<MciController>()) {
-      final diff = DateTime.now().difference(timestamp);
-      return Text(
-        '${diff.inMinutes}m wait',
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-      );
+      return badge(DateTime.now().difference(timestamp));
     }
-
     final mciCtrl = Get.find<MciController>();
-    return Obx(() {
-      final now = mciCtrl.boardNow.value;
-      final diff = now.difference(timestamp);
-      final text = diff.inHours > 0
-          ? '${diff.inHours}h ${diff.inMinutes % 60}m'
-          : '${diff.inMinutes}m';
-      final isOverdue = diff.inMinutes >= 60;
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isOverdue ? const Color(0xFFFFEBEE) : const Color(0xFFF5F5F5),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: isOverdue ? const Color(0xFFEF9A9A) : const Color(0xFFE0E0E0),
-            width: 0.5,
-          ),
-        ),
-        child: Text(
-          '$text wait',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: isOverdue ? const Color(0xFFC62828) : const Color(0xFF424242),
-          ),
-        ),
-      );
-    });
+    return Obx(() => badge(mciCtrl.boardNow.value.difference(timestamp)));
   }
 }

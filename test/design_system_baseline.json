@@ -104,19 +104,15 @@
     "radii": 4
   },
   "lib/ui/features/dashboard/views/mhpss_portal_view.dart": {
-    "colours": 17,
-    "fontSizes": 9,
-    "radii": 6
+    "colours": 1,
+    "fontSizes": 2
   },
   "lib/ui/features/dashboard/views/pathways_portal_view.dart": {
-    "colours": 56,
-    "fontSizes": 28,
-    "radii": 8
+    "colours": 45,
+    "fontSizes": 20
   },
   "lib/ui/features/dashboard/views/physio_portal_view.dart": {
-    "colours": 13,
-    "fontSizes": 7,
-    "radii": 5
+    "fontSizes": 1
   },
   "lib/ui/features/dashboard/views/results_inbox_view.dart": {
     "fontSizes": 4,
@@ -130,11 +126,6 @@
   "lib/ui/features/dashboard/widgets/care_unit_pickers.dart": {
     "colours": 9,
     "fontSizes": 7
-  },
-  "lib/ui/features/dashboard/widgets/casualty_row.dart": {
-    "colours": 11,
-    "fontSizes": 6,
-    "radii": 2
   },
   "lib/ui/features/dashboard/widgets/clinical_plan_templates_panel.dart": {
     "colours": 28,
@@ -640,8 +631,8 @@
     "radii": 31
   },
   "lib/ui/features/surgery/widgets/surgical_dossier_dashboard_tab.dart": {
-    "colours": 119,
-    "fontSizes": 56,
+    "colours": 108,
+    "fontSizes": 46,
     "radii": 22
   },
   "lib/ui/features/surgery/widgets/surgical_dossier_module_editors.dart": {

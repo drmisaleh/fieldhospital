@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/portal_list_row.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -228,19 +229,13 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
                 maternity.length, _physioRows().length, _mhpssRows().length,
                 fractures.length),
             const SizedBox(height: 16),
-            TextField(
+            AppSearchField(
               controller: _searchCtrl,
+              hintText: 'Search by patient name, ID, or clinical notes',
               onChanged: (v) {
                 portalMemory.search = v;
                 setState(() => _query = v.trim());
               },
-              decoration: InputDecoration(
-                hintText: 'Search by patient name, ID, or clinical notes',
-                prefixIcon: const Icon(LucideIcons.search, size: 18),
-                isDense: true,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ),
             ),
             const SizedBox(height: 16),
             if (_list == _PathwayList.queue)
@@ -1617,21 +1612,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab>
 
   // --- Shared furniture ----------------------------------------------------
 
-  Widget _summaryRow(List<_Tile> tiles) => LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = constraints.maxWidth < 700 ? 2 : 4;
-          return GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: columns,
-            // A ratio fixes the height from the width; the text grows.
-            childAspectRatio: 2.6 / AppDimensions.textFactor(context),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            children: tiles,
-          );
-        },
-      );
+  Widget _summaryRow(List<_Tile> tiles) => PortalCounts(tiles: tiles);
 
   Widget _phaseChip(
           String label, bool selected, VoidCallback onTap, Color accent) =>
@@ -1652,55 +1633,8 @@ class _Tile extends StatelessWidget {
   const _Tile(this.label, this.value, this.icon, this.color);
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: color),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label.toUpperCase(),
-                    style: const TextStyle(
-                        fontSize: 9,
-                        color: Colors.grey,
-                        letterSpacing: 0.6,
-                        fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(value,
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: color)),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AppStatCard(compact: true, title: label, value: value, icon: icon, color: color);
 }
 
 class _RowChip extends StatelessWidget {
@@ -1711,28 +1645,7 @@ class _RowChip extends StatelessWidget {
   const _RowChip(this.label, this.color, this.icon);
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.45)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 11, color: color),
-              const SizedBox(width: 4),
-            ],
-            Text(label,
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: color)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) => AppBadge(label: label, color: color, icon: icon);
 }
 
 class _PathwayRow extends StatelessWidget {
@@ -1766,89 +1679,25 @@ class _PathwayRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Six months waiting is a register entry going stale.
     final stale = (waitedDays ?? 0) >= 180;
-    final val = trailingValue ?? (waitedDays != null ? '$waitedDays' : '--');
-    final lbl = trailingLabel ?? 'DAYS WAITING';
-    final col = trailingColor ?? (stale ? const Color(0xFFEF4444) : null);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0)),
+    return PortalListRow(
+      icon: icon,
+      accent: accent,
+      title: title,
+      subtitle: subtitle,
+      chips: chips,
+      figure: trailingValue ?? (waitedDays != null ? '$waitedDays' : '--'),
+      figureLabel: trailingLabel ?? 'days waiting',
+      figureColor: trailingColor ?? (stale ? context.colors.danger : null),
+      onTap: onTap,
+      trailing: onActionTap == null
+          ? null
+          : IconButton(
+              icon: Icon(actionIcon ?? LucideIcons.settings2, size: AppDimensions.iconSm),
+              onPressed: onActionTap,
+              tooltip: 'Update record',
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 17, color: accent),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title,
-                          style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 2),
-                      Text(subtitle,
-                          style: const TextStyle(
-                              fontSize: 12, color: Colors.grey)),
-                      const SizedBox(height: 6),
-                      Wrap(spacing: 6, runSpacing: 4, children: chips),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(val,
-                        style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: col)),
-                    Text(lbl,
-                        style: const TextStyle(
-                            fontSize: 8.5,
-                            color: Colors.grey,
-                            letterSpacing: 0.5,
-                            fontWeight: FontWeight.w600)),
-                  ],
-                ),
-                if (onActionTap != null) ...[
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: Icon(actionIcon ?? LucideIcons.settings2, size: 16),
-                    onPressed: onActionTap,
-                    tooltip: 'Update Record',
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1858,11 +1707,6 @@ class _Empty extends StatelessWidget {
   const _Empty(this.message);
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40),
-        child: Center(
-          child: Text(message,
-              style: const TextStyle(fontSize: 13, color: Colors.grey)),
-        ),
-      );
+  Widget build(BuildContext context) =>
+      AppEmptyState(icon: LucideIcons.inbox, title: message);
 }

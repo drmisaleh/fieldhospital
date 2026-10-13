@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:fieldhospital/app/routes/app_router.dart';
 import 'package:fieldhospital/app/routes/app_routes.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import 'package:fieldhospital/data/models/labour_record.dart';
 import 'package:fieldhospital/data/models/patient.dart';
 import 'package:fieldhospital/data/models/pregnancy.dart';
@@ -199,7 +200,8 @@ void main() {
       expect(ready, lessThan(longest),
           reason: 'a surgeon reads the top of this list and stops, so the '
               'patient who can actually be booked has to be there');
-      expect(find.text('Ready to book'), findsOneWidget);
+      // The row's pill; the count tile above says it too.
+      expect(find.widgetWithText(AppBadge, 'Ready to book'), findsOneWidget);
     });
 
     testWidgets('a stricture is flagged, not buried', (tester) async {
@@ -335,7 +337,7 @@ void main() {
 
       expect(find.textContaining('Amina Yusuf'), findsOneWidget);
       expect(find.textContaining('EDD:'), findsOneWidget);
-      expect(find.text('ACTIVE PREGNANCIES'), findsOneWidget);
+      expect(find.text('Active Pregnancies'), findsOneWidget);
     });
 
     testWidgets('ranks active labour above high-risk and routine pregnancies', (tester) async {
@@ -460,7 +462,7 @@ void main() {
 
       expect(find.text('Action Test Stoma'), findsOneWidget);
       // Find the action button on the pathway row
-      final actionButton = find.byTooltip('Update Record');
+      final actionButton = find.byTooltip('Update record');
       expect(actionButton, findsOneWidget);
 
       await tester.tap(actionButton);
@@ -494,7 +496,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Action Test Stump'), findsOneWidget);
-      final actionButton = find.byTooltip('Update Record');
+      final actionButton = find.byTooltip('Update record');
       expect(actionButton, findsOneWidget);
 
       await tester.tap(actionButton);
@@ -522,7 +524,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.textContaining('Action Test Mother'), findsOneWidget);
-      final actionButton = find.byTooltip('Update Record');
+      final actionButton = find.byTooltip('Update record');
       expect(actionButton, findsOneWidget);
 
       await tester.tap(actionButton);

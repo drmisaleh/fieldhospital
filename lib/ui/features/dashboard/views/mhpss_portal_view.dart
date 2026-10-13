@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/portal_list_row.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -205,22 +206,25 @@ class _MhpssPortalTabState extends State<MhpssPortalTab>
                     _listPicker(
                         referrals.length, episodes.length, groups.length),
                     const SizedBox(height: 16),
-                    TextField(
+                    AppSearchField(
                       controller: _searchCtrl,
+                      hintText: 'Search by patient name or ID',
                       onChanged: (v) {
                         portalMemory.search = v;
                         setState(() => _query = v.trim());
                       },
-                      decoration: InputDecoration(
-                        hintText: 'Search by patient name or ID',
-                        prefixIcon: const Icon(LucideIcons.search, size: 18),
-                        isDense: true,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
                     ),
                     const SizedBox(height: 16),
-                    if (_list == _MhpssList.referrals)
+                    // Loading is said as loading: an empty list read "No
+                    // referrals waiting" until the first rows arrived.
+                    if (referralSnap.hasError || groupSnap.hasError)
+                      const AppErrorState(
+                        title: 'Could not load the MHPSS lists',
+                        message: 'Check the connection; they reload when it is back.',
+                      )
+                    else if (!referralSnap.hasData || !groupSnap.hasData)
+                      const AppLoadingState()
+                    else if (_list == _MhpssList.referrals)
                       ..._buildReferrals(referrals)
                     else if (_list == _MhpssList.caseload)
                       ..._buildCaseload(episodes)
@@ -242,45 +246,31 @@ class _MhpssPortalTabState extends State<MhpssPortalTab>
         .where((e) => e.riskLevel == MhpssRiskLevel.imminent)
         .length;
     final overdue = episodes.where((e) => e.isOverdue(now)).length;
-    return LayoutBuilder(
-      builder: (context, constraints) => GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: constraints.maxWidth < 700 ? 2 : 4,
-        // A ratio fixes the height from the width; the text grows.
-        childAspectRatio: 2.6 / AppDimensions.textFactor(context),
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        children: [
+    return PortalCounts(
+      tiles: [
           // The tile that leads, because it is the one somebody is looking
           // for when they open this at two in the morning.
           _Tile('At imminent risk', '$imminent', LucideIcons.triangleAlert,
-              imminent > 0 ? const Color(0xFFDC2626) : Colors.grey),
+              imminent > 0 ? context.colors.dangerStrong : context.colors.textMuted),
           _Tile('Open episodes', '${episodes.length}',
               LucideIcons.heartHandshake, _accent),
           _Tile('Contact overdue', '$overdue', LucideIcons.clock,
-              overdue > 0 ? const Color(0xFFF59E0B) : Colors.grey),
+              overdue > 0 ? context.colors.warning : context.colors.textMuted),
           _Tile('Referrals waiting', '$referrals', LucideIcons.inbox, _accent),
         ],
-      ),
     );
   }
 
-  Widget _listPicker(int referrals, int caseload, int groups) => Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          _chip('Caseload ($caseload)', _MhpssList.caseload),
-          _chip('Referrals ($referrals)', _MhpssList.referrals),
-          _chip('Groups ($groups)', _MhpssList.groups),
+  // The shared tab bar, as every other portal's lists are switched.
+  Widget _listPicker(int referrals, int caseload, int groups) => AppTabBar<_MhpssList>(
+        fitContent: true,
+        selectedValue: _list,
+        onSelected: _showList,
+        items: [
+          AppTabItem(value: _MhpssList.caseload, label: 'Caseload ($caseload)'),
+          AppTabItem(value: _MhpssList.referrals, label: 'Referrals ($referrals)'),
+          AppTabItem(value: _MhpssList.groups, label: 'Groups ($groups)'),
         ],
-      );
-
-  Widget _chip(String label, _MhpssList list) => ChoiceChip(
-        label: Text(label),
-        selected: _list == list,
-        color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.18)),
-        onSelected: (_) => _showList(list),
       );
 
   // --- Caseload ------------------------------------------------------------
@@ -495,13 +485,8 @@ class _Empty extends StatelessWidget {
   const _Empty(this.message);
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
-        child: Center(
-          child: Text(message,
-              style: const TextStyle(color: Colors.grey, fontSize: 13)),
-        ),
-      );
+  Widget build(BuildContext context) =>
+      AppEmptyState(icon: LucideIcons.inbox, title: message);
 }
 
 class _Row extends StatelessWidget {
@@ -526,68 +511,17 @@ class _Row extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(
-          color: warn
-              ? const Color(0xFFDC2626).withValues(alpha: 0.5)
-              : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-        ),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(ClinicalModule.mhpss.definition.icon,
-              size: 16, color: accent),
-        ),
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(title,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 14)),
-            ),
-            if (badge != null) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF7C3AED).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(badge!,
-                    style: const TextStyle(
-                        fontSize: 10, color: Color(0xFF7C3AED))),
-              ),
-            ],
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(subtitle, style: const TextStyle(fontSize: 12)),
-            Text(meta,
-                style: TextStyle(
-                    fontSize: 11,
-                    color: warn ? const Color(0xFFDC2626) : Colors.grey)),
-          ],
-        ),
+  Widget build(BuildContext context) => PortalListRow(
+        icon: ClinicalModule.mhpss.definition.icon,
+        accent: accent,
+        title: title,
+        subtitle: subtitle,
+        meta: meta,
+        warn: warn,
+        badge: badge,
         trailing: trailing,
-      ),
-    );
-  }
+        onTap: onTap,
+      );
 }
 
 class _Tile extends StatelessWidget {
@@ -599,46 +533,6 @@ class _Tile extends StatelessWidget {
   const _Tile(this.label, this.value, this.icon, this.color);
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: color),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label.toUpperCase(),
-                    style: const TextStyle(
-                        fontSize: 9,
-                        color: Colors.grey,
-                        letterSpacing: 0.6,
-                        fontWeight: FontWeight.w600)),
-                Text(value,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AppStatCard(compact: true, title: label, value: value, icon: icon, color: color);
 }

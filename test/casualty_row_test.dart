@@ -22,7 +22,7 @@ void main() {
     Get.reset();
   });
 
-  testWidgets('CasualtyRowWidget renders 56dp height and isolated elapsed wait',
+  testWidgets('CasualtyRowWidget is at least 56dp tall and shows the isolated elapsed wait',
       (tester) async {
     final now = DateTime.now();
     Get.find<MciController>().boardNow.value = now;
@@ -70,10 +70,10 @@ void main() {
     expect(find.textContaining('Tourniquet Applied'), findsOneWidget);
     expect(find.textContaining('45m wait'), findsOneWidget);
 
-    // Verify 56dp container height
-    final containerFinder = find.byType(Container).first;
-    final containerSize = tester.getSize(containerFinder);
-    expect(containerSize.height, 56.0);
+    // At least the 56dp row the board is laid out for; it grows with
+    // larger text rather than clipping the name.
+    final rowSize = tester.getSize(find.byType(CasualtyRowWidget));
+    expect(rowSize.height, greaterThanOrEqualTo(56.0));
 
     // Verify merge button is shown for unidentified patient
     expect(find.byTooltip('Reconcile / Merge Casualty Record'), findsOneWidget);

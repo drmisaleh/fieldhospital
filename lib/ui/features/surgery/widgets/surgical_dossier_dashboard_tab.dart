@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:fieldhospital/ui/design_system/design_system.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -800,42 +801,14 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Crystalloids:', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                          Text('$crystalloids mL', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Colloids:', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                          Text('$colloids mL', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Blood Products:', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                          Text('$bloodProducts mL', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
+                      // A clinical value never cut: the label and the figure
+                      // wrap rather than overflow at large text.
+                      AppDetailRow(label: 'Crystalloids', value: '$crystalloids mL'),
+                      AppDetailRow(label: 'Colloids', value: '$colloids mL'),
+                      AppDetailRow(label: 'Blood Products', value: '$bloodProducts mL'),
                       const Divider(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Est. Blood Loss (EBL):', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                          Text('$ebl mL', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFEF4444))),
-                        ],
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Urine Output:', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                          Text('$urine mL', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
+                      AppDetailRow(label: 'Est. Blood Loss (EBL)', value: '$ebl mL'),
+                      AppDetailRow(label: 'Urine Output', value: '$urine mL'),
                     ],
                   ),
                 ),
