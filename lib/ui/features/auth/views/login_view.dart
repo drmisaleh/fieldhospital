@@ -345,48 +345,8 @@ class _LoginViewState extends State<LoginView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Top Operational Status Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF14B8A6).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: const Color(0xFF14B8A6).withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Color(0xFF14B8A6),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Color(0xFF14B8A6),
-                                blurRadius: 6,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Field EMR • Node Active',
-                          style: TextStyle(
-                            color: Color(0xFF5EEAD4),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
+                  // No status pill here: "Node Active" was a light nothing
+                  // drove, so it could contradict the live-data banner.
                   const SizedBox(height: 36),
 
                   // Medical Logo & Heart Pulse Badge
@@ -597,32 +557,8 @@ class _LoginViewState extends State<LoginView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Small status chip
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.25),
-                  ),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(LucideIcons.shieldCheck, size: 14, color: Color(0xFF10B981)),
-                    SizedBox(width: 6),
-                    Text(
-                      'Portal Secure',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF10B981),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              // No "Portal Secure" chip: it claimed something nothing checks.
+              const SizedBox.shrink(),
 
               // Theme Switcher & Help action
               Row(
@@ -704,7 +640,7 @@ class _LoginViewState extends State<LoginView> {
 
           // Title & Subtitle
           Text(
-            'Clinician Workspace',
+            'Staff sign-in',
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
               letterSpacing: -0.5,
@@ -920,10 +856,11 @@ class _LoginViewState extends State<LoginView> {
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
                 decoration: InputDecoration(
-                  hintText: '••••••••',
+                  // A row of dots read as a password already typed.
+                  hintText: 'Enter your password',
                   prefixIcon: const Icon(LucideIcons.lock, size: 18),
                   suffixIcon: IconButton(
-                    focusNode: FocusNode(skipTraversal: true, canRequestFocus: false),
+                    tooltip: _obscureText ? 'Show password' : 'Hide password',
                     icon: Icon(
                       _obscureText ? LucideIcons.eyeOff : LucideIcons.eye,
                       size: 18,
@@ -1020,7 +957,7 @@ class _LoginViewState extends State<LoginView> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  'Access Clinician Workspace',
+                                  'Sign in',
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
@@ -1049,7 +986,7 @@ class _LoginViewState extends State<LoginView> {
                 },
                 icon: const Icon(LucideIcons.idCard, size: 16, color: Color(0xFF0D9488)),
                 label: const Text(
-                  'Switch to fast ward badge scanner',
+                  'Sign in with a ward badge',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,

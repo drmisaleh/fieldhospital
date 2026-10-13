@@ -131,7 +131,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     // One landmark from each block that is visible on an open encounter.
-    expect(find.textContaining('CLINICAL STATUS'), findsWidgets);
+    expect(find.textContaining('Current clinical status'), findsWidgets);
     // The visit details block (its allergy chip went: the header has one).
     expect(find.textContaining('Visit:'), findsWidgets);
     expect(find.text('RECENT ACTIVITY'), findsOneWidget);

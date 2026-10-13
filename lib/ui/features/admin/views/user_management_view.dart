@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
@@ -554,7 +553,7 @@ class UserManagementView extends StatelessWidget {
                   DataCell(
                     Text(
                       user.createdAt != null
-                          ? (AppDateTimeUtils.toDateOnlyIso(user.createdAt) ?? 'N/A')
+                          ? DateFormat('d MMM yyyy').format(user.createdAt!.toLocal())
                           : 'N/A',
                       style: const TextStyle(fontSize: 13),
                     ),

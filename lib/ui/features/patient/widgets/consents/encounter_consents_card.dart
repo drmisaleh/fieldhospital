@@ -139,13 +139,8 @@ class ConsentsCard extends StatelessWidget {
                 ],
               ),
             ],
-            if (consents.isEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'No consent has been recorded on this encounter.',
-                style: context.text.caption,
-              ),
-            ],
+            // "None recorded" in the header says it; the line under the
+            // button said it again.
             for (final c in consents.reversed) ...[
               Divider(height: AppSpacing.xl, color: context.colors.divider),
               _ConsentTile(

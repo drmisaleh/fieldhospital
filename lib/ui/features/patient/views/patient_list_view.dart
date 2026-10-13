@@ -285,7 +285,7 @@ class _PatientCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final dobFormatted = DateFormat('MMM dd, yyyy').format(patient.dateOfBirth);
+    final dobFormatted = DateFormat('d MMM yyyy').format(patient.dateOfBirth);
 
     return RepaintBoundary(
       child: MouseRegion(
@@ -595,7 +595,7 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
                               Text(
                                 _dob == null
                                     ? 'Select Date of Birth'
-                                    : 'DOB: ${DateFormat('MMM dd, yyyy').format(_dob!)}',
+                                    : 'DOB: ${DateFormat('d MMM yyyy').format(_dob!)}',
                                 style: TextStyle(
                                   fontSize: 16,
                                   color: _dob == null

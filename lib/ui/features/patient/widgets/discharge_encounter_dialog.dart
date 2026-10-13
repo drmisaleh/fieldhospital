@@ -834,7 +834,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                 Expanded(
                   child: _datePickerTile(
                     label: 'Follow-up Date',
-                    value: DateFormat('EEE, MMM d, yyyy').format(_opdFollowUpDate),
+                    value: DateFormat('EEE d MMM yyyy').format(_opdFollowUpDate),
                     onTap: () async {
                       final picked = await showBoardDateTimePicker(
                         context: context,

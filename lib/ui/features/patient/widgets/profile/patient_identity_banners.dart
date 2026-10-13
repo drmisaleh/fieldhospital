@@ -76,7 +76,7 @@ class PatientIdentityBanners extends StatelessWidget {
   String _mergedMessage() {
     final when = patient.mergedAt == null
         ? ''
-        : ' on ${DateFormat('MMM d, yyyy').format(patient.mergedAt!)}';
+        : ' on ${DateFormat('d MMM yyyy').format(patient.mergedAt!)}';
     final survivor = _patient(patient.mergedIntoId);
     final into = survivor == null ? 'another record' : '${survivor.name} (${survivor.mrnLabel})';
     return 'This record (${patient.mrnLabel}) was merged into $into$when. '

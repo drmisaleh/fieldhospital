@@ -336,7 +336,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          DateFormat('EEEE, MMMM d, yyyy').format(opStart),
+                          DateFormat('EEEE d MMMM yyyy').format(opStart),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -1106,7 +1106,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
       dateText =
           '${DateFormat("MMM d, yyyy").format(_selectedDay!)} - ${DateFormat("MMM d, yyyy").format(_selectedEndDay!)}';
     } else {
-      dateText = DateFormat('EEEE, MMMM d, yyyy').format(_selectedDay!);
+      dateText = DateFormat('EEEE d MMMM yyyy').format(_selectedDay!);
     }
 
     return Container(
@@ -3388,7 +3388,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView>
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    DateFormat('EEEE, MMMM d, yyyy').format(dateKey),
+                    DateFormat('EEEE d MMMM yyyy').format(dateKey),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,

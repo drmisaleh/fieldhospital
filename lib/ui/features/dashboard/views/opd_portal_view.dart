@@ -712,7 +712,7 @@ class _OpdPortalTabState extends State<OpdPortalTab>
           ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     final (from, to) = _window;
     final dateLabel = _groupingMode == OpdGroupingMode.groupByClinic
-        ? '${_followToday ? 'Today · ' : ''}${DateFormat('EEE, MMM d, yyyy').format(_shownDate)}'
+        ? '${_followToday ? 'Today · ' : ''}${DateFormat('EEE d MMM yyyy').format(_shownDate)}'
         : 'Week of ${DateFormat('MMM d').format(from)} – '
               '${DateFormat('MMM d').format(to.subtract(const Duration(days: 1)))}';
 

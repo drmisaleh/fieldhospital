@@ -336,7 +336,7 @@ Widget buildEncounterClinicalStatusSection(
       children: [
         AppSectionHeader(
           icon: LucideIcons.activity,
-          title: 'CURRENT CLINICAL STATUS',
+          title: 'Current clinical status',
           color: accentColor,
           tintTitle: false,
           trailing: encounter.triageLevel == null

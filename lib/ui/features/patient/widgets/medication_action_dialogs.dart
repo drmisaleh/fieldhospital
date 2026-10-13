@@ -498,7 +498,7 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Original Start: ${DateFormat('MMM dd, yyyy').format(_selectedOrder!.startAt)}',
+                      'Original Start: ${DateFormat('d MMM yyyy').format(_selectedOrder!.startAt)}',
                       style: context.text.caption.copyWith(
                         color: colors.textBody,
                       ),

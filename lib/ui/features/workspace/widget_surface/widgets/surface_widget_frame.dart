@@ -247,12 +247,21 @@ class SurfaceWidgetFrame extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           // The span in the units the clinician is dragging in, not pixels.
-          Text(
-            '${placement.colSpan.clamp(1, columns)}/$columns',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey[isDark ? 400 : 600],
+          // "2/8" alone was cryptic; the tooltip and a screen reader say it.
+          Tooltip(
+            message: 'Width: ${placement.colSpan.clamp(1, columns)} of $columns columns',
+            excludeFromSemantics: true,
+            child: Semantics(
+              label: 'Width: ${placement.colSpan.clamp(1, columns)} of $columns columns',
+              excludeSemantics: true,
+              child: Text(
+                '${placement.colSpan.clamp(1, columns)}/$columns',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey[isDark ? 400 : 600],
+                ),
+              ),
             ),
           ),
           const Spacer(),

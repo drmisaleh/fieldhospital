@@ -284,30 +284,8 @@ class WorkspaceShell extends StatelessWidget {
                                         letterSpacing: 0.2,
                                       ),
                                     )),
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFF10B981),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    const Flexible(
-                                      child: Text(
-                                        'FIELD UNIT • ACTIVE',
-                                        style: TextStyle(
-                                          color: Colors.white38,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 0.8,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                // No "FIELD UNIT • ACTIVE" light: nothing drove it,
+                                // so it said active through any outage.
                               ],
                             ),
                           ),

@@ -16,9 +16,9 @@
     "colours": 1
   },
   "lib/ui/features/auth/views/login_view.dart": {
-    "colours": 86,
-    "fontSizes": 26,
-    "radii": 19
+    "colours": 77,
+    "fontSizes": 24,
+    "radii": 17
   },
   "lib/ui/features/auth/views/user_profile_view.dart": {
     "colours": 33,
@@ -99,7 +99,7 @@
     "fontSizes": 3
   },
   "lib/ui/features/dashboard/views/dashboard_view.dart": {
-    "colours": 26,
+    "colours": 25,
     "fontSizes": 4,
     "radii": 4
   },
@@ -644,8 +644,8 @@
     "colours": 8
   },
   "lib/ui/features/workspace/views/workspace_shell.dart": {
-    "colours": 19,
-    "fontSizes": 6,
+    "colours": 18,
+    "fontSizes": 5,
     "radii": 11
   },
   "lib/ui/features/workspace/widget_surface/widgets/surface_edit_bar.dart": {

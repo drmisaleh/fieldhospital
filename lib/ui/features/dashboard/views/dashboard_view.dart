@@ -232,13 +232,6 @@ class _MetricsDashboardTabState extends State<_MetricsDashboardTab> {
                               ],
                             ),
                           ),
-                        Text(
-                          'Clinician Workspace',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: isDark ? Colors.white60 : const Color(0xFF64748B),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
                       ],
                     ),
                   ],
@@ -294,7 +287,9 @@ class _MetricsDashboardTabState extends State<_MetricsDashboardTab> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'Hospital Day: 8 AM – 8 AM',
+                            // The day the counts run on, in the 24-hour clock
+                            // the rest of the app uses.
+                            'Hospital day starts 08:00',
                             style: TextStyle(
                               color: isDark
                                   ? const Color(0xFF34D399)

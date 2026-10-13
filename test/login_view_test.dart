@@ -49,12 +49,12 @@ void main() {
     expect(find.text('Zero-Trust Audit Security'), findsOneWidget);
 
     // Verify Login Form Card presence
-    expect(find.text('Clinician Workspace'), findsOneWidget);
+    expect(find.text('Staff sign-in'), findsOneWidget);
     expect(find.text('Staff Account'), findsOneWidget);
     expect(find.text('Ward Badge'), findsOneWidget);
     expect(find.text('Email Address'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
-    expect(find.text('Access Clinician Workspace'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
   testWidgets('LoginView adapts to mobile viewport cleanly', (tester) async {
@@ -76,7 +76,7 @@ void main() {
     expect(find.text('Rapid Triage & Telemetry'), findsNothing);
 
     // Form and mobile header should be present
-    expect(find.text('Clinician Workspace'), findsOneWidget);
+    expect(find.text('Staff sign-in'), findsOneWidget);
     expect(find.text('Staff Account'), findsOneWidget);
     expect(find.text('Ward Badge'), findsOneWidget);
   });
@@ -132,7 +132,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Tap submit on empty form
-    await tester.tap(find.text('Access Clinician Workspace'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
 
     expect(find.text('Please enter your email'), findsOneWidget);
@@ -140,7 +140,7 @@ void main() {
 
     // Enter invalid email
     await tester.enterText(find.byType(TextFormField).first, 'invalid-email');
-    await tester.tap(find.text('Access Clinician Workspace'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
 
     expect(find.text('Please enter a valid clinical email'), findsOneWidget);
@@ -192,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final emailField = find.byType(TextFormField).first;
-    final submitButton = find.widgetWithText(ElevatedButton, 'Access Clinician Workspace');
+    final submitButton = find.widgetWithText(ElevatedButton, 'Sign in');
 
     // Focus email field
     await tester.tap(emailField);

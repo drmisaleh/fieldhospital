@@ -1000,7 +1000,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${patient.gender.displayName} • ${patient.ageString}  |  DOB: ${DateFormat('MMM dd, yyyy').format(patient.dateOfBirth)}  |  ID: ${patient.nationalId.isNotEmpty ? patient.nationalId : "N/A"}',
+                        '${patient.gender.displayName} • ${patient.ageString}  |  DOB: ${DateFormat('d MMM yyyy').format(patient.dateOfBirth)}  |  ID: ${patient.nationalId.isNotEmpty ? patient.nationalId : "N/A"}',
                         style: TextStyle(
                           color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontSize: 12,

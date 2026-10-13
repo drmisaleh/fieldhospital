@@ -462,7 +462,7 @@ class _OpdDispositionSchedulingBarState
           _ =>
             returnDate == null
                 ? 'Disposition: OPD follow-up.'
-                : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(returnDate)} (${interval.label})',
+                : 'Scheduled Follow-up: ${DateFormat('EEE d MMM yyyy').format(returnDate)} (${interval.label})',
         },
         discharged: interval == OpdFollowUpInterval.discharge,
         openFollowUps: openFollowUps,
@@ -492,7 +492,7 @@ class _OpdDispositionSchedulingBarState
       // given to the patient as the visit's summary.
       final summary = [
         'Follow-up: ${interval.label}'
-            '${returnDate == null ? '' : ' (${DateFormat('MMM d, yyyy').format(returnDate)})'}',
+            '${returnDate == null ? '' : ' (${DateFormat('d MMM yyyy').format(returnDate)})'}',
         if (notes.isNotEmpty) 'Instructions: $notes',
       ].join('\n');
 

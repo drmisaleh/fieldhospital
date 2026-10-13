@@ -1669,12 +1669,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget> {
         ),
         child: Center(
           child: Text(
-            'No Scheduled Medication Regimens Active for this Patient.',
+            'No medicines scheduled for this patient.',
             textAlign: TextAlign.center,
-            style: context.text.body.copyWith(
-              color: colors.textMuted,
-              fontStyle: FontStyle.italic,
-            ),
+            style: context.text.body.copyWith(color: colors.textMuted),
           ),
         ),
       );
